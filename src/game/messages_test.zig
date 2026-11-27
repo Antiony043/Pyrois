@@ -1,0 +1,1208 @@
+const std = @import("std");
+const Assets = @import("assets.zig");
+const Player = @import("player.zig");
+const Session = @import("session.zig");
+const Messages = @import("messages.zig");
+const Admin = @import("admin.zig");
+const Hadal = @import("hadal.zig");
+const ext = @import("ext_proto.zig");
+const codec = @import("protocol").pb;
+const pb = codec.main;
+const allocator = std.testing.allocator;
+
+fn cmdIdOf(comptime T: type) u16 {
+    return if (@hasDecl(T, "cmd_id")) T.cmd_id else codec.cmdId(T).?;
+}
+
+const Fixture = struct {
+    dirty: bool = false,
+    assets: Assets,
+    player: Player,
+    session: Session = .{},
+    fn init() !Fixture {
+        var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+        defer dir.close(std.testing.io);
+        var assets = try Assets.load(allocator, std.testing.io, dir);
+        errdefer assets.deinit();
+        return .{ .assets = assets, .player = try Player.initNew(allocator, &assets, @fromBackingInt(@intCast(666))) };
+    }
+    fn edit(f: *Fixture) Player.Edit {
+        return .{ .player = &f.player, .allocator = allocator, .needs_save = &f.dirty };
+    }
+    fn deinit(f: *Fixture) void {
+        f.player.deinit(allocator);
+        f.assets.deinit();
+    }
+    fn request(f: *Fixture, arena: std.mem.Allocator, request_message: anytype) !Observed {
+        return handle(arena, allocator, &f.assets, &f.player, &f.session, cmdIdOf(@TypeOf(request_message)), try codec.encodeAlloc(.main, arena, request_message), 77, 123456789);
+    }
+};
+// Observe the real business write marker independently for each request.
+const Observed = struct { outgoing: std.ArrayList(Messages.Outgoing), changed: bool };
+fn handle(a: std.mem.Allocator, owner: std.mem.Allocator, assets: *const Assets, player: *Player, session: *Session, id: u16, body: []const u8, packet_id: u32, time: i64) !Observed {
+    var dirty = false;
+    const result = try Messages.handle(a, assets, .{ .player = player, .allocator = owner, .needs_save = &dirty }, session, id, body, packet_id, time, &.{});
+    return .{ .outgoing = result.outgoing, .changed = dirty };
+}
+fn decoded(comptime T: type, arena: std.mem.Allocator, message: Messages.Outgoing) !T {
+    try std.testing.expectEqual(cmdIdOf(T), message.command);
+    var reader: std.Io.Reader = .fixed(message.body);
+    return codec.decode(.main, T, arena, &reader);
+}
+fn expectDummyFail(arena: std.mem.Allocator, message: Messages.Outgoing) !ext.Retcode {
+    try std.testing.expectEqual(3461, message.command);
+    try std.testing.expectEqual(77, message.reply_to);
+    var reader: std.Io.Reader = .fixed(message.body);
+    const dummy = try codec.decode(.main, ext.DummyScRsp, arena, &reader);
+    try std.testing.expect(dummy.retcode != 0);
+    return @fromBackingInt(@intCast(dummy.retcode));
+}
+
+test "admin edits preserve equipment and distinguish unlocked mindscapes from selected artwork" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const Field = @FieldType(@FieldType(Admin.Operation, "avatar"), "field");
+    const owner = &f.player.avatars.items[0];
+    f.player.basic.guise_id = owner.id;
+    owner.weapon_uid = .fromUid(f.player.weapons.items[0].uid);
+    for ([_]Field{ .{ .level = 48 }, .{ .exp = 123 }, .{ .rank = 3 }, .{ .mindscape_tabs = 56 }, .{ .talents = 4 }, .{ .skill = .{ .kind = .common, .level = 7 } }, .{ .skin = 3110110 }, .{ .favorite = true }, .{ .show_weapon = 1 } }) |field| {
+        const result = try Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .avatar = .{ .id = 1011, .field = field } } });
+        try std.testing.expectEqual(1, result.outgoing.items.len);
+        try std.testing.expectEqual(0, result.outgoing.items[0].reply_to);
+        const sync = try decoded(pb.PlayerSyncScNotify, a, result.outgoing.items[0]);
+        try std.testing.expectEqual(owner.level, sync.avatar.?.avatar_list.items[0].level);
+    }
+    try std.testing.expectEqual(48, owner.level);
+    try std.testing.expectEqual(123, owner.exp);
+    try std.testing.expectEqual(3, owner.rank);
+    try std.testing.expectEqual(4, owner.talents);
+    try std.testing.expectEqual(8, owner.mindscape_tabs);
+    try std.testing.expectEqual(7, owner.skills.common);
+    try std.testing.expectEqual(3110110, @backingInt(f.player.basic.guise_skin_id));
+    try std.testing.expect(owner.favorite and owner.show_weapon == 1);
+    try std.testing.expectEqual(f.player.weapons.items[0].uid, owner.weapon_uid.get().?);
+    const before = owner.*;
+    for ([_]Field{ .{ .level = 0 }, .{ .skill = .{ .kind = .core, .level = 8 } }, .{ .mindscape_tabs = 9 }, .{ .show_weapon = 2 } }) |field| {
+        try std.testing.expectError(error.InvalidAvatar, Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .avatar = .{ .id = 1011, .field = field } } }));
+    }
+    try std.testing.expectError(error.InvalidMindscape, Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .avatar = .{ .id = 1011, .field = .{ .mindscape_tabs = 32 } } } }));
+    try std.testing.expectError(error.InvalidReference, Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .avatar = .{ .id = 1011, .field = .{ .awakening = 102100 } } } }));
+    try std.testing.expectEqualDeep(before, owner.*);
+    _ = try Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .avatar = .{ .id = 1021, .field = .{ .awakening = 102100 } } } });
+    try std.testing.expectEqual(102100, @backingInt(f.player.avatars.items[1].awakening_id));
+    try f.player.validate(&f.assets);
+}
+
+fn createTwoDiscs(gpa: std.mem.Allocator, assets: *const Assets) !void {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var player: Player = .{ .uid = @fromBackingInt(@as(u32, 7)) };
+    defer {
+        for (player.equipment.items) |*item| item.properties.deinit(gpa);
+        player.equipment.deinit(gpa);
+    }
+    try player.equipment.append(gpa, .{ .uid = @fromBackingInt(@as(u32, 0x20001)) });
+    const specs: Admin.DiscSpec = .{ .id = 31041, .level = 1, .star = 5, .properties = &.{Player.Equipment.Property{ .key = 11103, .base_value = 550, .add_value = 1 }} };
+    var dirty = false;
+    _ = Admin.apply(arena.allocator(), assets, .{ .player = &player, .allocator = gpa, .needs_save = &dirty }, .{ .uid = 7, .operation = .{ .discs = &.{ specs, specs } } }) catch |err| {
+        try std.testing.expect(!dirty);
+        try std.testing.expectEqual(1, player.equipment.items.len);
+        return err;
+    };
+    try std.testing.expect(dirty);
+    try std.testing.expectEqual(0x20000, @backingInt(player.equipment.items[1].uid));
+    try std.testing.expectEqual(0x20002, @backingInt(player.equipment.items[2].uid));
+}
+
+test "disc batch owns properties, fills sparse ids and is atomic on allocation failure" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try std.testing.checkAllAllocationFailures(allocator, createTwoDiscs, .{&f.assets});
+}
+
+test "owned avatar buddy weapon and material reads" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const avatars = try fixture.request(a, pb.GetAvatarDataCsReq{});
+    const avatar_rsp = try decoded(pb.GetAvatarDataScRsp, a, avatars.outgoing.items[0]);
+    try std.testing.expectEqual(65, avatar_rsp.avatar_list.items.len);
+    try std.testing.expectEqual(1011, avatar_rsp.avatar_list.items[0].id);
+    try std.testing.expectEqual(6, avatar_rsp.avatar_list.items[0].passive_skill_level);
+    try std.testing.expectEqual(6, avatar_rsp.avatar_list.items[0].mindscape_tab_state.items.len);
+    for (avatar_rsp.avatar_list.items[0].mindscape_tab_state.items) |enabled| try std.testing.expect(!enabled);
+    try std.testing.expectEqual(77, avatars.outgoing.items[0].reply_to);
+    const buddies = try fixture.request(a, pb.GetBuddyDataCsReq{});
+    const buddy_rsp = try decoded(pb.GetBuddyDataScRsp, a, buddies.outgoing.items[0]);
+    try std.testing.expectEqual(45, buddy_rsp.buddy_list.items.len);
+    try std.testing.expectEqual(5, buddy_rsp.buddy_list.items[0].star);
+    const weapons = try fixture.request(a, pb.GetWeaponDataCsReq{});
+    const weapon_rsp = try decoded(pb.GetWeaponDataScRsp, a, weapons.outgoing.items[0]);
+    try std.testing.expectEqual(106, weapon_rsp.weapon_list.items.len);
+    try std.testing.expectEqual(0x10000, weapon_rsp.weapon_list.items[0].uid);
+    const items = try fixture.request(a, pb.GetItemDataCsReq{});
+    const item_rsp = try decoded(pb.GetItemDataScRsp, a, items.outgoing.items[0]);
+    try std.testing.expectEqual(fixture.assets.skins.len + 13, item_rsp.material_list.items.len);
+    for (fixture.assets.skins, item_rsp.material_list.items[0..fixture.assets.skins.len]) |skin, material| {
+        try std.testing.expectEqual(skin.id, material.id);
+        try std.testing.expectEqual(1, material.count);
+    }
+    const wishlist = try fixture.request(a, pb.GetWishlistDataCsReq{});
+    try std.testing.expectEqualDeep(pb.GetWishlistDataScRsp.init, try decoded(pb.GetWishlistDataScRsp, a, wishlist.outgoing.items[0]));
+}
+
+test "world entry sends populated scene before reply and NPC changes preserve template identity" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const result = try fixture.request(a, pb.EnterWorldCsReq{});
+    try std.testing.expectEqual(2, result.outgoing.items.len);
+    const scene = try decoded(pb.EnterSceneScNotify, a, result.outgoing.items[0]);
+    _ = try decoded(pb.EnterWorldScRsp, a, result.outgoing.items[1]);
+    try std.testing.expectEqual(0, result.outgoing.items[0].reply_to);
+    const hall = scene.scene.?.hall_scene_data.?;
+    try std.testing.expectEqual(1, hall.section_id);
+    try std.testing.expectEqual(360, hall.scene_time_in_minutes);
+    // Fixed main_city.remi section 1 create_npc sequence followed by default city NPCs.
+    const expected_npcs = [_]u32{ 1, 2, 7, 1003, 2016, 2017, 2018, 1011 };
+    try std.testing.expectEqual(41, hall.npc_list.items.len);
+    for (expected_npcs, 0..) |id, i| {
+        try std.testing.expectEqual(id, hall.npc_list.items[i].npc_id);
+        try std.testing.expect(fixture.assets.findObject(id) != null);
+    }
+    for (hall.npc_list.items) |npc| {
+        try std.testing.expect(npc.is_active);
+        for (npc.interacts_info.items) |interaction| try std.testing.expectEqual(@as(i32, @intCast(npc.npc_id)), interaction.value.tag_id);
+    }
+    // Street NPC 1003 advertises an interaction absent from the action graph, falling back to ConfigShowTip.
+    const street_npc = hall.npc_list.items[3];
+    const interact_id = street_npc.interacts_info.items[0].key;
+    try std.testing.expectEqual(10000007, interact_id);
+    const unimplemented = try fixture.request(a, pb.InteractWithUnitCsReq{ .interact_id = @bitCast(interact_id) });
+    try std.testing.expect(!unimplemented.changed);
+    const receipt = unimplemented.outgoing.items;
+    try std.testing.expectEqual(2, receipt.len);
+    const tip_event = try decoded(pb.SectionEventScNotify, a, receipt[0]);
+    try std.testing.expectEqual(1, tip_event.action_list.items.len);
+    try std.testing.expectEqual(@as(pb.ActionType, @fromBackingInt(8)), tip_event.action_list.items[0].action_type.?);
+    var tip_reader: std.Io.Reader = .fixed(tip_event.action_list.items[0].body);
+    const tip = try codec.decode(.main, ext.ConfigShowTip, a, &tip_reader);
+    try std.testing.expectEqual(999200027, tip.tip_id);
+    try std.testing.expectEqual(3461, receipt[1].command);
+    try std.testing.expectEqual(77, receipt[1].reply_to);
+    try std.testing.expectEqual(0, receipt[1].body.len);
+    const next = try fixture.request(a, pb.InteractWithUnitCsReq{ .interact_id = 10000001 });
+    const event = try decoded(pb.SectionEventScNotify, a, next.outgoing.items[0]);
+    try std.testing.expectEqual(pb.ActionType.ActionType_SWITCH_SECTION, event.action_list.items[0].action_type.?);
+}
+
+test "time changes notify before transport ACK and roll day only at period wrap" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const result = try fixture.request(a, pb.ModMainCityTimeCsReq{ .time_period = 4 });
+    try std.testing.expect(result.changed);
+    const refresh = try decoded(pb.HallRefreshScNotify, a, result.outgoing.items[0]);
+    try std.testing.expect(refresh.force_refresh);
+    try std.testing.expectEqual(1440, fixture.player.city_time.minutes);
+    try std.testing.expectEqual(1440, refresh.scene_time_in_minutes);
+    try std.testing.expectEqual(1, fixture.player.city_time.day);
+    try std.testing.expectEqual(3461, result.outgoing.items[1].command);
+    try std.testing.expectEqual(0, result.outgoing.items[1].body.len);
+    const repeat = try fixture.request(a, pb.ModMainCityTimeCsReq{ .time_period = 4 });
+    try std.testing.expect(!repeat.changed);
+    try std.testing.expectEqual(ext.Retcode.forbid_mod_time, try expectDummyFail(a, repeat.outgoing.items[0]));
+    _ = try fixture.request(a, pb.ModMainCityTimeCsReq{ .time_period = 1 });
+    try std.testing.expectEqual(2, fixture.player.city_time.day);
+    const bad = try fixture.request(a, pb.ModMainCityTimeCsReq{ .time_period = 5 });
+    try std.testing.expect(!bad.changed);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, bad.outgoing.items[0]));
+    try std.testing.expectEqual(360, fixture.player.city_time.minutes);
+}
+
+test "save position persists actual vectors and rejects malformed input without mutation" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var positions = [_]f64{ 1.5, 2.5, 3.5 };
+    var rotations = [_]f64{ 0, 90, 0 };
+    const result = try fixture.request(a, pb.SavePosInMainCityCsReq{
+        .section_id = 1,
+        .real_save = true,
+        .position = .{ .position = .fromOwnedSlice(&positions), .rotation = .fromOwnedSlice(&rotations) },
+    });
+    try std.testing.expect(result.changed);
+    try std.testing.expectEqual(2.5, fixture.player.hall.transform.?.position.y);
+    const before = fixture.player.hall.transform;
+    const rejected_pos = try fixture.request(a, pb.SavePosInMainCityCsReq{
+        .section_id = 1,
+        .real_save = true,
+        .position = .{ .position = .fromOwnedSlice(positions[0..2]), .rotation = .fromOwnedSlice(&rotations) },
+    });
+    try std.testing.expect(!rejected_pos.changed);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, rejected_pos.outgoing.items[0]));
+    try std.testing.expectEqualDeep(before, fixture.player.hall.transform);
+    const stale = try fixture.request(a, pb.SavePosInMainCityCsReq{ .section_id = 2, .real_save = true });
+    try std.testing.expect(!stale.changed);
+}
+
+test "misc and quick-team defaults" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const result = try fixture.request(a, pb.GetMiscDataCsReq{});
+    const misc = (try decoded(pb.GetMiscDataScRsp, a, result.outgoing.items[0])).data.?;
+    try std.testing.expectEqual(fixture.assets.unlocks.len, misc.unlock.?.unlocked_list.items.len);
+    try std.testing.expectEqual(fixture.assets.teleports.len, misc.teleport.?.unlocked_list.items.len);
+    try std.testing.expectEqualSlices(u32, &.{Player.default_post_girl_id}, misc.post_girl.?.show_post_girl_id_list.items);
+    try std.testing.expect(!misc.post_girl.?.post_girl_random_toggle);
+    try std.testing.expectEqual(Player.default_guise_id, misc.player_accessory.?.control_guise_avatar_id);
+    try std.testing.expectEqual(20, misc.quick_team.?.quick_team_list.items.len);
+    const quests = try fixture.request(a, pb.GetQuestDataCsReq{ .quest_type = 3 });
+    const quest = try decoded(pb.GetQuestDataScRsp, a, quests.outgoing.items[0]);
+    try std.testing.expectEqual(3, quest.quest_type);
+    try std.testing.expect(quest.quest_data != null);
+    const hollow = try fixture.request(a, pb.GetHollowDataCsReq{});
+    try std.testing.expect((try decoded(pb.GetHollowDataScRsp, a, hollow.outgoing.items[0])).hollow_data != null);
+    const archive = try fixture.request(a, pb.GetArchiveDataCsReq{});
+    try std.testing.expect((try decoded(pb.GetArchiveDataScRsp, a, archive.outgoing.items[0])).archive_data != null);
+}
+
+test "unsupported writes and malformed body never return success" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    try std.testing.expectError(error.UnsupportedCommand, handle(arena.allocator(), allocator, &fixture.assets, &fixture.player, &fixture.session, 65535, "", 77, 0));
+    try std.testing.expectError(error.EndOfStream, handle(arena.allocator(), allocator, &fixture.assets, &fixture.player, &fixture.session, codec.cmdId(pb.ModMainCityTimeCsReq).?, &.{0x80}, 1, 0));
+}
+
+test "weapon dress swap and undress send both owners before receipt and preserve item identities" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const first = &fixture.player.avatars.items[0];
+    const second = &fixture.player.avatars.items[1];
+    const first_id = @backingInt(first.id);
+    const second_id = @backingInt(second.id);
+    const free_uid: u32 = 0x10000;
+    // Independent remielle-legacy 3.4.5 encoding (see protocol/fixtures/protobuf/README.md).
+    const dress = try handle(a, allocator, &fixture.assets, &fixture.player, &fixture.session, 4487, &.{ 0x50, 0xac, 0x49, 0x60, 0xde, 0xe3, 0x04 }, 77, 0);
+    try std.testing.expect(dress.changed);
+    try std.testing.expectEqual(free_uid, @backingInt(first.weapon_uid));
+    const signature = for (fixture.player.weapons.items) |weapon| {
+        if (fixture.assets.findWeapon(@backingInt(weapon.id)).?.avatar_id == first_id) break @backingInt(weapon.uid);
+    } else return error.MissingSignatureWeapon;
+    _ = try fixture.request(a, pb.WeaponDressCsReq{ .avatar_id = second_id, .weapon_uid = signature });
+    const swap = try fixture.request(a, pb.WeaponDressCsReq{ .avatar_id = first_id, .weapon_uid = signature });
+    try std.testing.expect(swap.changed);
+    try std.testing.expectEqual(2, swap.outgoing.items.len);
+    const sync = try decoded(pb.PlayerSyncScNotify, a, swap.outgoing.items[0]);
+    try std.testing.expectEqual(0, swap.outgoing.items[0].reply_to);
+    try std.testing.expectEqual(2, sync.avatar.?.avatar_list.items.len);
+    for (sync.avatar.?.avatar_list.items, [_]u32{ first_id, second_id }, [_]u32{ signature, free_uid }) |avatar, id, uid| {
+        try std.testing.expectEqual(id, avatar.id);
+        try std.testing.expectEqual(uid, avatar.cur_weapon_uid);
+    }
+    try std.testing.expectEqual(.SHOW, sync.avatar.?.avatar_list.items[0].show_weapon_type.?);
+    try std.testing.expectEqual(2, sync.item.?.material_list.items.len);
+    try std.testing.expectEqual(20000 + first_id / 10, sync.item.?.material_list.items[0].id);
+    try std.testing.expectEqual(@as(i32, @intCast(first.awakening_materials orelse 255)), sync.item.?.material_list.items[0].count);
+    try std.testing.expectEqual(@backingInt(fixture.player.basic.guise_id), sync.misc.?.player_accessory.?.control_guise_avatar_id);
+    try expectReceipt(swap.outgoing.items[1]);
+    const same = try fixture.request(a, pb.WeaponDressCsReq{ .avatar_id = first_id, .weapon_uid = signature });
+    try std.testing.expect(!same.changed);
+    try std.testing.expectEqual(1, (try decoded(pb.PlayerSyncScNotify, a, same.outgoing.items[0])).avatar.?.avatar_list.items.len);
+    const undress = try fixture.request(a, pb.WeaponUnDressCsReq{ .avatar_id = first_id });
+    try std.testing.expect(undress.changed);
+    const removed = (try decoded(pb.PlayerSyncScNotify, a, undress.outgoing.items[0])).avatar.?.avatar_list.items[0];
+    try std.testing.expectEqual(0, removed.cur_weapon_uid);
+    try std.testing.expectEqual(.SHOW, removed.show_weapon_type.?);
+    try expectReceipt(undress.outgoing.items[1]);
+    try std.testing.expect(!(try fixture.request(a, pb.WeaponUnDressCsReq{ .avatar_id = first_id })).changed);
+    // Empty-handed first owner takes the second owner's weapon.
+    _ = try fixture.request(a, pb.WeaponDressCsReq{ .avatar_id = first_id, .weapon_uid = free_uid });
+    const readback = try fixture.request(a, pb.GetAvatarDataCsReq{});
+    const avatars = (try decoded(pb.GetAvatarDataScRsp, a, readback.outgoing.items[0])).avatar_list.items;
+    try std.testing.expectEqual(free_uid, avatars[0].cur_weapon_uid);
+    try std.testing.expectEqual(0, avatars[1].cur_weapon_uid);
+    const inventory = try fixture.request(a, pb.GetWeaponDataCsReq{});
+    try std.testing.expectEqual(106, (try decoded(pb.GetWeaponDataScRsp, a, inventory.outgoing.items[0])).weapon_list.items.len);
+    try fixture.player.validate(&fixture.assets);
+}
+
+fn expectReceipt(message: Messages.Outgoing) !void {
+    try std.testing.expectEqual(3461, message.command);
+    try std.testing.expectEqual(77, message.reply_to);
+    try std.testing.expectEqual(0, message.body.len);
+}
+
+test "favorite and awakening sync the owned avatar and consume the matching material" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Fixed template: the first special awakening for avatar 1021 is 102100.
+    // Independent remielle-legacy 3.4.5 encoding (see protocol/fixtures/protobuf/README.md).
+    const fav = try handle(a, allocator, &fixture.assets, &fixture.player, &fixture.session, 6128, &.{ 0x48, 0x01, 0x08, 0xb7, 0x3a }, 77, 0);
+    try std.testing.expect(fav.changed);
+    try std.testing.expect((try decoded(pb.PlayerSyncScNotify, a, fav.outgoing.items[0])).avatar.?.avatar_list.items[0].is_favorite);
+    try expectReceipt(fav.outgoing.items[1]);
+    const avatar = fixture.player.avatar(@fromBackingInt(@as(u32, 1021))).?;
+    const count = avatar.awakening_materials.?;
+    const awake = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    const sync = try decoded(pb.PlayerSyncScNotify, a, awake.outgoing.items[0]);
+    try std.testing.expectEqual(@as(i32, @intCast(count - 1)), sync.item.?.material_list.items[0].count);
+    try std.testing.expectEqual(20102, sync.item.?.material_list.items[0].id);
+    try std.testing.expectEqual(102100, sync.avatar.?.avatar_list.items[0].awake_id);
+    try std.testing.expect(avatar.awake_enabled and avatar.awake_available);
+    _ = try fixture.request(a, pb.AvatarSetAwakeCsReq{ .avatar_id = 1021, .is_awake_enabled = false });
+    try std.testing.expect(!avatar.awake_enabled);
+    // A further unlock advances exactly one stage and preserves the toggle.
+    _ = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    try std.testing.expectEqual(102101, @backingInt(avatar.awakening_id));
+    try std.testing.expect(!avatar.awake_enabled);
+    const materials = try fixture.request(a, pb.GetItemDataCsReq{});
+    for ((try decoded(pb.GetItemDataScRsp, a, materials.outgoing.items[0])).material_list.items) |m| {
+        if (m.id == 20102) {
+            try std.testing.expectEqual(@as(i32, @intCast(count - 2)), m.count);
+            break;
+        }
+    } else return error.MissingMaterial;
+    for (2..count) |_| _ = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    try std.testing.expectEqual(0, avatar.awakening_materials.?);
+    try std.testing.expect(!(try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 })).changed);
+    try fixture.player.validate(&fixture.assets);
+}
+
+test "hall appearance and skin edits update the selected guise and preserve the protagonist's outfit" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const modded = try fixture.request(a, pb.ModAvatarCsReq{ .control_avatar_id = 2021, .control_guise_avatar_id = 1011 });
+    const selected = try decoded(pb.PlayerSyncScNotify, a, modded.outgoing.items[0]);
+    try std.testing.expectEqual(2021, selected.self_basic_info.?.control_avatar_id);
+    try std.testing.expectEqual(1011, selected.misc.?.player_accessory.?.control_guise_avatar_id);
+    try expectReceipt(modded.outgoing.items[1]);
+    const dressed = try fixture.request(a, pb.AvatarSkinDressCsReq{ .avatar_id = 1011, .avatar_skin_id = 3110110 });
+    const skin = try decoded(pb.PlayerSyncScNotify, a, dressed.outgoing.items[0]);
+    try std.testing.expectEqual(3110110, skin.misc.?.player_accessory.?.control_guise_avatar_skin_id);
+    try std.testing.expectEqual(3110110, skin.avatar.?.avatar_list.items[0].avatar_skin_id);
+    try std.testing.expect(!(try fixture.request(a, pb.AvatarSkinDressCsReq{ .avatar_id = 1011, .avatar_skin_id = 3110210 })).changed);
+    _ = try fixture.request(a, pb.AvatarSkinUnDressCsReq{ .avatar_id = 1011 });
+    try std.testing.expectEqual(.none, fixture.player.basic.guise_skin_id);
+    const accessory = try fixture.request(a, pb.SavePlayerAccessoryCsReq{ .player_accessory = .{ .avatar_id = 2011, .avatar_skin_id = 4120111 } });
+    const outfit = (try decoded(pb.PlayerSyncScNotify, a, accessory.outgoing.items[0])).misc.?.player_accessory.?;
+    try std.testing.expectEqual(4120111, outfit.player_accessory_list.items[0].avatar_skin_id);
+    try std.testing.expectEqual(0, outfit.control_guise_avatar_skin_id);
+    _ = try fixture.request(a, pb.ModAvatarCsReq{ .control_avatar_id = 2011, .control_guise_avatar_id = 2011 });
+    try std.testing.expectEqual(4120111, @backingInt(fixture.player.basic.guise_skin_id));
+    _ = try fixture.request(a, pb.SavePlayerAccessoryCsReq{ .player_accessory = .{ .avatar_id = 2011, .avatar_skin_id = 4120112 } });
+    const basic = fixture.player.basic;
+    try std.testing.expectEqual(4120112, @backingInt(basic.guise_skin_id));
+    try std.testing.expect(!(try fixture.request(a, pb.ModAvatarCsReq{ .control_avatar_id = 2021, .control_guise_avatar_id = 999999 })).changed);
+    try std.testing.expectEqualDeep(basic, fixture.player.basic);
+    try fixture.player.validate(&fixture.assets);
+}
+
+test "weapon display requires an unlock and mindscape toggles respect owned talents and exclusions" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const avatar = &fixture.player.avatars.items[0];
+    const id = @backingInt(avatar.id);
+    const toggle: pb.AvatarShowWeaponToggleCsReq = .{ .avatar_id = id, .show_weapon_type = .HIDE };
+    try std.testing.expect(!(try fixture.request(a, toggle)).changed);
+    avatar.show_weapon = 3;
+    const hidden = try fixture.request(a, toggle);
+    try std.testing.expectEqual(.HIDE, (try decoded(pb.PlayerSyncScNotify, a, hidden.outgoing.items[0])).avatar.?.avatar_list.items[0].show_weapon_type.?);
+    const unchanged = try fixture.request(a, toggle);
+    try std.testing.expect(!unchanged.changed);
+    try std.testing.expectEqual(1, unchanged.outgoing.items.len);
+    avatar.talents = 4;
+    var bits = [_]bool{ false, true, false, true, false, false };
+    const tabs: pb.MindscapeChangeTabStateCsReq = .{ .avatar_id = id, .mindscape_tab_state = .fromOwnedSlice(&bits) };
+    const applied = try fixture.request(a, tabs);
+    const snapshot = (try decoded(pb.PlayerSyncScNotify, a, applied.outgoing.items[0])).avatar.?.avatar_list.items[0];
+    try std.testing.expectEqualSlices(bool, &bits, snapshot.mindscape_tab_state.items);
+    bits[0] = true; // mutually exclusive with bit 3
+    try std.testing.expect(!(try fixture.request(a, tabs)).changed);
+    bits[0] = false;
+    bits[5] = true; // exceeds four owned talents
+    try std.testing.expect(!(try fixture.request(a, tabs)).changed);
+    try std.testing.expectEqual(10, avatar.mindscape_tabs);
+}
+
+test "drive discs exchange between owners and reject a partially invalid batch" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const first = &fixture.player.avatars.items[0];
+    const second = &fixture.player.avatars.items[1];
+    for ([_]u32{ 31021, 31031, 31022 }, 0..) |id, i| try fixture.player.equipment.append(allocator, .{
+        .uid = @fromBackingInt(@as(u32, 0x20000) + @as(u32, @intCast(i))),
+        .id = @fromBackingInt(id),
+    });
+    var params = [_]pb.EquipmentDressParam{ .{ .dress_index = 1, .equip_uid = 0x20000 }, .{ .dress_index = 2, .equip_uid = 0x20002 } };
+    const batch = try fixture.request(a, pb.EquipmentSuitDressCsReq{ .avatar_id = @backingInt(first.id), .param_list = .fromOwnedSlice(&params) });
+    try std.testing.expect(batch.changed);
+    _ = try fixture.request(a, pb.EquipmentDressCsReq{ .avatar_id = @backingInt(second.id), .dress_index = 1, .equip_uid = 0x20001 });
+    const swap = try fixture.request(a, pb.EquipmentDressCsReq{ .avatar_id = @backingInt(first.id), .dress_index = 1, .equip_uid = 0x20001 });
+    const sync = try decoded(pb.PlayerSyncScNotify, a, swap.outgoing.items[0]);
+    try std.testing.expectEqual(2, sync.avatar.?.avatar_list.items.len);
+    try std.testing.expectEqual(0x20001, @backingInt(first.equipment.one));
+    try std.testing.expectEqual(0x20000, @backingInt(second.equipment.one));
+    var slots = [_]u32{ 1, 7 };
+    const rejected = try fixture.request(a, pb.EquipmentUnDressCsReq{ .avatar_id = @backingInt(first.id), .undress_index_list = .fromOwnedSlice(&slots) });
+    try std.testing.expect(!rejected.changed);
+    try std.testing.expectEqual(1, rejected.outgoing.items.len);
+    _ = try expectDummyFail(a, rejected.outgoing.items[0]);
+    try std.testing.expectEqual(0x20001, @backingInt(first.equipment.one));
+    slots[1] = 2;
+    _ = try fixture.request(a, pb.EquipmentUnDressCsReq{ .avatar_id = @backingInt(first.id), .undress_index_list = .fromOwnedSlice(&slots) });
+    try std.testing.expectEqual(.none, first.equipment.one);
+    try std.testing.expectEqual(.none, first.equipment.two);
+    params[0] = .{ .dress_index = 1, .equip_uid = 0x20001 };
+    params[1] = .{ .dress_index = 1, .equip_uid = 0x20000 }; // occupied by the other avatar
+    try std.testing.expect(!(try fixture.request(a, pb.EquipmentSuitDressCsReq{ .avatar_id = @backingInt(first.id), .param_list = .fromOwnedSlice(&params) })).changed);
+    try std.testing.expectEqual(.none, first.equipment.one);
+    try std.testing.expect(!(try fixture.request(a, pb.EquipmentDressCsReq{ .avatar_id = @backingInt(first.id), .dress_index = 2, .equip_uid = 0x20001 })).changed);
+    try std.testing.expectEqual(3, fixture.player.equipment.items.len);
+    try fixture.player.validate(&fixture.assets);
+}
+
+test "weapon swap allocation failure preserves both original owners" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    const first = &fixture.player.avatars.items[0];
+    const second = &fixture.player.avatars.items[1];
+    first.weapon_uid = .fromUid(fixture.player.weapons.items[0].uid);
+    second.weapon_uid = .fromUid(fixture.player.weapons.items[1].uid);
+    const request = try codec.encodeAlloc(.main, allocator, pb.WeaponDressCsReq{ .avatar_id = @backingInt(first.id), .weapon_uid = @backingInt(second.weapon_uid) });
+    defer allocator.free(request);
+    // Arena growth can resize in place depending on the backing heap layout.
+    // Force new blocks so every failure index hits a real allocation each run.
+    var no_resize: std.testing.FailingAllocator = .init(allocator, .{ .resize_fail_index = 0 });
+    try std.testing.checkAllAllocationFailures(no_resize.allocator(), trySwap, .{ &fixture, request });
+}
+
+fn trySwap(failing: std.mem.Allocator, fixture: *Fixture, request: []const u8) !void {
+    const first = &fixture.player.avatars.items[0];
+    const second = &fixture.player.avatars.items[1];
+    const before_first = first.*;
+    const before_second = second.*;
+    // checkAllAllocationFailures calls this repeatedly with the same fixture.
+    defer first.* = before_first;
+    defer second.* = before_second;
+    var arena: std.heap.ArenaAllocator = .init(failing);
+    defer arena.deinit();
+    const result = handle(arena.allocator(), allocator, &fixture.assets, &fixture.player, &fixture.session, codec.cmdId(pb.WeaponDressCsReq).?, request, 77, 0) catch |err| {
+        try std.testing.expectEqualDeep(before_first, first.*);
+        try std.testing.expectEqualDeep(before_second, second.*);
+        return err;
+    };
+    try std.testing.expect(result.changed);
+    try std.testing.expectEqual(before_second.weapon_uid, first.weapon_uid);
+    try std.testing.expectEqual(before_first.weapon_uid, second.weapon_uid);
+}
+
+test "invalid weapon ownership and avatar receive only a receipt without altering state" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const avatar = &fixture.player.avatars.items[0];
+    avatar.weapon_uid = .fromUid(fixture.player.weapons.items[0].uid);
+    const before = avatar.*;
+    for ([_]Observed{
+        try fixture.request(a, pb.WeaponDressCsReq{ .avatar_id = @backingInt(avatar.id), .weapon_uid = 0 }),
+        try fixture.request(a, pb.WeaponDressCsReq{ .avatar_id = @backingInt(avatar.id), .weapon_uid = 0x1ffff }),
+        try fixture.request(a, pb.WeaponDressCsReq{ .avatar_id = 0, .weapon_uid = @backingInt(avatar.weapon_uid) }),
+        try fixture.request(a, pb.WeaponUnDressCsReq{ .avatar_id = 0 }),
+    }) |result| {
+        try std.testing.expect(!result.changed);
+        try std.testing.expectEqual(1, result.outgoing.items.len);
+        _ = try expectDummyFail(a, result.outgoing.items[0]);
+    }
+    try std.testing.expectEqualDeep(before, avatar.*);
+}
+
+test "3.4.5 fixed queries return typed empty collections and unknown requests stay unsupported" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const video = try handle(a, allocator, &f.assets, &f.player, &f.session, 7573, "", 77, 0);
+    try std.testing.expectEqual(1, video.outgoing.items.len);
+    const rsp = video.outgoing.items[0];
+    try std.testing.expectEqual(2181, rsp.command);
+    try std.testing.expectEqual(77, rsp.reply_to);
+    try std.testing.expectEqualSlices(u8, &.{ 0x18, 0xe5, 0x35 }, rsp.body);
+    try std.testing.expect(!video.changed);
+    const floor = try handle(a, allocator, &f.assets, &f.player, &f.session, 6202, &.{ 0x28, 0x9c, 0x7e }, 78, 0);
+    try std.testing.expectEqual(1, floor.outgoing.items.len);
+    try std.testing.expectEqual(8826, floor.outgoing.items[0].command);
+    try std.testing.expectEqual(78, floor.outgoing.items[0].reply_to);
+    try std.testing.expectEqualSlices(u8, &.{ 0x30, 0x9d, 0x28 }, floor.outgoing.items[0].body);
+    try std.testing.expect(!floor.changed);
+    try std.testing.expectError(error.Malformed, handle(a, allocator, &f.assets, &f.player, &f.session, 6202, &.{ 0x2a, 0 }, 78, 0));
+    try std.testing.expectEqualStrings("AbyssGetDataCsReq", Messages.requestName(1985).?);
+    try std.testing.expect(Messages.requestName(158) == null);
+    try std.testing.expectError(error.UnsupportedCommand, handle(a, allocator, &f.assets, &f.player, &f.session, 1985, "", 79, 0));
+}
+
+test "remaining baseline reads and acknowledgements carry the described data" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    inline for (.{
+        .{ pb.PlayerLoginCsReq, pb.PlayerLoginScRsp },
+        .{ pb.GetEquipDataCsReq, pb.GetEquipDataScRsp },
+        .{ pb.GetWishlistDataCsReq, pb.GetWishlistDataScRsp },
+        .{ pb.GetNewAreaPortalListCsReq, pb.GetNewAreaPortalListScRsp },
+        .{ pb.EnterSectionCompleteCsReq, pb.EnterSectionCompleteScRsp },
+        .{ pb.SectionRefreshCsReq, pb.SectionRefreshScRsp },
+    }) |pair| {
+        const reply = try fixture.request(a, pair[0]{});
+        try std.testing.expectEqual(1, reply.outgoing.items.len);
+        _ = try decoded(pair[1], a, reply.outgoing.items[0]);
+        try std.testing.expect(!reply.changed);
+    }
+    const basic = try fixture.request(a, pb.GetSelfBasicInfoCsReq{});
+    const info = (try decoded(ext.GetSelfBasicInfoScRsp, a, basic.outgoing.items[0])).self_basic_info.?;
+    try std.testing.expectEqualStrings("Proxy", info.nick_name);
+    try std.testing.expectEqual(60, info.level);
+    try std.testing.expectEqual(5, info.world_level);
+    const map = try fixture.request(a, pb.GetAreaMapDataCsReq{});
+    const areas = (try decoded(pb.GetAreaMapDataScRsp, a, map.outgoing.items[0])).data.?;
+    try std.testing.expectEqual(fixture.assets.areas.len + fixture.assets.big_scene_portals.len, areas.street.items.len);
+    for (areas.group.items) |group| {
+        try std.testing.expect(group.is_unlocked);
+        try std.testing.expectEqual(99, group.area_progress);
+    }
+    const timestamp = try fixture.request(a, pb.GetServerTimestampCsReq{});
+    const clock = try decoded(pb.GetServerTimestampScRsp, a, timestamp.outgoing.items[0]);
+    try std.testing.expectEqual(123456789, clock.timestamp);
+    try std.testing.expectEqual(8, clock.utc_offset);
+    const keepalive = try fixture.request(a, pb.KeepAliveNotify{});
+    try std.testing.expectEqual(0, keepalive.outgoing.items.len);
+    const leave = try fixture.request(a, pb.LeaveCurSceneCsReq{});
+    _ = try decoded(pb.EnterSceneScNotify, a, leave.outgoing.items[0]);
+    try std.testing.expectEqual(3461, leave.outgoing.items[1].command);
+}
+
+test "scene switches own position IDs after request arena release and interactions match fixed graph" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    {
+        var arena: std.heap.ArenaAllocator = .init(allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const result = try fixture.request(a, pb.EnterSectionCsReq{ .section_id = 2, .transform_id = "Workshop_PlayerPos_FromStreet" });
+        try std.testing.expect(result.changed);
+        const scene = try decoded(pb.EnterSceneScNotify, a, result.outgoing.items[0]);
+        try std.testing.expectEqual(2, scene.scene.?.hall_scene_data.?.section_id);
+        try std.testing.expect(scene.scene.?.hall_scene_data.?.npc_list.items.len >= 7);
+        // Section 2 change_interact overrides NPC 1005's default entry.
+        for (scene.scene.?.hall_scene_data.?.npc_list.items) |npc| if (npc.npc_id == 1005) {
+            try std.testing.expectEqual(1, npc.interacts_info.items.len);
+            try std.testing.expectEqual(10000014, npc.interacts_info.items[0].key);
+            break;
+        } else {} else return error.MissingNpc;
+        try std.testing.expectEqual(3461, result.outgoing.items[1].command);
+    }
+    try std.testing.expectEqualStrings("Workshop_PlayerPos_FromStreet", fixture.player.hall.transform_id);
+    try fixture.player.validate(&fixture.assets);
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const result = try fixture.request(a, pb.InteractWithUnitCsReq{ .interact_id = 10000001 });
+    const notification = try decoded(pb.SectionEventScNotify, a, result.outgoing.items[0]);
+    try std.testing.expectEqual(pb.ActionType.ActionType_SWITCH_SECTION, notification.action_list.items[0].action_type.?);
+    var reader: std.Io.Reader = .fixed(notification.action_list.items[0].body);
+    const section = try codec.decode(.stable, codec.stable.ActionSwitchSection, a, &reader);
+    // Independent fixed graph sample: event 10000001 -> section 2, this spawn.
+    try std.testing.expectEqual(2, section.section_id);
+    try std.testing.expectEqualStrings("Workshop_PlayerPos_FromStreet", section.transform_id);
+    try std.testing.expectEqual(6000, section.camera_x);
+    const ui_result = try fixture.request(a, pb.InteractWithUnitCsReq{ .interact_id = 10000014 });
+    const ui_notification = try decoded(pb.SectionEventScNotify, a, ui_result.outgoing.items[0]);
+    reader = .fixed(ui_notification.action_list.items[0].body);
+    const ui = try codec.decode(.stable, codec.stable.ActionOpenUi, a, &reader);
+    try std.testing.expectEqualStrings("UIWorkbenchPage", ui.ui);
+    try std.testing.expectEqual(1171, ui.store_template_id);
+}
+
+test "allocation failure before section output leaves persistent state unchanged" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    const request = try codec.encodeAlloc(.main, allocator, pb.EnterSectionCsReq{
+        .section_id = 2,
+        .transform_id = "Workshop_PlayerPos_FromStreet",
+    });
+    defer allocator.free(request);
+    var no_resize: std.testing.FailingAllocator = .init(allocator, .{ .resize_fail_index = 0 });
+    try std.testing.checkAllAllocationFailures(no_resize.allocator(), failSectionOwner, .{ &fixture.assets, request });
+
+    var player = try Player.initNew(allocator, &fixture.assets, @fromBackingInt(@intCast(1)));
+    defer player.deinit(allocator);
+    const needed = blk: {
+        var req_arena: std.heap.ArenaAllocator = .init(allocator);
+        defer req_arena.deinit();
+        var counter = std.testing.FailingAllocator.init(req_arena.allocator(), .{});
+        var session: Session = .{};
+        var dirty = false;
+        _ = try Messages.handle(counter.allocator(), &fixture.assets, .{
+            .player = &player,
+            .allocator = allocator,
+            .needs_save = &dirty,
+        }, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0, &.{});
+        break :blk counter.alloc_index;
+    };
+    for (0..needed) |fail_index| {
+        var reset_player = try Player.initNew(allocator, &fixture.assets, @fromBackingInt(@intCast(1)));
+        defer reset_player.deinit(allocator);
+        var req_arena: std.heap.ArenaAllocator = .init(allocator);
+        defer req_arena.deinit();
+        var failing = std.testing.FailingAllocator.init(req_arena.allocator(), .{ .fail_index = fail_index });
+        var session: Session = .{};
+        var dirty = false;
+        try std.testing.expectError(error.OutOfMemory, Messages.handle(failing.allocator(), &fixture.assets, .{
+            .player = &reset_player,
+            .allocator = allocator,
+            .needs_save = &dirty,
+        }, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0, &.{}));
+        try std.testing.expectEqual(1, @backingInt(reset_player.hall.section_id));
+        try std.testing.expectEqualStrings("", reset_player.hall.transform_id);
+        try std.testing.expect(!dirty);
+    }
+}
+fn failSectionOwner(failing: std.mem.Allocator, assets: *const Assets, request: []const u8) !void {
+    var player = try Player.initNew(failing, assets, @fromBackingInt(@intCast(1)));
+    defer player.deinit(failing);
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    var session: Session = .{};
+    const result = handle(arena.allocator(), failing, assets, &player, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0) catch |err| {
+        try std.testing.expectEqual(1, @backingInt(player.hall.section_id));
+        try std.testing.expectEqualStrings("", player.hall.transform_id);
+        return err;
+    };
+    try std.testing.expect(result.changed);
+    try std.testing.expectEqual(2, @backingInt(player.hall.section_id));
+}
+
+test "quick teams reject an invalid batch atomically and allow unowned members until entry" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Independent remielle-legacy 3.4.5 encoding (see protocol/fixtures/protobuf/README.md).
+    const raw = [_]u8{ 0x3a, 0x03, 0x54, 0x32, 0x30, 0x70, 0x80, 0x55 };
+    const rename = try handle(a, allocator, &f.assets, &f.player, &f.session, 4939, &raw, 77, 0);
+    try std.testing.expect(rename.changed);
+    try std.testing.expectEqual(8214, rename.outgoing.items[0].command);
+    try std.testing.expectEqual(3461, rename.outgoing.items[1].command);
+    try std.testing.expectEqualStrings("T20", f.player.teamAt(19).name);
+    var team: pb.QuickTeam = .{ .slot = 20, .name = "配队A" };
+    try team.avatar_list.append(a, .{ .avatar_id = 999999 });
+    try team.buddy_list.append(a, .{ .buddy_id = 9999 });
+    var data: pb.QuickTeamData = .{};
+    try data.quick_team_list.append(a, team);
+    try data.quick_team_list.append(a, .{ .slot = 21 });
+    const bad = try f.request(a, pb.QuickTeamEditCsReq{ .quick_team = data });
+    try std.testing.expect(!bad.changed and bad.outgoing.items.len == 1);
+    try std.testing.expectEqualStrings("T20", f.player.teamAt(19).name);
+    _ = data.quick_team_list.pop();
+    const edit = try f.request(a, pb.QuickTeamEditCsReq{ .quick_team = data });
+    const notify = try decoded(pb.PlayerSyncScNotify, a, edit.outgoing.items[0]);
+    const updated = notify.misc.?.quick_team.?.quick_team_list.items[0];
+    try std.testing.expectEqual(3, updated.avatar_list.items.len);
+    try std.testing.expectEqual(0, updated.avatar_list.items[2].avatar_id);
+    try std.testing.expectEqual(9999, updated.buddy_list.items[0].buddy_id);
+    try f.player.validate(&f.assets);
+    const too_long = try f.request(a, pb.QuickTeamModNameCsReq{ .slot = 20, .name = "十五字节名" });
+    try std.testing.expect(!too_long.changed);
+    try std.testing.expectEqualStrings("配队A", f.player.teamAt(19).name);
+    var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
+    try start.first_room_avatar_id_list.append(a, 999999);
+    const failed = try f.request(a, start);
+    try std.testing.expectEqual(1, (try decoded(pb.StartHadalZoneBattleScRsp, a, failed.outgoing.items[0])).retcode);
+}
+
+test "stable battle payload matches independently calculated Anby example including two piece suit" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const avatar = &f.player.avatars.items[0];
+    avatar.level = 48;
+    for (f.player.weapons.items) |*weapon| if (@backingInt(weapon.id) == 14001) {
+        weapon.level = 7;
+        weapon.star = 1;
+        weapon.refine = 1;
+        avatar.weapon_uid = .fromUid(weapon.uid);
+        break;
+    };
+    const discs = [_]Admin.DiscSpec{
+        .{ .id = 31041, .level = 7, .star = 5, .properties = &.{ .{ .key = 11103, .base_value = 550, .add_value = 1 }, .{ .key = 12103, .base_value = 19, .add_value = 2 } } },
+        .{ .id = 31042, .level = 0, .star = 5, .properties = &.{.{ .key = 12103, .base_value = 79, .add_value = 1 }} },
+    };
+    _ = try Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .discs = &discs } });
+    avatar.equipment.one = .fromUid(f.player.equipment.items[0].uid);
+    avatar.equipment.two = .fromUid(f.player.equipment.items[1].uid);
+    var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1, .first_room_buddy_id = @backingInt(f.player.buddies.items[1].id) };
+    try start.first_room_avatar_id_list.append(a, 1011);
+    try start.second_room_avatar_id_list.append(a, 1021);
+    const result = try f.request(a, start);
+    const scene = try decoded(pb.EnterSceneScNotify, a, result.outgoing.items[0]);
+    try std.testing.expectEqual(6100101, scene.scene.?.scene_id);
+    try std.testing.expectEqual(1227000001, scene.dungeon.?.quest_id);
+    try std.testing.expectEqual(13, scene.dungeon.?.quest_type);
+    const units = scene.dungeon.?.avatar_list.items;
+    try std.testing.expectEqual(2, units.len);
+    try std.testing.expectEqual(1021, units[1].avatar_id);
+    const inventory = scene.dungeon.?.dungeon_package_info.?;
+    try std.testing.expectEqual(1, inventory.weapon_list.items.len);
+    try std.testing.expectEqual(2, inventory.equip_list.items.len);
+    try std.testing.expectEqual(2, scene.dungeon.?.buddy_list.items.len);
+    for ([_][2]i32{ .{ 1, 7838 }, .{ 1111, 7838 }, .{ 1121, 828 }, .{ 1131, 532 }, .{ 1201, 2340 }, .{ 1122, 136 } }) |expected| {
+        for (units[0].properties.items) |pair| {
+            if (pair.key == expected[0]) {
+                try std.testing.expectEqual(expected[1], pair.value);
+                break;
+            }
+        } else return error.MissingBattleProperty;
+    }
+    try std.testing.expectEqual(0, (try decoded(pb.StartHadalZoneBattleScRsp, a, result.outgoing.items[1])).retcode);
+    // Valid 16-bit custom inputs can exceed the signed 32-bit game wire field.
+    f.player.equipment.items[0].properties.items[1] = .{ .key = 12103, .base_value = 65535, .add_value = 65535 };
+    const overflow = try f.request(a, start);
+    try std.testing.expectEqual(1, overflow.outgoing.items.len);
+    try std.testing.expectEqual(1, (try decoded(pb.StartHadalZoneBattleScRsp, a, overflow.outgoing.items[0])).retcode);
+}
+
+test "battle entry preserves nonzero RP and EP limits from fixed character templates" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
+    try start.first_room_avatar_id_list.appendSlice(a, &.{ 1051, 1601 });
+    const result = try f.request(a, start);
+    const scene = try decoded(pb.EnterSceneScNotify, a, result.outgoing.items[0]);
+    const units = scene.dungeon.?.avatar_list.items;
+    try std.testing.expectEqual(2, units.len);
+    // Independent values from the pinned AvatarBattleTemplateTb: 1051 has
+    // rp_max=120; 1601 has ep_max=150. These are final wire properties 119/120.
+    for (units, [_]u32{ 1051, 1601 }, [_]u32{ 119, 120 }, [_]i32{ 120, 150 }) |unit, id, key, expected| {
+        try std.testing.expectEqual(id, unit.avatar_id);
+        for (unit.properties.items) |property| {
+            if (property.key != key) continue;
+            try std.testing.expectEqual(expected, property.value);
+            break;
+        } else return error.MissingBattleProperty;
+    }
+}
+
+test "free training takes owned agents with equipment and acknowledges unsupported drills without a scene" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    f.player.avatars.items[0].weapon_uid = .fromUid(f.player.weapons.items[0].uid);
+    // Independent remielle-legacy 3.4.5 encoding (see protocol/fixtures/protobuf/README.md).
+    const raw = [_]u8{ 0x58, 0xb8, 0xad, 0xeb, 0x05, 0x38, 0xde, 0x39, 0x50, 0xf3, 0x07 };
+    const result = try handle(a, allocator, &f.assets, &f.player, &f.session, 2659, &raw, 77, 0);
+    const enter = try decoded(pb.EnterSceneScNotify, a, result.outgoing.items[0]);
+    try std.testing.expectEqual(3, enter.scene.?.scene_type);
+    try std.testing.expectEqual(290, enter.scene.?.play_type);
+    try std.testing.expectEqual(19, enter.scene.?.enemy_property_scale);
+    try std.testing.expectEqual(19800014, enter.scene.?.scene_id);
+    try std.testing.expect(enter.scene.?.fight_scene_data.?.scene_reward != null and enter.scene.?.fight_scene_data.?.scene_perform != null);
+    const package = enter.dungeon.?.dungeon_package_info.?;
+    try std.testing.expectEqual(1011, package.avatar_list.items[0].id);
+    try std.testing.expectEqual(@backingInt(f.player.weapons.items[0].uid), package.weapon_list.items[0].uid);
+    try std.testing.expect(enter.dungeon.?.avatar_list.items.len == 0 and enter.dungeon.?.buddy_list.items.len == 0);
+    try std.testing.expectEqual(3461, result.outgoing.items[1].command);
+    var req: pb.StartTrainingQuestCsReq = .{ .quest_id = 12254000 };
+    for ([_][]const u32{ &.{}, &.{1011}, &.{ 1011, 1021 }, &.{ 1011, 1021, 1031 }, &.{ 1011, 1021, 1031, 1011 }, &.{ 1011, 999999 } }, [_]bool{ false, true, true, true, false, false }) |party, ok| {
+        req.avatar_id_list.clearRetainingCapacity();
+        try req.avatar_id_list.appendSlice(a, party);
+        const answer = try f.request(a, req);
+        try std.testing.expectEqual(@as(usize, if (ok) 2 else 1), answer.outgoing.items.len);
+        const ack = answer.outgoing.items[answer.outgoing.items.len - 1];
+        try std.testing.expect(ack.command == 3461 and ack.reply_to == 77 and !answer.changed);
+        if (ok) {
+            try std.testing.expectEqual(party.len, (try decoded(pb.EnterSceneScNotify, a, answer.outgoing.items[0])).dungeon.?.dungeon_package_info.?.avatar_list.items.len);
+            try std.testing.expectEqual(0, ack.body.len);
+        } else {
+            _ = try expectDummyFail(a, ack);
+        }
+    }
+}
+
+test "shared calendar rejects a partial batch, survives replacement and refuses damaged saves" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const initial = try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets);
+    try std.testing.expectEqual(Hadal.Calendar{}, initial);
+    try initial.save(io, tmp.dir);
+    const first: Hadal.Change = .{ .entrance_id = 9, .zone_id = 690431 };
+    var current = initial;
+    for ([_]u32{ 0, 1, 2, 3, 4, 12, 13, 14, 15, 900, 901 }) |fixed| {
+        try std.testing.expectError(error.NotAssaultEntrance, current.updated(&f.assets, &.{ first, .{ .entrance_id = fixed, .zone_id = 690431 } }));
+    }
+    for ([_]u32{ 0, 61001, 700001, 6905111, 890011, 62001, 690512 }) |zone| {
+        try std.testing.expectError(error.ZoneEntranceMismatch, current.updated(&f.assets, &.{ first, .{ .entrance_id = 10, .zone_id = zone } }));
+    }
+    try std.testing.expectEqual(initial, current);
+    current = try current.updated(&f.assets, &.{ first, .{ .entrance_id = 16, .zone_id = 690432 } });
+    try std.testing.expectEqual([7]u32{ 690431, 6905211, 6905311, 690432, 6905121, 6905221, 6905321 }, current.zones);
+    try current.save(io, tmp.dir);
+    try std.testing.expectEqual(current, try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+    const bytes = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
+    defer allocator.free(bytes);
+    try std.testing.expectEqual(36, bytes.len);
+    try std.testing.expectEqualStrings("PYROISC3", bytes[0..8]);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = bytes[0 .. bytes.len - 1] });
+    try std.testing.expectError(error.InvalidCalendarFile, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+    const extended = try std.mem.concat(allocator, u8, &.{ bytes, "x" });
+    defer allocator.free(extended);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = extended });
+    try std.testing.expectError(error.InvalidCalendarFile, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+    std.mem.writeInt(u32, bytes[12..16], 890011, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = bytes });
+    try std.testing.expectError(error.ZoneEntranceMismatch, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+}
+
+test "legacy calendar preserves owned Assault settings and restores fixed entrances without rewriting on load" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const old_zones = [_]u32{ 890011, 62001, 61001, 61002, 61003, 690431, 6905211, 6905311, 62002, 6905111, 690502, 6905121, 6905221, 6905321 };
+    var bytes: [64]u8 = undefined;
+    @memcpy(bytes[0..8], "PYROISC1");
+    for (old_zones, 0..) |zone, i| std.mem.writeInt(u32, bytes[8 + i * 4 ..][0..4], zone, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &bytes });
+    const restored = try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets);
+    try std.testing.expectEqual([7]u32{ 690431, 6905211, 6905311, 690502, 6905121, 6905221, 6905321 }, restored.zones);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const schedule = try restored.schedule(arena.allocator(), &f.assets, 0);
+    try std.testing.expectEqual(620631, schedule.hadal_entrance_list.items[1].cur_zone_record.?.zone_id);
+    const original = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
+    defer allocator.free(original);
+    try std.testing.expectEqualSlices(u8, &bytes, original);
+    // Even an ignored ordinary slot must be a valid old zone.
+    std.mem.writeInt(u32, bytes[8..12], 0, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &bytes });
+    try std.testing.expectError(error.UnknownZone, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+}
+
+test "shared calendar queries from two players match the full online schedule notification" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var second = try Player.initNew(a, &f.assets, @fromBackingInt(@as(u32, 667)));
+    const initial: Hadal.Calendar = .{};
+    const calendar = try initial.updated(&f.assets, &.{ .{ .entrance_id = 9, .zone_id = 690431 }, .{ .entrance_id = 16, .zone_id = 690432 } });
+    const unix_ms = 123456789;
+    var notify: Messages.Result = .{};
+    try notify.emit(a, 0, try calendar.notify(a, &f.assets, unix_ms));
+    const synced = (try decoded(pb.PlayerSyncScNotify, a, notify.outgoing.items[0])).hadal_zone.?.sync_entrance_list.items;
+    try std.testing.expectEqual(Hadal.defaults.len, synced.len);
+    for ([_]*Player{ &f.player, &second }) |player| {
+        var dirty = false;
+        var sess: Session = .{};
+        const reply = try Messages.handle(a, &f.assets, .{ .player = player, .allocator = allocator, .needs_save = &dirty }, &sess, codec.cmdId(pb.GetHadalZoneDataCsReq).?, "", 77, unix_ms, &calendar);
+        const entries = (try decoded(pb.GetHadalZoneDataScRsp, a, reply.outgoing.items[0])).hadal_entrance_list.items;
+        try std.testing.expectEqual(Hadal.defaults.len, entries.len);
+        try std.testing.expectEqual(3, entries[5].cur_zone_record.?.layer_record_list.items.len);
+        for (entries, synced, Hadal.defaults) |entry, sync, default| {
+            try std.testing.expectEqual(entry.entrance_id, sync.entrance_id);
+            try std.testing.expectEqual(default.id, entry.entrance_id);
+            try std.testing.expectEqual(entry.state, sync.state);
+            const zone = entry.cur_zone_record.?;
+            try std.testing.expectEqual(switch (default.id) {
+                9 => @as(u32, 690431),
+                16 => 690432,
+                else => default.zone,
+            }, zone.zone_id);
+            const record = sync.cur_zone_record_sync.?;
+            try std.testing.expectEqual(zone.zone_id, record.zone_id);
+            try std.testing.expectEqual(zone.begin_timestamp, record.begin_timestamp);
+            try std.testing.expectEqual(zone.end_timestamp, record.end_timestamp);
+            try std.testing.expectEqualDeep(zone.layer_record_list.items, record.layer_record_list.items);
+        }
+    }
+}
+
+test "retired Shiyu C2 settings load as default Assault without rewriting" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    // Legacy C2 calendar payload carrying two Shiyu node IDs (62001, 62002).
+    var bytes = [_]u8{ 'P', 'Y', 'R', 'O', 'I', 'S', 'C', '2', 0x31, 0xf2, 0, 0, 0x32, 0xf2, 0, 0 };
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &bytes });
+    const restored = try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets);
+    try std.testing.expectEqual(Hadal.Calendar{}, restored);
+    const original = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
+    defer allocator.free(original);
+    try std.testing.expectEqualSlices(u8, &bytes, original);
+    bytes[8] = 0;
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &bytes });
+    try std.testing.expectError(error.InvalidCalendarFile, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+}
+
+test "fixed calendar and hadal battle rooms follow reference quest IDs and reject absent quests" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const response = try f.request(a, pb.GetHadalZoneDataCsReq{});
+    const entries = (try decoded(pb.GetHadalZoneDataScRsp, a, response.outgoing.items[0])).hadal_entrance_list.items;
+    try std.testing.expectEqual(14, entries.len);
+    const expected_ids = [_]u32{ 901, 1, 2, 3, 4, 9, 10, 11, 13, 14, 16, 17, 18, 19 };
+    for (entries, expected_ids) |entry, expected| {
+        try std.testing.expectEqual(expected, entry.entrance_id);
+        const zone = entry.cur_zone_record.?;
+        const constant = expected == 2 or expected == 3;
+        try std.testing.expectEqual(@as(pb.EntranceType, if (constant) .CONSTANT else .SCHEDULED), entry.entrance_type);
+        try std.testing.expectEqual(@as(i64, if (constant) 0 else 37056), zone.begin_timestamp);
+        try std.testing.expectEqual(@as(i64, if (constant) 0 else 1333056), zone.end_timestamp);
+        try std.testing.expect(zone.layer_record_list.items.len > 0);
+    }
+    // Independent values from the pinned Changes.Layer and HadalZoneQuest tables.
+    const Case = struct { zone: u32, layer: u32, room: u32, scene: u32, quest: u32, play: u32, scale: u32 };
+    const cases = [_]Case{
+        .{ .zone = 61002, .layer = 1, .room = 0, .scene = 6100201, .quest = 1227000011, .play = 209, .scale = 17 },
+        .{ .zone = 61003, .layer = 1, .room = 0, .scene = 6100201, .quest = 1227000011, .play = 209, .scale = 17 },
+        .{ .zone = 62001, .layer = 7, .room = 0, .scene = 6200107, .quest = 1227010007, .play = 209, .scale = 17 },
+        .{ .zone = 620631, .layer = 1, .room = 0, .scene = 6200101, .quest = 1227010001, .play = 209, .scale = 17 },
+        .{ .zone = 620631, .layer = 5, .room = 1, .scene = 6201051, .quest = 1227010151, .play = 303, .scale = 61 },
+        .{ .zone = 6905111, .layer = 1, .room = 0, .scene = 6900101, .quest = 1227090001, .play = 224, .scale = 33 },
+        .{ .zone = 890011, .layer = 1, .room = 0, .scene = 6900404, .quest = 1227010176, .play = 224, .scale = 33 },
+    };
+    for (cases) |case| {
+        var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = case.zone, .layer_index = case.layer, .room_index = case.room, .first_room_buddy_id = 50002, .layer_item_id = 42 };
+        try start.first_room_avatar_id_list.append(a, 1011);
+        try start.second_room_avatar_id_list.append(a, 1021);
+        const result = try f.request(a, start);
+        const enter = try decoded(pb.EnterSceneScNotify, a, result.outgoing.items[0]);
+        const scene = enter.scene.?;
+        try std.testing.expectEqual(case.scene, scene.scene_id);
+        try std.testing.expectEqual(case.play, scene.play_type);
+        try std.testing.expectEqual(case.scale, scene.enemy_property_scale);
+        try std.testing.expectEqual(case.quest, enter.dungeon.?.quest_id);
+        try std.testing.expectEqual(case.zone, scene.hadal_zone_scene_data.?.zone_id);
+        try std.testing.expectEqual(case.room, scene.hadal_zone_scene_data.?.room_index);
+        try std.testing.expectEqual(42, scene.hadal_zone_scene_data.?.layer_item_id);
+        try std.testing.expectEqual(50002, enter.dungeon.?.buddy_list.items[1].buddy_id);
+        try std.testing.expect(enter.dungeon.?.avatar_list.items[1].properties.items.len > 0);
+    }
+    for ([_]pb.StartHadalZoneBattleCsReq{
+        .{ .zone_id = 620631, .layer_index = 1, .room_index = 1 },
+        .{ .zone_id = 620631, .layer_index = 0xffffffff, .room_index = 1 },
+        .{ .zone_id = 100, .layer_index = 1 },
+        .{ .zone_id = 61002, .layer_index = 1, .second_room_buddy_id = 999999 },
+    }) |bad| {
+        const result = try f.request(a, bad);
+        try std.testing.expectEqual(1, result.outgoing.items.len);
+        try std.testing.expectEqual(1, (try decoded(pb.StartHadalZoneBattleScRsp, a, result.outgoing.items[0])).retcode);
+    }
+}
+
+test "big scene floor flow, portal queries, form switch, hadal retry and settlement work end to end" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Floor blocked / active / member list queries.
+    const floor = f.assets.world.floors[0];
+    const blocked = try f.request(a, ext.GetFloorBlockedGroupListCsReq{ .floor_id = floor.id });
+    try std.testing.expectEqual(0, (try decoded(ext.GetFloorBlockedGroupListScRsp, a, blocked.outgoing.items[0])).retcode);
+    const active = try f.request(a, ext.GetFloorActiveGroupListCsReq{ .floor_id = floor.id });
+    try std.testing.expectEqual(floor.group_ids.len, (try decoded(ext.GetFloorActiveGroupListScRsp, a, active.outgoing.items[0])).group_id_list.items.len);
+    const members = try f.request(a, ext.GetFloorGroupMemberListCsReq{ .floor_id = floor.id });
+    _ = try decoded(ext.GetFloorGroupMemberListScRsp, a, members.outgoing.items[0]);
+
+    // Team replace + EnterFloor + EnterFloorDone + Move + Rollback + EnterSection.
+    var replace: ext.BigSceneTeamReplaceCsReq = .{};
+    try replace.new_team_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const replaced = try f.request(a, replace);
+    try std.testing.expect(replaced.changed);
+    const bs_sync = try decoded(ext.PlayerSyncScNotify, a, replaced.outgoing.items[0]);
+    try std.testing.expect(bs_sync.big_scene.?.is_team_replaced);
+    try std.testing.expectEqual(2, bs_sync.big_scene.?.cur_scene_avatar_list.items.len);
+
+    const enter = try f.request(a, ext.EnterFloorCsReq{
+        .floor_id = floor.id,
+        .rollback_point = .{ .position = .{ .x = 10, .y = 0, .z = 20 }, .rotation = .{ .y = 90 } },
+    });
+    try std.testing.expect(enter.changed);
+    const enter_notify = try decoded(ext.EnterFloorScNotify, a, enter.outgoing.items[0]);
+    try std.testing.expectEqual(floor.id, enter_notify.floor_id);
+
+    const done = try f.request(a, ext.EnterFloorDoneCsReq{ .floor_md5 = floor.md5, .floor_version = 1 });
+    try std.testing.expect(done.outgoing.items.len >= 2);
+    const master_notify = try decoded(ext.SceneEntityAppearScNotify, a, done.outgoing.items[0]);
+    try std.testing.expectEqual(1011, master_notify.entity_list.items[0].entity.?.Avatar.avatar_id);
+
+    const rbp = try f.request(a, ext.ActiveRollbackPointCsReq{
+        .rollback_point = .{ .position = .{ .x = 30, .y = 5, .z = 40 }, .rotation = .{ .y = 180 } },
+    });
+    try std.testing.expect(rbp.changed);
+
+    const move = try f.request(a, ext.SceneEntityMoveCsReq{
+        .floor_id = floor.id,
+        .entity_motion = .{ .entity_id = f.session.view_objects.?.master_entity_id, .position = .{ .x = 30, .y = 5, .z = 40 } },
+    });
+    try std.testing.expect(move.outgoing.items.len >= 1);
+
+    // Time change while in big scene emits EnterFloorScNotify and clears active view objects.
+    const night_bs = try f.request(a, pb.ModMainCityTimeCsReq{ .time_period = 4 });
+    try std.testing.expectEqual(@as(u16, ext.EnterFloorScNotify.cmd_id), night_bs.outgoing.items[0].command);
+    try std.testing.expect(f.session.view_objects == null);
+
+    // Returning to a city section clears cur_floor_id and populates default section NPCs (e.g. 101).
+    const sec101 = try f.request(a, pb.EnterSectionCsReq{ .section_id = 101 });
+    try std.testing.expectEqual(0, f.player.big_scene.cur_floor_id);
+    const sec_scene = try decoded(pb.EnterSceneScNotify, a, sec101.outgoing.items[0]);
+    try std.testing.expect(sec_scene.scene.?.hall_scene_data.?.npc_list.items.len > 0);
+
+    // Teleport UI and tip fallback interactions.
+    const tp = try f.request(a, pb.InteractWithUnitCsReq{ .interact_id = 10000021 });
+    const tp_ev = try decoded(pb.SectionEventScNotify, a, tp.outgoing.items[0]);
+    try std.testing.expectEqual(81, @backingInt(tp_ev.action_list.items[0].action_type.?));
+
+    const tip = try f.request(a, pb.InteractWithUnitCsReq{ .interact_id = 99999999 });
+    const tip_ev = try decoded(pb.SectionEventScNotify, a, tip.outgoing.items[0]);
+    try std.testing.expectEqual(8, @backingInt(tip_ev.action_list.items[0].action_type.?));
+
+    // AvatarSetForm + ModAvatar form resolution.
+    const set_form = try f.request(a, ext.AvatarSetFormCsReq{ .avatar_id = 1501, .form_id = 1502 });
+    try std.testing.expect(set_form.changed);
+    _ = try f.request(a, pb.ModAvatarCsReq{ .control_avatar_id = 2011, .control_guise_avatar_id = 1502 });
+    try std.testing.expectEqual(1502, f.player.effectiveGuiseId());
+
+    // Hadal retry + room stat + EndBattle settlement notify.
+    const retry_fail = try f.request(a, ext.RebeginHadalBattleCsReq{});
+    try std.testing.expectEqual(ext.Retcode.dungeon_no_retry, try expectDummyFail(a, retry_fail.outgoing.items[0]));
+
+    var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
+    try start.first_room_avatar_id_list.append(a, 1011);
+    _ = try f.request(a, start);
+    const retried = try f.request(a, ext.RebeginHadalBattleCsReq{});
+    try std.testing.expectEqual(cmdIdOf(pb.EnterSceneScNotify), retried.outgoing.items[0].command);
+
+    var av_rec: ext.BattleDataRecord = .{};
+    try av_rec.avatar_member_list.append(a, .{ .avatar_id = 1011, .damage = 5000 });
+    _ = try f.request(a, ext.HadalStatEndRoomCsReq{ .result = .{ .result = 1, .battle_data_record = av_rec } });
+    const ended = try f.request(a, ext.EndBattleCsReq{ .fight_result = .{ .result = 1 } });
+    const dq = try decoded(ext.DungeonQuestFinishedScNotify, a, ended.outgoing.items[0]);
+    try std.testing.expectEqual(4, dq.rank);
+    try std.testing.expectEqual(1, dq.dungeon_summary.?.hadal_summary.?.battle_data_record_map.items.len);
+}
+
+test "post girl changes sync, persist and reject invalid selections" {
+    var fixture = try Fixture.init();
+    defer fixture.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Legacy schema 1 saves without post_girl fall back to the default dynamic wallpaper.
+    fixture.player.post_girl.show_ids.clearRetainingCapacity();
+    const legacy_misc = (try decoded(pb.GetMiscDataScRsp, a, (try fixture.request(a, pb.GetMiscDataCsReq{})).outgoing.items[0])).data.?;
+    try std.testing.expectEqualSlices(u32, &.{Player.default_post_girl_id}, legacy_misc.post_girl.?.show_post_girl_id_list.items);
+
+    var single_req: ext.ModPostGirlCsReq = .{};
+    try single_req.show_post_girl_id_list.append(a, 3510000);
+    const single = try fixture.request(a, single_req);
+    try std.testing.expect(single.changed);
+    try std.testing.expectEqual(0, single.outgoing.items[0].reply_to);
+    const single_sync = try decoded(pb.PlayerSyncScNotify, a, single.outgoing.items[0]);
+    try std.testing.expectEqualSlices(u32, &.{3510000}, single_sync.misc.?.post_girl.?.show_post_girl_id_list.items);
+    try std.testing.expect(!single_sync.misc.?.post_girl.?.post_girl_random_toggle);
+    try expectReceipt(single.outgoing.items[1]);
+
+    var multi_req: ext.ModPostGirlCsReq = .{ .post_girl_random_toggle = true };
+    try multi_req.show_post_girl_id_list.appendSlice(a, &.{ 3510000, Player.default_post_girl_id });
+    const multi = try fixture.request(a, multi_req);
+    try std.testing.expect(multi.changed);
+    const multi_sync = try decoded(pb.PlayerSyncScNotify, a, multi.outgoing.items[0]);
+    try std.testing.expectEqualSlices(u32, &.{ 3510000, Player.default_post_girl_id }, multi_sync.misc.?.post_girl.?.show_post_girl_id_list.items);
+    try std.testing.expect(multi_sync.misc.?.post_girl.?.post_girl_random_toggle);
+    try expectReceipt(multi.outgoing.items[1]);
+
+    const readback = (try decoded(pb.GetMiscDataScRsp, a, (try fixture.request(a, pb.GetMiscDataCsReq{})).outgoing.items[0])).data.?;
+    try std.testing.expectEqualSlices(u32, &.{ 3510000, Player.default_post_girl_id }, readback.post_girl.?.show_post_girl_id_list.items);
+    try std.testing.expect(readback.post_girl.?.post_girl_random_toggle);
+
+    const same = try fixture.request(a, multi_req);
+    try std.testing.expect(!same.changed);
+    try expectReceipt(same.outgoing.items[1]);
+
+    const empty = try fixture.request(a, ext.ModPostGirlCsReq{});
+    try std.testing.expect(!empty.changed);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, empty.outgoing.items[0]));
+
+    var bad_req: ext.ModPostGirlCsReq = .{};
+    try bad_req.show_post_girl_id_list.append(a, 9999999);
+    const bad = try fixture.request(a, bad_req);
+    try std.testing.expect(!bad.changed);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, bad.outgoing.items[0]));
+
+    var dup_req: ext.ModPostGirlCsReq = .{};
+    try dup_req.show_post_girl_id_list.appendSlice(a, &.{ Player.default_post_girl_id, Player.default_post_girl_id });
+    const dup = try fixture.request(a, dup_req);
+    try std.testing.expect(!dup.changed);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, dup.outgoing.items[0]));
+
+    try std.testing.expectEqualSlices(u32, &.{ 3510000, Player.default_post_girl_id }, fixture.player.post_girl.show_ids.items);
+    try std.testing.expect(fixture.player.post_girl.random_toggle);
+    try fixture.player.validate(&fixture.assets);
+}

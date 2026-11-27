@@ -1,0 +1,113 @@
+const std = @import("std");
+const Assets = @import("assets.zig");
+const Scene = @import("scene.zig");
+const a = std.testing.allocator;
+
+// Binary layouts matching Remielle Header/Action definitions for asset loader tests.
+// These are not client captures and are not produced by a Pyrois binary encoder.
+const objects = [_]u8{
+    1,  0, 0, 0, 20, 0, 0, 0, 24, 0, 0, 0, 28,  0,   0,   0, 32, 0, 0, 0,
+    42, 0, 0, 0, 7,  0, 0, 0, 0,  0, 0, 0, 'n', 'p', 'c', 0,
+};
+const graph = [_]u8{
+    1, 0, 0, 0, 20, 0, 0, 0, 24, 0, 0, 0, 32, 0, 0, 0, 40, 0, 0, 0,
+    1, 0, 0, 0, 0,  0, 0, 0, 1,  0, 0, 0, 1,  0, 0, 0, 42, 0, 0, 0,
+};
+
+test "fixed inputs load consumed tables and main city graphs" {
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(a, std.testing.io, directory);
+    defer assets.deinit();
+    try std.testing.expectEqual(123, assets.avatars.len);
+    try std.testing.expectEqual(106, assets.weapons.len);
+    try std.testing.expectEqual(23536, assets.objects.len);
+    try std.testing.expectEqual(4, assets.main_city.events.len);
+    try std.testing.expectEqual(15, assets.interacts.events.len);
+    try std.testing.expectEqual(75, assets.rotations.len);
+    var counts: [7]usize = @splat(0);
+    for (assets.rotations) |rotation| {
+        const index: usize = switch (rotation.entrance_id) {
+            9 => 0,
+            10 => 1,
+            11 => 2,
+            16 => 3,
+            17 => 4,
+            18 => 5,
+            19 => 6,
+            else => return error.UnexpectedRotation,
+        };
+        counts[index] += 1;
+        try std.testing.expectEqual(@as(u32, if (index < 3) 3 else 1), rotation.last_layer);
+    }
+    try std.testing.expectEqual([7]usize{ 56, 2, 2, 12, 1, 1, 1 }, counts);
+    try std.testing.expectEqualStrings("Street_PlayerPos_Default", assets.findSection(1).?.default_transform);
+    for (assets.main_city.find(1).?.actions) |action| switch (action) {
+        .create_npc => |id| try std.testing.expect(assets.findObject(id) != null),
+        .change_interact => |change| try std.testing.expect(assets.findObject(change.tag_id) != null),
+        .switch_section, .open_ui => return error.UnexpectedMainCityAction,
+    };
+}
+
+test "ZON missing fields malformed input and duplicate or dangling IDs are rejected" {
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    try std.testing.expectError(error.ParseZon, Assets.parseTable(Assets.Avatar, a, arena.allocator(), ".{.{.id=1}}"));
+    try std.testing.expectError(error.ParseZon, Assets.parseTable(Assets.Id, a, arena.allocator(), ".{.{.id=-1}}"));
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(a, std.testing.io, directory);
+    defer assets.deinit();
+    const actual = assets.avatars;
+    assets.avatars = &.{ actual[0], actual[0] };
+    try std.testing.expectError(error.DuplicateTemplateId, assets.validate());
+    assets.avatars = actual;
+    assets.awakenings = &.{.{ .id = 1, .avatar_id = 999999 }};
+    try std.testing.expectError(error.InvalidReference, assets.validate());
+}
+
+test "binary scene parsing uses explicit offsets and retains action identity" {
+    const decoded = try Scene.decodeObjects(a, &objects);
+    defer a.free(decoded);
+    try std.testing.expectEqual(42, decoded[0].tag_id);
+    try std.testing.expectEqual(7, decoded[0].default_interact_id);
+    try std.testing.expectEqualStrings("npc", decoded[0].name);
+    var parsed = try Scene.decodeGraph(a, &graph, .main_city);
+    defer parsed.deinit(a);
+    try std.testing.expectEqual(42, parsed.find(1).?.actions[0].create_npc);
+}
+
+test "binary truncation invalid offsets strings event ranges and action tags fail" {
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, objects[0..19]));
+    var invalid_objects = objects;
+    invalid_objects[28] = 99;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, &invalid_objects));
+    invalid_objects = objects;
+    invalid_objects[35] = 1;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, &invalid_objects));
+    invalid_objects = objects;
+    @memset(invalid_objects[0..4], 255);
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, &invalid_objects));
+    var invalid_graph = graph;
+    invalid_graph[28] = 2;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeGraph(a, &invalid_graph, .main_city));
+    invalid_graph = graph;
+    invalid_graph[32] = 9;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeGraph(a, &invalid_graph, .main_city));
+    invalid_graph[32] = 2;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeGraph(a, &invalid_graph, .main_city));
+}
+
+test "scene and ZON parse allocation failures release their owned allocations" {
+    try std.testing.checkAllAllocationFailures(a, parseWithFailures, .{});
+}
+fn parseWithFailures(allocator: std.mem.Allocator) !void {
+    const decoded = try Scene.decodeObjects(allocator, &objects);
+    defer allocator.free(decoded);
+    var parsed = try Scene.decodeGraph(allocator, &graph, .main_city);
+    defer parsed.deinit(allocator);
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const entries = try Assets.parseTable(Assets.Id, allocator, arena.allocator(), ".{.{.id=1},.{.id=2}}");
+    try std.testing.expectEqual(2, entries.len);
+}

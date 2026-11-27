@@ -1,0 +1,8 @@
+.{
+    .name = .eous,
+    .fingerprint = 0xf573f905b7ae2515,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{},
+    .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "README.md", "THIRD_PARTY.md", "licenses" },
+}

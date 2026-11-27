@@ -1,0 +1,792 @@
+const std = @import("std");
+const core = @import("phaethon");
+const gui = @import("native.zig");
+const i18n = @import("i18n.zig");
+const tr = i18n.tr;
+const Launcher = @import("client_launcher.zig");
+const Settings = @import("settings.zig");
+const Notifications = @import("notifications.zig");
+const patch = @import("client_patch");
+const client_process = @import("client_process");
+const Io = std.Io;
+const Setup = @This();
+
+const Modulus1024 = std.crypto.ff.Modulus(1024);
+const client_public = @embedFile("client_public");
+const client_public_sha256: [32]u8 = blk: {
+    var out: [32]u8 = undefined;
+    _ = std.fmt.hexToBytes(&out, "5ba34ba37f6fae972d6db471dd6970bec00227dfdca6d27e00799ec027aeeff5") catch unreachable;
+    break :blk out;
+};
+
+comptime {
+    if (client_public.len != 256) @compileError("expected 256-byte client public key fixture");
+}
+
+const bcrypt_rsa_full_private_magic: u32 = 0x33415352;
+const RsaKeyBlob = extern struct {
+    magic: u32,
+    bit_length: u32,
+    cb_public_exp: u32,
+    cb_modulus: u32,
+    cb_prime1: u32,
+    cb_prime2: u32,
+};
+
+extern "bcrypt" fn BCryptOpenAlgorithmProvider(phAlgorithm: *?*anyopaque, pszAlgId: [*:0]const u16, pszImplementation: ?[*:0]const u16, dwFlags: u32) callconv(.winapi) i32;
+extern "bcrypt" fn BCryptCloseAlgorithmProvider(hAlgorithm: *anyopaque, dwFlags: u32) callconv(.winapi) i32;
+extern "bcrypt" fn BCryptGenerateKeyPair(hAlgorithm: *anyopaque, phKey: *?*anyopaque, dwLength: u32, dwFlags: u32) callconv(.winapi) i32;
+extern "bcrypt" fn BCryptFinalizeKeyPair(hKey: *anyopaque, dwFlags: u32) callconv(.winapi) i32;
+extern "bcrypt" fn BCryptExportKey(hKey: *anyopaque, hExportKey: ?*anyopaque, pszBlobType: [*:0]const u16, pbOutput: ?[*]u8, cbOutput: u32, pcbResult: *u32, dwFlags: u32) callconv(.winapi) i32;
+extern "bcrypt" fn BCryptDestroyKey(hKey: *anyopaque) callconv(.winapi) i32;
+
+pub const ItemState = enum { unchecked, ready, missing, invalid };
+
+pub const ClientStatus = struct {
+    configured: bool = false,
+    dir_exists: bool = false,
+    game_exe: bool = false,
+    game_assembly: bool = false,
+    eous_exe: bool = false,
+    corona_dll: bool = false,
+    patch_mismatch: bool = false,
+
+    pub fn ready(self: ClientStatus) bool {
+        return !self.configured or (self.dir_exists and self.game_exe and self.game_assembly and
+            self.eous_exe and self.corona_dll and !self.patch_mismatch);
+    }
+
+    pub fn canInstallPatch(self: ClientStatus) bool {
+        return self.configured and self.dir_exists and self.game_exe and self.game_assembly and
+            (!self.eous_exe or !self.corona_dll or self.patch_mismatch);
+    }
+
+    pub fn formatIssue(self: ClientStatus, buf: []u8, english: bool) [:0]const u8 {
+        var writer: Io.Writer = .fixed(buf[0 .. buf.len - 1]);
+        if (!self.configured) {
+            writer.writeAll(if (english) "Not configured" else "未配置") catch {};
+        } else if (!self.dir_exists) {
+            writer.writeAll(if (english) "Folder not found" else "目录不存在") catch {};
+        } else if (self.patch_mismatch) {
+            if (english) {
+                writer.print("Eous/Corona does not match server ({s})", .{core.client_version}) catch {};
+            } else {
+                writer.print("Eous / Corona 版本与当前服务器（{s}）不匹配", .{core.client_version}) catch {};
+            }
+        } else {
+            const sep = if (english) ", " else "、";
+            var first = true;
+            const prefix = if (english) "Missing " else "缺少 ";
+            writer.writeAll(prefix) catch {};
+            const fixed_items = .{
+                .{ self.game_exe, "ZenlessZoneZeroBeta.exe" },
+                .{ self.game_assembly, "GameAssembly.dll" },
+                .{ self.eous_exe, "Eous.exe" },
+                .{ self.corona_dll, "Corona.dll" },
+            };
+            inline for (fixed_items) |entry| {
+                if (!entry[0]) {
+                    appendItem(&writer, &first, sep, entry[1]);
+                }
+            }
+        }
+        buf[writer.end] = 0;
+        return buf[0..writer.end :0];
+    }
+};
+
+fn appendItem(writer: *Io.Writer, first: *bool, sep: []const u8, name: []const u8) void {
+    if (!first.*) writer.writeAll(sep) catch return;
+    first.* = false;
+    writer.writeAll(name) catch {};
+}
+
+checked: bool = false,
+config: ItemState = .unchecked,
+keys: ItemState = .unchecked,
+secret: ItemState = .unchecked,
+assets: ItemState = .unchecked,
+client: ClientStatus = .{},
+keys_path: [1024:0]u8 = @splat(0),
+secret_path: [1024:0]u8 = @splat(0),
+feedback: [512:0]u8 = @splat(0),
+feedback_en: [512:0]u8 = @splat(0),
+feedback_ok: bool = false,
+feedback_seq: u32 = 0,
+flushed_seq: u32 = 0,
+
+pub fn inspectClientDir(allocator: std.mem.Allocator, io: Io, launcher_path: []const u8) ClientStatus {
+    if (launcher_path.len == 0) return .{};
+    var status: ClientStatus = .{ .configured = true };
+    const dir_path = std.fs.path.dirname(launcher_path) orelse return status;
+    var dir = Io.Dir.openDirAbsolute(io, dir_path, .{}) catch return status;
+    defer dir.close(io);
+    status.dir_exists = true;
+    status.game_exe = fileExists(dir, io, "ZenlessZoneZeroBeta.exe");
+    status.game_assembly = fileExists(dir, io, "GameAssembly.dll");
+    status.eous_exe = fileExists(dir, io, "Eous.exe");
+    status.corona_dll = fileExists(dir, io, "Corona.dll");
+    if (status.eous_exe and status.corona_dll) {
+        patch.checkLauncherVersion(allocator, io, launcher_path, core.client_version) catch |err| {
+            if (err == error.PreviousLauncherVersion) status.patch_mismatch = true;
+        };
+    }
+    return status;
+}
+
+fn fileExists(dir: Io.Dir, io: Io, sub_path: []const u8) bool {
+    dir.access(io, sub_path, .{}) catch return false;
+    return true;
+}
+
+fn copyBounded(dest: []u8, src: []const u8) void {
+    const n = @min(dest.len - 1, src.len);
+    @memcpy(dest[0..n], src[0..n]);
+    dest[n] = 0;
+}
+
+pub fn refresh(self: *Setup, host: *const core.Host, launcher_path: ?[]const u8) void {
+    self.config = .unchecked;
+    self.keys = .unchecked;
+    self.secret = .unchecked;
+    self.assets = .unchecked;
+    self.keys_path[0] = 0;
+    self.secret_path[0] = 0;
+    self.client = inspectClientDir(host.allocator, host.io, launcher_path orelse "");
+    defer self.checked = true;
+
+    var config = core.Config.load(host.allocator, host.io, host.config_path, host.data_override) catch |err| {
+        self.config = if (err == error.FileNotFound) .missing else .invalid;
+        return;
+    };
+    defer config.deinit();
+    self.config = .ready;
+
+    if (config.keys_path) |keys_path| {
+        copyBounded(&self.keys_path, keys_path);
+        if (Io.Dir.cwd().readFileAlloc(host.io, keys_path, host.allocator, .limited(513))) |bytes| {
+            defer host.allocator.free(bytes);
+            self.keys = if (validKeysBytes(bytes)) .ready else .invalid;
+        } else |err| {
+            self.keys = if (err == error.FileNotFound) .missing else .invalid;
+        }
+    } else {
+        self.keys = .ready;
+    }
+
+    if (config.client_secret_path) |secret_path| {
+        copyBounded(&self.secret_path, secret_path);
+        if (Io.Dir.cwd().readFileAlloc(host.io, secret_path, host.allocator, .limited(4096))) |bytes| {
+            defer host.allocator.free(bytes);
+            self.secret = if (std.mem.trim(u8, bytes, " \t\r\n").len == 0) .invalid else .ready;
+        } else |err| {
+            self.secret = if (err == error.FileNotFound) .missing else .invalid;
+        }
+    } else {
+        self.secret = .ready;
+    }
+
+    if (Io.Dir.openDirAbsolute(host.io, config.assets_dir, .{})) |dir| {
+        var opened = dir;
+        opened.close(host.io);
+        self.assets = .ready;
+    } else |_| {
+        self.assets = .missing;
+    }
+}
+
+fn validKeysBytes(bytes: []const u8) bool {
+    if (bytes.len != 512) return false;
+    inline for (.{ .{ 0, 128 }, .{ 256, 384 } }) |pair| {
+        _ = Modulus1024.fromBytes(bytes[pair[0]..][0..128], .big) catch return false;
+        if (std.mem.allEqual(u8, bytes[pair[1]..][0..128], 0)) return false;
+    }
+    return true;
+}
+
+pub fn serverReady(self: *const Setup) bool {
+    return self.config == .ready and self.keys == .ready and self.secret == .ready and self.assets == .ready;
+}
+
+pub fn needsAttention(self: *const Setup, has_launcher: bool) bool {
+    return self.checked and (!self.serverReady() or (has_launcher and !self.client.ready()));
+}
+
+pub fn flushNotification(self: *Setup, notifications: *Notifications, now_ms: i64) void {
+    if (self.feedback_seq == self.flushed_seq) return;
+    self.flushed_seq = self.feedback_seq;
+    notifications.publish(.settings, self.feedback_ok, std.mem.sliceTo(&self.feedback, 0), std.mem.sliceTo(&self.feedback_en, 0), now_ms);
+}
+
+fn setFeedback(self: *Setup, ok: bool, comptime zh: []const u8, comptime en: []const u8, args: anytype) void {
+    self.feedback_ok = ok;
+    _ = std.fmt.bufPrintSentinel(&self.feedback, zh, args, 0) catch copyBounded(&self.feedback, "操作完成。");
+    _ = std.fmt.bufPrintSentinel(&self.feedback_en, en, args, 0) catch copyBounded(&self.feedback_en, "Operation finished.");
+    self.feedback_seq +%= 1;
+}
+
+fn pathExists(io: Io, path: []const u8) !bool {
+    Io.Dir.cwd().access(io, path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+fn writeAtomicNew(io: Io, path: []const u8, bytes: []const u8) !void {
+    var atomic = try Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = false });
+    defer atomic.deinit(io);
+    try atomic.file.writePositionalAll(io, bytes, 0);
+    try atomic.link(io);
+}
+
+pub fn generateKeys(self: *Setup, host: *const core.Host, launcher_path: ?[]const u8) !void {
+    const a = host.allocator;
+    const io = host.io;
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(client_public, &digest, .{});
+    if (!std.mem.eql(u8, &digest, &client_public_sha256)) return error.InvalidClientPublicKey;
+
+    var config = try core.Config.load(a, io, host.config_path, host.data_override);
+    defer config.deinit();
+
+    const keys_path = config.keys_path orelse return error.BuiltinKeysActive;
+    const keys_dir = std.fs.path.dirname(keys_path) orelse return error.InvalidKeysPath;
+    const eous_dir = if (std.ascii.eqlIgnoreCase(std.fs.path.basename(keys_dir), "private")) blk: {
+        const base = std.fs.path.dirname(keys_dir) orelse keys_dir;
+        break :blk try std.fs.path.join(a, &.{ base, "eous" });
+    } else try std.fs.path.join(a, &.{ keys_dir, "eous" });
+    defer a.free(eous_dir);
+
+    const sdk_xml_path = try std.fs.path.join(a, &.{ eous_dir, "sdk_public_key.xml" });
+    defer a.free(sdk_xml_path);
+    const server_xml_path = try std.fs.path.join(a, &.{ eous_dir, "server_public_key.xml" });
+    defer a.free(server_xml_path);
+
+    if (try pathExists(io, keys_path) or try pathExists(io, sdk_xml_path) or try pathExists(io, server_xml_path)) {
+        return error.PathAlreadyExists;
+    }
+
+    var keys_blob: [512]u8 = undefined;
+    defer std.crypto.secureZero(u8, &keys_blob);
+    @memcpy(keys_blob[0..256], client_public);
+    try generateRsa1024Pair(a, keys_blob[256..384], keys_blob[384..512]);
+    try verifyRsaRoundtrip(keys_blob[256..384], keys_blob[384..512]);
+
+    var mod_b64: [std.base64.standard.Encoder.calcSize(128)]u8 = undefined;
+    const encoded = std.base64.standard.Encoder.encode(&mod_b64, keys_blob[256..384]);
+    var xml_buf: [512]u8 = undefined;
+    const xml = std.fmt.bufPrint(&xml_buf, "<RSAKeyValue><Modulus>{s}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>", .{encoded}) catch unreachable;
+
+    try Io.Dir.cwd().createDirPath(io, keys_dir);
+    try Io.Dir.cwd().createDirPath(io, eous_dir);
+    try writeAtomicNew(io, keys_path, &keys_blob);
+    errdefer Io.Dir.cwd().deleteFile(io, keys_path) catch {};
+    try writeAtomicNew(io, sdk_xml_path, xml);
+    errdefer Io.Dir.cwd().deleteFile(io, sdk_xml_path) catch {};
+    try writeAtomicNew(io, server_xml_path, xml);
+
+    self.refresh(host, launcher_path);
+    self.setFeedback(
+        true,
+        "已生成服务器密钥，并将配套 XML 写入：{s}（请复制到游戏 eous/ 目录）。",
+        "Generated server keys and wrote matching XML files to: {s} (copy into game eous/).",
+        .{eous_dir},
+    );
+}
+
+fn generateRsa1024Pair(allocator: std.mem.Allocator, out_n: *[128]u8, out_d: *[128]u8) !void {
+    const alg_name = std.unicode.utf8ToUtf16LeStringLiteral("RSA");
+    const blob_type = std.unicode.utf8ToUtf16LeStringLiteral("RSAFULLPRIVATEBLOB");
+    var alg: ?*anyopaque = null;
+    if (BCryptOpenAlgorithmProvider(&alg, alg_name, null, 0) < 0 or alg == null) return error.KeyGenerationFailed;
+    defer _ = BCryptCloseAlgorithmProvider(alg.?, 0);
+
+    var key: ?*anyopaque = null;
+    if (BCryptGenerateKeyPair(alg.?, &key, 1024, 0) < 0 or key == null) return error.KeyGenerationFailed;
+    defer _ = BCryptDestroyKey(key.?);
+
+    if (BCryptFinalizeKeyPair(key.?, 0) < 0) return error.KeyGenerationFailed;
+
+    var needed: u32 = 0;
+    if (BCryptExportKey(key.?, null, blob_type, null, 0, &needed, 0) < 0 or needed < @sizeOf(RsaKeyBlob) or needed > 4096) {
+        return error.KeyGenerationFailed;
+    }
+    const raw = try allocator.alloc(u8, needed);
+    defer {
+        std.crypto.secureZero(u8, raw);
+        allocator.free(raw);
+    }
+    var written: u32 = 0;
+    if (BCryptExportKey(key.?, null, blob_type, raw.ptr, needed, &written, 0) < 0 or written < @sizeOf(RsaKeyBlob)) {
+        return error.KeyGenerationFailed;
+    }
+
+    const hdr = std.mem.bytesToValue(RsaKeyBlob, raw[0..@sizeOf(RsaKeyBlob)]);
+    if (hdr.magic != bcrypt_rsa_full_private_magic or hdr.bit_length != 1024 or
+        hdr.cb_public_exp != 3 or hdr.cb_modulus != 128 or hdr.cb_prime1 == 0 or hdr.cb_prime2 == 0)
+    {
+        return error.UnsupportedRsaParameters;
+    }
+    const pub_off: usize = @sizeOf(RsaKeyBlob);
+    const mod_off = pub_off + hdr.cb_public_exp;
+    const priv_off = mod_off + hdr.cb_modulus + @as(usize, 3) * hdr.cb_prime1 + @as(usize, 2) * hdr.cb_prime2;
+    if (priv_off + hdr.cb_modulus != written) return error.UnsupportedRsaParameters;
+    if (!std.mem.eql(u8, raw[pub_off..mod_off], &[_]u8{ 0x01, 0x00, 0x01 })) return error.UnsupportedRsaParameters;
+
+    @memcpy(out_n, raw[mod_off..][0..128]);
+    @memcpy(out_d, raw[priv_off..][0..128]);
+}
+
+fn verifyRsaRoundtrip(n_bytes: *const [128]u8, d_bytes: *const [128]u8) !void {
+    const mod = Modulus1024.fromBytes(n_bytes, .big) catch return error.InvalidKey;
+    var e_bytes: [128]u8 = @splat(0);
+    e_bytes[125] = 0x01;
+    e_bytes[127] = 0x01;
+    const e = try Modulus1024.Fe.fromBytes(mod, &e_bytes, .big);
+    const d = try Modulus1024.Fe.fromBytes(mod, d_bytes, .big);
+    var probe_bytes: [128]u8 = @splat(0);
+    probe_bytes[127] = 2;
+    const probe = try Modulus1024.Fe.fromBytes(mod, &probe_bytes, .big);
+    const ct = try mod.powPublic(probe, e);
+    const pt = try mod.pow(ct, d);
+    var roundtrip: [128]u8 = undefined;
+    try pt.toBytes(&roundtrip, .big);
+    if (!std.mem.eql(u8, &probe_bytes, &roundtrip)) return error.InvalidKey;
+}
+
+pub fn findPatchSourceDir(a: std.mem.Allocator, io: Io) ![]u8 {
+    const exe_dir = try std.process.executableDirPathAlloc(io, a);
+    defer a.free(exe_dir);
+    for ([_][]const []const u8{
+        &.{ exe_dir, "client-patch" },
+        &.{ exe_dir, "..", "client-patch" },
+    }) |parts| {
+        const candidate = try std.fs.path.resolve(a, parts);
+        errdefer a.free(candidate);
+        var dir = Io.Dir.openDirAbsolute(io, candidate, .{}) catch {
+            a.free(candidate);
+            continue;
+        };
+        defer dir.close(io);
+        if (fileExists(dir, io, "Eous.exe") and fileExists(dir, io, "Corona.dll")) {
+            return candidate;
+        }
+        a.free(candidate);
+    }
+    return error.PatchSourceNotFound;
+}
+
+fn copyFileAtomic(io: Io, src_dir: Io.Dir, dst_dir: Io.Dir, name: []const u8) !void {
+    const src = try src_dir.openFile(io, name, .{});
+    defer src.close(io);
+    const exists = fileExists(dst_dir, io, name);
+    var atomic = try dst_dir.createFileAtomic(io, name, .{ .replace = exists });
+    defer atomic.deinit(io);
+    var buffer: [64 * 1024]u8 = undefined;
+    var pos: u64 = 0;
+    while (true) {
+        const count = try src.readPositionalAll(io, &buffer, pos);
+        if (count == 0) break;
+        try atomic.file.writePositionalAll(io, buffer[0..count], pos);
+        pos += count;
+    }
+    if (exists) try atomic.replace(io) else try atomic.link(io);
+}
+
+pub fn installPatchFromDir(
+    a: std.mem.Allocator,
+    io: Io,
+    source_dir_path: []const u8,
+    launcher_path: []const u8,
+    comptime require_stopped: anytype,
+) !void {
+    const target_dir_path = std.fs.path.dirname(launcher_path) orelse return error.InvalidGameDirectory;
+    var target_dir = Io.Dir.openDirAbsolute(io, target_dir_path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return error.InvalidGameDirectory,
+        else => return err,
+    };
+    defer target_dir.close(io);
+    if (!fileExists(target_dir, io, "ZenlessZoneZeroBeta.exe") or !fileExists(target_dir, io, "GameAssembly.dll")) {
+        return error.MissingGameFiles;
+    }
+    var source_dir = Io.Dir.openDirAbsolute(io, source_dir_path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return error.PatchSourceNotFound,
+        else => return err,
+    };
+    defer source_dir.close(io);
+    if (!fileExists(source_dir, io, "Eous.exe") or !fileExists(source_dir, io, "Corona.dll")) {
+        return error.PatchSourceNotFound;
+    }
+
+    const source_real = try source_dir.realPathFileAlloc(io, ".", a);
+    defer a.free(source_real);
+    const target_real = try target_dir.realPathFileAlloc(io, ".", a);
+    defer a.free(target_real);
+    if (std.ascii.eqlIgnoreCase(source_real, target_real)) {
+        return error.PatchSourceMatchesTarget;
+    }
+
+    try require_stopped(a, target_dir_path);
+    try patch.verifyCoronaVersion(a, source_dir_path);
+
+    for ([_][]const u8{ "Eous.exe", "Corona.dll" }) |name| {
+        try copyFileAtomic(io, source_dir, target_dir, name);
+    }
+    try patch.verifyCoronaVersion(a, target_dir_path);
+}
+
+pub fn installPatchToPath(a: std.mem.Allocator, io: Io, launcher_path: []const u8) !void {
+    const source_dir = try findPatchSourceDir(a, io);
+    defer a.free(source_dir);
+    try installPatchFromDir(a, io, source_dir, launcher_path, client_process.requireStopped);
+}
+
+pub fn patchInstallErrorText(err: anyerror) ?struct { zh: []const u8, en: []const u8 } {
+    return switch (err) {
+        error.PatchSourceNotFound => .{
+            .zh = "未找到内置补丁源文件 client-patch/{Eous.exe,Corona.dll}。",
+            .en = "Patch source files client-patch/{Eous.exe,Corona.dll} were not found.",
+        },
+        error.ClientRunning, error.ClientStateUnknown => .{
+            .zh = "请先关闭游戏与启动器，再安装补丁。",
+            .en = "Exit the game and launcher before installing the patch.",
+        },
+        error.CoronaVersionMismatch => .{
+            .zh = "补丁源文件版本校验未通过，请重新解压或构建。",
+            .en = "Patch source version check failed. Re-extract or rebuild.",
+        },
+        error.MissingGameFiles => .{
+            .zh = "所选目录缺少 ZenlessZoneZeroBeta.exe 或 GameAssembly.dll。",
+            .en = "Selected folder is missing ZenlessZoneZeroBeta.exe or GameAssembly.dll.",
+        },
+        error.PatchSourceMatchesTarget => .{
+            .zh = "游戏目录不能与补丁源目录相同。",
+            .en = "Game folder cannot be the same as client-patch source folder.",
+        },
+        else => null,
+    };
+}
+
+pub fn installPatch(self: *Setup, host: *const core.Host, settings: *Settings, launcher_path: []const u8) !void {
+    try installPatchToPath(host.allocator, host.io, launcher_path);
+    self.refresh(host, launcher_path);
+    settings.refreshClientCheck(host.allocator, host.io, launcher_path);
+    self.setFeedback(
+        true,
+        "已将 Eous.exe 和 Corona.dll 安装到游戏目录。",
+        "Installed Eous.exe and Corona.dll to the game folder.",
+        .{},
+    );
+}
+
+pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Launcher, files_busy: bool) void {
+    const title = if (settings.wizard) tr("首次配置", "Initial setup") else tr("启动前检查", "Pre-start check");
+    const visible = gui.pyrois_gui_begin_card("run-setup", title, "");
+    defer gui.pyrois_gui_end_card();
+    if (!visible) return;
+
+    var buf: [512]u8 = undefined;
+    const english = i18n.current == .en;
+    switch (self.config) {
+        .missing => drawStatus(tr("缺少服务器配置文件：phaethon.zon", "Missing server config: phaethon.zon"), .failure),
+        .invalid => drawStatus(tr("服务器配置文件无效：phaethon.zon", "Invalid server config: phaethon.zon"), .failure),
+        .ready => {
+            switch (self.keys) {
+                .missing => drawStatus(tr("缺少服务器密钥：private/keys.bin（可下方本地生成）", "Missing server keys: private/keys.bin (generate locally below)"), .pending),
+                .invalid => {
+                    const line = std.fmt.bufPrint(&buf, "{s}{s}", .{
+                        tr("服务器密钥无效（需 512 字节）：", "Invalid server keys (512 bytes required): "),
+                        std.mem.sliceTo(&self.keys_path, 0),
+                    }) catch "Invalid keys";
+                    gui.pyrois_gui_status_text(line.ptr, line.len, .failure);
+                },
+                .ready, .unchecked => {},
+            }
+            if (self.secret != .ready) {
+                const line = std.fmt.bufPrint(&buf, "{s}{s}", .{
+                    tr("缺少客户端密钥参数：", "Missing client secret: "),
+                    std.mem.sliceTo(&self.secret_path, 0),
+                }) catch "Missing client-secret.txt";
+                gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
+            }
+            if (self.assets != .ready) {
+                drawStatus(tr("缺少数据资源目录：assets/cnbeta345", "Missing data directory: assets/cnbeta345"), .failure);
+            }
+        },
+        .unchecked => {},
+    }
+
+    if (launcher.path == null) {
+        if (settings.wizard) drawStatus(tr("游戏目录未设置（选择 ZenlessZoneZeroBeta.exe）", "Game folder not set (choose ZenlessZoneZeroBeta.exe)"), .neutral);
+    } else if (!self.client.ready()) {
+        var issue_buf: [256]u8 = undefined;
+        const issue = self.client.formatIssue(&issue_buf, english);
+        const line = std.fmt.bufPrint(&buf, "{s}{s}", .{ tr("游戏目录：", "Game folder: "), issue }) catch issue;
+        gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
+    }
+
+    gui.pyrois_gui_control_gap(4);
+    gui.pyrois_gui_begin_disabled(files_busy);
+    defer gui.pyrois_gui_end_disabled();
+
+    var inline_btn = false;
+    if (self.config == .ready and self.keys == .missing) {
+        if (gui.pyrois_gui_form_button(tr("生成本地密钥", "Generate local keys"), 116, .primary, inline_btn)) {
+            self.generateKeys(host, launcher.path) catch |err| self.setFeedback(
+                false,
+                "生成密钥失败（{t}）。请检查输出目录是否已存在文件或可写。",
+                "Key generation failed ({t}). Check write permissions and existing files.",
+                .{err},
+            );
+        }
+        inline_btn = true;
+    }
+    if (launcher.path) |lp| if (self.client.canInstallPatch()) {
+        const install_blocked = !files_busy and launcher.modificationBlocked();
+        if (install_blocked) gui.pyrois_gui_begin_disabled(true);
+        defer if (install_blocked) gui.pyrois_gui_end_disabled();
+        if (gui.pyrois_gui_form_button(tr("安装补丁到游戏目录", "Install patch to game folder"), 148, .primary, inline_btn)) {
+            self.installPatch(host, settings, lp) catch |err| {
+                if (patchInstallErrorText(err)) |pair| {
+                    self.feedback_ok = false;
+                    copyBounded(&self.feedback, pair.zh);
+                    copyBounded(&self.feedback_en, pair.en);
+                    self.feedback_seq +%= 1;
+                } else {
+                    self.setFeedback(
+                        false,
+                        "安装补丁失败（{t}）。请检查游戏目录写入权限。",
+                        "Failed to install patch ({t}). Check write permissions in the game folder.",
+                        .{err},
+                    );
+                }
+            };
+        }
+        inline_btn = true;
+    };
+    if (settings.wizard or launcher.path == null) {
+        const kind: gui.FormButton = if ((self.config == .ready and self.keys == .missing) or (launcher.path != null and self.client.canInstallPatch())) .ghost else .primary;
+        if (gui.pyrois_gui_form_button(tr("选择游戏程序…", "Choose game..."), 110, kind, inline_btn)) {
+            settings.finishFirstRun(host, launcher, true) catch |err|
+                settings.setMessage(.{ "未能设置游戏路径（{t}）。", "Could not set the game path ({t})." }, .{err});
+            self.refresh(host, launcher.path);
+        }
+        inline_btn = true;
+    }
+    if (settings.wizard) {
+        if (gui.pyrois_gui_form_button(tr("稍后设置", "Set up later"), 88, .ghost, inline_btn)) {
+            settings.finishFirstRun(host, launcher, false) catch |err|
+                settings.setMessage(.{ "无法保存设置（{t}）。", "Could not save preferences ({t})." }, .{err});
+            self.refresh(host, launcher.path);
+        }
+        inline_btn = true;
+    }
+    if (!self.serverReady() or (launcher.path != null and !self.client.ready())) {
+        if (gui.pyrois_gui_form_button(tr("重新检查", "Recheck"), 84, .ghost, inline_btn)) {
+            self.refresh(host, launcher.path);
+        }
+    }
+
+    if (self.feedback[0] != 0) {
+        gui.pyrois_gui_control_gap(2);
+        const msg = std.mem.sliceTo(if (english) &self.feedback_en else &self.feedback, 0);
+        gui.pyrois_gui_status_text(msg.ptr, msg.len, if (self.feedback_ok) .active else .failure);
+    }
+}
+
+fn drawStatus(text: []const u8, tone: gui.StatusTone) void {
+    gui.pyrois_gui_status_text(text.ptr, text.len, tone);
+}
+
+test "inspectClientDir reports missing files and accepts a complete directory" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+
+    const empty = inspectClientDir(a, io, "");
+    try std.testing.expect(!empty.configured and empty.ready());
+
+    const missing = inspectClientDir(a, io, "C:\\nonexistent-pyrois-test-dir\\Eous.exe");
+    try std.testing.expect(missing.configured and !missing.dir_exists and !missing.ready());
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir);
+    const launcher = try std.fs.path.join(a, &.{ dir, "Eous.exe" });
+    defer a.free(launcher);
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "ZenlessZoneZeroBeta.exe", .data = "stub" });
+    const missing_ga = inspectClientDir(a, io, launcher);
+    try std.testing.expect(missing_ga.configured and missing_ga.dir_exists and missing_ga.game_exe and !missing_ga.ready() and !missing_ga.canInstallPatch());
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "GameAssembly.dll", .data = "stub" });
+    const partial = inspectClientDir(a, io, launcher);
+    try std.testing.expect(partial.configured and partial.dir_exists and partial.game_exe and partial.game_assembly);
+    try std.testing.expect(!partial.ready() and partial.canInstallPatch());
+    var issue_buf: [256]u8 = undefined;
+    const issue = partial.formatIssue(&issue_buf, true);
+    try std.testing.expect(std.mem.indexOf(u8, issue, "Eous.exe") != null);
+    try std.testing.expect(std.mem.indexOf(u8, issue, "Corona.dll") != null);
+    try std.testing.expect(std.mem.indexOf(u8, issue, "eous/") == null);
+
+    // Runtime parameters are built into Corona.dll, so no eous/ directory is required.
+    for ([_][]const u8{ "Eous.exe", "Corona.dll" }) |rel| {
+        try tmp.dir.writeFile(io, .{ .sub_path = rel, .data = "stub" });
+    }
+    const complete = inspectClientDir(a, io, launcher);
+    try std.testing.expect(complete.configured and complete.ready() and !complete.canInstallPatch());
+}
+
+test "refresh treats omitted keys_path and client_secret_path as ready" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "assets");
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "phaethon.zon",
+        .data =
+        \\.{
+        \\    .data_dir = "data",
+        \\    .assets_dir = "assets",
+        \\}
+        ,
+    });
+    const config_path = try tmp.dir.realPathFileAlloc(io, "phaethon.zon", a);
+    defer a.free(config_path);
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = config_path };
+
+    var setup: Setup = .{};
+    setup.refresh(&host, null);
+    try std.testing.expectEqual(ItemState.ready, setup.config);
+    try std.testing.expectEqual(ItemState.ready, setup.keys);
+    try std.testing.expectEqual(ItemState.ready, setup.secret);
+    try std.testing.expectEqual(ItemState.ready, setup.assets);
+    try std.testing.expect(setup.serverReady());
+    try std.testing.expect(!setup.needsAttention(false));
+    try std.testing.expectError(error.BuiltinKeysActive, setup.generateKeys(&host, null));
+}
+
+const TestPatchProcesses = struct {
+    var err_result: ?anyerror = null;
+    fn requireStopped(_: std.mem.Allocator, _: []const u8) !void {
+        if (err_result) |err| return err;
+    }
+};
+
+test "installPatchFromDir copies Eous and verified Corona, replaces outdated patch, and refuses unsafe states" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    const test_paths = @import("patch_test_paths");
+    TestPatchProcesses.err_result = null;
+    defer TestPatchProcesses.err_result = null;
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+
+    try tmp.dir.createDirPath(io, "client-patch");
+    try tmp.dir.createDirPath(io, "game");
+    const src_dir = try std.fs.path.join(a, &.{ root, "client-patch" });
+    defer a.free(src_dir);
+    const launcher = try std.fs.path.join(a, &.{ root, "game", "Eous.exe" });
+    defer a.free(launcher);
+
+    // Missing game executables -> refused before checking processes or touching disk.
+    try std.testing.expectError(error.MissingGameFiles, installPatchFromDir(a, io, src_dir, launcher, TestPatchProcesses.requireStopped));
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "game/ZenlessZoneZeroBeta.exe", .data = "game stub" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "game/GameAssembly.dll", .data = "assembly stub" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "client-patch/Eous.exe", .data = "eous stub bytes" });
+
+    // Missing source Corona.dll -> refused cleanly without writing Eous.exe.
+    try std.testing.expectError(error.PatchSourceNotFound, installPatchFromDir(a, io, src_dir, launcher, TestPatchProcesses.requireStopped));
+    try std.testing.expect(!fileExists(tmp.dir, io, "game/Eous.exe"));
+
+    // Invalid/previous Corona.dll in source -> refused without overwriting target.
+    try Io.Dir.cwd().copyFile(test_paths.previous_corona, tmp.dir, "client-patch/Corona.dll", io, .{});
+    try std.testing.expectError(error.CoronaVersionMismatch, installPatchFromDir(a, io, src_dir, launcher, TestPatchProcesses.requireStopped));
+    try std.testing.expect(!fileExists(tmp.dir, io, "game/Corona.dll"));
+
+    // Running client -> refused cleanly without touching existing files.
+    try Io.Dir.cwd().copyFile(test_paths.current_corona, tmp.dir, "client-patch/Corona.dll", io, .{ .replace = true });
+    TestPatchProcesses.err_result = error.ClientRunning;
+    try std.testing.expectError(error.ClientRunning, installPatchFromDir(a, io, src_dir, launcher, TestPatchProcesses.requireStopped));
+    try std.testing.expect(!fileExists(tmp.dir, io, "game/Eous.exe"));
+    TestPatchProcesses.err_result = null;
+
+    // Seed outdated patch in target and confirm explicit install replaces both cleanly.
+    try tmp.dir.writeFile(io, .{ .sub_path = "game/Eous.exe", .data = "old eous" });
+    try Io.Dir.cwd().copyFile(test_paths.previous_corona, tmp.dir, "game/Corona.dll", io, .{});
+    const before = inspectClientDir(a, io, launcher);
+    try std.testing.expect(before.patch_mismatch and !before.ready() and before.canInstallPatch());
+
+    try installPatchFromDir(a, io, src_dir, launcher, TestPatchProcesses.requireStopped);
+    const installed_eous = try tmp.dir.readFileAlloc(io, "game/Eous.exe", a, .limited(1024));
+    defer a.free(installed_eous);
+    try std.testing.expectEqualStrings("eous stub bytes", installed_eous);
+    try patch.verifyCoronaVersion(a, std.fs.path.dirname(launcher).?);
+    const after = inspectClientDir(a, io, launcher);
+    try std.testing.expect(!after.patch_mismatch and after.ready() and !after.canInstallPatch());
+}
+
+test "generateKeys writes valid 512-byte keys.bin and matching XML without overwriting" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "phaethon.zon",
+        .data =
+        \\.{
+        \\    .data_dir = "data",
+        \\    .assets_dir = "assets",
+        \\    .keys_path = "private/keys.bin",
+        \\    .client_secret_path = "private/client-secret.txt",
+        \\}
+        ,
+    });
+    const config_path = try tmp.dir.realPathFileAlloc(io, "phaethon.zon", a);
+    defer a.free(config_path);
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = config_path };
+
+    var setup: Setup = .{};
+    setup.refresh(&host, null);
+    try std.testing.expectEqual(ItemState.ready, setup.config);
+    try std.testing.expectEqual(ItemState.missing, setup.keys);
+    try std.testing.expectEqual(ItemState.missing, setup.secret);
+    try std.testing.expectEqual(ItemState.missing, setup.assets);
+
+    try setup.generateKeys(&host, null);
+    try std.testing.expectEqual(ItemState.ready, setup.keys);
+    try std.testing.expect(setup.feedback_ok);
+
+    const key_bytes = try tmp.dir.readFileAlloc(io, "private/keys.bin", a, .limited(1024));
+    defer a.free(key_bytes);
+    try std.testing.expectEqual(512, key_bytes.len);
+    try std.testing.expectEqualSlices(u8, client_public, key_bytes[0..256]);
+    try std.testing.expect(validKeysBytes(key_bytes));
+    try verifyRsaRoundtrip(key_bytes[256..384], key_bytes[384..512]);
+
+    const sdk_xml = try tmp.dir.readFileAlloc(io, "eous/sdk_public_key.xml", a, .limited(1024));
+    defer a.free(sdk_xml);
+    const server_xml = try tmp.dir.readFileAlloc(io, "eous/server_public_key.xml", a, .limited(1024));
+    defer a.free(server_xml);
+    try std.testing.expectEqualStrings(sdk_xml, server_xml);
+
+    const prefix = "<RSAKeyValue><Modulus>";
+    const suffix = "</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
+    try std.testing.expect(std.mem.startsWith(u8, sdk_xml, prefix));
+    try std.testing.expect(std.mem.endsWith(u8, sdk_xml, suffix));
+    const mod_b64 = sdk_xml[prefix.len .. sdk_xml.len - suffix.len];
+    var decoded_n: [128]u8 = undefined;
+    try std.base64.standard.Decoder.decode(&decoded_n, mod_b64);
+    try std.testing.expectEqualSlices(u8, key_bytes[256..384], &decoded_n);
+
+    try std.testing.expectError(error.PathAlreadyExists, setup.generateKeys(&host, null));
+    const unchanged = try tmp.dir.readFileAlloc(io, "private/keys.bin", a, .limited(1024));
+    defer a.free(unchanged);
+    try std.testing.expectEqualSlices(u8, key_bytes, unchanged);
+}

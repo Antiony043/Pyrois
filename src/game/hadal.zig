@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Fixed Remielle 749186529dacfdc543cec6af3485802cf9229852:
+// gamesv/src/logic/{Calendar,Changes}.zig, control/calendar.zig,
+// messaging/packers.zig and messaging/notifiers/player_sync.zig.
+// Copyright (c) 2026 ReversedRooms. See ../../vendor/remielle/LICENSE.
+// Modified 2026-11 by Antiony043 (Pyrois).
+const std = @import("std");
+const Assets = @import("assets.zig");
+const pb = @import("protocol").pb.main;
+
+const Entrance = struct { id: u32, zone: u32, kind: pb.EntranceType = .SCHEDULED };
+const AssaultNode = struct { entrance: Entrance, name: [:0]const u8 };
+pub const assault_nodes = [_]AssaultNode{
+    .{ .entrance = .{ .id = 9, .zone = 6905111 }, .name = "危局试炼 1" },
+    .{ .entrance = .{ .id = 10, .zone = 6905211 }, .name = "危局试炼 2" },
+    .{ .entrance = .{ .id = 11, .zone = 6905311 }, .name = "危局试炼 3" },
+    .{ .entrance = .{ .id = 16, .zone = 690502 }, .name = "危局绝境 1" },
+    .{ .entrance = .{ .id = 17, .zone = 6905121 }, .name = "危局绝境 2" },
+    .{ .entrance = .{ .id = 18, .zone = 6905221 }, .name = "危局绝境 3" },
+    .{ .entrance = .{ .id = 19, .zone = 6905321 }, .name = "危局绝境 4" },
+};
+
+fn assaultNodeIndex(entrance_id: u32) ?usize {
+    for (assault_nodes, 0..) |node, i| if (node.entrance.id == entrance_id) return i;
+    return null;
+}
+
+pub const defaults = [_]Entrance{
+    .{ .id = 901, .zone = 890011 }, // Training via the Hadal menu
+    .{ .id = 1, .zone = 620631 },
+    .{ .id = 2, .zone = 61001, .kind = .CONSTANT },
+    .{ .id = 3, .zone = 61002, .kind = .CONSTANT },
+    .{ .id = 4, .zone = 61003 },
+    assault_nodes[0].entrance,
+    assault_nodes[1].entrance,
+    assault_nodes[2].entrance,
+    .{ .id = 13, .zone = 620641 },
+    .{ .id = 14, .zone = 620651 },
+    assault_nodes[3].entrance,
+    assault_nodes[4].entrance,
+    assault_nodes[5].entrance,
+    assault_nodes[6].entrance,
+};
+
+pub const Change = struct { entrance_id: u32, zone_id: u32 };
+
+pub const Calendar = struct {
+    zones: [assault_nodes.len]u32 = .{ 6905111, 6905211, 6905311, 690502, 6905121, 6905221, 6905321 },
+
+    pub const header = "PYROISC3";
+    const file_size = header.len + assault_nodes.len * @sizeOf(u32);
+    const legacy_size = header.len + defaults.len * @sizeOf(u32);
+    pub const filename = "calendar.pyrois";
+
+    pub fn updated(self: Calendar, assets: *const Assets, changes: []const Change) !Calendar {
+        var next = self;
+        for (changes) |change| {
+            const index = assaultNodeIndex(change.entrance_id) orelse return error.NotAssaultEntrance;
+            if (!isRotation(assets, change.entrance_id, change.zone_id)) return error.ZoneEntranceMismatch;
+            next.zones[index] = change.zone_id;
+        }
+        return next;
+    }
+
+    pub fn load(io: std.Io, dir: std.Io.Dir, allocator: std.mem.Allocator, assets: *const Assets) !Calendar {
+        const bytes = dir.readFileAlloc(io, filename, allocator, .limited(legacy_size + 1)) catch |err| switch (err) {
+            error.FileNotFound => return .{},
+            error.StreamTooLong => return error.InvalidCalendarFile,
+            else => return err,
+        };
+        defer allocator.free(bytes);
+        var calendar: Calendar = .{};
+        if (bytes.len == legacy_size and std.mem.startsWith(u8, bytes, "PYROISC1")) {
+            // C1 allowed cross-entrance values. Preserve only supported matches.
+            for (defaults, 0..) |entry, i| {
+                const zone = std.mem.readInt(u32, bytes[header.len + i * 4 ..][0..4], .little);
+                try validateZone(assets, zone);
+                if (assaultNodeIndex(entry.id)) |slot| {
+                    if (isRotation(assets, entry.id, zone)) calendar.zones[slot] = zone;
+                }
+            }
+            return calendar;
+        }
+        if (bytes.len == 16 and std.mem.startsWith(u8, bytes, "PYROISC2")) {
+            // C2 stored only the two removed Shiyu overrides. Check its old
+            // domain before discarding it; loading never overwrites the file.
+            for (0..2) |i| {
+                const zone = std.mem.readInt(u32, bytes[8 + i * 4 ..][0..4], .little);
+                if (zone / 1000 != 62 and zone / 10000 != 62) return error.InvalidCalendarFile;
+                for (assets.zone_layers) |layer| {
+                    if (layer.zone_id == zone and (layer.entrance_id == 1 or layer.entrance_id == 13 or layer.entrance_id == 14)) break;
+                } else return error.InvalidCalendarFile;
+            }
+            return calendar;
+        }
+        if (bytes.len != file_size or !std.mem.startsWith(u8, bytes, header)) return error.InvalidCalendarFile;
+        var changes: [assault_nodes.len]Change = undefined;
+        for (assault_nodes, &changes, 0..) |node, *change, i| {
+            change.* = .{ .entrance_id = node.entrance.id, .zone_id = std.mem.readInt(u32, bytes[header.len + i * 4 ..][0..4], .little) };
+        }
+        return calendar.updated(assets, &changes);
+    }
+
+    pub fn save(self: *const Calendar, io: std.Io, dir: std.Io.Dir) !void {
+        var bytes: [file_size]u8 = undefined;
+        @memcpy(bytes[0..header.len], header);
+        for (self.zones, 0..) |zone, i| std.mem.writeInt(u32, bytes[header.len + i * 4 ..][0..4], zone, .little);
+        var atomic = try dir.createFileAtomic(io, filename, .{ .replace = true });
+        defer atomic.deinit(io);
+        try atomic.file.writePositionalAll(io, &bytes, 0);
+        try atomic.replace(io);
+    }
+
+    pub fn schedule(self: *const Calendar, a: std.mem.Allocator, assets: *const Assets, unix_ms: i64) !pb.GetHadalZoneDataScRsp {
+        var response: pb.GetHadalZoneDataScRsp = .{};
+        for (defaults) |entrance| {
+            try response.hadal_entrance_list.append(a, .{
+                .entrance_id = entrance.id,
+                .entrance_type = entrance.kind,
+                .state = @fromBackingInt(@as(i32, 3)),
+                .cur_zone_record = try zoneRecord(a, assets, unix_ms, entrance.kind, self.zoneFor(entrance)),
+            });
+        }
+        return response;
+    }
+
+    pub fn notify(self: *const Calendar, a: std.mem.Allocator, assets: *const Assets, unix_ms: i64) !pb.PlayerSyncScNotify {
+        var sync: pb.HadalZoneSync = .{};
+        for (defaults) |entrance| {
+            try sync.sync_entrance_list.append(a, .{
+                .entrance_id = entrance.id,
+                .state = @fromBackingInt(@as(i32, 3)),
+                .cur_zone_record_sync = try zoneRecord(a, assets, unix_ms, entrance.kind, self.zoneFor(entrance)),
+            });
+        }
+        return .{ .hadal_zone = sync };
+    }
+
+    fn zoneFor(self: *const Calendar, entrance: Entrance) u32 {
+        return if (assaultNodeIndex(entrance.id)) |slot| self.zones[slot] else entrance.zone;
+    }
+};
+
+fn isRotation(assets: *const Assets, entrance_id: u32, zone_id: u32) bool {
+    for (assets.rotations) |rotation| if (rotation.entrance_id == entrance_id and rotation.zone_id == zone_id) return true;
+    return false;
+}
+
+fn validateZone(assets: *const Assets, zone_id: u32) !void {
+    for (assets.zone_layers) |layer| if (layer.zone_id == zone_id) return;
+    return error.UnknownZone;
+}
+
+fn zoneRecord(a: std.mem.Allocator, assets: *const Assets, unix_ms: i64, kind: pb.EntranceType, zone_id: u32) !pb.ZoneRecord {
+    var zone: pb.ZoneRecord = .{ .zone_id = zone_id };
+    if (kind == .SCHEDULED) {
+        const seconds = @divFloor(unix_ms, 1000);
+        zone.begin_timestamp = seconds - std.time.s_per_day;
+        zone.end_timestamp = seconds + 14 * std.time.s_per_day;
+    }
+    for (assets.zone_layers) |layer| if (layer.zone_id == zone_id) {
+        try zone.layer_record_list.append(a, .{ .layer_index = layer.layer_index, .status = @fromBackingInt(@as(i32, 4)) });
+    };
+    return zone;
+}
+
+pub const Stage = struct {
+    id: u32,
+    layer_id: u32,
+    quest_id: u32,
+    local_play_type: u32,
+    play_type_id: u32,
+    enemy_scale: u32,
+};
+
+pub fn stage(assets: *const Assets, zone: u32, layer: u32, sub_layer: u32) !Stage {
+    const zone_info = assets.findZoneInfo(zone, layer, sub_layer) orelse return error.UnknownLayer;
+    const scene_id: u64 = if (zone_info.entrance_id == 901)
+        6900404
+    else if (sub_layer != 0)
+        6201050 +| @as(u64, sub_layer)
+    else switch (zone_info.group_id) {
+        101 => 6100100 +| @as(u64, layer),
+        102, 202 => 6100200 +| @as(u64, layer),
+        201, 301 => 6200100 +| @as(u64, layer),
+        1001, 1002 => 6900100 +| @as(u64, layer),
+        else => return error.UnsupportedZone,
+    };
+    const sid = std.math.cast(u32, scene_id) orelse return error.UnknownLayer;
+    const event = assets.findBattleEvent(sid) orelse return error.UnknownScene;
+    const mapping = assets.findPlayTypeByLocal(event.local_play_type) orelse return error.InvalidSceneType;
+    const quest = for (assets.zone_quests) |row| {
+        if (row.layer_id == sid) break row;
+    } else return error.UnknownQuest;
+    return .{
+        .id = sid,
+        .layer_id = zone_info.layer_id,
+        .quest_id = quest.quest_id,
+        .local_play_type = event.local_play_type,
+        .play_type_id = mapping.id,
+        .enemy_scale = switch (event.local_play_type) {
+            224 => 33,
+            303 => 61,
+            else => mapping.id,
+        },
+    };
+}

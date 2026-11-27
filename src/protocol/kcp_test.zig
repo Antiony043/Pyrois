@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Test vectors derived from Remielle gamesv/src/kcp/, commit 749186529dacfdc543cec6af3485802cf9229852.
+// Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
+
+const std = @import("std");
+const kcp = @import("kcp.zig");
+const testing = std.testing;
+const allocator = testing.allocator;
+
+// Vectors produced from the original Header.encode/Control.encode
+// from Remielle 749186529dacfdc543cec6af3485802cf9229852, gamesv/src/kcp/.
+// Only the kcp type imports were replaced with equivalent standalone enums.
+// Self-contained test values, not a live client capture or Pyrois encoder round trip.
+test "fixed Remielle token header and three control frames" {
+    var header_buffer: [28]u8 = undefined;
+    const header_bytes = try std.fmt.hexToBytes(&header_buffer, "44332211887766555102000204030201070000000300000005000000");
+    const header = try kcp.Header.decode(header_bytes);
+    try testing.expectEqual(0x11223344, header.conv);
+    try testing.expectEqual(0x55667788, header.token);
+    try testing.expectEqual(kcp.Header.Command.push, header.command);
+    try testing.expectEqual(2, header.fragment);
+    try testing.expectEqual(512, header.window);
+    try testing.expectEqual(0x01020304, header.timestamp);
+    try testing.expectEqual(7, header.sequence);
+    try testing.expectEqual(3, header.unacknowledged);
+    try testing.expectEqual(5, header.length);
+    try testing.expectEqualSlices(u8, header_bytes, &header.encode());
+    inline for (.{
+        .{ kcp.Control.Kind.connect, "000000ff112233445566778899aabbccffffffff" },
+        .{ kcp.Control.Kind.send_back_conv, "00000145112233445566778899aabbcc14514545" },
+        .{ kcp.Control.Kind.disconnect, "00000194112233445566778899aabbcc19419494" },
+    }) |sample| {
+        var control_buffer: [20]u8 = undefined;
+        const bytes = try std.fmt.hexToBytes(&control_buffer, sample[1]);
+        const control = try kcp.Control.decode(bytes);
+        try testing.expectEqual(sample[0], control.kind);
+        try testing.expectEqual(0x11223344, control.conv);
+        try testing.expectEqual(0x55667788, control.token);
+        try testing.expectEqual(0x99aabbcc, control.userdata);
+        try testing.expectEqualSlices(u8, bytes, &control.encode());
+    }
+}
+
+test "fragment reassembly survives loss reorder and duplication exactly once" {
+    var a = kcp.Session.init(allocator, 11, 22);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 11, 22);
+    defer b.deinit();
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+    var message: [kcp.mss * 2 + 19]u8 = undefined;
+    for (&message, 0..) |*byte, i| byte.* = @truncate(i);
+    try a.send(&message);
+    try a.update(0, &output);
+    try testing.expectEqual(3, output.datagrams.items.len);
+    try b.input(output.datagrams.items[2], 10);
+    try b.input(output.datagrams.items[2], 10);
+    try b.input(output.datagrams.items[0], 10);
+    try testing.expectEqual(null, try b.receive());
+    output.clear();
+    try b.flush(10, &output);
+    for (output.datagrams.items) |packet| try a.input(packet, 20);
+    output.clear();
+    try a.update(250, &output);
+    try testing.expectEqual(1, output.datagrams.items.len);
+    try b.input(output.datagrams.items[0], 260);
+    try b.input(output.datagrams.items[0], 260);
+    const received = (try b.receive()).?;
+    defer allocator.free(received);
+    try testing.expectEqualSlices(u8, &message, received);
+    try testing.expectEqual(null, try b.receive());
+    output.clear();
+    try b.flush(260, &output);
+    for (output.datagrams.items) |packet| try a.input(packet, 270);
+    try testing.expectEqual(0, a.pendingSegments());
+}
+
+test "lost ACK causes duplicate PUSH to be ACKed after delivery" {
+    var a = kcp.Session.init(allocator, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 1, 2);
+    defer b.deinit();
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+    try a.send("one");
+    try a.flush(0, &output);
+    try b.input(output.datagrams.items[0], 10);
+    const received = (try b.receive()).?;
+    defer allocator.free(received);
+    output.clear();
+    try b.flush(10, &output);
+    output.clear(); // Drop every ACK.
+    try a.update(250, &output);
+    try testing.expectEqual(1, output.datagrams.items.len);
+    try b.input(output.datagrams.items[0], 260);
+    try testing.expectEqual(null, try b.receive());
+    output.clear();
+    try b.flush(260, &output);
+    for (output.datagrams.items) |packet| try a.input(packet, 270);
+    try testing.expectEqual(0, a.pendingSegments());
+}
+
+test "receive window closes and zero window probe recovers lost notification" {
+    var a = kcp.Session.init(allocator, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 1, 2);
+    defer b.deinit();
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+    // Fixed Remielle MultiConversation: client rcvwnd=256, sndwnd=512.
+    for (0..513) |_| try a.send("x");
+    for (0..2) |round| {
+        const now: u32 = @intCast(round * 20);
+        try a.flush(now, &output);
+        try testing.expectEqual(256, output.datagrams.items.len);
+        for (output.datagrams.items) |packet| try b.input(packet, now + 1);
+        output.clear();
+        try b.flush(now + 1, &output);
+        for (output.datagrams.items) |packet| try a.input(packet, now + 2);
+        output.clear();
+    }
+    try a.flush(50, &output);
+    try testing.expectEqual(0, output.datagrams.items.len);
+    const received = (try b.receive()).?;
+    allocator.free(received);
+    try b.flush(60, &output);
+    try testing.expect(output.datagrams.items.len > 0);
+    output.clear(); // Lose WINS; sender must eventually ask again.
+    try a.update(7051, &output);
+    try testing.expect(output.datagrams.items.len > 0);
+    const probe = try kcp.Header.decode(output.datagrams.items[0][0..28]);
+    try testing.expectEqual(kcp.Header.Command.wask, probe.command);
+    for (output.datagrams.items) |packet| try b.input(packet, 7052);
+    output.clear();
+    try b.flush(7052, &output);
+    for (output.datagrams.items) |packet| try a.input(packet, 7053);
+    output.clear();
+    try a.flush(7053, &output);
+    try testing.expectEqual(1, output.datagrams.items.len);
+}
+
+test "reject truncated invalid commands wrong identity and impossible lengths" {
+    var session = kcp.Session.init(allocator, 1, 2);
+    defer session.deinit();
+    try testing.expectError(error.InvalidLength, session.input("", 0));
+    try testing.expectError(error.InvalidLength, kcp.Control.decode("short"));
+    var control = (kcp.Control{ .kind = .connect, .conv = 1, .token = 2, .userdata = 0 }).encode();
+    control[0] = 9;
+    try testing.expectError(error.InvalidControl, kcp.Control.decode(&control));
+    var header: kcp.Header = .{ .conv = 1, .token = 2, .command = .push, .fragment = 0, .window = 512, .timestamp = 0, .sequence = 0, .unacknowledged = 0, .length = 1 };
+    try testing.expectError(error.InvalidLength, session.input(&header.encode(), 0));
+    header.length = 0;
+    var bytes = header.encode();
+    bytes[8] = 80;
+    try testing.expectError(error.InvalidCommand, session.input(&bytes, 0));
+    header.token = 3;
+    try testing.expectError(error.WrongSession, session.input(&header.encode(), 0));
+    header.token = 2;
+    header.conv = 3;
+    try testing.expectError(error.WrongSession, session.input(&header.encode(), 0));
+    header.conv = 1;
+    var trailing: [29]u8 = undefined;
+    trailing[0..28].* = header.encode();
+    trailing[28] = 0;
+    try testing.expectError(error.InvalidLength, session.input(&trailing, 0));
+    header.length = kcp.mss + 1;
+    try testing.expectError(error.InvalidLength, session.input(&header.encode(), 0));
+    header.command = .ack;
+    header.length = 1;
+    trailing[0..28].* = header.encode();
+    try testing.expectError(error.InvalidLength, session.input(&trailing, 0));
+    try testing.expectError(error.MessageTooLarge, session.send(&@as([kcp.mss * 256 + 1]u8, undefined)));
+}
+
+test "retransmission and sequence ordering survive u32 wrap" {
+    var a = kcp.Session.init(allocator, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 1, 2);
+    defer b.deinit();
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+    a.send_next = std.math.maxInt(u32);
+    b.receive_next = std.math.maxInt(u32);
+    try a.send("before");
+    try a.send("after");
+    try a.flush(std.math.maxInt(u32) - 100, &output);
+    try testing.expectEqual(2, output.datagrams.items.len);
+    output.clear(); // Drop both before clock wrap.
+    try a.flush(50, &output);
+    try testing.expectEqual(0, output.datagrams.items.len);
+    try a.flush(150, &output);
+    try testing.expectEqual(2, output.datagrams.items.len);
+    try b.input(output.datagrams.items[1], 160);
+    try b.input(output.datagrams.items[0], 160);
+    for ([_][]const u8{ "before", "after" }) |expected| {
+        const message = (try b.receive()).?;
+        defer allocator.free(message);
+        try testing.expectEqualStrings(expected, message);
+    }
+    output.clear();
+    try b.flush(160, &output);
+    for (output.datagrams.items) |packet| try a.input(packet, 170);
+    try testing.expectEqual(0, a.pendingSegments());
+}
+
+test "two newer ACKs fast retransmit a gap before timeout" {
+    var a = kcp.Session.init(allocator, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 1, 2);
+    defer b.deinit();
+    var sent = kcp.Output.init(allocator);
+    defer sent.deinit();
+    var acks = kcp.Output.init(allocator);
+    defer acks.deinit();
+    for ([_][]const u8{ "first", "second", "third" }) |text| try a.send(text);
+    try a.flush(0, &sent);
+    for (1..3) |index| {
+        const now: u32 = @intCast(index * 10);
+        try b.input(sent.datagrams.items[index], now);
+        try b.flush(now, &acks);
+        for (acks.datagrams.items) |packet| try a.input(packet, now + 1);
+        acks.clear();
+    }
+    sent.clear();
+    try a.flush(22, &sent);
+    try testing.expectEqual(1, sent.datagrams.items.len);
+    const header = try kcp.Header.decode(sent.datagrams.items[0][0..28]);
+    try testing.expectEqual(0, header.sequence);
+    try b.input(sent.datagrams.items[0], 23);
+    for ([_][]const u8{ "first", "second", "third" }) |expected| {
+        const message = (try b.receive()).?;
+        defer allocator.free(message);
+        try testing.expectEqualStrings(expected, message);
+    }
+}
+
+test "multiple segments in one UDP datagram keep message boundaries including empty" {
+    var a = kcp.Session.init(allocator, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 1, 2);
+    defer b.deinit();
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+    try a.send("alpha");
+    try a.send("");
+    try a.send("omega");
+    try a.flush(0, &output);
+    var combined: std.ArrayList(u8) = .empty;
+    defer combined.deinit(allocator);
+    for (output.datagrams.items) |packet| try combined.appendSlice(allocator, packet);
+    try b.input(combined.items, 1);
+    for ([_][]const u8{ "alpha", "", "omega" }) |expected| {
+        const message = (try b.receive()).?;
+        defer allocator.free(message);
+        try testing.expectEqualStrings(expected, message);
+    }
+    try testing.expectEqual(null, try b.receive());
+}
+
+test "outside receive window is not acknowledged and invalid fragment chain is rejected" {
+    var receiver = kcp.Session.init(allocator, 1, 2);
+    defer receiver.deinit();
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+    var header: kcp.Header = .{ .conv = 1, .token = 2, .command = .push, .fragment = 0, .window = 256, .timestamp = 0, .sequence = 512, .unacknowledged = 0, .length = 0 };
+    try receiver.input(&header.encode(), 0);
+    try receiver.flush(0, &output);
+    try testing.expectEqual(0, output.datagrams.items.len);
+    header.sequence = 0;
+    header.fragment = 1;
+    try receiver.input(&header.encode(), 1);
+    header.sequence = 1;
+    header.fragment = 1; // Must be 0 for the second fragment.
+    try receiver.input(&header.encode(), 1);
+    try testing.expectError(error.InvalidFragment, receiver.receive());
+    // Dropping the malformed prefix allows subsequent valid messages to be delivered.
+    header.sequence = 2;
+    header.fragment = 0;
+    try receiver.input(&header.encode(), 2);
+    const recovered = (try receiver.receive()).?;
+    defer allocator.free(recovered);
+    try testing.expectEqualStrings("", recovered);
+    try testing.expectEqual(null, try receiver.receive());
+}
+
+test "send queue cap, unmatched ACK guard and stale PUSH rejection" {
+    var sender = kcp.Session.init(allocator, 1, 2);
+    defer sender.deinit();
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+    for (0..kcp.max_pending_segments) |_| try sender.send("x");
+    try testing.expectError(error.SendQueueFull, sender.send("x"));
+
+    const initial_rto = sender.rto;
+    const bogon_ack: kcp.Header = .{ .conv = 1, .token = 2, .command = .ack, .fragment = 0, .window = 256, .timestamp = 0, .sequence = 9999, .unacknowledged = 0, .length = 0 };
+    try sender.input(&bogon_ack.encode(), 5000);
+    try testing.expectEqual(0, sender.smoothed_rtt);
+    try testing.expectEqual(initial_rto, sender.rto);
+
+    var receiver = kcp.Session.init(allocator, 1, 2);
+    defer receiver.deinit();
+    const stale_push: kcp.Header = .{ .conv = 1, .token = 2, .command = .push, .fragment = 0, .window = 256, .timestamp = 10, .sequence = 0 -% (kcp.receive_window + 5), .unacknowledged = 0, .length = 0 };
+    try receiver.input(&stale_push.encode(), 10);
+    try receiver.flush(10, &output);
+    try testing.expectEqual(0, output.datagrams.items.len);
+}
+
+test "allocation failures release pending fragments received messages and datagrams" {
+    try testing.checkAllAllocationFailures(allocator, allocationScenario, .{});
+}
+
+fn allocationScenario(failing: std.mem.Allocator) !void {
+    var a = kcp.Session.init(failing, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(failing, 1, 2);
+    defer b.deinit();
+    var output = kcp.Output.init(failing);
+    defer output.deinit();
+    const input: [kcp.mss + 3]u8 = @splat(42);
+    try a.send(&input);
+    try a.flush(0, &output);
+    for (output.datagrams.items) |packet| try b.input(packet, 1);
+    const message = (try b.receive()).?;
+    defer failing.free(message);
+    try testing.expectEqualSlices(u8, &input, message);
+    output.clear();
+    try b.flush(1, &output);
+    for (output.datagrams.items) |packet| try a.input(packet, 2);
+    try testing.expectEqual(0, a.pendingSegments());
+}

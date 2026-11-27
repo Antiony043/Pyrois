@@ -1,0 +1,7 @@
+.{
+    .{ .id = 1501, .avatar_id = 1501 },
+    .{ .id = 1502, .avatar_id = 1501 },
+    .{ .id = 1601, .avatar_id = 1601 },
+    .{ .id = 1602, .avatar_id = 1601 },
+    .{ .id = 1603, .avatar_id = 1601 },
+}

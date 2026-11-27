@@ -1,0 +1,169 @@
+const std = @import("std");
+const validate = @import("validate.zig");
+const parameters = @import("parameters.zig");
+const win32 = @import("win32.zig");
+
+comptime {
+    _ = @import("launcher.zig");
+}
+
+test "only the exact supported command lines are accepted" {
+    try std.testing.expectEqual(validate.Command{ .mode = .launch, .allow_dialog = true }, try validate.parseArgs(&.{}));
+    try std.testing.expectEqual(validate.Command{ .mode = .launch, .allow_dialog = false }, try validate.parseArgs(&.{"--no-dialog"}));
+    try std.testing.expectEqual(validate.Command{ .mode = .check, .allow_dialog = false }, try validate.parseArgs(&.{"--check"}));
+    try std.testing.expectEqual(validate.Command{ .mode = .help, .allow_dialog = false }, try validate.parseArgs(&.{"--help"}));
+    for ([_][]const []const u8{
+        &.{"--unknown"},
+        &.{ "--check", "--help" },
+        &.{ "--no-dialog", "--check" },
+        &.{ "--check", "--no-dialog" },
+        &.{""},
+    }) |args| {
+        try std.testing.expectError(error.InvalidArguments, validate.parseArgs(args));
+    }
+}
+
+test "missing client reports the Windows file error" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/missing.exe", .{temp.sub_path});
+    defer std.testing.allocator.free(path);
+    const wide = try std.unicode.utf8ToUtf16LeAllocZ(std.testing.allocator, path);
+    defer std.testing.allocator.free(wide);
+    var status: win32.Status = .{};
+    try std.testing.expectError(error.OpenFailed, validate.verifyFile(wide, .non_empty_binary, &status));
+    try std.testing.expectEqual(@backingInt(win32.Win32Error.FILE_NOT_FOUND), status.code);
+}
+
+test "hash validation accepts an independent SHA256 vector and rejects another version" {
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    try temp.dir.writeFile(std.testing.io, .{ .sub_path = "client.exe", .data = "abc" });
+    const path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/client.exe", .{temp.sub_path});
+    defer std.testing.allocator.free(path);
+    const wide = try std.unicode.utf8ToUtf16LeAllocZ(std.testing.allocator, path);
+    defer std.testing.allocator.free(wide);
+    var status: win32.Status = .{};
+    var abc: [32]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&abc, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    try validate.verifyFile(wide, .{ .sha256 = abc }, &status);
+    try std.testing.expectError(error.VersionMismatch, validate.verifyFile(wide, .{ .sha256 = validate.client_sha256 }, &status));
+    try std.testing.expectEqual(0, status.code);
+    try validate.verifyFile(wide, .non_empty_binary, &status);
+}
+
+test "metadata validation enforces non-empty binaries and parameter size bounds" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const root = try temp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+
+    var status: win32.Status = .{};
+    try temp.dir.writeFile(io, .{ .sub_path = "empty.bin", .data = "" });
+    const empty_path = try std.fs.path.join(a, &.{ root, "empty.bin" });
+    defer a.free(empty_path);
+    const empty_w = try std.unicode.utf8ToUtf16LeAllocZ(a, empty_path);
+    defer a.free(empty_w);
+    try std.testing.expectError(error.InvalidFileSize, validate.verifyFile(empty_w, .non_empty_binary, &status));
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyFile(empty_w, .parameter_metadata, &status));
+
+    const max_len: usize = @intCast(parameters.max_file_bytes);
+    const exact = try a.alloc(u8, max_len);
+    defer a.free(exact);
+    @memset(exact, 'a');
+    try temp.dir.writeFile(io, .{ .sub_path = "exact.txt", .data = exact });
+    const exact_path = try std.fs.path.join(a, &.{ root, "exact.txt" });
+    defer a.free(exact_path);
+    const exact_w = try std.unicode.utf8ToUtf16LeAllocZ(a, exact_path);
+    defer a.free(exact_w);
+    try validate.verifyFile(exact_w, .parameter_metadata, &status);
+
+    const over = try a.alloc(u8, max_len + 1);
+    defer a.free(over);
+    @memset(over, 'b');
+    try temp.dir.writeFile(io, .{ .sub_path = "over.txt", .data = over });
+    const over_path = try std.fs.path.join(a, &.{ root, "over.txt" });
+    defer a.free(over_path);
+    const over_w = try std.unicode.utf8ToUtf16LeAllocZ(a, over_path);
+    defer a.free(over_w);
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyFile(over_w, .parameter_metadata, &status));
+    // Binary non_empty_binary check must not cap large DLL files at 1 MiB.
+    try validate.verifyFile(over_w, .non_empty_binary, &status);
+}
+
+test "windowless Eous exits promptly without blocking dialog and reports --help text" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const root = try temp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    try std.Io.Dir.cwd().copyFile(@import("test_paths").eous, temp.dir, "Eous.exe", io, .{});
+    const exe_path = try std.fs.path.join(a, &.{ root, "Eous.exe" });
+    defer a.free(exe_path);
+
+    const help_result = try std.process.run(a, io, .{
+        .argv = &.{ exe_path, "--help" },
+        .cwd = .{ .path = root },
+        .create_no_window = true,
+    });
+    defer a.free(help_result.stdout);
+    defer a.free(help_result.stderr);
+    try std.testing.expectEqual(std.process.Child.Term{ .exited = 0 }, help_result.term);
+    try std.testing.expectEqualStrings(validate.help_text, help_result.stdout);
+    try std.testing.expect(std.mem.indexOf(u8, help_result.stdout, validate.supported_version) != null);
+    try std.testing.expect(std.mem.indexOf(u8, help_result.stdout, "--no-dialog") != null);
+
+    inline for (.{ &[_][]const u8{exe_path}, &[_][]const u8{ exe_path, "--no-dialog" } }) |argv| {
+        var child = try std.process.spawn(io, .{
+            .argv = argv,
+            .cwd = .{ .path = root },
+            .stdin = .ignore,
+            .stdout = .ignore,
+            .stderr = .ignore,
+            .create_no_window = true,
+        });
+        const handle = child.id orelse return error.MissingChildHandle;
+        const wait_result = win32.kernel32.WaitForSingleObject(handle, 10_000);
+        if (wait_result != win32.WAIT_OBJECT_0) {
+            _ = win32.kernel32.TerminateProcess(handle, 1);
+            _ = child.wait(io) catch {};
+            return error.UnexpectedBlockingDialog;
+        }
+        const term = try child.wait(io);
+        try std.testing.expectEqual(std.process.Child.Term{ .exited = 1 }, term);
+    }
+
+    const log_bytes = try temp.dir.readFileAlloc(io, "Eous.log", a, .limited(16 * 1024));
+    defer a.free(log_bytes);
+    try std.testing.expect(std.mem.indexOf(u8, log_bytes, "Error: OpenFailed") != null);
+}
+
+test "optional eous parameter validation accepts absent files and enforces size bounds on present overrides" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var temp = std.testing.tmpDir(.{});
+    defer temp.cleanup();
+    const root = try temp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+
+    const path = try std.fs.path.join(a, &.{ root, "eous", "crypto-string.txt" });
+    defer a.free(path);
+    const wide = try std.unicode.utf8ToUtf16LeAllocZ(a, path);
+    defer a.free(wide);
+
+    var status: win32.Status = .{ .code = 5 };
+    try std.testing.expect(!(try validate.verifyOptionalParameter(wide, &status)));
+    try std.testing.expectEqual(0, status.code);
+
+    try temp.dir.createDirPath(io, "eous");
+    try std.testing.expect(!(try validate.verifyOptionalParameter(wide, &status)));
+
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "override" });
+    try std.testing.expect(try validate.verifyOptionalParameter(wide, &status));
+
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "" });
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(wide, &status));
+}

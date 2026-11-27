@@ -1,0 +1,13 @@
+# Third-Party Notices & Licenses
+
+Original Pyrois code is licensed under [AGPL-3.0-only](LICENSE) (`Copyright (C) 2026 Antiony043`). Target client: `CNBetaWin3.4.5` (`0.1.0`, Zig `0.17.0`, `x86_64-windows-gnu`).
+
+| Component | Source & License |
+|---|---|
+| Remielle (`remielle/remielle-legacy` `6394493c`, `7491865`; `CovenantOfDayat/remielle` `d89f54a9`) | Protocol definitions, initial xorpad, 34 verbatim inputs + 6 derived templates (`vendor/remielle/SOURCE.json`), default test RSA keys/secrets, and adapted logic; AGPL-3.0 ([vendor/remielle/LICENSE](vendor/remielle/LICENSE)) |
+| Client public key parameter | `src/protocol/fixtures/crypto/client-public.bin` (`5ba34ba3...`), AGPL-3.0 |
+| Eous / Corona (`remielle/thaumiel` `43175d5d`, `c737d647`; `CovenantOfDayat/thaumiel` `7830b403`) | Client hook offsets, SHA-256/PE checks, and built-in `CNBetaWin3.4.5` defaults; AGPL-3.0 ([Remielle-patch-AGPL-3.0.txt](Eous/licenses/Remielle-patch-AGPL-3.0.txt)) |
+| [Dear ImGui](https://github.com/ocornut/imgui) (`v1.93.0`, `c1aaac65`) | Omar Cornut, MIT ([LICENSE.txt](vendor/imgui/LICENSE.txt)); ProggyClean / ProggyForever (MIT); Japanese glyph ranges from Agency for Cultural Affairs & Ministry of Justice Japan ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); [stb.txt](packaging/stb.txt) |
+| [Zift](https://github.com/DynamiByte/Zift) (`1.0.0-dev.2`, `5e572848`) & [Zstandard](https://github.com/facebook/zstd) | Compiled into `Pyrois.exe`; AGPL-3.0 ([LICENSE.txt](vendor/zift/LICENSE.txt)) & BSD ([zstd-LICENSE.txt](vendor/zift/zstd-LICENSE.txt)) |
+| Zig & runtime libraries | Zig (MIT); mingw-w64 / libc++ / libc++abi / libunwind |
+| Branding icon | Original artwork by 鹦鹉啄木; hashes in [assets/branding/SOURCE.md](assets/branding/SOURCE.md) |

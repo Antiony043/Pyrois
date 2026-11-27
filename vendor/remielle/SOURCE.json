@@ -1,0 +1,342 @@
+{
+    "project":  "Remielle (remielle-legacy)",
+    "commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+    "client_version":  "CNBetaWin3.4.5",
+    "license":  "AGPL-3.0",
+    "acquired":  "2026-11-24",
+    "method":  "git clone; 34 verbatim upstream files + 6 converted/derived CNBetaWin3.4.5 templates",
+    "source_repository":  "https://git.xeondev.com/remielle/remielle-legacy",
+    "supplementary_source":  {
+                                 "project":  "Remielle (CovenantOfDayat/remielle)",
+                                 "commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                                 "license":  "AGPL-3.0"
+                             },
+    "files":  [
+                  {
+                      "path":  "assets/cnbeta345/bincfg/main_city_object_template_tb.remi",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/bincfg/main_city_object_template_tb.remi",
+                      "origin":  "verbatim",
+                      "bytes":  330148,
+                      "sha256":  "2b92d72760910c24a9fd7acd91a1f0d079f762bb56f71c914daeba549cabe6e1"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/AvatarBaseTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/AvatarBaseTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  30989,
+                      "sha256":  "c985bfd40c7f1fba865faaaa30f2820cf9cb69310e7a4d0091a1877b14fb269b"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/AvatarBattleTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/AvatarBattleTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  271087,
+                      "sha256":  "3d550c2444645a8b288158537717dbedf08cd3d4ca35cd62558bfee6b0736120"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/AvatarLevelAdvanceTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/AvatarLevelAdvanceTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  107114,
+                      "sha256":  "590df16b3b96393ddf1d4ecbf38fb490fca79235d9dd9f6d3cf5e8996f689072"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/AvatarPassiveSkillTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/AvatarPassiveSkillTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  121410,
+                      "sha256":  "4ff2a107f1bb4dfe63411eab66e36336d46ffaea04191eeeb3c65fc92f762b31"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/AvatarSkinBaseTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/AvatarSkinBaseTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  5121,
+                      "sha256":  "bc2e845f6eaae5bdb25546016f0ffaf1b6e3d8e8cf2e0fc0d13fa942bc16a2fd"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/AvatarSpecialAwakenTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/AvatarSpecialAwakenTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  7882,
+                      "sha256":  "66f0ab5655c12a331dd2dd928edfc1fc096ea034ea92d1b451dbf9337c94fddd"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/BuddyBaseTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/BuddyBaseTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  1082,
+                      "sha256":  "c6b4951ce5fbdbfd2e1e175d406432e43bab464bc200516a704dafbf1b3174d9"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/EquipmentLevelTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/EquipmentLevelTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  3385,
+                      "sha256":  "ca4e89ce1cf172cc8bbcf5f5c9bc79d5807971a414a5542c2c5f808ca8eb934d"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/EquipmentSuitTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/EquipmentSuitTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  7886,
+                      "sha256":  "ef1bbf9446e3a8b55a6fd18e2f7c32792c77223b89e9e92f2eeeca2dab27183c"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/EquipmentTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/EquipmentTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  15556,
+                      "sha256":  "d6b1ba6dc0889db270303ad58a723485945f819b90cf2c36ab4fc186dc78bd6c"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/HadalZoneQuestTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/HadalZoneQuestTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  5458,
+                      "sha256":  "87fe33b0fb3d822a778c5da03f9710e161a96c66fc166fc070f3d705e08b9548"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/PostGirlConfigTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/PostGirlConfigTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  8044,
+                      "sha256":  "e6057ac91103599e62fc0f1b2b3dffbb472ac91db1bef04051f0d4d86c71c792"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/QuestConfigTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/QuestConfigTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  2468305,
+                      "sha256":  "2775dc18247d26fe1ef74c35270e3a8ead9f825fb3917fceb59cd08d41822a97"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/SectionConfigTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/SectionConfigTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  6891,
+                      "sha256":  "7f86d7b78458761520dfd22c91db594489e53ce7d98345218b7a4e60f2dc92ff"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/TeleportConfigTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/TeleportConfigTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  197220,
+                      "sha256":  "ca351e640faab9ff979b982963624e4c8e84b250d7143cbe6234b82d4d9d5f8b"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/TrainingQuestTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/TrainingQuestTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  33175,
+                      "sha256":  "7d2d2dd0525a0638ba6d33db90384bc73fdccf00aadb5c5248530a555638d1cb"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/UnlockConfigTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/UnlockConfigTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  16397,
+                      "sha256":  "33dc43f521d95b61f243e76ead5974c68809867a0a7d00cdbdcd1a40d8c5aad6"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/UrbanAreaMapGroupTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/UrbanAreaMapGroupTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  2037,
+                      "sha256":  "2119372d8e2e116e36734d9a1e56cfb0154c118d73b4390012c96699a4d1a373"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/UrbanAreaMapTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/UrbanAreaMapTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  2147,
+                      "sha256":  "f2b4cc8297073f9ff33674dadaf4e1cb5eb54365de4e23aeca9bdacf4b038502"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/WeaponLevelTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/WeaponLevelTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  18246,
+                      "sha256":  "15bf16949f34e05b7342f64fd8580ec71a4396785933c6a41a16cfa64c01c9df"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/WeaponStarTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/WeaponStarTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  2845,
+                      "sha256":  "5a4d6ad6f9cb523ca3bfc2e81fe223199d9b1008911739daea3dbd6f0ad8c2c9"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/WeaponTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/WeaponTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  43114,
+                      "sha256":  "d21724deee5e068a9a58ac1fe53512e424d1d73bc668ac85e2390c62bcc6e0d0"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/YorozuyaLevelTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/YorozuyaLevelTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  5694,
+                      "sha256":  "eb9be8e8c471e776edb3643fa1f468fa2ce27c188db0ba1f1cb9f05867ab9b61"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/ZoneInfoTemplateTb.zon",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/filecfg/ZoneInfoTemplateTb.zon",
+                      "origin":  "verbatim",
+                      "bytes":  169376,
+                      "sha256":  "076ac46d0cb32f91c6136a46d09f92f60183563a42d300a67372327c1449a74e"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/graphs/interacts.remi",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/graphs/interacts.remi",
+                      "origin":  "verbatim",
+                      "bytes":  932,
+                      "sha256":  "d55426db11859f13a9be021b1aec6baa4959a8ac8e92839b7820dc988646a183"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/graphs/main_city.remi",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "assets/graphs/main_city.remi",
+                      "origin":  "verbatim",
+                      "bytes":  384,
+                      "sha256":  "2fc26d0ada284e791d58a959dea9fa76ddb02649a137dce8d87d036a0180d443"
+                  },
+                  {
+                      "path":  "vendor/remielle/rmpb/src/pb.main.zig",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "rmpb/src/pb.main.zig",
+                      "origin":  "verbatim",
+                      "bytes":  1104072,
+                      "sha256":  "0f5866e9e23645649e5dd81367fb4c562f329fd626d62de11fd385ec7983f1f6"
+                  },
+                  {
+                      "path":  "vendor/remielle/rmpb/src/pb.main.desc.zig",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "rmpb/src/pb.main.desc.zig",
+                      "origin":  "verbatim",
+                      "bytes":  1469273,
+                      "sha256":  "edbd971ebf2945801757685bbb5a48a8d0259ab31b8d579f2616043f05723125"
+                  },
+                  {
+                      "path":  "vendor/remielle/rmpb/src/pb.stable.zig",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "rmpb/src/pb.stable.zig",
+                      "origin":  "verbatim",
+                      "bytes":  11543,
+                      "sha256":  "98232f42282f42e7fe80b47ef58593ea9016cfb481109f01a59a526906f70f56"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/initial_xorpad.bytes",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "gamesv/initial_xorpad.bytes",
+                      "origin":  "verbatim",
+                      "bytes":  4096,
+                      "sha256":  "8831e8c701aa2c0001a653452ad3e77edc166f95ae8ef9d2a83be7778820605d"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/AvatarFormTemplateTb.zon",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/TemplateTb/AvatarFormTemplateTb.bin",
+                      "origin":  "converted",
+                      "converter":  "build/convert-templatetb.zig",
+                      "bytes":  205,
+                      "sha256":  "527d730c3b20478c0097ef8ce3484467ee50ab6141e24340c7863d9d790963a9"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/BattleEventConfigTemplateTb.zon",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/TemplateTb/BattleEventConfigTemplateTb.bin",
+                      "origin":  "converted",
+                      "converter":  "build/convert-templatetb.zig",
+                      "bytes":  113969,
+                      "sha256":  "4d30a4af4746ddcc0cc9e1932ae6a455827376172e5d45a0d8f5125873534045"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/BigScenePortalTemplateTb.zon",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/TemplateTb/BigScenePortalTemplateTb.bin",
+                      "origin":  "converted",
+                      "converter":  "build/convert-templatetb.zig",
+                      "bytes":  7935,
+                      "sha256":  "b6342f60f7c272e1833ac9cb3a0e7a34e50ac1d32ae8998625a9ab2d046c1710"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/LayerInfoTemplateTb.zon",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/TemplateTb/LayerInfoTemplateTb.bin",
+                      "origin":  "converted",
+                      "converter":  "build/convert-templatetb.zig",
+                      "bytes":  42145,
+                      "sha256":  "ad86d972c7caafcd980c472a196c015f4df15fbd32f0b08488ebbf67e556ce70"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/MainCityDefaultNpcTb.zon",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/TemplateTb/{MainCityObjectTemplateTb,MainCityDefaultObjectTemplateTb,NPCTransformSplitTb}.bin",
+                      "origin":  "derived",
+                      "converter":  "build/convert-templatetb.zig (joined section_id/tag_id/interact_id)",
+                      "bytes":  14312,
+                      "sha256":  "b74af1329f0545941909f8d83d58c6510d022cef4dcc0f556e4ad6d0d645d538"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/filecfg/PlayTypeMappingTemplateTb.zon",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/TemplateTb/PlayTypeMappingTemplateTb.bin",
+                      "origin":  "converted",
+                      "converter":  "build/convert-templatetb.zig",
+                      "bytes":  2963,
+                      "sha256":  "89ef7dd5677632fb25692891e9f27ce8b57ad4abda0cf15cfa6fd005f23943d9"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/world/ConfigFloor.bin",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/LevelWorld/bin/ConfigFloor.bin",
+                      "origin":  "verbatim",
+                      "bytes":  37416,
+                      "sha256":  "a10f0b7691ac017d0aa0635a6401415b22bdec19a4a47b9592e53a0807fb3706"
+                  },
+                  {
+                      "path":  "assets/cnbeta345/world/ConfigGroup.bin",
+                      "source_commit":  "d89f54a99f78707713b8e843f8a3778de543d1c8",
+                      "source_path":  "assets/LevelWorld/bin/ConfigGroup.bin",
+                      "origin":  "verbatim",
+                      "bytes":  1140916,
+                      "sha256":  "967ac44c8e3de72376dd82766b1a7989c16886c05928adfb2e4e3bd7aa2ea9c7"
+                  },
+                  {
+                      "path":  "vendor/remielle/LICENSE",
+                      "source_commit":  "6394493c9d85ac79136919e32d991967e47a269b",
+                      "source_path":  "LICENSE",
+                      "origin":  "verbatim",
+                      "bytes":  33952,
+                      "sha256":  "b2a1cbaaf046b1bc9b171ee760da8f94372c05b7353a7fcc142193a00b32bac7"
+                  }
+              ]
+}

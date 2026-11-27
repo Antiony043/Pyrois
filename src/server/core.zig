@@ -1,0 +1,1117 @@
+const std = @import("std");
+const protocol = @import("protocol");
+const game = @import("game");
+pub const Store = @import("store");
+pub const Backups = Store.Backups;
+const transport = @import("transport.zig");
+const http = @import("http.zig");
+pub const Config = @import("config.zig");
+pub const client_version = @import("profile.zig").version;
+pub const PlayerView = @import("player_view.zig");
+const Io = std.Io;
+const pb = protocol.pb;
+const kcp = protocol.kcp;
+
+// Standalone console messages use English; desktop status and management text use Chinese.
+fn serverText(comptime chinese: []const u8, comptime english: []const u8) []const u8 {
+    return if (@hasDecl(@import("root"), "english_server_console") and @import("root").english_server_console) english else chinese;
+}
+
+pub const State = enum { stopped, starting, running, stopping, save_failed, failed };
+pub const schedule_nodes = game.Hadal.assault_nodes;
+pub const BackupRequest = struct { uid: ?u32 = null, label: []const u8 = "" };
+pub const ManagementCommand = union(enum) {
+    inspect: u32,
+    kick: u32,
+    save: u32,
+    edit: struct { uid: u32, source: []const u8 },
+    schedule: []const u8,
+    backup: BackupRequest,
+    delete_account: Backups.Deletion,
+};
+pub const Snapshot = struct {
+    state: State = .stopped,
+    player_uid: u32 = 0,
+    dirty: bool = false,
+    save_pending: bool = false,
+    online: bool = false,
+    admin_pending: bool = false,
+    admin_ok: bool = false,
+    schedule_zones: [schedule_nodes.len]u32 = (game.Hadal.Calendar{}).zones,
+    admin_result: [256:0]u8 = @splat(0),
+    detail: [512:0]u8 = @splat(0),
+};
+
+/// Stable-address owner of the worker and GUI mailbox. Config paths are borrowed
+/// until join. The view is read-only presentation data, never a writable Player.
+pub const Host = struct {
+    io: Io,
+    allocator: std.mem.Allocator,
+    config_path: []const u8,
+    on_game_trace: ?GameTrace.Listener = null,
+    data_override: ?[]const u8 = null,
+    running_data_dir: ?[]const u8 = null, // borrowed from the worker config under the mailbox mutex
+    admin_path: ?[]const u8 = null,
+    admin_target: u32 = 0,
+    pending_command: ?ManagementCommand = null,
+    session_generation: u64 = 0,
+    submitted_session: ?u64 = null,
+    management_done: Io.Event = .is_set,
+    player_ids: std.ArrayList(u32) = .empty,
+    player_view: ?PlayerView = null,
+    rotations: []const game.Assets.Rotation = &.{}, // borrowed while the worker owns Assets
+    on_update: ?*const fn () void = null,
+    mutex: Io.Mutex = .init,
+    view: Snapshot = .{},
+    commands: std.atomic.Value(u8) = .init(0),
+    stop_requested: std.atomic.Value(bool) = .init(false),
+    auto_backup: std.atomic.Value(bool) = .init(false),
+    stopped_operation: bool = false, // guarded by mutex; excludes start during file work
+    wake: Io.Event = .unset,
+    done: std.atomic.Value(bool) = .init(true),
+    finished: Io.Event = .is_set,
+    future: ?Io.Future(void) = null,
+
+    pub fn snapshot(host: *Host) Snapshot {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.view;
+    }
+
+    pub fn start(host: *Host) !void {
+        host.mutex.lockUncancelable(host.io);
+        if (!host.done.load(.acquire) or host.stopped_operation) {
+            host.mutex.unlock(host.io);
+            return error.AlreadyRunning;
+        }
+        host.done.store(false, .release);
+        host.mutex.unlock(host.io);
+        host.join();
+        host.commands.store(0, .release);
+        host.stop_requested.store(false, .release);
+        host.wake.reset();
+        host.mutex.lockUncancelable(host.io);
+        host.view.admin_pending = false;
+        host.view.admin_ok = false;
+        host.view.admin_result[0] = 0;
+        host.mutex.unlock(host.io);
+        host.publish(.starting, 0, false, false, serverText("正在加载配置与版本输入", "Loading configuration and version data"), .{});
+        host.finished.reset();
+        host.future = host.io.concurrent(worker, .{host}) catch |err| {
+            host.done.store(true, .release);
+            host.finished.set(host.io);
+            host.publish(.failed, 0, false, false, serverText("启动后台服务失败：{t}", "Could not start the service worker ({t})"), .{err});
+            return err;
+        };
+    }
+
+    /// Owns the stopped data directory until endStoppedOperation. No service
+    /// start may race an import/restore or stopped manual backup.
+    pub fn beginStoppedOperation(host: *Host) !void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        if (!host.done.load(.acquire)) return error.ServiceNotStopped;
+        if (host.stopped_operation) return error.FileOperationBusy;
+        host.stopped_operation = true;
+    }
+
+    pub fn endStoppedOperation(host: *Host) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.stopped_operation = false;
+    }
+
+    pub fn requestStop(host: *Host) void {
+        host.stop_requested.store(true, .release);
+        _ = host.commands.fetchOr(1, .release);
+        host.wake.set(host.io);
+    }
+
+    pub fn requestSave(host: *Host) void {
+        host.mutex.lockUncancelable(host.io);
+        host.view.save_pending = true;
+        host.mutex.unlock(host.io);
+        _ = host.commands.fetchOr(2, .release);
+        host.wake.set(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
+    /// Called after the GUI observes done, or while a CLI waits for normal stop.
+    pub fn join(host: *Host) void {
+        if (host.future) |*future| {
+            future.await(host.io);
+            host.future = null;
+        }
+    }
+
+    fn awaitCommand(host: *Host) Io.Cancelable!u8 {
+        while (true) {
+            // A producer racing this reset also leaves its bit in commands.
+            host.wake.reset();
+            const bits = host.commands.swap(0, .acq_rel);
+            if (bits != 0) return bits;
+            try host.wake.wait(host.io);
+        }
+    }
+
+    fn signalManagement(host: *Host) void {
+        if (host.player_view) |*view| view.deinit(host.allocator);
+        host.player_view = null;
+        host.view.admin_pending = true;
+        host.view.admin_ok = false;
+        host.management_done.reset();
+        _ = host.commands.fetchOr(4, .release);
+        host.wake.set(host.io);
+    }
+
+    pub fn submit(host: *Host, command: ManagementCommand) !void {
+        if (command == .delete_account) return error.DeletionPreviewDirectoryRequired;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(command);
+    }
+
+    pub fn submitBackupForDirectory(host: *Host, uid: ?u32, label: []const u8, expected_data: []const u8) !void {
+        try host.submitForDirectory(.{ .backup = .{ .uid = uid, .label = label } }, expected_data);
+    }
+
+    pub fn submitDeletionForDirectory(host: *Host, selection: Backups.Deletion, expected_data: []const u8) !void {
+        try host.submitForDirectory(.{ .delete_account = selection }, expected_data);
+    }
+
+    fn submitForDirectory(host: *Host, command: ManagementCommand, expected_data: []const u8) !void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const running_dir = host.running_data_dir orelse return error.ServiceNotRunning;
+        if (!std.mem.eql(u8, expected_data, running_dir)) return error.BackupDirectoryChanged;
+        try host.submitLocked(command);
+    }
+
+    fn setRunningDirectory(host: *Host, directory: ?[]const u8) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.running_data_dir = directory;
+    }
+
+    fn submitLocked(host: *Host, command: ManagementCommand) !void {
+        if (host.view.state != .running or host.stop_requested.load(.acquire)) return error.ServiceNotRunning;
+        if (host.view.admin_pending) return error.ManagementBusy;
+        const input: ?[]const u8 = switch (command) {
+            .edit => |edit| edit.source,
+            .schedule => |source| source,
+            .backup => |req| blk: {
+                if (req.label.len > 128) return error.OperationTooLarge;
+                break :blk null;
+            },
+            .delete_account => |selection| blk: {
+                if (host.view.online and host.view.player_uid == selection.account.uid) return error.AccountOnline;
+                break :blk null;
+            },
+            .kick, .save, .inspect => null,
+        };
+        if (input) |source| if (source.len > 128 * 1024) return error.OperationTooLarge;
+        host.pending_command = switch (command) {
+            .edit => |edit| .{ .edit = .{ .uid = edit.uid, .source = try host.allocator.dupe(u8, edit.source) } },
+            .schedule => |source| .{ .schedule = try host.allocator.dupe(u8, source) },
+            .backup => |req| .{ .backup = .{ .uid = req.uid, .label = if (req.label.len != 0) try host.allocator.dupe(u8, req.label) else "" } },
+            else => command,
+        };
+        host.admin_target = switch (command) {
+            .edit => |edit| edit.uid,
+            .save, .kick, .inspect => |uid| uid,
+            .schedule => 0,
+            .backup => |req| req.uid orelse 0,
+            .delete_account => |selection| selection.account.uid,
+        };
+        host.submitted_session = if (host.view.online and host.view.player_uid == host.admin_target) host.session_generation else null;
+        host.signalManagement();
+    }
+
+    fn verifySubmittedSession(host: *const Host, target_is_online: bool) !void {
+        const current: ?u64 = if (target_is_online) host.session_generation else null;
+        if (current != host.submitted_session) return error.TargetSessionChanged;
+    }
+
+    pub fn waitManagement(host: *Host) void {
+        host.management_done.waitUncancelable(host.io);
+    }
+
+    /// Transfers a completed inspect result. Release it with host.allocator.
+    pub fn takePlayerView(host: *Host) ?PlayerView {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        if (host.view.admin_pending or !host.view.admin_ok) return null;
+        const view = host.player_view;
+        host.player_view = null;
+        return view;
+    }
+
+    pub fn accountIds(host: *Host, allocator: std.mem.Allocator) ![]u32 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return allocator.dupe(u32, host.player_ids.items);
+    }
+
+    pub fn rotationOptions(host: *Host, allocator: std.mem.Allocator) ![]game.Assets.Rotation {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return allocator.dupe(game.Assets.Rotation, host.rotations);
+    }
+
+    fn setRotationOptions(host: *Host, rotations: []const game.Assets.Rotation) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.rotations = rotations;
+    }
+
+    fn registerPlayer(host: *Host, uid: u32) !void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        for (host.player_ids.items, 0..) |id, i| {
+            if (id == uid) return;
+            if (id > uid) return host.player_ids.insert(host.allocator, i, uid);
+        }
+        try host.player_ids.append(host.allocator, uid);
+    }
+
+    fn unregisterPlayer(host: *Host, uid: u32) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        if (std.mem.indexOfScalar(u32, host.player_ids.items, uid)) |i| _ = host.player_ids.orderedRemove(i);
+    }
+
+    fn publishCalendar(host: *Host, calendar: *const game.Hadal.Calendar) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.view.schedule_zones = calendar.zones;
+    }
+
+    fn finishAdmin(host: *Host, ok: bool, comptime fmt: []const u8, args: anytype) void {
+        host.mutex.lockUncancelable(host.io);
+        host.view.admin_pending = false;
+        host.view.admin_ok = ok;
+        _ = std.fmt.bufPrintSentinel(&host.view.admin_result, fmt, args, 0) catch {
+            const fallback = serverText("操作结果过长，请核对所选账号或日程。", "Result exceeds the display limit. Check the selected account or schedule.");
+            @memcpy(host.view.admin_result[0..fallback.len], fallback);
+            host.view.admin_result[fallback.len] = 0;
+        };
+        if (host.pending_command) |command| switch (command) {
+            .edit => |edit| host.allocator.free(edit.source),
+            .schedule => |source| host.allocator.free(source),
+            .backup => |req| if (req.label.len != 0) host.allocator.free(req.label),
+            .kick, .save, .inspect, .delete_account => {},
+        };
+        host.pending_command = null;
+        host.management_done.set(host.io);
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
+    fn finishSave(host: *Host) void {
+        host.mutex.lockUncancelable(host.io);
+        host.view.save_pending = false;
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
+    fn publish(host: *Host, state: State, uid: u32, dirty: bool, online: bool, comptime fmt: []const u8, args: anytype) void {
+        var buffer: [512]u8 = undefined;
+        const detail = std.fmt.bufPrintSentinel(&buffer, fmt, args, 0) catch serverText("错误详情过长；请检查配置路径与日志", "Details exceed the display limit. Check the configuration path and logs.");
+        host.mutex.lockUncancelable(host.io);
+        if (host.view.state == state and host.view.player_uid == uid and host.view.dirty == dirty and
+            host.view.online == online and std.mem.eql(u8, std.mem.sliceTo(&host.view.detail, 0), detail))
+        {
+            host.mutex.unlock(host.io);
+            return;
+        }
+        if (online and (!host.view.online or uid != host.view.player_uid)) host.session_generation += 1;
+        host.view.state = state;
+        host.view.player_uid = uid;
+        host.view.dirty = dirty;
+        host.view.online = online;
+        @memcpy(host.view.detail[0..detail.len], detail);
+        host.view.detail[detail.len] = 0;
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
+    fn worker(host: *Host) void {
+        defer {
+            if (host.snapshot().admin_pending) host.finishAdmin(false, serverText("服务已停止，管理操作未执行。", "The service stopped before the management operation ran."), .{});
+            host.mutex.lockUncancelable(host.io);
+            host.player_ids.deinit(host.allocator);
+            host.player_ids = .empty;
+            if (host.player_view) |*view| view.deinit(host.allocator);
+            host.player_view = null;
+            host.mutex.unlock(host.io);
+            host.done.store(true, .release);
+            host.finished.set(host.io);
+            if (host.on_update) |notify| notify();
+        }
+        run(host) catch |err| {
+            if (host.snapshot().state != .failed)
+                host.publish(.failed, 0, false, false, serverText("Phaethon 运行失败：{t}；配置：{s}", "Phaethon failed ({t}) using configuration {s}"), .{ err, host.config_path });
+            // The GUI retains the path-bearing detail. Keep the error code in
+            // metadata-only logs so path redaction cannot erase the cause.
+            std.log.err("Phaethon failed: {t}", .{err});
+        };
+    }
+};
+
+/// Metadata for correlating local test actions. The listener never receives a
+/// payload, player identifier, address or session secret.
+pub const GameTrace = struct {
+    pub const Listener = *const fn (u64, GameTrace) void;
+    kind: enum { begin, auth, rx, queued, end },
+    cmd: u16 = 0,
+    packet: u32 = 0,
+    ack: u32 = 0,
+
+    pub fn log(sequence: u64, event: GameTrace) void {
+        switch (event.kind) {
+            .begin, .end => std.log.info("Game trace #{d} {t}", .{ sequence, event.kind }),
+            .auth => std.log.info("Game trace #{d} auth cmd={d}", .{ sequence, event.cmd }),
+            .rx, .queued => std.log.info("Game trace #{d} {t} cmd={d} packet={d} ack={d}", .{ sequence, event.kind, event.cmd, event.packet, event.ack }),
+        }
+    }
+};
+
+const Connection = struct {
+    address: Io.net.IpAddress,
+    transport: kcp.Session,
+    pad: protocol.Xorpad = protocol.Xorpad.initial,
+    account: ?*Store.Record = null,
+    session: game.Session = .{},
+    next_packet: u32 = 1,
+    on_trace: ?GameTrace.Listener = null,
+    trace_sequence: u64 = 0,
+
+    fn trace(connection: *Connection, event: GameTrace) void {
+        const notify = connection.on_trace orelse return;
+        connection.trace_sequence += 1;
+        notify(connection.trace_sequence, event);
+    }
+};
+
+test "repeated packets only wake the desktop on a visible status change" {
+    const Observer = struct {
+        var count: usize = 0;
+        fn notify() void {
+            count += 1;
+        }
+    };
+    Observer.count = 0;
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused", .on_update = Observer.notify };
+    for (0..100) |_| host.publish(.running, 7, false, true, "ready", .{});
+    try std.testing.expectEqual(1, Observer.count);
+    host.publish(.running, 7, true, true, "ready", .{});
+    host.publish(.running, 7, true, true, "save failed", .{});
+    host.publish(.running, 7, false, false, "offline", .{});
+    try std.testing.expectEqual(4, Observer.count);
+}
+
+test "queued edits keep their submitted online session or offline target" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+    host.publish(.running, 7, false, true, "online", .{});
+    {
+        try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
+        defer host.finishAdmin(false, "test complete", .{});
+        try host.verifySubmittedSession(true);
+        host.publish(.running, 7, false, false, "disconnected", .{});
+        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(false));
+        host.publish(.running, 7, false, true, "new session, same UID", .{});
+        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
+    }
+    host.publish(.running, 7, false, false, "offline", .{});
+    try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
+    defer host.finishAdmin(false, "test complete", .{});
+    try host.verifySubmittedSession(false);
+    host.publish(.running, 7, false, true, "now online", .{});
+    try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
+}
+
+const Runtime = struct {
+    host: *Host,
+    keys: protocol.crypto.Keys,
+    assets: *const game.Assets,
+    store: *Store,
+    endpoints: *transport.Endpoints,
+    dispatch: *const http.Dispatch,
+    calendar: game.Hadal.Calendar,
+    connection: ?Connection = null,
+    // Retained across failed saves; accepting another account is forbidden.
+    unsaved: ?*Store.Record = null,
+    current: ?*Store.Record = null,
+    game_save_due: ?u32 = null, // first change opens one coalesced one-second window
+    unhandled_ids: std.StaticBitSet(1 << 16) = .empty,
+    last_game_action: []const u8 = "authentication",
+    recent_unhandled: [16]u16 = undefined,
+    recent_count: usize = 0,
+    unhandled_count: u64 = 0,
+    unhandled_receipts: u64 = 0,
+
+    fn report(runtime: *Runtime, state: State, comptime fmt: []const u8, args: anytype) void {
+        const record = runtime.current;
+        const uid: u32 = if (record) |r| if (r.data.player) |p| @backingInt(p.uid) else 0 else 0;
+        const stopped_accepting = state == .running and runtime.host.stop_requested.load(.acquire);
+        runtime.host.publish(if (stopped_accepting) .stopping else state, uid, if (record) |r| r.dirty else false, runtime.connection != null and runtime.connection.?.account != null, fmt, args);
+    }
+
+    fn saveCurrent(runtime: *Runtime) !void {
+        if (runtime.current) |record| {
+            runtime.store.save(record) catch |err| {
+                runtime.unsaved = record;
+                runtime.report(.running, serverText("保存失败：{t}；保留内存状态，请排除写入问题后重试", "Save failed ({t}). Changes remain in memory. Restore write access and retry."), .{err});
+                return err;
+            };
+            if (runtime.unsaved == record) runtime.unsaved = null;
+            runtime.report(.running, serverText("当前账号已保存", "Current account saved"), .{});
+        }
+    }
+
+    fn disconnect(runtime: *Runtime, reason: u32) !void {
+        if (runtime.connection) |*connection| {
+            runtime.game_save_due = null;
+            runtime.summarizeUnhandled();
+            const packet = (kcp.Control{ .kind = .disconnect, .conv = connection.transport.conv, .token = connection.transport.token, .userdata = reason }).encode();
+            runtime.endpoints.game.send(runtime.host.io, &connection.address, &packet) catch |err|
+                std.log.warn("UDP disconnect notification failed: {t}", .{err});
+            const account = connection.account;
+            connection.trace(.{ .kind = .end });
+            connection.transport.deinit();
+            runtime.connection = null;
+            if (account) |record| {
+                if (record.dirty) runtime.store.save(record) catch |err| {
+                    runtime.unsaved = record;
+                    runtime.report(.running, serverText("离线保存失败：{t}；未保存对象已保留，暂不可切换账号", "Disconnect save failed ({t}). The account remains in memory. Retry saving before switching accounts."), .{err});
+                    return err;
+                };
+                runtime.unsaved = null;
+                runtime.report(.running, serverText("游戏已离线，状态已保存", "Game disconnected and account saved"), .{});
+                std.log.info("Player UID {d} disconnected", .{record.data.id});
+            }
+        }
+    }
+
+    fn flushUnhandledContext(runtime: *Runtime) void {
+        if (runtime.recent_count == 0) return;
+        if (runtime.host.on_game_trace != null) {
+            std.log.info("First seen after {s}: unhandled IDs {any}", .{ runtime.last_game_action, runtime.recent_unhandled[0..runtime.recent_count] });
+        }
+        runtime.recent_count = 0;
+    }
+
+    fn summarizeUnhandled(runtime: *Runtime) void {
+        runtime.flushUnhandledContext();
+        runtime.last_game_action = "authentication";
+        if (runtime.unhandled_count == 0) return;
+        if (runtime.host.on_game_trace != null) {
+            std.log.info("Unhandled game messages: {d} across {d} command IDs ({d} receipts queued)", .{ runtime.unhandled_count, runtime.unhandled_ids.count(), runtime.unhandled_receipts });
+        }
+        runtime.unhandled_ids = .empty;
+        runtime.unhandled_count = 0;
+        runtime.unhandled_receipts = 0;
+    }
+
+    fn processHttp(runtime: *Runtime, request: *transport.Request, sdk: bool) !void {
+        const arena = request.arena.allocator();
+        const response = if (!sdk) blk: {
+            if (request.method != .GET and request.method != .HEAD) break :blk http.method_not_allowed;
+            break :blk runtime.dispatch.handle(request.target);
+        } else blk: {
+            if (request.method != .POST and request.method != .GET) break :blk http.method_not_allowed;
+            const action = http.parseSdk(arena, request.target, request.body, &runtime.keys) catch |err| switch (err) {
+                error.NotFound => break :blk http.not_found,
+                error.BadRequest => break :blk http.bad_request,
+                error.UnsupportedClientPatch => break :blk http.sdkFailure(.incompatible_patch),
+                else => return err,
+            };
+            if (action == .config) break :blk http.sdk_config;
+            if (request.method != .POST) break :blk http.method_not_allowed;
+            const record = switch (action) {
+                .login => |credentials| runtime.store.createOrLogin(credentials.account, credentials.password) catch |err| switch (err) {
+                    error.WrongPassword => break :blk http.sdkFailure(.wrong_password),
+                    error.NameTooLong => break :blk http.sdkFailure(.name_too_long),
+                    error.InvalidAccountName => break :blk http.bad_request,
+                    else => return err,
+                },
+                .verify, .combo => |credentials| runtime.store.verifyToken(credentials.account_id, credentials.token) orelse
+                    break :blk http.sdkFailure(.invalid_token),
+                .config => unreachable,
+            };
+            break :blk try http.sdkSuccess(arena, if (action == .combo) .combo else .account, .{ .id = record.data.id, .name = record.data.name, .token = record.data.token });
+        };
+        if (!sdk and runtime.host.on_game_trace != null) {
+            const path = request.target[0 .. std.mem.findScalar(u8, request.target, '?') orelse request.target.len];
+            const body_bytes = if (request.method == .HEAD) 0 else response.body.len;
+            std.log.info("Dispatch {t} {s}: HTTP {d}, {d} body bytes", .{ request.method, path, response.status, body_bytes });
+        }
+        try request.respond(runtime.host.io, @fromBackingInt(@intCast(response.status)), response.content_type, response.body);
+    }
+
+    fn processUdp(runtime: *Runtime, incoming: Io.net.IncomingMessage) !void {
+        const io = runtime.host.io;
+        const now = milliseconds(io);
+        if (incoming.data.len == kcp.Control.size) {
+            const control = try kcp.Control.decode(incoming.data);
+            switch (control.kind) {
+                .connect => {
+                    if (runtime.unsaved != null) return error.UnsavedAccount;
+                    if (runtime.connection) |*existing| {
+                        if (existing.account == null and existing.address.eql(&incoming.from)) {
+                            const reply = (kcp.Control{ .kind = .send_back_conv, .conv = existing.transport.conv, .token = existing.transport.token, .userdata = 0 }).encode();
+                            try runtime.endpoints.game.send(io, &incoming.from, &reply);
+                            return;
+                        }
+                        // The local client can exit without sending disconnect.
+                        // Keep only the new session, but save the old account
+                        // first; a failed save must block replacement.
+                        try runtime.disconnect(0);
+                    }
+                    var random: [8]u8 = undefined;
+                    try io.randomSecure(&random);
+                    const conv = std.mem.readInt(u32, random[0..4], .little) | 1;
+                    const token = std.mem.readInt(u32, random[4..8], .little);
+                    runtime.connection = .{ .address = incoming.from, .transport = .init(runtime.host.allocator, conv, token), .on_trace = runtime.host.on_game_trace };
+                    runtime.connection.?.trace(.{ .kind = .begin });
+                    const reply = (kcp.Control{ .kind = .send_back_conv, .conv = conv, .token = token, .userdata = 0 }).encode();
+                    try runtime.endpoints.game.send(io, &incoming.from, &reply);
+                },
+                .disconnect => if (runtime.connection) |connection| {
+                    if (connection.address.eql(&incoming.from) and control.conv == connection.transport.conv and control.token == connection.transport.token)
+                        try runtime.disconnect(0);
+                },
+                .send_back_conv => return error.UnexpectedControl,
+            }
+            return;
+        }
+        const connection = if (runtime.connection) |*value| value else return error.NoSession;
+        if (!connection.address.eql(&incoming.from)) return error.UnexpectedPeer;
+        try connection.transport.input(incoming.data, now);
+        while (try connection.transport.receive()) |packet| {
+            defer runtime.host.allocator.free(packet);
+            var arena = std.heap.ArenaAllocator.init(runtime.host.allocator);
+            defer arena.deinit();
+            const a = arena.allocator();
+            if (connection.account == null) {
+                const request = try protocol.handshake.parseFirst(a, packet);
+                connection.trace(.{ .kind = .auth, .cmd = pb.cmdId(pb.main.PlayerGetTokenCsReq).? });
+                const id = try std.fmt.parseInt(u32, request.account_uid, 10);
+                const account = runtime.store.verifyToken(id, request.token) orelse return error.InvalidToken;
+                if (runtime.unsaved != null) return error.UnsavedAccount;
+                var random: [8]u8 = undefined;
+                try io.randomSecure(&random);
+                const server_random = std.mem.readInt(u64, &random, .little);
+                const session_pad = try protocol.handshake.derivePad(&runtime.keys, request.client_rand_key, server_random);
+                const player = runtime.store.ensurePlayer(account) catch |err| {
+                    if (account.data.player != null and account.dirty) {
+                        runtime.current = account;
+                        runtime.unsaved = account;
+                        try runtime.host.registerPlayer(account.data.id);
+                    }
+                    return err;
+                };
+                const reply = try protocol.handshake.Reply.init(&runtime.keys, io, server_random);
+                try runtime.host.registerPlayer(@backingInt(player.uid));
+                const body = try pb.encodeAlloc(.main, a, reply.message(@backingInt(player.uid)));
+                // Match the reference's explicit zero packet/ack fields (08 00 58 00).
+                try sendFrame(a, connection, &protocol.Xorpad.initial, pb.cmdId(pb.main.PlayerGetTokenScRsp).?, .init, body);
+                connection.pad = session_pad;
+                connection.account = account;
+                runtime.current = account;
+                runtime.report(.running, serverText("游戏认证完成", "Game authentication completed"), .{});
+                std.log.info("Player UID {d} connected", .{@backingInt(player.uid)});
+            } else {
+                const decoded = try protocol.frame.decode(packet, &connection.pad);
+                if (decoded.consumed != packet.len) return error.TrailingFrameBytes;
+                var head_reader = Io.Reader.fixed(decoded.head);
+                const head = try pb.decode(.stable, pb.stable.PacketHead, a, &head_reader);
+                connection.trace(.{ .kind = .rx, .cmd = decoded.command, .packet = head.packet_id, .ack = head.ack_packet_id });
+                const account = connection.account.?;
+                const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar) catch |err| switch (err) {
+                    error.UnsupportedCommand => {
+                        if (!runtime.unhandled_ids.isSet(decoded.command)) {
+                            if (runtime.host.on_game_trace != null) {
+                                const kind: []const u8 = if (head.packet_id == 0) "no reply requested" else "receipt only";
+                                if (game.Messages.requestName(decoded.command)) |name| {
+                                    std.log.warn("Unhandled {s} (cmd {d}, packet {d}, {s})", .{ name, decoded.command, head.packet_id, kind });
+                                } else {
+                                    std.log.debug("Unhandled cmd {d}, packet {d}, {s}", .{ decoded.command, head.packet_id, kind });
+                                }
+                            }
+                            runtime.unhandled_ids.set(decoded.command);
+                            runtime.recent_unhandled[runtime.recent_count] = decoded.command;
+                            runtime.recent_count += 1;
+                            if (runtime.recent_count == runtime.recent_unhandled.len) runtime.flushUnhandledContext();
+                        }
+                        runtime.unhandled_count += 1;
+                        // Acknowledge unhandled requests with an empty receipt; notifications need no reply.
+                        if (head.packet_id != 0) {
+                            try sendFrame(a, connection, &connection.pad, pb.main_desc.DMCPECGCDKP.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
+                            connection.next_packet +%= 1;
+                            runtime.unhandled_receipts += 1;
+                        }
+                        // Do not strand later messages from the same UDP batch.
+                        continue;
+                    },
+                    else => return err,
+                };
+                if (game.Messages.activity(decoded.command)) |action| {
+                    if (!std.mem.eql(u8, action, runtime.last_game_action)) {
+                        runtime.flushUnhandledContext();
+                        runtime.last_game_action = action;
+                    }
+                }
+                if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
+                    runtime.game_save_due = now +% 1000;
+                try queueMessages(a, connection, result);
+                if (runtime.unsaved != account) runtime.report(.running, serverText("游戏服务运行中", "Game service running"), .{});
+            }
+        }
+        try runtime.flush(now);
+    }
+
+    fn online(runtime: *Runtime) ?*Connection {
+        const connection = if (runtime.connection) |*c| c else return null;
+        return if (connection.account != null) connection else null;
+    }
+
+    fn manage(runtime: *Runtime) !void {
+        const host = runtime.host;
+        const command = host.pending_command.?;
+        const target = host.admin_target;
+        const active = runtime.online();
+        const matches = if (active) |c| c.account.?.data.id == target else false;
+        if (command == .edit or command == .kick) try host.verifySubmittedSession(matches);
+        if (command == .edit) {
+            if (matches) return runtime.applyEdit(active);
+            return runtime.applyEdit(null);
+        }
+        switch (command) {
+            .delete_account => |selection| {
+                if (matches) return error.AccountOnline;
+                const record = runtime.store.getById(target) orelse return error.AccountNotFound;
+                if (record.dirty or runtime.unsaved == record) return error.AccountUnsaved;
+                const was_current = runtime.current == record;
+                var safety: [128:0]u8 = @splat(0);
+                Backups.deleteAccount(runtime.store, selection, &safety) catch |err| {
+                    if (safety[0] == 0) return err;
+                    host.finishAdmin(false, serverText("删除 UID {d} 失败（{t}）。已保留安全包 {s}，请刷新账号列表后核对。", "Could not delete UID {d} ({t}). Safety backup {s} was kept. Refresh the account list."), .{ target, err, std.mem.sliceTo(&safety, 0) });
+                    return;
+                };
+                if (was_current) runtime.current = null;
+                host.unregisterPlayer(target);
+                runtime.report(.running, serverText("已删除离线账号 UID {d}", "Deleted offline account UID {d}"), .{target});
+                host.finishAdmin(true, serverText("UID {d} 已删除。可从「备份文件」标签页恢复 {s}。", "Deleted UID {d}. Restore {s} from the Backup files tab if needed."), .{ target, std.mem.sliceTo(&safety, 0) });
+            },
+            .backup => |req| {
+                defer if (runtime.unsaved) |record| if (!record.dirty) {
+                    runtime.unsaved = null;
+                };
+                const count = try Backups.createNamed(runtime.store, req.uid, false, req.label);
+                runtime.report(.running, serverText("账号已保存并备份", "Accounts saved and backed up"), .{});
+                host.finishAdmin(true, serverText("已保存并备份 {d} 个账号至数据目录的 backups 文件夹。", "Saved and backed up {d} accounts to the backups folder."), .{count});
+            },
+            .inspect => {
+                const record = try runtime.findPlayer(target);
+                const view = try PlayerView.init(host.allocator, &record.data.player.?);
+                host.mutex.lockUncancelable(host.io);
+                host.player_view = view;
+                host.mutex.unlock(host.io);
+                host.finishAdmin(true, serverText("UID {d}：已读取角色 {d}、音擎 {d}、驱动盘 {d}。", "UID {d}: read {d} agents, {d} W-Engines and {d} Drive Discs."), .{ target, view.avatars.len, view.weapons.len, view.equipment.len });
+            },
+            .kick => {
+                if (!matches) return error.PlayerNotOnline;
+                const notification = runtime.sendKickNotice(active.?);
+                runtime.disconnect(404) catch |err| {
+                    host.finishAdmin(false, serverText("UID {d}：已断开，保存失败（{t}）。请重试保存。", "UID {d} disconnected. Save failed ({t}). Retry saving."), .{ target, err });
+                    return;
+                };
+                notification catch |err| {
+                    host.finishAdmin(false, serverText("UID {d}：已断开且已保存，断开原因通知未发出（{t}）。", "UID {d} disconnected and saved. Kick notification failed ({t})."), .{ target, err });
+                    return;
+                };
+                host.finishAdmin(true, serverText("UID {d}：已断开，账号已保存。", "UID {d} disconnected and saved."), .{target});
+            },
+            .save => {
+                const record = try runtime.findPlayer(target);
+                runtime.store.save(record) catch |err| {
+                    if (runtime.current == record) runtime.report(.running, serverText("所选账号保存失败：{t}，请重试保存", "Selected account save failed ({t}). Retry saving."), .{err});
+                    return err;
+                };
+                if (runtime.unsaved == record) runtime.unsaved = null;
+                if (runtime.current == record) runtime.report(.running, serverText("所选账号已保存", "Selected account saved"), .{});
+                host.finishAdmin(true, serverText("UID {d}：账号已保存。", "UID {d} saved."), .{target});
+            },
+            .schedule => |source| {
+                var arena: std.heap.ArenaAllocator = .init(host.allocator);
+                defer arena.deinit();
+                const a = arena.allocator();
+                var diag: std.zon.parse.Diagnostics = undefined;
+                const changes = try std.zon.parse.fromSlice([]const game.Hadal.Change, .{ .gpa = host.allocator, .arena = a, .source = try a.dupeSentinel(u8, source, 0), .diagnostics = &diag });
+                if (changes.len == 0) return error.EmptyScheduleChange;
+                const next = try runtime.calendar.updated(runtime.assets, changes);
+                var result: game.Messages.Result = .{};
+                if (active != null) {
+                    const unix_ms: i64 = @intCast(@divTrunc(Io.Timestamp.now(host.io, .real).nanoseconds, std.time.ns_per_ms));
+                    try result.emit(a, 0, try next.notify(a, runtime.assets, unix_ms));
+                }
+                try next.save(host.io, runtime.store.dir);
+                runtime.calendar = next;
+                host.publishCalendar(&next);
+                if (active) |c| queueMessages(a, c, result) catch |err| {
+                    host.finishAdmin(false, serverText("危局期号已保存，通知入队失败（{t}）。请退出账号重登后核对。", "Rotation saved. Notification could not be queued ({t}). Sign out and back in to check."), .{err});
+                    return;
+                };
+                host.finishAdmin(true, serverText("危局期号已保存，提交 {d} 项。请退出账号重登后生效。", "Saved {d} rotation changes. Sign out and back in to apply them."), .{changes.len});
+            },
+            .edit => unreachable,
+        }
+    }
+
+    fn sendKickNotice(runtime: *Runtime, connection: *Connection) !void {
+        var arena: std.heap.ArenaAllocator = .init(runtime.host.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var result: game.Messages.Result = .{};
+        try result.emit(a, 0, pb.main.PlayerKickScNotify{ .reason = .PlayerKickReason_ServerClose });
+        try queueMessages(a, connection, result);
+        // Flush the encrypted reason while the session pad and KCP queue still exist.
+        try runtime.flush(milliseconds(runtime.host.io));
+        if (connection.transport.send_queue.items.len != 0) return error.SendWindowFull;
+    }
+
+    fn findPlayer(runtime: *Runtime, uid: u32) !*Store.Record {
+        const record = runtime.store.getById(uid) orelse return error.PlayerNotFound;
+        if (record.data.player == null) return error.PlayerNotFound;
+        return record;
+    }
+
+    fn applyEdit(runtime: *Runtime, connection: ?*Connection) !void {
+        const host = runtime.host;
+        const account = try runtime.findPlayer(host.admin_target);
+        if (connection) |c| {
+            if (c.account != account) return error.PlayerNotOnline;
+        }
+        if (runtime.unsaved == account or (connection == null and account.dirty)) return error.RetrySaveFirst;
+        var arena: std.heap.ArenaAllocator = .init(host.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const source = try a.dupeSentinel(u8, host.pending_command.?.edit.source, 0);
+        var diag: std.zon.parse.Diagnostics = undefined;
+        const request = std.zon.parse.fromSlice(game.Admin.Request, .{ .gpa = host.allocator, .arena = a, .source = source, .diagnostics = &diag }) catch |err| {
+            if (err == error.ParseZon and diag.errors.len != 0) {
+                const loc = diag.errors[0].loc;
+                host.finishAdmin(false, serverText("UID {d}：操作文件第 {d} 行第 {d} 列格式错误，请检查字段和值。", "UID {d}: invalid operation file at line {d}, column {d}. Check the fields and values."), .{ host.admin_target, loc.line + 1, loc.column + 1 });
+                return;
+            }
+            return err;
+        };
+        const result = game.Admin.apply(a, runtime.assets, account.editPlayer(), request) catch |err| {
+            if (err != error.TargetUidMismatch) return err;
+            host.finishAdmin(false, serverText("文件中的 UID {d} 与所选 UID {d} 不符，操作未执行。", "File UID {d} differs from selected UID {d}. Operation skipped."), .{ request.uid, host.admin_target });
+            return;
+        };
+        if (account.dirty) runtime.store.save(account) catch |err| {
+            if (runtime.current == account) {
+                runtime.unsaved = account;
+                runtime.report(.running, serverText("账号保存失败：{t}，请重试保存", "Account save failed ({t}). Retry saving."), .{err});
+            }
+            host.finishAdmin(false, serverText("UID {d}：数据已修改但保存失败（{t}），未同步到客户端。请重试保存后重新登录。", "UID {d}: updated in memory but save failed ({t}). Retry saving and sign in again."), .{ request.uid, err });
+            return;
+        };
+        if (connection) |c| {
+            runtime.report(.running, serverText("在线账号已保存", "Online account saved"), .{});
+            queueMessages(a, c, result) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：已保存，但在线同步发送失败（{t}），请重新登录查看。", "UID {d}: saved, but online sync failed to queue ({t}). Sign in again to refresh."), .{ request.uid, err });
+                return;
+            };
+            runtime.flush(milliseconds(host.io)) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：已保存，同步包发送失败（{t}），请重登确认。", "UID {d}: saved, but sync send failed ({t}). Check in game."), .{ request.uid, err });
+                return;
+            };
+        }
+        const action: []const u8, const count: usize = switch (request.operation) {
+            .avatar => .{ serverText("角色", "agents"), 1 },
+            .weapons => |items| .{ serverText("音擎", "W-Engines"), items.len },
+            .discs => |items| .{ serverText("驱动盘", "Drive Discs"), items.len },
+        };
+        host.finishAdmin(true, serverText("UID {d}：已处理 {s} x {d}（{s}）", "UID {d}: {s} x {d} ({s})"), .{ request.uid, action, count, if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline") });
+    }
+
+    fn flush(runtime: *Runtime, now: u32) !void {
+        if (runtime.connection) |*connection| {
+            var output = kcp.Output.init(runtime.host.allocator);
+            defer output.deinit();
+            try connection.transport.update(now, &output);
+            for (output.datagrams.items) |packet| try runtime.endpoints.game.send(runtime.host.io, &connection.address, packet);
+        }
+    }
+};
+
+fn queueMessages(a: std.mem.Allocator, connection: *Connection, result: game.Messages.Result) !void {
+    for (result.outgoing.items) |message| {
+        try sendFrame(a, connection, &connection.pad, message.command, .{ .packet_id = connection.next_packet, .ack_packet_id = message.reply_to }, message.body);
+        connection.next_packet +%= 1;
+    }
+}
+
+fn sendFrame(arena: std.mem.Allocator, connection: *Connection, pad: *const protocol.Xorpad, command: u16, head: pb.stable.PacketHead, body: []const u8) !void {
+    // Two one-byte tags, each followed by a u32 varint of at most five bytes.
+    var header_bytes: [12]u8 = undefined;
+    var header: Io.Writer = .fixed(&header_bytes);
+    try pb.encode(.stable, &header, head);
+    if (body.len > protocol.kcp.max_message_size - protocol.frame.overhead - header.end) return error.MessageTooLarge;
+    const packet = try arena.alloc(u8, protocol.frame.overhead + header.end + body.len);
+    defer arena.free(packet);
+    var output: Io.Writer = .fixed(packet);
+    try protocol.frame.encode(&output, command, header.buffered(), body, pad);
+    try connection.transport.send(output.buffered());
+    connection.trace(.{ .kind = .queued, .cmd = command, .packet = head.packet_id, .ack = head.ack_packet_id });
+}
+
+const Event = union(enum) {
+    sdk: anyerror!transport.Request,
+    dispatch: anyerror!transport.Request,
+    udp: anyerror!Io.net.IncomingMessage,
+    command: Io.Cancelable!u8,
+    tick: Io.Cancelable!void,
+};
+
+fn run(host: *Host) !void {
+    const io = host.io;
+    const gpa = host.allocator;
+    const wordmark = [_][]const u8{
+        "    ____   __                   __    __",
+        "   / __ \\ / /_   ____ _  ___   / /_  / /_   ____   ____",
+        "  / /_/ // __ \\ / __ `/ / _ \\ / __/ / __ \\ / __ \\ / __ \\",
+        " / ____// / / // /_/ / /  __// /_  / / / // /_/ // / / /",
+        "/_/    /_/ /_/ \\__,_/  \\___/ \\__/ /_/ /_/ \\____//_/ /_/",
+    };
+    for (wordmark) |row| std.log.info("{s}", .{row});
+    std.log.info("Phaethon " ++ @import("release").version ++ " / " ++ client_version, .{});
+    var config = try Config.load(gpa, io, host.config_path, host.data_override);
+    defer config.deinit();
+    if (config.keys_path == null or config.client_secret_path == null) {
+        std.log.info("Using built-in " ++ client_version ++ " runtime parameters where config paths are omitted", .{});
+    }
+    const keys = if (config.keys_path) |keys_path| blk: {
+        const key_bytes = try Io.Dir.cwd().readFileAlloc(io, keys_path, gpa, .limited(513));
+        defer gpa.free(key_bytes);
+        break :blk try protocol.crypto.Keys.fromBytes(key_bytes);
+    } else try protocol.crypto.Keys.fromBytes(&protocol.defaults.keys_bytes);
+    const external_secret = if (config.client_secret_path) |secret_path|
+        try Io.Dir.cwd().readFileAlloc(io, secret_path, gpa, .limited(4096))
+    else
+        null;
+    defer if (external_secret) |bytes| gpa.free(bytes);
+    const client_secret = if (external_secret) |bytes|
+        std.mem.trim(u8, bytes, "\r\n")
+    else
+        protocol.defaults.client_secret_key;
+    var dispatch = try http.Dispatch.init(gpa, io, &keys, client_secret);
+    defer dispatch.deinit(gpa);
+    const assets_dir = try Io.Dir.openDirAbsolute(io, config.assets_dir, .{});
+    defer assets_dir.close(io);
+    var assets = try game.Assets.load(gpa, io, assets_dir);
+    defer assets.deinit();
+    host.setRotationOptions(assets.rotations);
+    defer host.setRotationOptions(&.{});
+    var data_dir = try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
+    defer data_dir.close(io);
+    var lease = Store.Lease.acquire(io, data_dir) catch |err| {
+        if (err == error.DataDirectoryInUse)
+            host.publish(.failed, 0, false, false, serverText("数据目录正在被另一个 Pyrois/Phaethon 实例使用：{s}。请先停止该实例再重试。", "Data directory in use by another Pyrois/Phaethon instance: {s}. Stop that instance and retry."), .{config.data_dir});
+        return err;
+    };
+    defer lease.release(io); // includes shutdown-save retries and automatic backup
+    host.setRunningDirectory(config.data_dir);
+    defer host.setRunningDirectory(null);
+    const save_identity = std.fmt.comptimePrint("Phaethon {s}\ngame {s}\naccount {d}\ncalendar {s}\n", .{
+        @import("release").version, @import("profile.zig").version, Store.schema_version, game.Hadal.Calendar.header,
+    });
+    Store.Upgrade.protect(io, data_dir, save_identity) catch |err| {
+        const detail = if (err == error.InvalidUpgradeDataFile)
+            serverText("账号或日程路径不是普通文件，请核对所选数据目录。", "Account or calendar path is not a regular file. Check the data directory.")
+        else
+            serverText("请检查数据目录和快照目录的访问权限及磁盘空间，再启动服务。", "Check data and snapshot directory permissions and disk space before restarting.");
+        host.publish(.failed, 0, false, false, serverText("升级前数据保护失败（{t}）：{s}。{s}", "Pre-upgrade protection failed ({t}) in {s}. {s}"), .{ err, config.data_dir, detail });
+        std.log.warn("Pre-upgrade snapshot failed ({t}). Check the data directory and available storage.", .{err});
+        return err;
+    };
+    var store = try Store.open(gpa, io, data_dir, &assets);
+    defer store.deinit();
+    const calendar = try game.Hadal.Calendar.load(io, data_dir, gpa, &assets);
+    host.publishCalendar(&calendar);
+    for (store.records.items) |record| if (record.data.player != null) try host.registerPlayer(record.data.id);
+    var bind_failure: transport.BindFailure = undefined;
+    var endpoints = transport.Endpoints.init(io, 20100, 12401, 20501, &bind_failure) catch |err| {
+        host.publish(.failed, 0, false, false, serverText("绑定 {t} 端点 {f} 失败：{t}", "Could not bind {t} endpoint {f} ({t})"), .{ bind_failure.endpoint, bind_failure.address, err });
+        return err;
+    };
+    defer endpoints.deinit(io);
+    var runtime: Runtime = .{ .host = host, .keys = keys, .assets = &assets, .store = &store, .endpoints = &endpoints, .dispatch = &dispatch, .calendar = calendar };
+    defer if (runtime.connection) |*connection| connection.transport.deinit();
+    var service_error: ?anyerror = null;
+    serve(&runtime) catch |err| {
+        host.stop_requested.store(true, .release);
+        service_error = err;
+        runtime.report(.stopping, serverText("服务循环失败：{t}；正在保存并停止", "Service loop failed ({t}). Saving and stopping."), .{err});
+        std.log.err("Phaethon service loop failed: {t}", .{err});
+    };
+    if (host.snapshot().admin_pending) host.finishAdmin(false, serverText("服务停止，管理操作未执行。", "Service stopped before the management operation ran."), .{});
+    runtime.disconnect(0) catch {};
+    while (true) {
+        store.saveAll() catch |err| {
+            runtime.report(.save_failed, serverText("停止未完成：保存失败（{t}），请恢复写入权限后重试保存", "Shutdown paused: save failed ({t}). Restore write access and retry saving."), .{err});
+            std.log.warn("Shutdown paused after save failure ({t}). Restore write access, then retry saving in Pyrois or press Ctrl+C again in Phaethon.", .{err});
+            host.finishSave();
+            _ = try host.awaitCommand();
+            continue;
+        };
+        break;
+    }
+    host.finishSave();
+    if (service_error) |err| return err;
+    if (host.auto_backup.load(.acquire)) {
+        _ = Backups.create(&store, null, true) catch |err| {
+            runtime.report(.failed, serverText("账号已保存且服务已停止；自动备份失败（{t}）。请检查备份目录后手动备份。", "Account saved and service stopped. Automatic backup failed ({t}). Check the backup directory and back up manually."), .{err});
+            std.log.warn("Account save succeeded, automatic backup failed: {t}", .{err});
+            return;
+        };
+    }
+    runtime.report(.stopped, serverText("服务已停止，账号状态已保存", "Service stopped and accounts saved"), .{});
+    std.log.info("Phaethon stopped; account state saved", .{});
+}
+
+fn serve(runtime: *Runtime) !void {
+    const host = runtime.host;
+    const io = host.io;
+    const gpa = host.allocator;
+    const endpoints = runtime.endpoints;
+    var buffer: [65535]u8 = undefined;
+    var results: [5]Event = undefined;
+    var select = Io.Select(Event).init(io, &results);
+    defer while (select.cancel()) |event| releaseEvent(event, io);
+    try select.concurrent(.sdk, transport.readHttp, .{ io, gpa, &endpoints.sdk });
+    try select.concurrent(.dispatch, transport.readHttp, .{ io, gpa, &endpoints.dispatch });
+    try select.concurrent(.udp, Io.net.Socket.receive, .{ &endpoints.game, io, &buffer });
+    try select.concurrent(.command, Host.awaitCommand, .{host});
+    var tick_pending = false;
+    runtime.report(.running, serverText("Phaethon 已就绪：SDK、分发和游戏端点均已绑定", "Phaethon ready. SDK, dispatch and game endpoints bound."), .{});
+    std.log.info("SDK listening on 127.0.0.1:20100 (TCP)", .{});
+    std.log.info("Dispatch listening on 127.0.0.1:12401 (TCP)", .{});
+    std.log.info("Game listening on 127.0.0.1:20501 (UDP/KCP)", .{});
+    while (true) {
+        const event = try select.await();
+        switch (event) {
+            .sdk, .dispatch => |result| {
+                if (result) |value| {
+                    var request = value;
+                    defer request.deinit(io);
+                    runtime.processHttp(&request, event == .sdk) catch |err| {
+                        runtime.report(.running, serverText("HTTP 操作失败：{t}", "HTTP operation failed ({t})"), .{err});
+                        request.respond(io, .internal_server_error, "application/json", "{\"error\":\"Operation failed\"}") catch |write_err|
+                            std.log.warn("HTTP error response failed: {t}", .{write_err});
+                    };
+                } else |err| std.log.warn("HTTP request rejected: {t}", .{err});
+                if (event == .sdk) {
+                    try select.concurrent(.sdk, transport.readHttp, .{ io, gpa, &endpoints.sdk });
+                } else {
+                    try select.concurrent(.dispatch, transport.readHttp, .{ io, gpa, &endpoints.dispatch });
+                }
+            },
+            .udp => |result| {
+                if (result) |message| runtime.processUdp(message) catch |err| {
+                    runtime.report(.running, serverText("游戏请求处理失败：{t}", "Game request failed ({t})"), .{err});
+                    std.log.warn("Game request rejected: {t}", .{err});
+                    if (runtime.connection) |connection| {
+                        if (connection.account == null and connection.address.eql(&message.from)) {
+                            // Handshake failure must release the pending KCP
+                            // state so the next login can establish a new one.
+                            runtime.disconnect(404) catch |save_err|
+                                std.log.err("Disconnect save failed: {t}", .{save_err});
+                        }
+                    }
+                } else |err| std.log.warn("UDP receive failed: {t}", .{err});
+                try select.concurrent(.udp, Io.net.Socket.receive, .{ &endpoints.game, io, &buffer });
+            },
+            .command => |result| {
+                const bits = try result;
+                if (bits & 1 != 0) break;
+                if (bits & 4 != 0) {
+                    runtime.manage() catch |err| {
+                        if (host.pending_command != null and host.pending_command.? == .schedule) {
+                            switch (err) {
+                                error.NotAssaultEntrance => host.finishAdmin(false, serverText("危局日程未修改。请选择危局试炼或绝境入口。", "Schedule unchanged. Select a Deadly Assault entrance."), .{}),
+                                error.ZoneEntranceMismatch => host.finishAdmin(false, serverText("危局日程未修改。请核对入口和期号 ID。独立服务器可用 status 查看该入口支持的期号。", "Schedule unchanged. Check entrance and zone IDs. Use status to list available zones."), .{}),
+                                else => host.finishAdmin(false, serverText("全局日程未修改（{t}）。", "Global schedule unchanged ({t})."), .{err}),
+                            }
+                        } else if (host.pending_command != null and host.pending_command.? == .backup) {
+                            host.finishAdmin(false, serverText("备份未全部完成（{t}）。已完成的账号包保留在 backups；请检查写入条件后重试。", "Backup incomplete ({t}). Completed account packages remain in backups. Restore write access and retry."), .{err});
+                        } else if (host.pending_command != null and host.pending_command.? == .delete_account) {
+                            switch (err) {
+                                error.AccountOnline => host.finishAdmin(false, serverText("UID {d} 正在游戏中。请退出该账号并等待保存后再删除。", "UID {d} is online. Sign out and wait for saving before deletion."), .{host.admin_target}),
+                                error.AccountUnsaved => host.finishAdmin(false, serverText("UID {d} 还有未保存的进度。请先保存并重新核对账号。", "UID {d} has unsaved changes. Save and review the account again."), .{host.admin_target}),
+                                error.AccountChangedPreviewAgain, error.BackupSourceChanged, error.AccountNotFound => host.finishAdmin(false, serverText("UID {d} 的存档已变化，请刷新列表并重新核对。", "UID {d} changed. Refresh the account list and review it again."), .{host.admin_target}),
+                                else => host.finishAdmin(false, serverText("删除 UID {d} 失败（{t}）。请核对数据目录的写入权限和账号状态。", "Could not delete UID {d} ({t}). Check the account state and data directory permissions."), .{ host.admin_target, err }),
+                            }
+                        } else if (err == error.TargetSessionChanged) {
+                            host.finishAdmin(false, serverText("UID {d}：登录状态已变化，操作未执行。请刷新后重试。", "UID {d}: session changed. Refresh and retry."), .{host.admin_target});
+                        } else host.finishAdmin(false, serverText("UID {d}：操作失败（{t}）。", "UID {d}: operation failed ({t})."), .{ host.admin_target, err });
+                    };
+                }
+                if (bits & 2 != 0) {
+                    runtime.saveCurrent() catch {};
+                    host.finishSave();
+                }
+                try select.concurrent(.command, Host.awaitCommand, .{host});
+            },
+            .tick => |result| {
+                try result;
+                tick_pending = false;
+                const now = milliseconds(io);
+                if (runtime.game_save_due) |due| {
+                    if (@as(i32, @bitCast(now -% due)) >= 0) {
+                        runtime.game_save_due = null;
+                        if (runtime.current) |record| if (record.dirty and runtime.unsaved != record) {
+                            runtime.saveCurrent() catch |err| std.log.warn("Game progress remains in memory after save failure ({t}). Restore write access and retry saving.", .{err});
+                        };
+                    }
+                }
+                runtime.flush(now) catch |err| runtime.report(.running, serverText("KCP 发送失败：{t}", "KCP send failed ({t})"), .{err});
+            },
+        }
+        if (!tick_pending and runtime.connection != null) {
+            try select.concurrent(.tick, Io.sleep, .{ io, Io.Duration.fromMilliseconds(10), .awake });
+            tick_pending = true;
+        }
+    }
+    runtime.report(.stopping, serverText("正在停止接收请求并保存", "Stopping request handling and saving"), .{});
+    // Drain already completed work; canceled accepts/body reads free their resources.
+    while (select.cancel()) |event| switch (event) {
+        .sdk, .dispatch => |result| if (result) |value| {
+            var request = value;
+            defer request.deinit(io);
+            runtime.processHttp(&request, event == .sdk) catch |err| std.log.warn("Final HTTP request failed: {t}", .{err});
+        } else |_| {},
+        .udp => |result| if (result) |message| {
+            runtime.processUdp(message) catch |err| std.log.warn("Final game request failed: {t}", .{err});
+        } else |_| {},
+        else => {},
+    };
+}
+
+fn releaseEvent(event: Event, io: Io) void {
+    switch (event) {
+        .sdk, .dispatch => |result| if (result) |value| {
+            var request = value;
+            request.deinit(io);
+        } else |_| {},
+        else => {},
+    }
+}
+
+fn milliseconds(io: Io) u32 {
+    return @truncate(@as(u64, @intCast(@divTrunc(Io.Timestamp.now(io, .awake).nanoseconds, std.time.ns_per_ms))));
+}

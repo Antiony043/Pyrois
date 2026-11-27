@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Random disc attributes from Remielle 7491865 rmctl/src/rand_properties.zig,
+// also used by tools/New-PyroisRandomDisc.ps1.
+// Copyright (c) 2026 ReversedRooms. See ../../vendor/remielle/LICENSE.
+// Modified 2026-11 by Antiony043 (Pyrois).
+const std = @import("std");
+const game = @import("game");
+const i18n = @import("i18n.zig");
+
+const Property = game.Player.Equipment.Property;
+pub const Stat = struct {
+    key: u32,
+    name: [:0]const u8,
+    english_name: [:0]const u8,
+    main_slots: []const u8,
+    main_base: u32,
+    sub_base: u32,
+    pub fn label(stat: Stat) [:0]const u8 {
+        return if (i18n.current == .en) stat.english_name else stat.name;
+    }
+
+    pub fn acceptsMain(stat: Stat, slot: u8) bool {
+        return slot >= 1 and slot <= 6 and std.mem.findScalar(u8, stat.main_slots, '0' + slot) != null;
+    }
+
+    pub fn referenceBase(stat: Stat, main: bool) u32 {
+        const preferred = if (main) stat.main_base else stat.sub_base;
+        return if (preferred != 0) preferred else if (main) stat.sub_base else stat.main_base;
+    }
+};
+pub const stats = [_]Stat{
+    // Slot-bound primary & flat/percent core stats
+    .{ .key = 11103, .name = "生命值", .english_name = "HP", .main_slots = "1", .main_base = 550, .sub_base = 112 },
+    .{ .key = 11102, .name = "生命值百分比", .english_name = "HP %", .main_slots = "456", .main_base = 750, .sub_base = 300 },
+    .{ .key = 12103, .name = "攻击力", .english_name = "ATK", .main_slots = "2", .main_base = 79, .sub_base = 19 },
+    .{ .key = 12102, .name = "攻击力百分比", .english_name = "ATK %", .main_slots = "456", .main_base = 750, .sub_base = 300 },
+    .{ .key = 13103, .name = "防御力", .english_name = "DEF", .main_slots = "3", .main_base = 46, .sub_base = 15 },
+    .{ .key = 13102, .name = "防御力百分比", .english_name = "DEF %", .main_slots = "456", .main_base = 1200, .sub_base = 480 },
+    // Critical, penetration, anomaly, and utility stats
+    .{ .key = 20103, .name = "暴击率", .english_name = "CRIT Rate", .main_slots = "4", .main_base = 600, .sub_base = 240 },
+    .{ .key = 21103, .name = "暴击伤害", .english_name = "CRIT DMG", .main_slots = "4", .main_base = 1200, .sub_base = 480 },
+    .{ .key = 23203, .name = "穿透值", .english_name = "PEN", .main_slots = "", .main_base = 0, .sub_base = 9 },
+    .{ .key = 23103, .name = "穿透率", .english_name = "PEN Ratio", .main_slots = "5", .main_base = 600, .sub_base = 0 },
+    .{ .key = 31203, .name = "异常精通", .english_name = "Anomaly Proficiency", .main_slots = "4", .main_base = 23, .sub_base = 9 },
+    .{ .key = 31402, .name = "异常掌控", .english_name = "Anomaly Mastery", .main_slots = "6", .main_base = 750, .sub_base = 0 },
+    .{ .key = 30502, .name = "能量自动回复", .english_name = "Energy Regen", .main_slots = "6", .main_base = 1500, .sub_base = 0 },
+    .{ .key = 12202, .name = "冲击力", .english_name = "Impact", .main_slots = "6", .main_base = 450, .sub_base = 0 },
+    // Elemental DMG bonuses ordered by attribute progression
+    .{ .key = 31503, .name = "物理伤害加成", .english_name = "Physical DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
+    .{ .key = 31603, .name = "火属性伤害加成", .english_name = "Fire DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
+    .{ .key = 31703, .name = "冰属性伤害加成", .english_name = "Ice DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
+    .{ .key = 31803, .name = "电属性伤害加成", .english_name = "Electric DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
+    .{ .key = 31903, .name = "以太伤害加成", .english_name = "Ether DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
+    .{ .key = 32303, .name = "风属性伤害加成", .english_name = "Wind DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
+};
+
+pub fn statByKey(key: u32) ?Stat {
+    for (stats) |stat| if (stat.key == key) return stat;
+    return null;
+}
+
+/// Quality digits match equipment/slot/rarity rows in the reference
+/// catalog data and the current battle consumer. The separate star metadata
+/// is not the disc's quality.
+pub const Quality = enum(u8) { b = 2, a = 3, s = 4 };
+pub const Free = struct {
+    suit: u32 = 31000,
+    slot: u8 = 1,
+    quality: Quality = .s,
+    level: u8 = 15,
+    star: u8 = 5,
+    sub_count: u8 = 0,
+    properties: [5]Property = .{Property{ .key = 11103, .base_value = 550, .add_value = 1 }} ++ @as([4]Property, @splat(.{ .add_value = 1 })),
+
+    pub fn templateId(draft: *const Free) error{ InvalidSuitId, InvalidSlot }!u32 {
+        if (draft.suit == 0 or draft.suit % 100 != 0) return error.InvalidSuitId;
+        if (draft.slot < 1 or draft.slot > 6) return error.InvalidSlot;
+        return std.math.add(u32, draft.suit, @as(u32, @backingInt(draft.quality)) * 10 + draft.slot) catch error.InvalidSuitId;
+    }
+
+    /// Called only when the user chooses a different named stat. Reference
+    /// values are the same fixed S-disc bases used by normal mode; free mode
+    /// can use them on other qualities or overwrite them deliberately.
+    pub fn selectStat(draft: *Free, row: usize, stat: Stat) void {
+        draft.properties[row] = .{ .key = stat.key, .base_value = stat.referenceBase(row == 0), .add_value = 1 };
+    }
+
+    pub fn build(draft: *const Free) !game.Admin.DiscSpec {
+        const id = try draft.templateId();
+        if (draft.level > 15 or draft.star > 5 or draft.sub_count > 4) return error.InvalidMetadata;
+        const properties = draft.properties[0 .. 1 + draft.sub_count];
+        for (properties) |property| {
+            if (property.key > 65535 or property.base_value > 65535 or property.add_value > 65535) return error.InvalidProperty;
+        }
+        return .{ .id = id, .level = draft.level, .star = draft.star, .properties = properties };
+    }
+};
+
+/// Optional substats share a 5-upgrade limit; each populated substat starts at 1 roll.
+pub const Normal = struct {
+    suit: u32 = 31000,
+    slot: u8 = 1,
+    main: u32 = 11103,
+    subs: [4]Substat = @splat(.{}),
+    pub const Substat = struct { key: u32 = 0, rolls: u8 = 0 };
+
+    pub fn build(draft: Normal, properties: *[5]Property) error{ InvalidSuitId, InvalidSlot, InvalidMain, InvalidSubstat, DuplicateStat, TooManyRolls }!game.Admin.DiscSpec {
+        // The service checks the resulting piece ID against its loaded templates.
+        if (draft.suit == 0 or draft.suit % 100 != 0) return error.InvalidSuitId;
+        if (draft.slot < 1 or draft.slot > 6) return error.InvalidSlot;
+        const id = std.math.add(u32, draft.suit, 40 + draft.slot) catch return error.InvalidSuitId;
+        const main = statByKey(draft.main) orelse return error.InvalidMain;
+        if (!main.acceptsMain(draft.slot)) return error.InvalidMain;
+        properties[0] = .{ .key = main.key, .base_value = main.main_base, .add_value = 1 };
+        var count: usize = 1;
+        var remaining: u8 = 5;
+        for (draft.subs) |sub| {
+            if (sub.key == 0) {
+                if (sub.rolls != 0) return error.InvalidSubstat;
+                continue;
+            }
+            const stat = statByKey(sub.key) orelse return error.InvalidSubstat;
+            if (stat.sub_base == 0) return error.InvalidSubstat;
+            for (properties[0..count]) |prior| if (prior.key == sub.key) return error.DuplicateStat;
+            if (sub.rolls > remaining) return error.TooManyRolls;
+            remaining -= sub.rolls;
+            properties[count] = .{ .key = sub.key, .base_value = stat.sub_base, .add_value = 1 + sub.rolls };
+            count += 1;
+        }
+        return .{ .id = id, .level = 15, .star = 5, .properties = properties[0..count] };
+    }
+};
+
+pub fn random(rng: std.Random, suit: u32, properties: *[5]Property) !game.Admin.DiscSpec {
+    // S-rank disc IDs place rarity 4 and partition slot 1..6 in the final two digits.
+    if (suit == 0 or suit % 100 != 0) return error.InvalidSuitId;
+    const slot = rng.intRangeAtMost(u8, 1, 6);
+    var pool: [stats.len]Stat = undefined;
+    var count: usize = 0;
+    for (stats) |stat| {
+        if (!stat.acceptsMain(slot)) continue;
+        pool[count] = stat;
+        count += 1;
+    }
+    const main = pool[rng.uintLessThan(usize, count)];
+    properties[0] = .{ .key = main.key, .base_value = main.main_base, .add_value = 1 };
+    count = 0;
+    for (stats) |stat| {
+        if (stat.key == main.key or stat.sub_base == 0) continue;
+        pool[count] = stat;
+        count += 1;
+    }
+    rng.shuffleWithIndex(Stat, pool[0..count], usize);
+    const total_upgrades = rng.intRangeAtMost(usize, 4, 5);
+    var upgrades: [4]u32 = .{ 0, 0, 0, 0 };
+    for (0..total_upgrades) |_| upgrades[rng.uintLessThan(usize, 4)] += 1;
+    for (properties[1..], pool[0..4], upgrades) |*prop, stat, extra| {
+        prop.* = .{ .key = stat.key, .base_value = stat.sub_base, .add_value = 1 + extra };
+    }
+    return .{
+        .id = try std.math.add(u32, suit, 40 + slot),
+        .level = 15,
+        .star = 5,
+        .properties = properties,
+    };
+}
+
+test "disc labels follow language without changing the constructed equipment" {
+    const previous_language = i18n.current;
+    defer i18n.current = previous_language;
+    const draft: Normal = .{};
+    var zh_properties: [5]Property = undefined;
+    var en_properties: [5]Property = undefined;
+    i18n.current = .zh_cn;
+    try std.testing.expectEqualStrings("生命值", statByKey(11103).?.label());
+    const zh_spec = try draft.build(&zh_properties);
+    i18n.current = .en;
+    try std.testing.expectEqualStrings("HP", statByKey(11103).?.label());
+    const en_spec = try draft.build(&en_properties);
+    try std.testing.expectEqual(zh_spec.id, en_spec.id);
+    try std.testing.expectEqual(zh_spec.level, en_spec.level);
+    try std.testing.expectEqual(zh_spec.star, en_spec.star);
+    try std.testing.expectEqualSlices(Property, zh_spec.properties, en_spec.properties);
+}
+
+test "free disc selectors compose every quality and slot without using star as quality" {
+    var draft: Free = .{ .star = 1 };
+    for ([_]Quality{ .b, .a, .s }, [_]u32{ 31020, 31030, 31040 }) |quality, base| {
+        draft.quality = quality;
+        for (1..7) |slot| {
+            draft.slot = @intCast(slot);
+            const spec = try draft.build();
+            try std.testing.expectEqual(base + @as(u32, @intCast(slot)), spec.id);
+            try std.testing.expectEqual(1, spec.star);
+        }
+    }
+    draft.suit = 34400;
+    try std.testing.expectEqual(34446, (try draft.build()).id);
+}
+
+test "free disc named stat choices preserve nonstandard values and draft across language changes" {
+    const previous_language = i18n.current;
+    defer i18n.current = previous_language;
+    var draft: Free = .{ .slot = 1, .quality = .a, .level = 7, .sub_count = 2 };
+    // Percentage attack on slot 1 and the same stat twice are intentional here.
+    draft.selectStat(0, statByKey(12102).?);
+    draft.selectStat(1, statByKey(12102).?);
+    draft.selectStat(2, statByKey(31402).?);
+    try std.testing.expectEqual(750, draft.properties[0].base_value);
+    try std.testing.expectEqual(300, draft.properties[1].base_value);
+    try std.testing.expectEqual(750, draft.properties[2].base_value);
+    draft.properties[0].base_value = 755;
+    draft.properties[0].add_value = 9; // Advanced metadata remains untouched.
+    draft.properties[1].add_value = 17;
+    draft.properties[2].base_value = 812;
+    i18n.current = .zh_cn;
+    const before = try draft.build();
+    i18n.current = .en;
+    try std.testing.expectEqualStrings("ATK %", statByKey(before.properties[0].key).?.label());
+    const after = try draft.build();
+    try std.testing.expectEqual(31031, after.id);
+    try std.testing.expectEqual(7, after.level);
+    try std.testing.expectEqualSlices(Property, &.{
+        .{ .key = 12102, .base_value = 755, .add_value = 9 },
+        .{ .key = 12102, .base_value = 300, .add_value = 17 },
+        .{ .key = 31402, .base_value = 812, .add_value = 1 },
+    }, after.properties);
+    try std.testing.expectEqual(before.id, after.id);
+    const strict: Normal = .{ .slot = 1, .main = 12102 };
+    var properties: [5]Property = undefined;
+    try std.testing.expectError(error.InvalidMain, strict.build(&properties));
+}
+
+test "free disc rejects structural overflow without normal-mode restrictions" {
+    var draft: Free = .{ .sub_count = 4 };
+    draft.properties[4] = .{ .key = 65535, .base_value = 65535, .add_value = 65535 };
+    try std.testing.expectEqual(5, (try draft.build()).properties.len);
+    draft.properties[4].base_value = 65536;
+    try std.testing.expectError(error.InvalidProperty, draft.build());
+    draft.properties[4].base_value = 1;
+    draft.properties[4].add_value = 65536;
+    try std.testing.expectError(error.InvalidProperty, draft.build());
+    draft.properties[4].add_value = 1;
+    draft.properties[4].key = 65536;
+    try std.testing.expectError(error.InvalidProperty, draft.build());
+    draft.properties[4].key = 0;
+    draft.sub_count = 5;
+    try std.testing.expectError(error.InvalidMetadata, draft.build());
+    draft.sub_count = 0;
+    draft.slot = 0;
+    try std.testing.expectError(error.InvalidSlot, draft.build());
+    draft.slot = 1;
+    draft.suit = 31041;
+    try std.testing.expectError(error.InvalidSuitId, draft.build());
+}
+
+test "free disc selection applies and survives save validation with its exact properties" {
+    const Store = @import("store");
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var asset_dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    defer asset_dir.close(io);
+    var assets = try game.Assets.load(a, io, asset_dir);
+    defer assets.deinit();
+    // Every combination offered by the named picker exists in the fixed inputs.
+    for (@import("names.zig").entries(.disc)) |set| {
+        var choice: Free = .{ .suit = set.id };
+        for ([_]Quality{ .b, .a, .s }) |quality| {
+            choice.quality = quality;
+            for (1..7) |slot| {
+                choice.slot = @intCast(slot);
+                const piece = try choice.templateId();
+                for (assets.equipment) |template| {
+                    if (template.item_id == piece) break;
+                } else return error.PickerOffersUnknownTemplate;
+            }
+        }
+    }
+    var store = try Store.open(a, io, tmp.dir, &assets);
+    defer store.deinit();
+    const account = try store.createOrLogin("free-disc-fixture", "test-pass");
+    const player = try store.ensurePlayer(account);
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    var draft: Free = .{ .suit = 31000, .slot = 6, .quality = .b, .level = 7, .star = 2, .sub_count = 1 };
+    draft.selectStat(0, statByKey(23203).?); // Nonstandard main uses the sub base.
+    draft.selectStat(1, statByKey(20103).?);
+    draft.properties[1].base_value = 345;
+    draft.properties[1].add_value = 12;
+    const spec = try draft.build();
+    _ = try game.Admin.apply(arena.allocator(), &assets, account.editPlayer(), .{
+        .uid = account.data.id,
+        .operation = .{ .discs = &.{spec} },
+    });
+    const item = player.equipment.items[0];
+    try std.testing.expectEqual(31026, @backingInt(item.id));
+    try std.testing.expectEqual(2, item.star);
+    try std.testing.expectEqual(7, item.level);
+    try std.testing.expectEqual(9, item.properties.items[0].base_value);
+    try std.testing.expectEqualSlices(Property, spec.properties, item.properties.items);
+    try store.save(account);
+    var reloaded = try Store.open(a, io, tmp.dir, &assets);
+    defer reloaded.deinit();
+    const loaded = reloaded.records.items[0].data.player.?.equipment.items[0];
+    try std.testing.expectEqual(31026, @backingInt(loaded.id));
+    try std.testing.expectEqual(item.uid, loaded.uid);
+    try std.testing.expectEqualSlices(Property, spec.properties, loaded.properties.items);
+}

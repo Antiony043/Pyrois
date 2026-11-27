@@ -1,0 +1,605 @@
+const std = @import("std");
+const Store = @import("store.zig");
+const game = @import("game");
+const Player = game.Player;
+const pb = @import("protocol").pb;
+const io = std.testing.io;
+
+test "upgrade marker protects raw accounts and calendar before a version change" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const dir = tmp.dir;
+    try Store.Upgrade.protect(io, dir, "first");
+    try std.testing.expectError(error.FileNotFound, dir.openDir(io, Store.Upgrade.snapshots_dir, .{}));
+    const names = [_][]const u8{ "account-1.pyrois", "account-4294967295.pyrois", "calendar.pyrois", Store.uid_watermark };
+    const raw = [_][]const u8{ "legacy\x00one", "\xff\x01second", "earlier calendar", "\xff\xff\xff\xff" };
+    for (names, raw) |name, bytes| try dir.writeFile(io, .{ .sub_path = name, .data = bytes });
+    try dir.writeFile(io, .{ .sub_path = "account-01.pyrois", .data = "noncanonical" });
+    try dir.writeFile(io, .{ .sub_path = "unrelated.txt", .data = "unrelated" });
+    try Store.Upgrade.protect(io, dir, "first");
+    try std.testing.expectError(error.FileNotFound, dir.openDir(io, Store.Upgrade.snapshots_dir, .{}));
+    try Store.Upgrade.protect(io, dir, "second");
+    try Store.Upgrade.protect(io, dir, "second");
+    const snapshots = try dir.openDir(io, Store.Upgrade.snapshots_dir, .{ .iterate = true });
+    defer snapshots.close(io);
+    var iter = snapshots.iterate();
+    const snapshot = (try iter.next(io)).?;
+    try std.testing.expect(std.mem.startsWith(u8, snapshot.name, "snapshot-"));
+    const copy = try snapshots.openDir(io, snapshot.name, .{ .iterate = true });
+    defer copy.close(io);
+    try std.testing.expect(try iter.next(io) == null);
+    var files = copy.iterate();
+    var count: usize = 0;
+    while (try files.next(io)) |_| count += 1;
+    try std.testing.expectEqual(names.len, count);
+    var buf: [64]u8 = undefined;
+    for (names, raw) |name, bytes| {
+        try std.testing.expectEqualSlices(u8, bytes, try copy.readFile(io, name, &buf));
+        try std.testing.expectEqualSlices(u8, bytes, try dir.readFile(io, name, &buf));
+    }
+}
+
+test "old unmarked data and damaged version markers take a snapshot and failures can retry" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const dir = tmp.dir;
+    try dir.writeFile(io, .{ .sub_path = "calendar.pyrois", .data = "raw bytes" });
+    try Store.Upgrade.protect(io, dir, "first");
+    try dir.writeFile(io, .{ .sub_path = Store.Upgrade.marker, .data = "first plus damage" });
+    try dir.createDir(io, "account-2.pyrois", .default_dir);
+    try std.testing.expectError(error.InvalidUpgradeDataFile, Store.Upgrade.protect(io, dir, "first"));
+    var buf: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("first plus damage", try dir.readFile(io, Store.Upgrade.marker, &buf));
+    const snapshots = try dir.openDir(io, Store.Upgrade.snapshots_dir, .{ .iterate = true });
+    defer snapshots.close(io);
+    var iter = snapshots.iterate();
+    const old = (try iter.next(io)).?;
+    try std.testing.expect(std.mem.startsWith(u8, old.name, "snapshot-"));
+    const old_copy = try snapshots.openDir(io, old.name, .{});
+    defer old_copy.close(io);
+    try std.testing.expectEqualStrings("raw bytes", try old_copy.readFile(io, "calendar.pyrois", &buf));
+    try std.testing.expect(try iter.next(io) == null);
+    try dir.deleteDir(io, "account-2.pyrois");
+    try Store.Upgrade.protect(io, dir, "first");
+    try Store.Upgrade.protect(io, dir, "first");
+    try std.testing.expectEqualStrings("first", try dir.readFile(io, Store.Upgrade.marker, &buf));
+    iter = snapshots.iterate();
+    var count: usize = 0;
+    while (try iter.next(io)) |entry| {
+        try std.testing.expect(std.mem.startsWith(u8, entry.name, "snapshot-"));
+        count += 1;
+    }
+    try std.testing.expectEqual(2, count);
+}
+
+test "an unreadable marker cannot prevent protection of existing data" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const dir = tmp.dir;
+    try dir.createDir(io, Store.Upgrade.marker, .default_dir);
+    try dir.writeFile(io, .{ .sub_path = "account-1.pyrois", .data = "raw save" });
+    if (Store.Upgrade.protect(io, dir, "new version")) return error.ExpectedMarkerWriteFailure else |_| {}
+    const marker_dir = try dir.openDir(io, Store.Upgrade.marker, .{});
+    marker_dir.close(io);
+    const snapshots = try dir.openDir(io, Store.Upgrade.snapshots_dir, .{ .iterate = true });
+    defer snapshots.close(io);
+    var iter = snapshots.iterate();
+    const snapshot = (try iter.next(io)).?;
+    try std.testing.expect(std.mem.startsWith(u8, snapshot.name, "snapshot-"));
+    const copy = try snapshots.openDir(io, snapshot.name, .{});
+    defer copy.close(io);
+    var buf: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("raw save", try copy.readFile(io, "account-1.pyrois", &buf));
+    try std.testing.expectEqualStrings("raw save", try dir.readFile(io, "account-1.pyrois", &buf));
+    try dir.deleteDir(io, Store.Upgrade.marker);
+    try Store.Upgrade.protect(io, dir, "new version");
+    try std.testing.expectEqualStrings("new version", try dir.readFile(io, Store.Upgrade.marker, &buf));
+}
+
+fn loadAssets() !game.Assets {
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    defer dir.close(io);
+    return game.Assets.load(std.testing.allocator, io, dir);
+}
+
+fn contentBackupCount(dir: std.Io.Dir) !usize {
+    const backups = dir.openDir(io, "backups", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return 0,
+        else => return err,
+    };
+    defer backups.close(io);
+    var count: usize = 0;
+    var iterator = backups.iterate();
+    while (try iterator.next(io)) |entry| {
+        if (std.mem.startsWith(u8, entry.name, "before-content-") and std.mem.endsWith(u8, entry.name, ".pbackup")) count += 1;
+    }
+    return count;
+}
+
+// An older content snapshot in the current Pyrois schema. The last default avatar (1661) is omitted.
+fn saveOlderRoster(store: *Store) !*Store.Record {
+    const record = try store.createOrLogin("test-old-roster", "test-password");
+    const player = try store.ensurePlayer(record);
+    try std.testing.expectEqual(65, player.avatars.items.len);
+    try std.testing.expectEqual(1661, @backingInt(player.avatars.items[64].id));
+    player.avatars.items.len = 64;
+    player.avatars.items[0].level = 12;
+    player.avatars.items[0].exp = 123;
+    player.avatars.items[0].rank = 2;
+    player.avatars.items[0].talents = 1;
+    player.avatars.items[0].favorite = true;
+    player.avatars.items[0].skills.common = 3;
+    player.avatars.items[0].mindscape_tabs = 1;
+    player.avatars.items[0].weapon_uid = .fromUid(player.weapons.items[0].uid);
+    player.avatars.items[0].equipment.one = @fromBackingInt(@as(u32, 0x20011));
+    player.avatars.items[1].awakening_materials = 1;
+    var has_skin = false;
+    for (store.assets.skins) |skin| {
+        for (player.avatars.items) |*avatar| {
+            if (@backingInt(avatar.id) == skin.avatar_id) {
+                avatar.skin_id = @fromBackingInt(skin.id);
+                has_skin = true;
+                break;
+            }
+        } else continue;
+        break;
+    }
+    try std.testing.expect(has_skin);
+    // Existing inventory can differ from current new-account defaults.
+    player.buddies.items.len -= 1;
+    player.weapons.items[0].level = 4;
+    player.weapons.items.len -= 1;
+    const allocator = record.arena.allocator();
+    try player.equipment.append(allocator, .{
+        .uid = @fromBackingInt(@as(u32, 0x20011)),
+        .id = @fromBackingInt(@as(u32, 31021)),
+        .level = 10,
+        .star = 5,
+    });
+    try player.equipment.items[0].properties.append(allocator, .{ .key = 12101, .base_value = 100, .add_value = 5 });
+    player.hall.transform = .{ .position = .{ .x = 12.5, .y = 1, .z = -3 }, .rotation = .{ .y = 90 } };
+    player.city_time = .{ .minutes = 720, .day = 2 };
+    try player.quick_teams.append(allocator, .{
+        .name = try allocator.dupe(u8, "旧配队"),
+        .first = player.avatars.items[0].id,
+        .second = player.avatars.items[1].id,
+        .buddy = player.buddies.items[0].id,
+    });
+    try player.validate(store.assets);
+    try store.save(record);
+    return record;
+}
+
+test "login adds missing default avatars once and preserves the complete saved account" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var old_store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer old_store.deinit();
+    const old_record = try saveOlderRoster(&old_store);
+    try std.testing.expectEqual(0, try contentBackupCount(tmp.dir));
+    const saved_before = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(saved_before);
+    const original = try pb.encodeAlloc(.stable, std.testing.allocator, old_record.data);
+    defer std.testing.allocator.free(original);
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = store.getById(1).?;
+    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    const player = try store.ensurePlayer(record);
+    try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
+    const backups = try tmp.dir.openDir(io, "backups", .{ .iterate = true });
+    defer backups.close(io);
+    var entries = try Store.Backups.list(std.testing.allocator, io, backups, &assets);
+    defer entries.deinit();
+    try std.testing.expectEqual(1, entries.entries.len);
+    var safety = try Store.Backups.load(std.testing.allocator, io, backups, entries.entries[0].filename, &assets);
+    defer safety.deinit(std.testing.allocator);
+    try std.testing.expectEqual(64, safety.summary.avatars);
+    try std.testing.expectEqualSlices(u8, saved_before, safety.bytes[Store.Backups.header_size..]);
+    try std.testing.expectEqual(65, player.avatars.items.len);
+    try std.testing.expectEqual(1661, @backingInt(player.avatars.items[64].id));
+    try std.testing.expectEqual(60, player.avatars.items[64].level);
+    try std.testing.expectEqual(6, player.avatars.items[64].rank);
+    try std.testing.expectEqual(6, player.avatars.items[64].talents);
+    try player.validate(&assets);
+    // Encode a shallow view excluding the appended entry: every original field,
+    // including credentials, item UIDs, cosmetics and teams, must stay identical.
+    var prior_content = record.data;
+    prior_content.player.?.avatars.items = player.avatars.items[0..64];
+    const preserved = try pb.encodeAlloc(.stable, std.testing.allocator, prior_content);
+    defer std.testing.allocator.free(preserved);
+    try std.testing.expectEqualSlices(u8, original, preserved);
+    var restarted = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer restarted.deinit();
+    const restored = restarted.getById(1).?;
+    try std.testing.expectEqual(65, restored.data.player.?.avatars.items.len);
+    // Once persisted, another ensure must not even attempt a replacement write.
+    var failing_vtable = io.vtable.*;
+    failing_vtable.dirRename = failRename;
+    store.io = .{ .userdata = io.userdata, .vtable = &failing_vtable };
+    restarted.io = store.io;
+    try std.testing.expectEqual(65, (try store.ensurePlayer(record)).avatars.items.len);
+    try std.testing.expectEqual(65, (try restarted.ensurePlayer(restored)).avatars.items.len);
+    try std.testing.expect(!record.dirty and !restored.dirty);
+    try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
+    store.io = io;
+    _ = try Store.Backups.create(&store, 1, true);
+    var current = try Store.Backups.load(std.testing.allocator, io, backups, "current-1.pbackup", &assets);
+    defer current.deinit(std.testing.allocator);
+    try std.testing.expectEqual(65, current.summary.avatars);
+    var retained = try Store.Backups.load(std.testing.allocator, io, backups, entries.entries[0].filename, &assets);
+    defer retained.deinit(std.testing.allocator);
+    try std.testing.expectEqualSlices(u8, saved_before, retained.bytes[Store.Backups.header_size..]);
+    try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
+}
+
+fn failRename(_: ?*anyopaque, _: std.Io.Dir, _: []const u8, _: std.Io.Dir, _: []const u8) std.Io.Dir.RenameError!void {
+    return error.AccessDenied;
+}
+
+test "content upgrade accepts alternate protobuf encodings and backs up their exact bytes" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var old_store = try Store.open(allocator, io, tmp.dir, &assets);
+    defer old_store.deinit();
+    const old_record = try saveOlderRoster(&old_store);
+    const canonical = try tmp.dir.readFileAlloc(io, "account-1.pyrois", allocator, .unlimited);
+    defer allocator.free(canonical);
+    var file: std.Io.Writer.Allocating = .init(allocator);
+    defer file.deinit();
+    try file.writer.writeAll(canonical[0..Store.header_size]);
+    // Write the player before the identity fields. Its second quick team omits all defaults.
+    const player = old_record.data.player.?;
+    const empty_team = "\x52\x00"; // Player.quick_teams, empty length-delimited message
+    try file.writer.writeByte(0x32); // Account.player
+    try file.writer.writeUleb128(pb.encodingLength(.stable, player) + empty_team.len);
+    try pb.encode(.stable, &file.writer, player);
+    try file.writer.writeAll(empty_team);
+    var identity = old_record.data;
+    identity.player = null;
+    try pb.encode(.stable, &file.writer, identity);
+    try file.writer.writeAll("\x80\xe2\x09\x07"); // unknown field 20000 = 7
+    const original = file.written();
+    std.mem.writeInt(u32, original[12..16], @intCast(original.len - Store.header_size), .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "account-1.pyrois", .data = original });
+
+    var store = try Store.open(allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = store.getById(1).?;
+    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(2, record.data.player.?.quick_teams.items.len);
+    try std.testing.expectEqualDeep(Player.QuickTeam{}, record.data.player.?.quick_teams.items[1]);
+    const upgraded = try store.ensurePlayer(record);
+    try std.testing.expectEqual(65, upgraded.avatars.items.len);
+    try std.testing.expectEqualDeep(Player.QuickTeam{}, upgraded.quick_teams.items[1]);
+    const backups = try tmp.dir.openDir(io, "backups", .{ .iterate = true });
+    defer backups.close(io);
+    var entries = try Store.Backups.list(allocator, io, backups, &assets);
+    defer entries.deinit();
+    try std.testing.expectEqual(1, entries.entries.len);
+    var safety = try Store.Backups.load(allocator, io, backups, entries.entries[0].filename, &assets);
+    defer safety.deinit(allocator);
+    try std.testing.expect(std.mem.eql(u8, original, safety.bytes[Store.Backups.header_size..]));
+}
+
+test "failed roster upgrade preserves disk and retries without duplicate avatars" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try saveOlderRoster(&store);
+    const before = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(before);
+    var failing_vtable = io.vtable.*;
+    failing_vtable.dirRename = failRename;
+    store.io = .{ .userdata = io.userdata, .vtable = &failing_vtable };
+    try std.testing.expectError(error.AccessDenied, store.ensurePlayer(record));
+    try std.testing.expect(record.dirty);
+    try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
+    try std.testing.expectError(error.AccessDenied, store.ensurePlayer(record));
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
+    const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqualSlices(u8, before, after);
+    store.io = io;
+    _ = try store.ensurePlayer(record);
+    try std.testing.expect(!record.dirty);
+    var restarted = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer restarted.deinit();
+    try std.testing.expectEqual(65, restarted.getById(1).?.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
+}
+
+test "read-only export leaves older roster untouched and invalid old state is rejected" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try saveOlderRoster(&store);
+    const before = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(before);
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try Store.exportSaved(io, tmp.dir, 1, &assets, std.testing.allocator, &output.writer);
+    const Export = struct { player: struct { avatars: []const struct { id: u32 } } };
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const source = try arena.allocator().dupeSentinel(u8, output.written(), 0);
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    const exported = try std.zon.parse.fromSlice(Export, .{ .gpa = std.testing.allocator, .arena = arena.allocator(), .source = source, .ignore_unknown_fields = true, .diagnostics = &diagnostics });
+    try std.testing.expectEqual(64, exported.player.avatars.len);
+    const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqualSlices(u8, before, after);
+    try std.testing.expectEqual(0, try contentBackupCount(tmp.dir));
+    record.data.player.?.avatars.items[0].level = 0;
+    try store.save(record);
+    try std.testing.expectError(error.InvalidAvatar, Store.open(std.testing.allocator, io, tmp.dir, &assets));
+}
+
+test "accounts authenticate independently and loaded player state is never defaulted" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    // Account names never participate in constructing a filesystem path.
+    const first = try store.createOrLogin("../test-one", "test-password");
+    const second = try store.createOrLogin("test-two", "different-password");
+    try std.testing.expectEqual(1, first.data.id);
+    try std.testing.expectEqual(2, second.data.id);
+    try std.testing.expect(first == try store.createOrLogin("../test-one", "test-password"));
+    try std.testing.expectError(error.WrongPassword, store.createOrLogin("../test-one", "wrong-password"));
+    try std.testing.expect(store.verifyToken(first.data.id, first.data.token) == first);
+    try std.testing.expect(store.verifyToken(first.data.id, second.data.token) == null);
+    try std.testing.expect(store.verifyToken(first.data.id, "wrong-token") == null);
+    const player = try store.ensurePlayer(first);
+    player.avatars.items[0].level = 12;
+    player.city_time = .{ .minutes = 720, .day = 2 };
+    // Preserve an intentionally absent roster entry rather than refill defaults.
+    player.buddies.items.len -= 1;
+    const buddy_count = player.buddies.items.len;
+    first.dirty = true;
+    try store.saveAll();
+    var reloaded = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer reloaded.deinit();
+    const restored = reloaded.getById(1).?;
+    try std.testing.expect(restored.data.player != null);
+    try std.testing.expectEqual(12, restored.data.player.?.avatars.items[0].level);
+    try std.testing.expectEqual(buddy_count, restored.data.player.?.buddies.items.len);
+    try std.testing.expectEqual(720, restored.data.player.?.city_time.minutes);
+    try std.testing.expect(reloaded.getById(2).?.data.player == null);
+    try std.testing.expect(reloaded.verifyToken(1, first.data.token) == restored);
+    try std.testing.expect(restored == try reloaded.createOrLogin("../test-one", "test-password"));
+    const third = try reloaded.createOrLogin("test-three", "third-password");
+    try std.testing.expectEqual(3, third.data.id);
+}
+
+test "unsigned player id range" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    store.next_id = 0x80000000;
+    const record = try store.createOrLogin("test-high-id", "test-password");
+    _ = try store.ensurePlayer(record);
+    var reloaded = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer reloaded.deinit();
+    try std.testing.expectEqual(0x80000000, @backingInt(reloaded.getById(0x80000000).?.data.player.?.uid));
+}
+
+test "bad header newer schema and truncated payload are rejected without rewriting" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    _ = try store.createOrLogin("test-user", "test-password");
+    const bytes = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(bytes);
+    std.mem.writeInt(u32, bytes[8..12], 2, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "account-1.pyrois", .data = bytes });
+    try std.testing.expectError(error.UnsupportedSchemaVersion, Store.open(std.testing.allocator, io, tmp.dir, &assets));
+    const untouched = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(untouched);
+    try std.testing.expect(std.mem.eql(u8, bytes, untouched));
+    std.mem.writeInt(u32, bytes[8..12], 1, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "account-1.pyrois", .data = bytes[0 .. bytes.len - 1] });
+    try std.testing.expectError(error.InvalidSaveLength, Store.open(std.testing.allocator, io, tmp.dir, &assets));
+    bytes[0] = 'X';
+    try tmp.dir.writeFile(io, .{ .sub_path = "account-1.pyrois", .data = bytes });
+    try std.testing.expectError(error.InvalidSaveHeader, Store.open(std.testing.allocator, io, tmp.dir, &assets));
+    bytes[0] = 'P';
+    bytes[Store.header_size] = 0; // Invalid protobuf tag, with otherwise valid header.
+    try tmp.dir.writeFile(io, .{ .sub_path = "account-1.pyrois", .data = bytes });
+    try std.testing.expectError(error.InvalidSavePayload, Store.open(std.testing.allocator, io, tmp.dir, &assets));
+}
+
+test "failed replacement preserves old file and first player until retry" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createOrLogin("test-user", "test-password");
+    const before = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(before);
+    // Real temporary files with one precise failure at Atomic.replace's rename.
+    // Windows rename ignores read-only attributes, so those cannot induce this.
+    var failing_vtable = io.vtable.*;
+    failing_vtable.dirRename = struct {
+        fn fail(_: ?*anyopaque, _: std.Io.Dir, _: []const u8, _: std.Io.Dir, _: []const u8) std.Io.Dir.RenameError!void {
+            return error.AccessDenied;
+        }
+    }.fail;
+    store.io = .{ .userdata = io.userdata, .vtable = &failing_vtable };
+    try std.testing.expectError(error.AccessDenied, store.ensurePlayer(record));
+    try std.testing.expect(record.data.player != null);
+    try std.testing.expect(record.dirty);
+    record.data.player.?.city_time.minutes = 960;
+    // The non-null in-memory player does not bypass the pending failed save.
+    try std.testing.expectError(error.AccessDenied, store.ensurePlayer(record));
+    const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(after);
+    try std.testing.expect(std.mem.eql(u8, before, after));
+    store.io = io;
+    const player = try store.ensurePlayer(record);
+    try std.testing.expectEqual(960, player.city_time.minutes);
+    try std.testing.expect(!record.dirty);
+    var reloaded = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer reloaded.deinit();
+    try std.testing.expectEqual(960, reloaded.getById(1).?.data.player.?.city_time.minutes);
+}
+
+test "new account is not accepted if initial save fails" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    // An intervening copy or a Windows filename alias can occupy the next UID.
+    const original = "existing account payload";
+    try tmp.dir.writeFile(io, .{ .sub_path = "account-1.pyrois", .data = original });
+    if (store.createOrLogin("test-user", "test-password")) |_| {
+        return error.ExistingSaveOverwritten;
+    } else |err| {
+        try std.testing.expectEqual(error.PathAlreadyExists, err);
+    }
+    try std.testing.expect(store.getById(1) == null);
+    var buffer: [original.len]u8 = undefined;
+    try std.testing.expectEqualStrings(original, try tmp.dir.readFile(io, "account-1.pyrois", &buffer));
+    try tmp.dir.rename("account-1.pyrois", tmp.dir, "original.saved", io);
+    try std.testing.expectEqual(1, (try store.createOrLogin("test-user", "test-password")).data.id);
+}
+
+test "read-only ZON export preserves item identities references and omits credentials" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createOrLogin("test-user", "test-password");
+    const player = try store.ensurePlayer(record);
+    var equipment_id: u32 = 0;
+    for (assets.equipment) |item| if (item.item_id % 10 == 1) {
+        equipment_id = item.item_id;
+        break;
+    };
+    try std.testing.expect(equipment_id != 0);
+    try player.equipment.append(record.arena.allocator(), .{
+        .uid = @fromBackingInt(@intCast(0x20001)),
+        .id = @fromBackingInt(@intCast(equipment_id)),
+        .level = 10,
+        .star = 5,
+    });
+    try player.equipment.items[0].properties.append(record.arena.allocator(), .{ .key = 12101, .base_value = 100, .add_value = 5 });
+    player.avatars.items[0].weapon_uid = .fromUid(player.weapons.items[0].uid);
+    player.avatars.items[0].equipment.one = .fromUid(player.equipment.items[0].uid);
+    player.hall.transform = .{ .position = .{ .x = 12.5, .y = 1, .z = -3 }, .rotation = .{ .y = 90 } };
+    try store.save(record);
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try Store.exportSaved(io, tmp.dir, record.data.id, &assets, std.testing.allocator, &output.writer);
+    const text = output.written();
+    for ([_][]const u8{ "password", "salt", "token", "capacity", "allocator" }) |forbidden| try std.testing.expect(std.mem.find(u8, text, forbidden) == null);
+    // Parse the exported ZON independently rather than trusting substring matches.
+    const Export = struct {
+        format: []const u8,
+        schema_version: u32,
+        account_id: u32,
+        account_name: []const u8,
+        player: struct {
+            uid: u32,
+            avatars: []const struct { id: u32, weapon_uid: u32, equipment: struct { one: u32 } },
+            equipment: []const struct { uid: u32, id: u32, properties: []const Player.Equipment.Property },
+            hall: struct { transform: ?Player.Transform },
+        },
+    };
+    var export_arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer export_arena.deinit();
+    const source = try export_arena.allocator().dupeSentinel(u8, text, 0);
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    const exported = try std.zon.parse.fromSlice(Export, .{ .gpa = std.testing.allocator, .arena = export_arena.allocator(), .source = source, .ignore_unknown_fields = true, .diagnostics = &diagnostics });
+    try std.testing.expectEqualStrings("Pyrois", exported.format);
+    try std.testing.expectEqual(1, exported.schema_version);
+    try std.testing.expectEqual(1, exported.account_id);
+    try std.testing.expectEqual(1, exported.player.uid);
+    try std.testing.expectEqual(0x10000, exported.player.avatars[0].weapon_uid);
+    try std.testing.expectEqual(0x20001, exported.player.avatars[0].equipment.one);
+    try std.testing.expectEqual(equipment_id, exported.player.equipment[0].id);
+    try std.testing.expectEqual(0x20001, exported.player.equipment[0].uid);
+    try std.testing.expectEqual(5, exported.player.equipment[0].properties[0].add_value);
+    try std.testing.expectEqual(12.5, exported.player.hall.transform.?.position.x);
+}
+
+test "content upgrade protection failure leaves old roster and original save untouched" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try saveOlderRoster(&store);
+    const before = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(before);
+    // A real filesystem obstacle prevents publication of the protective package.
+    try tmp.dir.writeFile(io, .{ .sub_path = "backups", .data = "blocking file" });
+    if (store.ensurePlayer(record)) |_| return error.ExpectedProtectionFailure else |_| {}
+    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expect(!record.dirty);
+    const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqualSlices(u8, before, after);
+    try tmp.dir.rename("backups", tmp.dir, "blocker.saved", io);
+    _ = try store.ensurePlayer(record);
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
+}
+
+test "content upgrade refuses missing or changed saved sources instead of manufacturing a backup" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try saveOlderRoster(&store);
+    try tmp.dir.rename("account-1.pyrois", tmp.dir, "original.saved", io);
+    try std.testing.expectError(error.ContentUpgradeSourceMissing, store.ensurePlayer(record));
+    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expect(!record.dirty);
+    try std.testing.expectEqual(0, try contentBackupCount(tmp.dir));
+    try tmp.dir.rename("original.saved", tmp.dir, "account-1.pyrois", io);
+    var changed = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer changed.deinit();
+    const changed_record = changed.getById(1).?;
+    changed_record.data.player.?.city_time.day = 3;
+    try changed.save(changed_record);
+    const before = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(before);
+    try std.testing.expectError(error.ContentUpgradeSourceChanged, store.ensurePlayer(record));
+    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(2, record.data.player.?.city_time.day);
+    try std.testing.expect(!record.dirty);
+    try std.testing.expectEqual(0, try contentBackupCount(tmp.dir));
+    const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqualSlices(u8, before, after);
+}

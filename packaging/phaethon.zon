@@ -1,0 +1,4 @@
+.{
+    .data_dir = "data",
+    .assets_dir = "assets/cnbeta345",
+}

@@ -1,0 +1,719 @@
+{
+  "name": "Zift",
+  "version": "1.0.0-dev.2",
+  "commit": "5e5728485c13019e1ac2f00f3c3a7f45fa0b7d30",
+  "repository": "https://github.com/DynamiByte/Zift",
+  "source_archive_sha256": "e1cd0b1638c5edece56cd41b16ae01fb1c803e0844c6616db26340c022c1eb5a",
+  "files": [
+    {
+      "path": "vendor/zift/LICENSE.txt",
+      "size": 35184,
+      "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+    },
+    {
+      "path": "vendor/zift/source/build.zig",
+      "size": 5749,
+      "sha256": "ac2a7faf7bac956ea65799d794a58b28783adcf4051810fb13b82f74d3cb4f61"
+    },
+    {
+      "path": "vendor/zift/source/build.zig.zon",
+      "size": 157,
+      "sha256": "f8c9b3ec64281c3c7d3f4604f5a7b188a4d03655e9da695a7d87142a174c4ebc"
+    },
+    {
+      "path": "vendor/zift/source/LICENSE.txt",
+      "size": 35184,
+      "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+    },
+    {
+      "path": "vendor/zift/source/README.md",
+      "size": 11117,
+      "sha256": "e907e48b7e359d256809c51d33b2833d9ce8ea981f1769b42016fb921a148f71"
+    },
+    {
+      "path": "vendor/zift/source/src/activity.zig",
+      "size": 3581,
+      "sha256": "4a6312d58ad076cfb9437ac750f6c312ee203c3b8bf560b959c19426f4605a2c"
+    },
+    {
+      "path": "vendor/zift/source/src/apply/archive.zig",
+      "size": 152758,
+      "sha256": "f1812737f6c7628f87ef58ca4d2b623d332b9413e85c5fc46d444c69f2a3bc99"
+    },
+    {
+      "path": "vendor/zift/source/src/apply/inplace.zig",
+      "size": 100668,
+      "sha256": "8fba852a51465da50f4aadabcd5161f0b06d0c658a2edd9e5658477d8c35042d"
+    },
+    {
+      "path": "vendor/zift/source/src/apply/inplace_plan.zig",
+      "size": 9971,
+      "sha256": "325630913e1daf0bba900ecfb098af1a985e1de78bd56a45b729cefc8a62b36b"
+    },
+    {
+      "path": "vendor/zift/source/src/apply/integrity_run.zig",
+      "size": 2787,
+      "sha256": "5fd13482d344efceadae985c6caee8d1b82829501152428b4704bce00dd0748f"
+    },
+    {
+      "path": "vendor/zift/source/src/apply/stream_buffers.zig",
+      "size": 7473,
+      "sha256": "3e6c4981594b58b02a23486a8db4516b5c29a583156d88cdad43c8781abd0a4e"
+    },
+    {
+      "path": "vendor/zift/source/src/apply/transaction.zig",
+      "size": 151262,
+      "sha256": "1075dab339dfe4e12dff85b93ff841650b67d81017cee7a2491056b42283ab6a"
+    },
+    {
+      "path": "vendor/zift/source/src/apply.zig",
+      "size": 21049,
+      "sha256": "207ca4873ab519e2ee77c050daa5f7327714b07e8a2ab164d21d4fc34275e8e1"
+    },
+    {
+      "path": "vendor/zift/source/src/archive/tar.zig",
+      "size": 42584,
+      "sha256": "e352fb304bd3f7fd7a3602e973fad190b7c6b67bf6319d95d012d0c1c1a5fb79"
+    },
+    {
+      "path": "vendor/zift/source/src/archive/writer.zig",
+      "size": 2469,
+      "sha256": "72f68fb200b9c51e1030ee5efcbac0012fc9e5054a85cd3967f51019eaff4aaf"
+    },
+    {
+      "path": "vendor/zift/source/src/archive/zip.zig",
+      "size": 57543,
+      "sha256": "7f5eb0f3edfc2f2ae72a0f4d4fa139c226dbdf65d4aead7a9bafdd01ea9619e7"
+    },
+    {
+      "path": "vendor/zift/source/src/archive.zig",
+      "size": 1145,
+      "sha256": "41414c453f57511a568ef63e7fab348d14fc7d870ed02e2f39d26e5fcc9c5426"
+    },
+    {
+      "path": "vendor/zift/source/src/clean.zig",
+      "size": 54918,
+      "sha256": "9419ac34c2929f843f1f4b0e105d15bcb77f47b3d2b4c39ba66d5f351c4340ad"
+    },
+    {
+      "path": "vendor/zift/source/src/clean_policy.zig",
+      "size": 5231,
+      "sha256": "3eaf7d53eb2e11445e2c06d0b2297feef25f780a8299641d462eb6ae44ea0fda"
+    },
+    {
+      "path": "vendor/zift/source/src/cli.zig",
+      "size": 36224,
+      "sha256": "d3bb9694c9327d2bfa2698ef2cf2b9fc3dfc1f155a12e7b356ceef8700ddb1db"
+    },
+    {
+      "path": "vendor/zift/source/src/compression/decoder.zig",
+      "size": 27848,
+      "sha256": "dafbbd99d53ee665d746b8d540d65b22d6dd4b36d66dbb7b394bc942c20e5739"
+    },
+    {
+      "path": "vendor/zift/source/src/compression/frame.zig",
+      "size": 6604,
+      "sha256": "739a39faf6dfd5f83517ddd4dcb3849881b6f2c1a299f07310224fe33a32725f"
+    },
+    {
+      "path": "vendor/zift/source/src/compression/zstd.zig",
+      "size": 2619,
+      "sha256": "11b3d5f745f6a3f07b28ba007daeabae3fa694541365ea85dbe273bfdb8adc6c"
+    },
+    {
+      "path": "vendor/zift/source/src/compression/zstd_c.zig",
+      "size": 1985,
+      "sha256": "074c8c70db2ff0d97cf075df17950fdec6ba107d0c7462a98d63f4e6f483279c"
+    },
+    {
+      "path": "vendor/zift/source/src/console.zig",
+      "size": 2180,
+      "sha256": "77c2794930056c8efb890a76e32033e354ed4bc75729aeeb51e890544bab93b9"
+    },
+    {
+      "path": "vendor/zift/source/src/core/content.zig",
+      "size": 4782,
+      "sha256": "1190994b0f30509d21ad342ac7014c8c7120a6d0e9c2dbfdbab63ec139d2ff39"
+    },
+    {
+      "path": "vendor/zift/source/src/core/dirscan.zig",
+      "size": 15762,
+      "sha256": "ca1202346a5821f7fba89e3f82c0eabbae3d5a25a53a05c025591ebc22de5c6a"
+    },
+    {
+      "path": "vendor/zift/source/src/core/fs.zig",
+      "size": 82136,
+      "sha256": "d838d071d690413127b6089cd180d0e73caf78a861cf5e3374d9bb89f367601e"
+    },
+    {
+      "path": "vendor/zift/source/src/core/ids.zig",
+      "size": 6056,
+      "sha256": "7d90cb4c7d8b1a23c3b47b2ab637f7cc29d99077629278fcc858091e637312c9"
+    },
+    {
+      "path": "vendor/zift/source/src/core/manifest.zig",
+      "size": 844,
+      "sha256": "1b2ad52ed1c8fb360aa7c532940a0e453511fc4695303f65b260f24da4297d80"
+    },
+    {
+      "path": "vendor/zift/source/src/core/ranges.zig",
+      "size": 2736,
+      "sha256": "65e35d7218bc214fc8e5f7f767ea5ed9bb950c7673ceeea5521c0438975bbf9a"
+    },
+    {
+      "path": "vendor/zift/source/src/core/scan.zig",
+      "size": 15470,
+      "sha256": "0fea43bbdc12bb554fa6c743632104248f9c1e1bdedccfb4587ffdecfb26b71d"
+    },
+    {
+      "path": "vendor/zift/source/src/core/varint.zig",
+      "size": 4340,
+      "sha256": "2f8c2c39daddbd457708aff7a8d192f236daf8263a6d66bb3457c9ddf987fead"
+    },
+    {
+      "path": "vendor/zift/source/src/core/xxh128.zig",
+      "size": 9260,
+      "sha256": "803935811aa011452dbe37c13097b54d3680a6ccc8d77280d917c35452d2c880"
+    },
+    {
+      "path": "vendor/zift/source/src/create/file.zig",
+      "size": 10537,
+      "sha256": "e12bc1771ca2af5d67d52535e84d67cef0211ee49c3a604ac51427dec7549795"
+    },
+    {
+      "path": "vendor/zift/source/src/create/hdiff.zig",
+      "size": 19795,
+      "sha256": "eaced5d961ae8ff2654666b3a5a3bb71f6b72faf38b53614f79dc8b1e6ad2e19"
+    },
+    {
+      "path": "vendor/zift/source/src/create/ziff.zig",
+      "size": 131973,
+      "sha256": "24b4a152fa708d478118da066776a399a33bc7a2499ec9ae5d4f292694ff51d9"
+    },
+    {
+      "path": "vendor/zift/source/src/create/ziff_plan.zig",
+      "size": 21193,
+      "sha256": "de64df79d81a4a290b6c5cc0e6bcd4795d5be087b4b0f8d8f739bef865d01d87"
+    },
+    {
+      "path": "vendor/zift/source/src/create.zig",
+      "size": 64723,
+      "sha256": "cf6c0ff50b1c306f622f2ac31a0d361f8879feebb293b9419410acab1634d3f9"
+    },
+    {
+      "path": "vendor/zift/source/src/delta.zig",
+      "size": 2112,
+      "sha256": "9252212d2cd9e70ca2dcf7f609aedc3173bf5d54c33129b45ed24f375d87b46c"
+    },
+    {
+      "path": "vendor/zift/source/src/format/detect.zig",
+      "size": 1796,
+      "sha256": "8f566432513ae0be0224bb06cd0ad24207b0df1f0c6da822979d67caac187150"
+    },
+    {
+      "path": "vendor/zift/source/src/format/zar26.zig",
+      "size": 36667,
+      "sha256": "153c61ff86508afb3108b6a5ee14f526cffb9d279512874cbb5db41c30f83a4e"
+    },
+    {
+      "path": "vendor/zift/source/src/format/ziff.zig",
+      "size": 63788,
+      "sha256": "d7e9a1be47653708e21282b57b74b91e87875cfbca1ae1e9add0e8366ab9cf5a"
+    },
+    {
+      "path": "vendor/zift/source/src/format/ziff_file.zig",
+      "size": 22943,
+      "sha256": "cbab40369de88fdd7524bd86b41a696fac3d3d0af964610c0198cfb583fe5059"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/encoding.zig",
+      "size": 14884,
+      "sha256": "4421ce7678566c0d2879de950d7678e15a82daace6d07d783d0e33f52c4a2bba"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/h13/apply.zig",
+      "size": 52280,
+      "sha256": "796100e70a3139ef5499e53f09bcbf6b5e5ff347ac89e874f3b2727a3188b15b"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/h13/create.zig",
+      "size": 6926,
+      "sha256": "9177420ee16bdd2e934a8184929c77f73559e34ff3c0ecaf5e8ceececbde2133"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/h13.zig",
+      "size": 15292,
+      "sha256": "a89220b5996f5c0f002514214e8c293e6380368d69d51d5b45963a0f7d8a76a9"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/hooks.zig",
+      "size": 639,
+      "sha256": "aba938033395c44fda78d4ebd8d365b4f7e2e9a77f14eed56eb84007b7b6f049"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/sf20.zig",
+      "size": 20064,
+      "sha256": "034a7976bc6f0874d6cfe7fbb8a2d1c6debef6e8e4ca3c94e22284554e43af71"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/streams.zig",
+      "size": 7846,
+      "sha256": "249e0cf9868277775a752d2de1390ef0f0c2171e2cbfdb90d681a52bf5854f59"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/w26/apply.zig",
+      "size": 78800,
+      "sha256": "8bc6ed9d23d8a78850da6224bc5947b21c40366930793fc0481cf148f2936a33"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/w26/create.zig",
+      "size": 101407,
+      "sha256": "503504fd3ef9ca2a8fd48df88f30009fb503c597bc8011e93ecd1d01ce699cd3"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/w26/match.zig",
+      "size": 33623,
+      "sha256": "1e8eafffd890ab41efafb7fc9627fd0348104456233d114ea94f4789a4c1bc6a"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/w26/windows.zig",
+      "size": 13688,
+      "sha256": "06213deef3defd406b824cc3771f2839e790bb284f8fef9a141524fa22d45d07"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff/w26.zig",
+      "size": 22042,
+      "sha256": "7d31b998f8eaa677b1ba1c9819f8c414dfd046ffe3262c77fc129b7d51cec22b"
+    },
+    {
+      "path": "vendor/zift/source/src/hdiff.zig",
+      "size": 67730,
+      "sha256": "7ef9ae86b73fbc54eb4b33554226a818d753bb4053db14b67075c04bc133036f"
+    },
+    {
+      "path": "vendor/zift/source/src/integrations/manifests.zig",
+      "size": 10753,
+      "sha256": "33dc1494e7563149ef1e874771aeb3ebc287c347cf78739886882f5e4c3a45c9"
+    },
+    {
+      "path": "vendor/zift/source/src/integrations/pkg_version.zig",
+      "size": 12872,
+      "sha256": "65b049e4143328a68915dd2e4f19b831e02f6fc6bb1f992634aed8c19902ebff"
+    },
+    {
+      "path": "vendor/zift/source/src/integrations/versions.zig",
+      "size": 11895,
+      "sha256": "67992b0ab08e59d120378e872d9a5f624627a267d9dfbc8af5638df244452dbb"
+    },
+    {
+      "path": "vendor/zift/source/src/integrations.zig",
+      "size": 36835,
+      "sha256": "cff0ed90a75d1a0f475c5db6c0a66609c4f274fd15719a262e6a98a6fb3a7278"
+    },
+    {
+      "path": "vendor/zift/source/src/interrupt.zig",
+      "size": 1519,
+      "sha256": "67fdd8b8dd0e8dce12c05a76e616f64f3d4d049313dd1e2ea5561e49f10b6b2b"
+    },
+    {
+      "path": "vendor/zift/source/src/main.zig",
+      "size": 6855,
+      "sha256": "2d4adda68164c7ce5b1b573a6e514b46255515ee00ee59f3b52766a9b1e9ce72"
+    },
+    {
+      "path": "vendor/zift/source/src/match/equality.zig",
+      "size": 13345,
+      "sha256": "324f877c086b23f44033a27523f9d1e154f89467f03ae6adb15137c550e57649"
+    },
+    {
+      "path": "vendor/zift/source/src/match/index.zig",
+      "size": 27785,
+      "sha256": "b290f1c8aac9f49375f828d35501873f7faf7e0b8897243be55c7225fbfb4a4d"
+    },
+    {
+      "path": "vendor/zift/source/src/match/merge.zig",
+      "size": 11633,
+      "sha256": "44318d5e3f69d6748638731d000c4e7a8da14f5a313b28fab1952dbefbdc5c8c"
+    },
+    {
+      "path": "vendor/zift/source/src/match/rolling.zig",
+      "size": 4203,
+      "sha256": "9cd29d0ecb8c2670403e37e5830a8a71c09828c85a9bcc749ed42d445904eaf3"
+    },
+    {
+      "path": "vendor/zift/source/src/path.zig",
+      "size": 6101,
+      "sha256": "0b8155228901e8c0b2a1f07776a370e8fd8b36646237c3b02b2b7f7167a7ed2d"
+    },
+    {
+      "path": "vendor/zift/source/src/plan/generic.zig",
+      "size": 15548,
+      "sha256": "d01d2119e40ad0aa4ac5249eb630cf3b5cb0ea3a289060b0d78166575296695a"
+    },
+    {
+      "path": "vendor/zift/source/src/plan.zig",
+      "size": 18337,
+      "sha256": "2a7b60a0268b8ac367f1172f1c142997a1c287f5ac6030237d6ca08977fd7338"
+    },
+    {
+      "path": "vendor/zift/source/src/production_options.zig",
+      "size": 572,
+      "sha256": "347637989bfdbceb8f145ae90422f3b052c7b38b07f4e0a5c2918409db1cc645"
+    },
+    {
+      "path": "vendor/zift/source/src/profile.zig",
+      "size": 6037,
+      "sha256": "9c6e1e68a489c14c298cf296f2a64886ead0d43a108cb2a0e8531444b6584b1f"
+    },
+    {
+      "path": "vendor/zift/source/src/storage.zig",
+      "size": 2191,
+      "sha256": "ffc104ff8c5e119c80ca92ec9bc8d3995a420db0824ecd274e86daaf348276fc"
+    },
+    {
+      "path": "vendor/zift/source/src/tools_flow.zig",
+      "size": 7081,
+      "sha256": "1c67afd98da4bec55e628935601738d0c2f96cfcefe4aa8baa1470644b160963"
+    },
+    {
+      "path": "vendor/zift/source/src/tracker.zig",
+      "size": 741,
+      "sha256": "22a8794551179e1670a15ff280e7819002c4eebdb2dad466a5ee4403b1085174"
+    },
+    {
+      "path": "vendor/zift/source/src/tree.zig",
+      "size": 43984,
+      "sha256": "e98569d32ba3b168289f0fa72e4ec27f2d8bfbd89f8d3723121144d9bc81bfb3"
+    },
+    {
+      "path": "vendor/zift/source/src/ui.zig",
+      "size": 60993,
+      "sha256": "4477bd13856dde981201f19f46d0f7ea64a15f83acc2d0a6e4d325248592eaf0"
+    },
+    {
+      "path": "vendor/zift/source/src/verify.zig",
+      "size": 9509,
+      "sha256": "19c2f859954469a644b48506d056b508d0aabcba05cb62f11b7eef430985f3cd"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/allocations.h",
+      "size": 1692,
+      "sha256": "0763ba646fd8b7d7445389809dde8d55515734a2cdcb535b90c43ac1c190b491"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/bits.h",
+      "size": 6161,
+      "sha256": "2705808e2d1c7649c27131d9303d9b62f9fb1968a1d8bab84baad044f6022ff3"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/bitstream.h",
+      "size": 19181,
+      "sha256": "a381591bcbfa951f752bdb6145226a1e7cb1219cb60c675f8771c5148552e0bc"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/compiler.h",
+      "size": 17108,
+      "sha256": "7b44a3d154c6cb5db10caf2c43fdf63bed6cc28045fb3db8cc9258fb52b37c5e"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/cpu.h",
+      "size": 5687,
+      "sha256": "4dd7678c01400f73a4e915bb8b96631edd3ced8c5990ef892226c1ec529e3ef2"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/debug.h",
+      "size": 4032,
+      "sha256": "c34e9d5ce7d990d56d87dc363ea1ded7ab6dfa56e64ad61cc2af628ab9761be2"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/entropy_common.c",
+      "size": 13648,
+      "sha256": "ff72e57f64a8c8c34b031e61f0ff843c63ac0b0a2a6e42d58829d4332e713e1d"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/error_private.c",
+      "size": 3969,
+      "sha256": "632bb0b6517066c6c55e890f220356a2871f7ccfe5876ecd6afd6d9100122f2c"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/error_private.h",
+      "size": 6596,
+      "sha256": "e5240ab865730692faa60c6f941ad7190e364383165ea226fee63097c5d05e2b"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/fse.h",
+      "size": 30658,
+      "sha256": "ed7d8b795709713f5e661228ae14b3cd2af0c093593531356603b017a35403ee"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/fse_decompress.c",
+      "size": 12793,
+      "sha256": "91f505ad2f6e7200880c96c57fabd7f45998c240abcda24c6ef1bc7b8598d799"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/huf.h",
+      "size": 14396,
+      "sha256": "f3afbd0c691c1c1553797b4676899818f9c40ef226e9b93cbccf54bd97820a1f"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/mem.h",
+      "size": 13361,
+      "sha256": "49372cef6ccb1da72be4e797e722ebe5dc406d90c0668eddae1057e7c1db48d1"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/pool.c",
+      "size": 12153,
+      "sha256": "279e43b676c6ee2ca658ef59cba92bbd0e1c725c6787e41343270101627952d7"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/pool.h",
+      "size": 2650,
+      "sha256": "abf6d010143fec1c710cc95f67b800e7e046179ff069f6126e42fa9f74a690c8"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/portability_macros.h",
+      "size": 5087,
+      "sha256": "57b91eac7d0bf48ad5422406d01e3cc4fc7d1e57efd6615b6b44fc6c218d5f0b"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/threading.c",
+      "size": 5068,
+      "sha256": "ab1f3f37ff9ae41e731debd47f303d97e5d57e792d2411b641f002e91ff50c68"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/threading.h",
+      "size": 5254,
+      "sha256": "44bf54a904804ccb35b3bb2119d37591cb87f3895802bfffeb3a8b41d9171f22"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/xxhash.c",
+      "size": 625,
+      "sha256": "41a1e136bec3bcfb99ea039d0f371adda5d5667cabf18c8c24f1c99bb7534ce3"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/xxhash.h",
+      "size": 269618,
+      "sha256": "c051eaeba73763d7a4085184489d86feae344d8f18866da0fac411ddbe816f61"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/zstd_common.c",
+      "size": 1731,
+      "sha256": "70ddb5a67e94b2f36526589bbdfb43501d3946107872205f4236ff6fe63e5219"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/zstd_deps.h",
+      "size": 3133,
+      "sha256": "1cc693624b83367c154296f846462ea4291be861524d5e3e699be3ccd260f6c9"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/common/zstd_internal.h",
+      "size": 11235,
+      "sha256": "513c1c4628f11f6db06421bfa9fcf75a7a1ecf03795cd128b923ef87ad25c054"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/clevels.h",
+      "size": 6994,
+      "sha256": "ca6529d2c9a56135ac72b7c69d91f2e58e0f11501877c0b1fa6d432043c846d7"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/fse_compress.c",
+      "size": 24728,
+      "sha256": "961c01d38019dcb0245f934cd21710b787e487086a5e5ad89983c26a982d1032"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/hist.c",
+      "size": 7841,
+      "sha256": "bb520381030db49380f3e8e9a5436abf19def39833d4459e419e8c0047003c2d"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/hist.h",
+      "size": 3836,
+      "sha256": "16be33b182778a6c6913d619b52953fd8aa24c71e19622a4a5f405d9b2825efa"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/huf_compress.c",
+      "size": 60010,
+      "sha256": "30695c242401dfa98645dcfa0dd064dc7b9c97780cb95daf9ffed7618e59648c"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress.c",
+      "size": 353384,
+      "sha256": "3e3726f1acbdabe762d6fec93873f0d2b2f6b8d86912c3e164cd8130356c77e6"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_internal.h",
+      "size": 70141,
+      "sha256": "648de6aad203f460cef83aa60fa2b517506c82a7d71738c6e065aff6ecc91042"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_literals.c",
+      "size": 9390,
+      "sha256": "ddeae63e003cb728799190d73d91c02f377e1ff71501d2a5abf82c5bf23b2ee1"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_literals.h",
+      "size": 1652,
+      "sha256": "f2f34583c03b8ab7bbcaa112d2fd7d7865586ebc6775e3a78d59949f3b7560ee"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_sequences.c",
+      "size": 20446,
+      "sha256": "9cf7db6349ec45ee55bf7e38a9bf1a617e593f949bdb82cfb6eed86519037652"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_sequences.h",
+      "size": 2279,
+      "sha256": "7e3812aa15ff70e2c615edfa41495f330051bf01f6a0dd51ca29968c2f69e5dd"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_superblock.c",
+      "size": 34773,
+      "sha256": "833b7dc18820d56a46bc52dc13e2ecb5d6db97ed0914e69783c6ed907245b18f"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_superblock.h",
+      "size": 1200,
+      "sha256": "d9a587d8866d98d5918183dae6de76840a44abf709f3ebb2a1e981f98ba910e8"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_cwksp.h",
+      "size": 29657,
+      "sha256": "f27af4895150456045530bb008bcda6b8f2de75572ce67c1418beaa625f6920b"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_double_fast.c",
+      "size": 36081,
+      "sha256": "337d58ff75c0f6e989945fc5c44832cfc14ca143a7677d0c535251701293a690"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_double_fast.h",
+      "size": 1809,
+      "sha256": "f23c5fcfc6c2b7852fa5b0c24ff37a049983ff834ca6ae5f60103770be69fc15"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_fast.c",
+      "size": 39089,
+      "sha256": "67a6a4565c1de3eed8a42493c61c4e7e643a789f34675347331f674dc993585b"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_fast.h",
+      "size": 1208,
+      "sha256": "bde6c4cbcb69472c267f1f1ce50a1b48398ef04e273f34943833d5f52afbdefa"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_lazy.c",
+      "size": 105020,
+      "sha256": "821aa270d6e4205556c9417843a0258f8dd7d4d70ea83942547c4cf6f6745991"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_lazy.h",
+      "size": 9877,
+      "sha256": "f8e5a6c0a2b6ef357738714911b7c47ecd9bcfc319cf91f92663be827910cb46"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_ldm.c",
+      "size": 30058,
+      "sha256": "c4e24af77dd66a6caac3ab45fa642e6c9f9db3ff21f85357c981eb297e92147e"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_ldm.h",
+      "size": 4474,
+      "sha256": "1178be2619f832176f6f66f3da68baa74834f43770a2a395bcf6e4b73bae4cab"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_ldm_geartab.h",
+      "size": 6183,
+      "sha256": "0e8d9e4bbff0dbc6de73a24ff11e9d8c4d6c5acbb76aa79f05fd97da97994558"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_opt.c",
+      "size": 73586,
+      "sha256": "7de7b409829f82e3990123b3385b318becce7bc8e773b7eb3bcca41969dd6a86"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_opt.h",
+      "size": 3118,
+      "sha256": "d0ff7561d262e2f29ccae575482fb6bf904577fb4e19f76fed36175ecfb7af40"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_preSplit.c",
+      "size": 8967,
+      "sha256": "330c47f1d18b8263025f282a718da4713f5d1bc58f699be80c9f23100d3ccfd3"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstd_preSplit.h",
+      "size": 1208,
+      "sha256": "f91f1d179ff380d8bd1468a6620229d8cfc3a7aea1355173f918954caea5da4b"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstdmt_compress.c",
+      "size": 86021,
+      "sha256": "ecf38841fa4da1b1b50460286f875010d413b1178ebfb1b0c65e867e27e94638"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/compress/zstdmt_compress.h",
+      "size": 4676,
+      "sha256": "aa5585fbafd053f7b456aea60e823fd8027d4c6d2eabf10b81af55815b2337f4"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/decompress/huf_decompress.c",
+      "size": 78854,
+      "sha256": "05f8bffb15172b86e1ccc767124e79896e1d35a3fab3b06e109463376e725429"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/decompress/zstd_ddict.c",
+      "size": 9426,
+      "sha256": "803acc8e0d64b901b58d67af92c825a2636e615906e21f87dfa9eb1f7b964fbc"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/decompress/zstd_ddict.h",
+      "size": 1363,
+      "sha256": "9b277a5ce5d6939bbb5f1a382c82319909f8a7768e70070ece0f62dddc618411"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress.c",
+      "size": 104810,
+      "sha256": "00b843421d076df56bc0770d611a0245a50a06122e8813cf86c3cfb3d53c391a"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress_block.c",
+      "size": 103676,
+      "sha256": "175798069637e638a036f72c8bdf1407d56157e2d4ec6daac2a2bad9cf21ab2c"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress_block.h",
+      "size": 2755,
+      "sha256": "eb10ff4d8e69e3da1c5d51874a2a302c3da4837e39f1783ec73914e5fc523807"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress_internal.h",
+      "size": 9923,
+      "sha256": "106b047f1d8fb82157381ca6b6ef418a7a13cc16d0856f685fb59c9d65f69e06"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/zstd.h",
+      "size": 184946,
+      "sha256": "2e5ad86ad07ef621ca29055bce0efa0d5464887665b3655cad2c1fd19812e8e0"
+    },
+    {
+      "path": "vendor/zift/source/zstd/lib/zstd_errors.h",
+      "size": 4385,
+      "sha256": "508e5bf63b3af84741c8ed811fae2fa522bf51f105e1271a64a0fb95217bc807"
+    },
+    {
+      "path": "vendor/zift/source/zstd/LICENSE",
+      "size": 1579,
+      "sha256": "d3baadc2e1dd7a7e0b483633e6b39743c16a16f28d696baff507fcd451f3d4ad"
+    },
+    {
+      "path": "vendor/zift/SOURCE.md",
+      "size": 442,
+      "sha256": "2dae133b35c1d9abc457f296aa025999a63df78f86ffe049c39f2907df1e6f89"
+    },
+    {
+      "path": "vendor/zift/zstd-LICENSE.txt",
+      "size": 1579,
+      "sha256": "d3baadc2e1dd7a7e0b483633e6b39743c16a16f28d696baff507fcd451f3d4ad"
+    }
+  ]
+}
