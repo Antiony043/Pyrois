@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const logging = b.createModule(.{ .root_source_file = b.path("src/logging.zig"), .target = target, .optimize = optimize });
     const client_process = b.createModule(.{ .root_source_file = b.path("src/client/process.zig"), .target = target, .optimize = optimize });
-    const client_profile = b.createModule(.{ .root_source_file = b.path("Eous/src/cnbeta345.zig"), .target = target, .optimize = optimize });
+    const client_profile = b.createModule(.{ .root_source_file = b.path("Eous/src/cnbeta350.zig"), .target = target, .optimize = optimize });
     const client_files = b.createModule(.{ .root_source_file = b.path("src/client/files.zig"), .target = target, .optimize = optimize });
     const client_patch = b.createModule(.{ .root_source_file = b.path("src/client/patch.zig"), .target = target, .optimize = optimize });
     client_patch.addImport("client_profile", client_profile);
@@ -81,7 +81,7 @@ pub fn build(b: *std.Build) void {
     protocol.addImport("wire_types", wire_types);
     protocol.addImport("wire_desc", wire_desc);
     protocol.addImport("wire_stable", wire_stable);
-    protocol.addAnonymousImport("initial_xorpad", .{ .root_source_file = b.path("assets/cnbeta345/initial_xorpad.bytes") });
+    protocol.addAnonymousImport("initial_xorpad", .{ .root_source_file = b.path("assets/cnbeta350/initial_xorpad.bytes") });
     const game = b.createModule(.{ .root_source_file = b.path("src/game/root.zig"), .target = target, .optimize = optimize });
     game.addImport("protocol", protocol);
     const store = b.createModule(.{ .root_source_file = b.path("src/storage/store.zig"), .target = target, .optimize = optimize });
@@ -104,7 +104,7 @@ pub fn build(b: *std.Build) void {
     const server = b.addExecutable(.{ .name = "Phaethon", .root_module = server_module });
     unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_module })).step);
     const install_server = b.addInstallArtifact(server, .{});
-    const install_assets = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta345"), .install_dir = .bin, .install_subdir = "assets/cnbeta345" });
+    const install_assets = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350"), .install_dir = .bin, .install_subdir = "assets/cnbeta350" });
     const build_server = b.step("build-server", "Build and install Phaethon and assets without the GUI");
     build_server.dependOn(&install_server.step);
     build_server.dependOn(&install_assets.step);
@@ -217,7 +217,7 @@ pub fn build(b: *std.Build) void {
         }
         unit.root_module.linkSystemLibrary("ws2_32", .{});
         unit.root_module.addAnonymousImport("initial_xorpad", .{
-            .root_source_file = b.path("assets/cnbeta345/initial_xorpad.bytes"),
+            .root_source_file = b.path("assets/cnbeta350/initial_xorpad.bytes"),
         });
         if (spec.patch_paths) {
             unit.root_module.addOptions("patch_test_paths", patch_test_paths);

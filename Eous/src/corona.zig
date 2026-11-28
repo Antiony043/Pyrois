@@ -2,7 +2,7 @@
 // Runtime hook flow informed by Remielle-patch / Thaumiel (see ../THIRD_PARTY.md).
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 const std = @import("std");
-const profile = @import("cnbeta345.zig");
+const profile = @import("cnbeta350.zig");
 const defaults = @import("defaults.zig");
 const patch = @import("patch.zig");
 const parameters = @import("parameters.zig");

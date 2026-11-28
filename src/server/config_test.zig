@@ -10,16 +10,16 @@ test "previous packaged asset path follows the new release without rewriting the
     defer allocator.free(path);
     const config_file = try std.fs.path.join(allocator, &.{ path, "old.zon" });
     defer allocator.free(config_file);
-    for ([_][]const u8{ "assets/cnbeta342", "assets\\cnbeta342", "assets/cnbeta343", "assets\\cnbeta343" }) |previous| {
+    for ([_][]const u8{ "assets/cnbeta342", "assets\\cnbeta342", "assets/cnbeta343", "assets\\cnbeta343", "assets/cnbeta345", "assets\\cnbeta345" }) |previous| {
         const paths: Config.Paths = .{ .data_dir = "../players", .assets_dir = previous, .keys_path = "test.keys", .client_secret_path = "test.secret" };
         try Config.savePaths(allocator, io, config_file, paths);
         var doc = try Config.readDocument(allocator, io, config_file);
         defer doc.deinit();
-        try std.testing.expectEqualStrings("assets/cnbeta345", doc.paths.assets_dir);
+        try std.testing.expectEqualStrings("assets/cnbeta350", doc.paths.assets_dir);
         try std.testing.expectEqualStrings("../players", doc.paths.data_dir);
         const contents = try tmp.dir.readFileAlloc(io, "old.zon", allocator, .limited(4096));
         defer allocator.free(contents);
-        try std.testing.expect(std.mem.indexOf(u8, contents, "cnbeta345") == null);
+        try std.testing.expect(std.mem.indexOf(u8, contents, "cnbeta350") == null);
     }
 }
 
@@ -229,7 +229,7 @@ test "omitting keys_path and client_secret_path selects built-in defaults" {
     var document = try Config.readDocument(allocator, io, config_file);
     defer document.deinit();
     try std.testing.expectEqualStrings("data", document.paths.data_dir);
-    try std.testing.expectEqualStrings("assets/cnbeta345", document.paths.assets_dir);
+    try std.testing.expectEqualStrings("assets/cnbeta350", document.paths.assets_dir);
     try std.testing.expect(document.paths.keys_path == null);
     try std.testing.expect(document.paths.client_secret_path == null);
 

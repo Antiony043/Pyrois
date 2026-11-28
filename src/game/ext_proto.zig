@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! 3.4.5 protobuf extensions and additional message descriptors consumed alongside `protocol.pb.main`.
-// Descriptors derived from CNBetaWin3.4.5 protobuf definitions. Modified 2026-11 by Antiony043 (Pyrois).
+//! 3.5.0 protobuf extensions and additional message descriptors consumed alongside `protocol.pb.main`.
+// Descriptors derived from CNBetaWin3.5.0 protobuf definitions. Modified 2026-11 by Antiony043 (Pyrois).
 
 const std = @import("std");
 const codec = @import("protocol").pb;
@@ -29,9 +29,9 @@ pub const Retcode = enum(i32) {
 };
 
 pub const DummyScRsp = struct {
-    pub const cmd_id: u16 = 3461;
+    pub const cmd_id: u16 = 6968;
     retcode: i32 = 0,
-    pub const retcode_field_desc: FieldDesc = .{ .number = 6, .xor = 12184 };
+    pub const retcode_field_desc: FieldDesc = .{ .number = 5, .xor = 13083 };
 };
 
 pub const SelfBasicInfo = struct {
@@ -45,23 +45,23 @@ pub const SelfBasicInfo = struct {
     nick_name: []const u8 = "",
     control_guise_avatar_id: u32 = 0,
 
-    pub const avatar_id_field_desc: FieldDesc = .{ .number = 2, .xor = 8811 };
-    pub const role_create_time_field_desc: FieldDesc = .{ .number = 3, .xor = 11961 };
-    pub const name_change_times_field_desc: FieldDesc = .{ .number = 5, .xor = 4178 };
-    pub const level_field_desc: FieldDesc = .{ .number = 6, .xor = 6674 };
-    pub const exp_field_desc: FieldDesc = .{ .number = 9, .xor = 2488 };
-    pub const control_avatar_id_field_desc: FieldDesc = .{ .number = 11, .xor = 13893 };
-    pub const world_level_field_desc: FieldDesc = .{ .number = 13, .xor = 12204 };
-    pub const nick_name_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
-    pub const control_guise_avatar_id_field_desc: FieldDesc = .{ .number = 98, .xor = 14022 };
+    pub const avatar_id_field_desc: FieldDesc = .{ .number = 12, .xor = 5745 };
+    pub const role_create_time_field_desc: FieldDesc = .{ .number = 10, .xor = 4304 };
+    pub const name_change_times_field_desc: FieldDesc = .{ .number = 4, .xor = 5178 };
+    pub const level_field_desc: FieldDesc = .{ .number = 6, .xor = 12238 };
+    pub const exp_field_desc: FieldDesc = .{ .number = 5, .xor = 3443 };
+    pub const control_avatar_id_field_desc: FieldDesc = .{ .number = 14, .xor = 9218 };
+    pub const world_level_field_desc: FieldDesc = .{ .number = 13, .xor = 5892 };
+    pub const nick_name_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const control_guise_avatar_id_field_desc: FieldDesc = .{ .number = 457, .xor = 15184 };
 };
 
 pub const GetSelfBasicInfoScRsp = struct {
-    pub const cmd_id: u16 = 1106;
+    pub const cmd_id: u16 = 8231;
     retcode: i32 = 0,
     self_basic_info: ?SelfBasicInfo = null,
 
-    pub const retcode_field_desc: FieldDesc = .{ .number = 1, .xor = 11018 };
+    pub const retcode_field_desc: FieldDesc = .{ .number = 10, .xor = 13648 };
     pub const self_basic_info_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
 };
 
@@ -74,48 +74,48 @@ pub const GroupMemberId = struct {
 };
 
 pub const GetFloorBlockedGroupListCsReq = struct {
-    pub const cmd_id: u16 = 1100;
+    pub const cmd_id: u16 = 1750;
     floor_id: u32 = 0,
-    pub const floor_id_field_desc: FieldDesc = .{ .number = 9, .xor = 9452 };
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 6, .xor = 2658 };
 };
 
 pub const GetFloorBlockedGroupListScRsp = struct {
-    pub const cmd_id: u16 = 1251;
+    pub const cmd_id: u16 = 2527;
     blocked_group_id_list: std.ArrayList(u32) = .empty,
     retcode: i32 = 0,
 
     pub const blocked_group_id_list_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const retcode_field_desc: FieldDesc = .{ .number = 6, .xor = 14443 };
+    pub const retcode_field_desc: FieldDesc = .{ .number = 12, .xor = 3088 };
 };
 
 pub const GetFloorActiveGroupListCsReq = struct {
-    pub const cmd_id: u16 = 6202;
+    pub const cmd_id: u16 = 9117;
     floor_id: u32 = 0,
-    pub const floor_id_field_desc: FieldDesc = .{ .number = 5, .xor = 16157 };
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 5, .xor = 1713 };
 };
 
 pub const GetFloorActiveGroupListScRsp = struct {
-    pub const cmd_id: u16 = 8826;
+    pub const cmd_id: u16 = 9916;
     group_id_list: std.ArrayList(u32) = .empty,
     retcode: i32 = 0,
 
-    pub const group_id_list_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
-    pub const retcode_field_desc: FieldDesc = .{ .number = 6, .xor = 5149 };
+    pub const group_id_list_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const retcode_field_desc: FieldDesc = .{ .number = 14, .xor = 6811 };
 };
 
 pub const GetFloorGroupMemberListCsReq = struct {
-    pub const cmd_id: u16 = 5558;
+    pub const cmd_id: u16 = 8097;
     floor_id: u32 = 0,
-    pub const floor_id_field_desc: FieldDesc = .{ .number = 13, .xor = 7249 };
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 1, .xor = 4678 };
 };
 
 pub const GetFloorGroupMemberListScRsp = struct {
-    pub const cmd_id: u16 = 6301;
+    pub const cmd_id: u16 = 8650;
     retcode: i32 = 0,
     active_group_member_list: std.ArrayList(GroupMemberId) = .empty,
 
-    pub const retcode_field_desc: FieldDesc = .{ .number = 3, .xor = 3188 };
-    pub const active_group_member_list_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
+    pub const retcode_field_desc: FieldDesc = .{ .number = 13, .xor = 14299 };
+    pub const active_group_member_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
 };
 
 pub const BigSceneAvatarInfo = struct {
@@ -138,8 +138,8 @@ pub const BigSceneTeamData = struct {
     cur_scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
     scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
 
-    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
-    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
 };
 
 pub const BigSceneSync = struct {
@@ -147,13 +147,13 @@ pub const BigSceneSync = struct {
     cur_scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
     is_team_replaced: bool = false,
 
-    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
-    pub const is_team_replaced_field_desc: FieldDesc = .{ .number = 1105, .xor = 0 };
+    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const is_team_replaced_field_desc: FieldDesc = .{ .number = 1575, .xor = 0 };
 };
 
 pub const PlayerSyncScNotify = struct {
-    pub const cmd_id: u16 = 8214;
+    pub const cmd_id: u16 = 4812;
     self_basic_info: ?SelfBasicInfo = null,
     misc: ?pb.MiscSync = null,
     item: ?pb.ItemSync = null,
@@ -161,32 +161,32 @@ pub const PlayerSyncScNotify = struct {
     big_scene: ?BigSceneSync = null,
     hadal_zone: ?pb.HadalZoneSync = null,
 
-    pub const self_basic_info_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const misc_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-    pub const item_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
-    pub const avatar_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
-    pub const big_scene_field_desc: FieldDesc = .{ .number = 1479, .xor = 0 };
-    pub const hadal_zone_field_desc: FieldDesc = .{ .number = 1978, .xor = 0 };
+    pub const self_basic_info_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const misc_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
+    pub const item_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+    pub const avatar_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+    pub const big_scene_field_desc: FieldDesc = .{ .number = 904, .xor = 0 };
+    pub const hadal_zone_field_desc: FieldDesc = .{ .number = 1379, .xor = 0 };
 };
 
 pub const GetBigSceneDataCsReq = struct {
-    pub const cmd_id: u16 = 2217;
+    pub const cmd_id: u16 = 6984;
 };
 
 pub const GetBigSceneDataScRsp = struct {
-    pub const cmd_id: u16 = 2137;
+    pub const cmd_id: u16 = 8658;
     retcode: i32 = 0,
     big_scene_team: ?BigSceneTeamData = null,
 
-    pub const retcode_field_desc: FieldDesc = .{ .number = 2, .xor = 15152 };
-    pub const big_scene_team_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+    pub const retcode_field_desc: FieldDesc = .{ .number = 7, .xor = 11593 };
+    pub const big_scene_team_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
 };
 
 pub const BigSceneTeamReplaceCsReq = struct {
-    pub const cmd_id: u16 = 31;
+    pub const cmd_id: u16 = 8820;
     new_team_avatar_id_list: std.ArrayList(u32) = .empty,
 
-    pub const new_team_avatar_id_list_field_desc: FieldDesc = .{ .number = 6, .xor = 0 };
+    pub const new_team_avatar_id_list_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
 };
 
 pub const Vector3 = struct {
@@ -267,18 +267,18 @@ pub const SceneEntityInfo = struct {
 };
 
 pub const EnterFloorCsReq = struct {
-    pub const cmd_id: u16 = 994;
+    pub const cmd_id: u16 = 366;
     rollback_point: ?RollbackPointInfo = null,
     floor_md5: []const u8 = "",
     floor_id: u32 = 0,
 
-    pub const rollback_point_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
-    pub const floor_md5_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
-    pub const floor_id_field_desc: FieldDesc = .{ .number = 13, .xor = 9665 };
+    pub const rollback_point_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
+    pub const floor_md5_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 7, .xor = 6590 };
 };
 
 pub const EnterFloorScNotify = struct {
-    pub const cmd_id: u16 = 543;
+    pub const cmd_id: u16 = 6811;
     rollback_point: ?RollbackPointInfo = null,
     control_entity: ?SceneEntityInfo = null,
     scene_id: u32 = 0,
@@ -288,34 +288,34 @@ pub const EnterFloorScNotify = struct {
     floor_position: ?FloorPositionInfo = null,
     time_in_minutes: u32 = 0,
 
-    pub const rollback_point_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const control_entity_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
-    pub const scene_id_field_desc: FieldDesc = .{ .number = 7, .xor = 1600 };
-    pub const day_of_week_field_desc: FieldDesc = .{ .number = 10, .xor = 9515 };
-    pub const floor_id_field_desc: FieldDesc = .{ .number = 11, .xor = 5248 };
-    pub const pos_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
-    pub const floor_position_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
-    pub const time_in_minutes_field_desc: FieldDesc = .{ .number = 15, .xor = 9024 };
+    pub const rollback_point_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
+    pub const control_entity_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+    pub const scene_id_field_desc: FieldDesc = .{ .number = 12, .xor = 6687 };
+    pub const day_of_week_field_desc: FieldDesc = .{ .number = 8, .xor = 7805 };
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 6, .xor = 1188 };
+    pub const pos_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+    pub const floor_position_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const time_in_minutes_field_desc: FieldDesc = .{ .number = 2, .xor = 2897 };
 };
 
 pub const EnterFloorDoneCsReq = struct {
-    pub const cmd_id: u16 = 2842;
+    pub const cmd_id: u16 = 329;
     floor_md5: []const u8 = "",
     floor_version: u32 = 0,
 
-    pub const floor_md5_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
-    pub const floor_version_field_desc: FieldDesc = .{ .number = 9, .xor = 12823 };
+    pub const floor_md5_field_desc: FieldDesc = .{ .number = 6, .xor = 0 };
+    pub const floor_version_field_desc: FieldDesc = .{ .number = 13, .xor = 998 };
 };
 
 pub const ActiveRollbackPointCsReq = struct {
-    pub const cmd_id: u16 = 7174;
+    pub const cmd_id: u16 = 7295;
     group_id: u32 = 0,
     point_name: []const u8 = "",
     rollback_point: ?RollbackPointInfo = null,
 
-    pub const group_id_field_desc: FieldDesc = .{ .number = 10, .xor = 14467 };
-    pub const point_name_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
-    pub const rollback_point_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+    pub const group_id_field_desc: FieldDesc = .{ .number = 6, .xor = 6197 };
+    pub const point_name_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const rollback_point_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
 };
 
 pub const EntityMotionInfo = struct {
@@ -323,37 +323,37 @@ pub const EntityMotionInfo = struct {
     rotation: ?Vector3 = null,
     position: ?Vector3 = null,
 
-    pub const entity_id_field_desc: FieldDesc = .{ .number = 4, .xor = 13218 };
-    pub const rotation_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
-    pub const position_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
+    pub const entity_id_field_desc: FieldDesc = .{ .number = 6, .xor = 1219 };
+    pub const rotation_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const position_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
 };
 
 pub const SceneEntityMoveCsReq = struct {
-    pub const cmd_id: u16 = 907;
+    pub const cmd_id: u16 = 5146;
     entity_motion: ?EntityMotionInfo = null,
     floor_id: u32 = 0,
     motion_list: std.ArrayList(EntityMotionInfo) = .empty,
 
-    pub const entity_motion_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
-    pub const floor_id_field_desc: FieldDesc = .{ .number = 10, .xor = 16338 };
-    pub const motion_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const entity_motion_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 11, .xor = 10336 };
+    pub const motion_list_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
 };
 
 pub const SceneEntityAppearScNotify = struct {
-    pub const cmd_id: u16 = 6825;
+    pub const cmd_id: u16 = 8188;
     appear_type: i32 = 0,
     param: u32 = 0,
     entity_list: std.ArrayList(SceneEntityInfo) = .empty,
 
-    pub const appear_type_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
-    pub const param_field_desc: FieldDesc = .{ .number = 14, .xor = 11111 };
-    pub const entity_list_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+    pub const appear_type_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+    pub const param_field_desc: FieldDesc = .{ .number = 12, .xor = 5040 };
+    pub const entity_list_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
 };
 
 pub const GroupMemberCreateScNotify = struct {
-    pub const cmd_id: u16 = 2439;
+    pub const cmd_id: u16 = 5548;
     group_member_list: std.ArrayList(GroupMemberId) = .empty,
-    pub const group_member_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const group_member_list_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
 };
 
 pub const GroupOrderReasonInfo = struct {
@@ -372,31 +372,31 @@ pub const SceneGroupInfo = struct {
 };
 
 pub const GroupOrderReadyScNotify = struct {
-    pub const cmd_id: u16 = 4615;
+    pub const cmd_id: u16 = 8936;
     group_info: ?SceneGroupInfo = null,
-    pub const group_info_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
+    pub const group_info_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
 };
 
 pub const AvatarSetFormCsReq = struct {
-    pub const cmd_id: u16 = 4960;
+    pub const cmd_id: u16 = 3806;
     form_id: u32 = 0,
     avatar_id: u32 = 0,
 
-    pub const form_id_field_desc: FieldDesc = .{ .number = 1, .xor = 7937 };
-    pub const avatar_id_field_desc: FieldDesc = .{ .number = 9, .xor = 3233 };
+    pub const form_id_field_desc: FieldDesc = .{ .number = 14, .xor = 10828 };
+    pub const avatar_id_field_desc: FieldDesc = .{ .number = 8, .xor = 6852 };
 };
 
 pub const ModPostGirlCsReq = struct {
-    pub const cmd_id: u16 = 6260;
+    pub const cmd_id: u16 = 9218;
     show_post_girl_id_list: std.ArrayList(u32) = .empty,
     post_girl_random_toggle: bool = false,
 
-    pub const show_post_girl_id_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
-    pub const post_girl_random_toggle_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
+    pub const show_post_girl_id_list_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
+    pub const post_girl_random_toggle_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
 };
 
 pub const RebeginHadalBattleCsReq = struct {
-    pub const cmd_id: u16 = 5504;
+    pub const cmd_id: u16 = 3263;
 };
 
 pub const BattleRecordMemberData = struct {
@@ -438,15 +438,15 @@ pub const FightResult = struct {
 };
 
 pub const HadalStatEndRoomCsReq = struct {
-    pub const cmd_id: u16 = 6279;
+    pub const cmd_id: u16 = 5339;
     result: ?FightResult = null,
-    pub const result_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+    pub const result_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
 };
 
 pub const EndBattleCsReq = struct {
-    pub const cmd_id: u16 = 5627;
+    pub const cmd_id: u16 = 750;
     fight_result: ?FightResult = null,
-    pub const fight_result_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const fight_result_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
 };
 
 pub const AvatarContributionInfo = struct {
@@ -472,22 +472,22 @@ pub const HadalDungeonSummary = struct {
 
 pub const DungeonSummary = struct {
     hadal_summary: ?HadalDungeonSummary = null,
-    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
 };
 
 pub const DungeonQuestFinishedScNotify = struct {
-    pub const cmd_id: u16 = 9416;
+    pub const cmd_id: u16 = 3712;
     result: u32 = 0,
     rank: u32 = 0,
     avatar_contribution_list: std.ArrayList(AvatarContributionInfo) = .empty,
     quest_id: u32 = 0,
     dungeon_summary: ?DungeonSummary = null,
 
-    pub const result_field_desc: FieldDesc = .{ .number = 1, .xor = 4940 };
-    pub const rank_field_desc: FieldDesc = .{ .number = 2, .xor = 1668 };
-    pub const avatar_contribution_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
-    pub const quest_id_field_desc: FieldDesc = .{ .number = 15, .xor = 13966 };
-    pub const dungeon_summary_field_desc: FieldDesc = .{ .number = 1979, .xor = 0 };
+    pub const result_field_desc: FieldDesc = .{ .number = 1, .xor = 15519 };
+    pub const rank_field_desc: FieldDesc = .{ .number = 5, .xor = 11411 };
+    pub const avatar_contribution_list_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 12, .xor = 630 };
+    pub const dungeon_summary_field_desc: FieldDesc = .{ .number = 980, .xor = 0 };
 };
 
 pub const ConfigShowTip = struct {

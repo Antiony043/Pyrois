@@ -910,7 +910,7 @@ test "a backup row cannot write to the same UID in a different data directory" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta345", a);
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
@@ -1022,7 +1022,7 @@ test "backup selection, export and credential-confirmed recovery use the inspect
     defer tmp.cleanup();
     const data = try tmp.dir.createDirPathOpen(io, "data", .{ .open_options = .{ .iterate = true } });
     defer data.close(io);
-    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta345", a);
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);

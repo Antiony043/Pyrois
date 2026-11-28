@@ -19,7 +19,7 @@ test "schema 1 keeps numeric avatar identity and equipped instance references" {
 }
 
 test "initial player defaults and ownership" {
-    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer dir.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, dir);
     defer assets.deinit();
@@ -27,7 +27,7 @@ test "initial player defaults and ownership" {
     defer first.deinit(std.testing.allocator);
     var second = try Player.initNew(std.testing.allocator, &assets, @fromBackingInt(@intCast(1002)));
     defer second.deinit(std.testing.allocator);
-    try std.testing.expectEqual(65, first.avatars.items.len);
+    try std.testing.expectEqual(66, first.avatars.items.len);
     // Expected baseline value from the bundled template table, independent of initNew.
     const expected_avatars = [_]u32{
         1011, 1021, 1031, 1041, 1051, 1061, 1071, 1081, 1091, 1101, 1111, 1121, 1131,
@@ -35,6 +35,7 @@ test "initial player defaults and ownership" {
         1281, 1291, 1301, 1311, 1321, 1331, 1341, 1351, 1361, 1371, 1381, 1391, 1401,
         1411, 1421, 1431, 1441, 1451, 1461, 1471, 1481, 1491, 1501, 1511, 1521, 1531,
         1541, 1551, 1561, 1571, 1581, 1591, 1601, 1611, 1621, 1631, 1641, 1651, 1661,
+        1671,
     };
     for (first.avatars.items, expected_avatars) |avatar, id| try std.testing.expectEqual(id, @backingInt(avatar.id));
     try std.testing.expectEqual(45, first.buddies.items.len);
@@ -66,7 +67,7 @@ test "initial player defaults and ownership" {
 }
 
 test "loaded state rejects unknown references and invalid values without filling defaults" {
-    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer dir.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, dir);
     defer assets.deinit();
@@ -96,7 +97,7 @@ test "loaded state rejects unknown references and invalid values without filling
 }
 
 test "new player allocation failure is leak free" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -110,7 +111,7 @@ fn newPlayerWithFailures(allocator: std.mem.Allocator, assets: *const Assets) !v
 
 test "persisted equipment references stay exact and duplicate identities fail" {
     const allocator = std.testing.allocator;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -134,7 +135,7 @@ test "persisted equipment references stay exact and duplicate identities fail" {
 
 test "validation alone leaves missing avatars unchanged" {
     const allocator = std.testing.allocator;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -148,7 +149,7 @@ test "validation alone leaves missing avatars unchanged" {
 
 test "roster upgrade reserves before mutation and uses current default awakening rules" {
     const allocator = std.testing.allocator;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -163,7 +164,7 @@ test "roster upgrade reserves before mutation and uses current default awakening
     try std.testing.expectEqual(1, player.avatars.items.len);
     try std.testing.expectEqualDeep(original, player.avatars.items[0]);
     try std.testing.expect(try player.addMissingDefaultAvatars(allocator, &assets));
-    try std.testing.expectEqual(65, player.avatars.items.len);
+    try std.testing.expectEqual(66, player.avatars.items.len);
     try std.testing.expectEqualDeep(original, player.avatars.items[0]);
     const awakened = player.avatar(@fromBackingInt(@as(u32, 1021))).?;
     try std.testing.expectEqual(6, awakened.awakening_materials);
@@ -176,7 +177,7 @@ test "roster upgrade reserves before mutation and uses current default awakening
 test "avatar form_id and big_scene persist across schema 1 encode and decode" {
     const allocator = std.testing.allocator;
     const protocol = @import("protocol").pb;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();

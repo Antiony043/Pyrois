@@ -1,12 +1,12 @@
 .{
     .name = .pyrois,
-    .version = "0.1.0",
+    .version = "0.1.1",
     .fingerprint = 0xb1ac3abee4e08bbe,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},
     .paths = .{
         "build.zig",      "build.zig.zon",      ".zigversion",  ".gitattributes", "src",            "vendor",              "assets",
         "Eous/build.zig", "Eous/build.zig.zon", "Eous/src",     "Eous/tests",     "Eous/README.md", "Eous/THIRD_PARTY.md", "Eous/licenses",
-        "LICENSE",        "README.md",          "README_ZH.md", "THIRD_PARTY.md", "packaging",      "tools",               "run.cmd",
+        "LICENSE",        "README.md",          "README_EN.md", "THIRD_PARTY.md", "packaging",      "tools",               "run.cmd",
     },
 }

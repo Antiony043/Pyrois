@@ -245,7 +245,7 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
         const visible = gui.pyrois_gui_begin_settings_card("update-status", tr("更新状态", "Update status"), 0, true);
         defer gui.pyrois_gui_end_card();
         if (visible) {
-            gui.pyrois_gui_text(tr("支持客户端版本：3.4.5", "Supported client version: 3.4.5"));
+            gui.pyrois_gui_text(tr("支持客户端版本：3.5.0", "Supported client version: 3.5.0"));
             gui.pyrois_gui_control_gap(4);
             if (!self.busy()) {
                 if (!host.done.load(.acquire) or (target != null and launcher.modificationBlocked())) {

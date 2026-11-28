@@ -1,5 +1,5 @@
 const std = @import("std");
-const profile = @import("cnbeta345.zig");
+const profile = @import("cnbeta350.zig");
 const win32 = @import("win32.zig");
 
 /// 14-byte RIP-relative indirect jump (`ff 25 00 00 00 00 <u64>`);

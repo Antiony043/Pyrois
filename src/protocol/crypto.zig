@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! RSA operations adapted from Remielle 7491865 rmcrypt/src/rsa.zig (AGPL-3.0).
-//! Default CNBetaWin3.4.5 runtime parameters live in defaults.zig; parameters enter via Keys.fromBytes.
+//! Default CNBetaWin3.5.0 runtime parameters live in defaults.zig; parameters enter via Keys.fromBytes.
 //! Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 //! See vendor/remielle/LICENSE. Input keys are validated once, before use.
 const std = @import("std");

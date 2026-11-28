@@ -1,31 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Connection offsets cross-checked against remielle/thaumiel (c737d647) and
-// CovenantOfDayat/thaumiel (7830b403 / c13f689); see ../THIRD_PARTY.md.
+// Connection offsets updated against remielle/thaumiel (f61aab00);
+// see ../THIRD_PARTY.md.
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 const std = @import("std");
-pub const version = "CNBetaWin3.4.5";
-pub const client_version: u32 = 0x00030405;
-pub const client_sha256 = "e5251bb3eca09aefc8e9d049f893995ebe0cb0d0638ebbe9efdddd2ee37d591e";
-pub const assembly_sha256 = "928d0b6f70a2a89f5c93e3ec04db6344806b083c0371b2fdc71bf59121a15ebe";
-pub const pe_timestamp: u32 = 0x6aff549b;
-pub const image_size: u32 = 0x22f92000;
-pub const startup_gate = 0xD6A250;
-pub const string_from_ansi = 0x1E2BA920;
-pub const set_login_json = 0x82B0000;
-pub const load_sdk_file = 0x1DF48CE0;
-pub const sdk_keys = [_]usize{ 0x5677818, 0x5677820, 0x5677830 };
-pub const crypto_string = 0x56AA9C0;
-pub const device_fp = 0x1DB34630;
+pub const version = "CNBetaWin3.5.0";
+pub const client_version: u32 = 0x00030500;
+pub const client_sha256 = "7ff1191616e562ebf899908b3f390ada476ea22deafd4d21bc89c39929a2b898";
+pub const assembly_sha256 = "315ba69330ebc3566391558c77926c9a90873788d2a9ce0e2521f0aa8f758742";
+pub const pe_timestamp: u32 = 0x6b088ad3;
+pub const image_size: u32 = 0x23c3c000;
+pub const startup_gate: usize = 0xD96250;
+pub const string_from_ansi: usize = 0x1EE08C50;
+pub const set_login_json: usize = 0x849C840;
+pub const load_sdk_file: usize = 0x1EA94230;
+pub const sdk_keys = [_]usize{ 0x57B1508, 0x57B1510, 0x57B1520 };
+pub const crypto_string: usize = 0x57DEA98;
+pub const device_fp: usize = 0x1E671D40;
 // Seven complete position-independent instructions. The 14-byte detour
 // falls inside the last instruction, so resume after its full 21 bytes.
 pub const device_fp_prefix = [_]u8{
     0x55, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x48, 0x48, 0x8d, 0x6c,
     0x24, 0x40, 0x48, 0xc7, 0x45, 0xf8, 0xfe, 0xff, 0xff, 0xff,
 };
-pub const rsa_create = 0x1E20F610;
-pub const rsa_from_xml = 0x1E20F900;
-pub const statics = 0x5292CC0;
-pub const server_rsa_field = 0x366D8;
+pub const rsa_create: usize = 0x1ED5D740;
+pub const rsa_from_xml: usize = 0x1ED5DA30;
+pub const statics: usize = 0x53BF518;
+pub const server_rsa_field: usize = 0x37008;
 pub const login_json: [:0]const u8 =
     \\{"$Type":"Foundation.LoginSetting","login_type":1,"resource_type":2,"dispatch_urls":["http://127.0.0.1:12401/query_dispatch"]}
 ;
@@ -55,11 +55,11 @@ test "loaded image identity rejects the prior release and truncated PE headers" 
     std.mem.writeInt(u32, header[0x3c..0x40], 0x80, .little);
     @memcpy(header[0x80..0x84], "PE\x00\x00");
     std.mem.writeInt(u16, header[0x84..0x86], 0x8664, .little);
-    std.mem.writeInt(u32, header[0x88..0x8c], 0x6aff549b, .little);
+    std.mem.writeInt(u32, header[0x88..0x8c], 0x6b088ad3, .little);
     std.mem.writeInt(u16, header[0x98..0x9a], 0x20b, .little);
-    std.mem.writeInt(u32, header[0xd0..0xd4], 0x22f92000, .little);
+    std.mem.writeInt(u32, header[0xd0..0xd4], 0x23c3c000, .little);
     try verifyImage(&header);
-    std.mem.writeInt(u32, header[0x88..0x8c], 0x6aed722c, .little);
+    std.mem.writeInt(u32, header[0x88..0x8c], 0x6aff549b, .little);
     try std.testing.expectError(error.GameAssemblyVersionMismatch, verifyImage(&header));
     std.mem.writeInt(u32, header[0x3c..0x40], 512 - 83, .little);
     try std.testing.expectError(error.InvalidGameAssembly, verifyImage(&header));

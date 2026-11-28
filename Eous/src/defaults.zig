@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Built-in CNBetaWin3.4.5 default client connection parameters for out-of-the-box local testing.
-// Adapted from remielle/thaumiel (c737d647) assets/{server_pc.json,sdk_public_key.xml,server_public_key.xml}
+// Built-in CNBetaWin3.5.0 default client connection parameters for out-of-the-box local testing.
+// Adapted from remielle/thaumiel (f61aab00) assets/{server_pc.json,sdk_public_key.xml,server_public_key.xml}
 // and src/dynlib.zig (AGPL-3.0). Copyright (c) 2026 ReversedRooms. Packaged 2026-11 by Antiony043 (Pyrois).
 // External files in <game_dir>/eous/ override these defaults when present.
 

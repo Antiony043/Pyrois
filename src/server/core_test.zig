@@ -11,7 +11,7 @@ const codec = protocol.pb;
 const pb = codec.main;
 const kcp = protocol.kcp;
 const game_address: Io.net.IpAddress = .{ .ip4 = .loopback(20501) };
-const dispatch_query = "version=CNBetaWin3.4.5&language=2&channel_id=1&sub_channel_id=1&platform=3";
+const dispatch_query = "version=CNBetaWin3.5.0&language=2&channel_id=1&sub_channel_id=1&platform=3";
 
 fn nowMs() i64 {
     return @intCast(@divTrunc(Io.Timestamp.now(io, .awake).nanoseconds, std.time.ns_per_ms));
@@ -63,7 +63,7 @@ const Fixture = struct {
         var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
         const directory = path_buffer[0..try tmp.dir.realPath(io, &path_buffer)];
         const config_path = try std.fs.path.join(a, &.{ directory, "phaethon.zon" });
-        const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta345", a);
+        const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
         // Deliberately insecure n/e/d fixture. Exponent 1 makes RSA blocks
         // inspectable and is never a production key. Construct all 512 bytes here.
         var keys: [512]u8 = @splat(0);
@@ -349,7 +349,7 @@ const Client = struct {
 
     fn ack(client: *Client, a: std.mem.Allocator, request_id: u32) !void {
         const reply = try client.receive(a);
-        try std.testing.expectEqual(3461, reply.command);
+        try std.testing.expectEqual(6968, reply.command);
         try std.testing.expectEqual(0, reply.body.len);
         try std.testing.expectEqual(request_id, reply.head.ack_packet_id);
     }
@@ -389,7 +389,7 @@ test "online submitted operations notify the authenticated client and restore th
         _ = try manage(&f, .{ .edit = .{ .uid = account.id, .source = ".{ .uid = 1, .operation = .{ .weapons = .{ .{ .id = 14001, .level = 2, .star = 1, .refine = 1 } } } }" } }, true);
         const weapons = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
         weapon_uid = weapons.item.?.weapon_list.items[0].uid;
-        try std.testing.expectEqual(0x10000 + 106, weapon_uid);
+        try std.testing.expectEqual(0x10000 + 108, weapon_uid);
         const view = try manage(&f, .{ .edit = .{ .uid = account.id, .source = disc_source } }, true);
         try std.testing.expect(!view.dirty);
         const discs = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
@@ -408,9 +408,9 @@ test "online submitted operations notify the authenticated client and restore th
     try std.testing.expectEqual(2, roster.avatar_list.items[0].unlocked_talent_num);
     _ = try client.send(a, pb.GetWeaponDataCsReq{});
     const weapons = (try (try client.receive(a)).decode(pb.GetWeaponDataScRsp, a)).weapon_list.items;
-    try std.testing.expectEqual(107, weapons.len);
-    try std.testing.expectEqual(weapon_uid, weapons[106].uid);
-    try std.testing.expectEqual(2, weapons[106].level);
+    try std.testing.expectEqual(109, weapons.len);
+    try std.testing.expectEqual(weapon_uid, weapons[108].uid);
+    try std.testing.expectEqual(2, weapons[108].level);
     _ = try client.send(a, pb.GetEquipDataCsReq{});
     const discs = (try (try client.receive(a)).decode(pb.GetEquipDataScRsp, a)).equip_list.items;
     try std.testing.expectEqual(1, discs.len);
@@ -539,7 +539,7 @@ test "management targets online and offline players, retries only the save and s
             defer player.deinit(gpa);
             try std.testing.expectEqual(account.id, player.uid);
             try std.testing.expectEqual(expected_talents, player.avatars[0].talents);
-            try std.testing.expectEqual(106, player.weapons.len);
+            try std.testing.expectEqual(108, player.weapons.len);
             try std.testing.expect(f.host.takePlayerView() == null);
             try std.testing.expectEqual(before_read.dirty, read.dirty);
             try std.testing.expectEqual(before_read.online, read.online);
@@ -563,10 +563,10 @@ test "management targets online and offline players, retries only the save and s
         _ = try manage(&f, .{ .edit = .{ .uid = second.id, .source = new_weapon } }, false);
         _ = try manage(&f, .{ .save = second.id }, true);
 
-        const rejected = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 9, .zone_id = 690441 }, .{ .entrance_id = 1, .zone_id = 620631 } }" }, false);
+        const rejected = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 9, .zone_id = 690441 }, .{ .entrance_id = 1, .zone_id = 620661 } }" }, false);
         try std.testing.expectEqual(690431, rejected.schedule_zones[0]);
         // Compare Assault period and its battles in pushes and subsequent queries.
-        for ([_]u32{ 6905111, 690431 }, [_][]const u32{ &.{ 1, 2, 3 }, &.{ 1, 2, 3 } }) |zone, indices| {
+        for ([_]u32{ 6905411, 690431 }, [_][]const u32{ &.{ 1, 2, 3 }, &.{ 1, 2, 3 } }) |zone, indices| {
             const source = try std.fmt.allocPrint(a, ".{{ .{{ .entrance_id = 9, .zone_id = {d} }} }}", .{zone});
             _ = try manage(&f, .{ .schedule = source }, true);
             const calendar = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
@@ -586,10 +586,10 @@ test "management targets online and offline players, retries only the save and s
         _ = try manage(&f, .{ .kick = second.id }, false);
         _ = try client.send(a, pb.GetWeaponDataCsReq{});
         const unchanged = try (try client.receive(a)).decode(pb.GetWeaponDataScRsp, a);
-        try std.testing.expectEqual(106, unchanged.weapon_list.items.len);
+        try std.testing.expectEqual(108, unchanged.weapon_list.items.len);
         _ = try manage(&f, .{ .kick = first.id }, true);
         const kick = try client.receive(a);
-        try std.testing.expectEqual(2296, kick.command);
+        try std.testing.expectEqual(8429, kick.command);
         try std.testing.expectEqual(0, kick.head.ack_packet_id);
         const notice = try kick.decode(pb.PlayerKickScNotify, a);
         try std.testing.expectEqual(pb.PlayerKickReason.PlayerKickReason_ServerClose, notice.reason.?);
@@ -644,9 +644,9 @@ test "management targets online and offline players, retries only the save and s
         if (account.id == second.id) {
             _ = try client.send(a, pb.GetWeaponDataCsReq{});
             const weapons = (try (try client.receive(a)).decode(pb.GetWeaponDataScRsp, a)).weapon_list.items;
-            try std.testing.expectEqual(107, weapons.len);
-            try std.testing.expectEqual(0x10000 + 106, weapons[106].uid);
-            try std.testing.expectEqual(4, weapons[106].level);
+            try std.testing.expectEqual(109, weapons.len);
+            try std.testing.expectEqual(0x10000 + 108, weapons[108].uid);
+            try std.testing.expectEqual(4, weapons[108].level);
         }
     }
     try stopHost(&f.host);
@@ -656,7 +656,7 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
     var fixture = try Fixture.init();
     defer fixture.deinit();
     const a = fixture.arena.allocator();
-    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -894,13 +894,14 @@ test "unsupported game requests get receipt only and do not stall following logi
     _ = try login_reply.decode(pb.PlayerLoginScRsp, a);
     try std.testing.expectEqual(login_id, login_reply.head.ack_packet_id);
     try std.testing.expectEqual(2, login_reply.head.packet_id);
-    // Two IDs corresponding to VideoGetInfo and AbyssGetData in 3.4.5 have different contracts.
-    const video_id = try client.sendBody(a, 7573, "");
+    // Two IDs corresponding to VideoGetInfo and AbyssGetData in 3.5.0 have different contracts.
+    const video_id = try client.sendBody(a, 3602, "");
     const video_reply = try client.receive(a);
     try std.testing.expectEqual(video_id, video_reply.head.ack_packet_id);
     const video = try video_reply.decode(pb.VideoGetInfoScRsp, a);
     try std.testing.expectEqual(0, video.video_key_map.items.len);
-    try client.ack(a, try client.sendBody(a, 1985, ""));
+    try std.testing.expectEqual(7, video.video_key_v2_map.items.len);
+    try client.ack(a, try client.sendBody(a, 4004, ""));
     _ = try client.enterWorld(a);
     try stopHost(&fixture.host);
 
@@ -911,7 +912,7 @@ test "unsupported game requests get receipt only and do not stall following logi
         .{ .kind = .auth, .cmd = codec.cmdId(pb.PlayerGetTokenCsReq).? },
         .{ .kind = .queued, .cmd = codec.cmdId(pb.PlayerGetTokenScRsp).? },
         .{ .kind = .rx, .cmd = 65535, .packet = unknown_id },
-        .{ .kind = .queued, .cmd = codec.main_desc.DMCPECGCDKP.cmd_id, .packet = 1, .ack = unknown_id },
+        .{ .kind = .queued, .cmd = codec.main_desc.LENKGLLAPBJ.cmd_id, .packet = 1, .ack = unknown_id },
         .{ .kind = .rx, .cmd = 65535 },
         .{ .kind = .rx, .cmd = codec.cmdId(pb.PlayerLoginCsReq).?, .packet = login_id },
         .{ .kind = .queued, .cmd = codec.cmdId(pb.PlayerLoginScRsp).?, .packet = 2, .ack = login_id },
@@ -980,7 +981,7 @@ test "Host TCP dispatch and KCP persistence" {
     var fixture = try Fixture.init();
     defer fixture.deinit();
     const a = fixture.arena.allocator();
-    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -1052,7 +1053,7 @@ test "Host TCP dispatch and KCP persistence" {
         try std.testing.expect(avatars.body.len > kcp.mss);
         try std.testing.expectEqual(avatar_id, avatars.head.ack_packet_id);
         const roster = (try avatars.decode(pb.GetAvatarDataScRsp, a)).avatar_list.items;
-        try std.testing.expectEqual(65, roster.len);
+        try std.testing.expectEqual(66, roster.len);
         _ = try client.avatarChange(a, pb.WeaponDressCsReq{ .avatar_id = roster[0].id, .weapon_uid = 0x10000 });
         _ = try client.avatarChange(a, pb.WeaponDressCsReq{ .avatar_id = roster[1].id, .weapon_uid = 0x10001 });
         const swap = try client.avatarChange(a, pb.WeaponDressCsReq{ .avatar_id = roster[0].id, .weapon_uid = 0x10001 });
@@ -1245,7 +1246,7 @@ test "running Host deletes only reviewed offline accounts and retires its curren
     const data = try f.tmp.dir.openDir(io, "data", .{ .iterate = true });
     defer data.close(io);
     const actual_data = try f.tmp.dir.realPathFileAlloc(io, "data", a);
-    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -1312,7 +1313,7 @@ test "Host saves dirty online player before manual backup and creates current pa
     f.host.waitManagement();
     try std.testing.expect(f.host.snapshot().admin_ok);
     try std.testing.expect(!f.host.snapshot().dirty);
-    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -1348,7 +1349,7 @@ test "big scene floor flow, portal queries and hadal retry work over KCP" {
     _ = try client.enterWorld(a);
 
     // Portal & floor group queries.
-    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(std.testing.allocator, io, assets_dir);
     defer assets.deinit();
@@ -1429,7 +1430,7 @@ test "server starts with built-in default keys and client secret when omitted fr
     const a = arena.allocator();
     const directory = try tmp.dir.realPathFileAlloc(io, ".", a);
     const config_path = try std.fs.path.join(a, &.{ directory, "phaethon.zon" });
-    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta345", a);
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
     var config_writer = Io.Writer.Allocating.init(a);
     try std.zon.stringify.serialize(.{
         .data_dir = "data",
@@ -1451,7 +1452,7 @@ test "server starts with built-in default keys and client secret when omitted fr
     try std.testing.expectEqual(0, dispatch_rsp.object.get("retcode").?.integer);
     try std.testing.expect(dispatch_rsp.object.get("region_list").?.array.items.len > 0);
 
-    const gateway_rsp = try http(a, 12401, "GET", "/query_gateway/pyrois?version=CNBetaWin3.4.5&rsa_ver=1&language=2&platform=3&seed=test&channel_id=1&sub_channel_id=1&token=test", "");
+    const gateway_rsp = try http(a, 12401, "GET", "/query_gateway/pyrois?version=CNBetaWin3.5.0&rsa_ver=1&language=2&platform=3&seed=test&channel_id=1&sub_channel_id=1&token=test", "");
     try std.testing.expect(gateway_rsp.object.get("content").?.string.len > 0);
     try std.testing.expect(gateway_rsp.object.get("sign").?.string.len > 0);
 

@@ -28,6 +28,7 @@ const KnownPreviousLauncher = struct {
 const previous_launchers = [_]KnownPreviousLauncher{
     .{ .version = "CNBetaWin3.4.2", .sha256 = sha256Hex("29c546265f6bead4eeba2c86ceecf41cf7af8094293cd4f84d1a9bccd133ae70") },
     .{ .version = "CNBetaWin3.4.3", .sha256 = sha256Hex("3f8e70f786fbde44f7e967612a1878df91e738b13098516ec74146c7924be42a") },
+    .{ .version = "CNBetaWin3.4.5", .sha256 = sha256Hex("8914326ef16358e9689001c83f0f7b983ca81e61542af16d9a882bf2c9cfbd2d") },
 };
 
 const CoronaInspection = enum { matched, version_mismatch, unreadable_image };
@@ -88,9 +89,12 @@ pub fn verifyCoronaVersion(a: std.mem.Allocator, bundle_dir: []const u8) !void {
 test "known previous launcher hashes reject mismatched server versions" {
     const hash_342 = sha256Hex("29c546265f6bead4eeba2c86ceecf41cf7af8094293cd4f84d1a9bccd133ae70");
     const hash_343 = sha256Hex("3f8e70f786fbde44f7e967612a1878df91e738b13098516ec74146c7924be42a");
+    const hash_345 = sha256Hex("8914326ef16358e9689001c83f0f7b983ca81e61542af16d9a882bf2c9cfbd2d");
     try std.testing.expect(matchesKnownPreviousLauncher(hash_342, profile.version));
     try std.testing.expect(matchesKnownPreviousLauncher(hash_343, profile.version));
+    try std.testing.expect(matchesKnownPreviousLauncher(hash_345, profile.version));
     try std.testing.expect(!matchesKnownPreviousLauncher(hash_342, "CNBetaWin3.4.2"));
     try std.testing.expect(!matchesKnownPreviousLauncher(hash_343, "CNBetaWin3.4.3"));
+    try std.testing.expect(!matchesKnownPreviousLauncher(hash_345, "CNBetaWin3.4.5"));
     try std.testing.expect(!matchesKnownPreviousLauncher(@splat(0), profile.version));
 }

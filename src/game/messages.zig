@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Single-player game message router, state staging, and outbound packet serialization.
-// Message handlers adapted from Remielle 7491865 gamesv/src/messaging/handlers/ and 3.4.5 protocol flows.
+// Message handlers adapted from Remielle 7491865 gamesv/src/messaging/handlers/ and 3.5.0 protocol flows.
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois). See ../../vendor/remielle/LICENSE.
 
 const std = @import("std");
@@ -212,7 +212,19 @@ pub fn handle(
         },
         cmd(pb.VideoGetInfoCsReq) => {
             _ = try decode(pb.VideoGetInfoCsReq, arena, body);
-            try result.emit(arena, request_packet_id, pb.VideoGetInfoScRsp{});
+            var response: pb.VideoGetInfoScRsp = .{};
+            for ([_]struct { key: u32, value: []const u8 }{
+                .{ .key = 2813, .value = &.{ 201, 170, 242, 20, 83, 24, 7, 86, 108, 23, 255, 89, 241, 56, 175, 169 } },
+                .{ .key = 2954, .value = &.{ 172, 23, 181, 21, 102, 113, 168, 159, 176, 140, 103, 241, 242, 168, 63, 180 } },
+                .{ .key = 2955, .value = &.{ 25, 80, 228, 247, 164, 215, 130, 125, 210, 184, 3, 123, 85, 142, 18, 238 } },
+                .{ .key = 2967, .value = &.{ 185, 156, 246, 75, 171, 179, 97, 55, 40, 201, 90, 251, 55, 234, 90, 15 } },
+                .{ .key = 2968, .value = &.{ 177, 82, 80, 127, 112, 214, 72, 28, 174, 8, 117, 142, 175, 78, 109, 51 } },
+                .{ .key = 2978, .value = &.{ 77, 66, 58, 236, 101, 80, 93, 101, 138, 129, 74, 81, 239, 103, 197, 240 } },
+                .{ .key = 2982, .value = &.{ 44, 122, 188, 114, 217, 38, 13, 100, 106, 160, 154, 200, 198, 160, 59, 153 } },
+            }) |entry| {
+                try response.video_key_v2_map.append(arena, .{ .key = entry.key, .value = entry.value });
+            }
+            try result.emit(arena, request_packet_id, response);
         },
         cmd(pb.GetHadalZoneDataCsReq) => {
             _ = try decode(pb.GetHadalZoneDataCsReq, arena, body);
@@ -804,7 +816,7 @@ fn handleEndBattle(arena: Allocator, assets: *const Assets, session: *Session, b
         };
         var record_map: std.ArrayList(ext.BattleDataRecordMapEntry) = .empty;
         for (current.roomSlice(), 0..) |room, room_idx| {
-            if (room_idx >= layer_info.room_ids.len) {
+            if (room_idx >= layer_info.layer_room_ids.len) {
                 try result.fail(arena, packet_id, .scene_not_right);
                 return result;
             }
@@ -828,7 +840,7 @@ fn handleEndBattle(arena: Allocator, assets: *const Assets, session: *Session, b
                 .shield = b.shield,
             } else null;
             try record_map.append(arena, .{
-                .key = layer_info.room_ids[room_idx],
+                .key = layer_info.layer_room_ids[room_idx],
                 .value = .{ .avatar_member_list = av_list, .buddy_member_data = buddy_data },
             });
         }

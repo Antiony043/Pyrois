@@ -1,19 +1,19 @@
 # Eous
 
-![version](https://img.shields.io/badge/version-0.1.0-blue)
+![version](https://img.shields.io/badge/version-0.1.1-blue)
 ![license](https://img.shields.io/badge/license-AGPL--3.0--only-green)
 
-Client companion patch (`Eous.exe` + `Corona.dll`) for Windows x64 targeting client version `CNBetaWin3.4.5`, built alongside Pyrois and Phaethon.
+面向 Windows x64 的客户端配套补丁（`Eous.exe` + `Corona.dll`），当前支持客户端版本 `CNBetaWin3.5.0`，配合 Pyrois 与 Phaethon 构建使用。
 
-## Setup
+## 安装使用
 
-1. Place `Eous.exe` and `Corona.dll` beside `ZenlessZoneZeroBeta.exe` (or click **Install patch to game folder** in the Pyrois desktop app).
-2. Start the local server (`Pyrois.exe` or `Phaethon.exe`).
-3. Run `Eous.exe` to launch the game (or `Eous.exe --check` to verify client hashes first).
+1. 将 `Eous.exe` 与 `Corona.dll` 复制到 `ZenlessZoneZeroBeta.exe` 同级目录（或在 Pyrois 桌面端点击 **安装补丁到游戏目录**）。
+2. 先启动本地服务端（`Pyrois.exe` 或 `Phaethon.exe`）。
+3. 运行 `Eous.exe` 启动游戏（排查问题可先执行 `Eous.exe --check` 校验客户端文件哈希）。
 
-## Building from Source
+## 从源码构建
 
-Requires Zig `0.17.0` (`../.zigversion`): [Windows x86_64](https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip) · [All builds](https://ziglang.org/download/).
+需要 Zig `0.17.0`（见 `../.zigversion`）：[Windows x86_64](https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip) · [其他平台](https://ziglang.org/download/)。
 
 ```powershell
 zig version
@@ -21,18 +21,18 @@ zig build -Doptimize=ReleaseFast
 zig build test
 ```
 
-To build directly into `../dist/client-patch/`:
+直接输出到 `../dist/client-patch/`：
 
 ```powershell
 zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client-patch -Doptimize=ReleaseFast
 ```
 
-## Optional Overrides (`eous/`)
+## 可选外置覆盖（`eous/`）
 
-Default connection settings (`http://127.0.0.1:20100`) are compiled into [src/defaults.zig](src/defaults.zig). Create `<game_dir>/eous/` only if you need custom endpoints or RSA public keys (`server_pc.json`, `sdk_public_key.xml`, `server_public_key.xml`, `crypto-string.txt`). Target client hashes and hook offsets are maintained in [src/cnbeta345.zig](src/cnbeta345.zig).
+默认连接参数（`http://127.0.0.1:20100`）已编译进 [src/defaults.zig](src/defaults.zig)。仅在需要自定义端点或 RSA 公钥时创建 `<game_dir>/eous/` 目录（`server_pc.json`、`sdk_public_key.xml`、`server_public_key.xml`、`crypto-string.txt`）。目标客户端哈希与 Hook 偏移维护在 [src/cnbeta350.zig](src/cnbeta350.zig)。
 
-## License
+## 开源许可
 
-> **Note:** Independently maintained; the author is **not** a member of or affiliated with ReversedRooms.
+> **声明：** 本项目由个人独立维护，**作者并非 ReversedRooms 成员**。
 
-Connection offsets reference [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel) and [CovenantOfDayat/thaumiel](https://git.xeondev.com/CovenantOfDayat/thaumiel). Licensed under [AGPL-3.0-only](../LICENSE); see [THIRD_PARTY.md](THIRD_PARTY.md) and [Remielle-patch-AGPL-3.0.txt](licenses/Remielle-patch-AGPL-3.0.txt).
+连接偏移参考自 [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel) 与 [CovenantOfDayat/thaumiel](https://git.xeondev.com/CovenantOfDayat/thaumiel)。采用 [AGPL-3.0-only](../LICENSE) 许可，详见 [THIRD_PARTY.md](THIRD_PARTY.md) 与 [Remielle-patch-AGPL-3.0.txt](licenses/Remielle-patch-AGPL-3.0.txt)。

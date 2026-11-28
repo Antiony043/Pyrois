@@ -15,13 +15,13 @@ const graph = [_]u8{
 };
 
 test "fixed inputs load consumed tables and main city graphs" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();
-    try std.testing.expectEqual(123, assets.avatars.len);
-    try std.testing.expectEqual(106, assets.weapons.len);
-    try std.testing.expectEqual(23536, assets.objects.len);
+    try std.testing.expectEqual(135, assets.avatars.len);
+    try std.testing.expectEqual(108, assets.weapons.len);
+    try std.testing.expectEqual(23667, assets.objects.len);
     try std.testing.expectEqual(4, assets.main_city.events.len);
     try std.testing.expectEqual(15, assets.interacts.events.len);
     try std.testing.expectEqual(75, assets.rotations.len);
@@ -54,7 +54,7 @@ test "ZON missing fields malformed input and duplicate or dangling IDs are rejec
     defer arena.deinit();
     try std.testing.expectError(error.ParseZon, Assets.parseTable(Assets.Avatar, a, arena.allocator(), ".{.{.id=1}}"));
     try std.testing.expectError(error.ParseZon, Assets.parseTable(Assets.Id, a, arena.allocator(), ".{.{.id=-1}}"));
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta345", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();

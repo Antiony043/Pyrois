@@ -511,7 +511,7 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
                 gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
             }
             if (self.assets != .ready) {
-                drawStatus(tr("缺少数据资源目录：assets/cnbeta345", "Missing data directory: assets/cnbeta345"), .failure);
+                drawStatus(tr("缺少数据资源目录：assets/cnbeta350", "Missing data directory: assets/cnbeta350"), .failure);
             }
         },
         .unchecked => {},

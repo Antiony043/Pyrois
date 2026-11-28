@@ -1,88 +1,86 @@
 <div align="center">
   <img src="assets/branding/Pyrois.png" alt="Pyrois" width="128" />
   <h1>Pyrois</h1>
-  <p>English | <a href="README_ZH.md">简体中文</a></p>
+  <p>简体中文 | <a href="README_EN.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.0-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.1.1-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
 
-A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.4.5`. It bundles [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift) into one package with no extra setup.
+面向 Windows x64 的本地单人服务端与原生桌面工作台，当前支持客户端版本 `CNBetaWin3.5.0`。内置 [Phaethon](https://github.com/Antiony043/Phaethon)、[Eous](https://github.com/Antiony043/Eous) 与 [Zift](https://github.com/DynamiByte/Zift)，开箱即用。
 
-## Download & Quick Start
+## 下载与快速开始
 
-Download `Pyrois-0.1.0-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
+新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.1.1-win-x64.zip`）。
 
-1. Prepare a compatible `CNBetaWin3.4.5` game client separately (not included in this repository or release archives).
-2. Extract the archive to any writable folder (do not launch inside the ZIP viewer) and run `Pyrois.exe`.
-3. On the **Run** tab, click **Select game...** and pick `ZenlessZoneZeroBeta.exe` in your game folder.
-4. Make sure the game is closed, then click **Install patch to game folder** to copy `Eous.exe` and `Corona.dll` there (game files are never modified silently).
-5. Click **Start server**, wait until status shows running, then click **Launch game**. Enter any local username and password at login to create an account and enter the city.
+1. 提前准备好 `CNBetaWin3.5.0` 客户端（仓库与发布包均不含游戏本体）。
+2. 将压缩包**完整解压**到任意可写目录（不要直接在压缩软件内双击），运行 `Pyrois.exe`。
+3. 在「运行」页点击 **选择游戏程序…**，选中游戏目录中的 `ZenlessZoneZeroBeta.exe`。
+4. 确认游戏尚未运行，点击 **安装补丁到游戏目录**，将配套的 `Eous.exe` 与 `Corona.dll` 复制过去（程序不会静默改动游戏文件）。
+5. 点击顶部 **启动服务器**，待状态显示「运行中」后再点 **启动游戏**；在登录框输入任意账号和密码即可自动建号并进城。
 
-> Once in-game, use the sidebar to edit agents/equipment, back up saves, or apply `.ziff` updates.
+> 进入游戏后，可直接在左侧栏管理角色、装备、备份或应用 `.ziff` 更新。
 
-## Features
+## 主要特性
 
-- Local login & multi-account saves
-- Overworld with main-city NPCs and exploration zones
-- Training room, Shiyu Defense & Deadly Assault
-- Agents, W-Engines, Drive Discs, Skins, Awakenings, Dynamic Wallpapers & Quick Teams
-- Native Win32/D3D11 workbench with live/offline editing, account backups & built-in `.ziff` updates
-- Built-in local connection defaults (no manual key setup required)
+- 本地登录与多账号存档
+- 主城 NPC 与大世界探索
+- 自由训练、式舆防卫战与危局强袭战
+- 角色、音擎、驱动盘、时装、觉醒、动态壁纸与快捷配队
+- 原生 Windows 桌面工作台（支持在线/离线编辑、账号备份恢复与内置 `.ziff` 客户端更新）
+- 内置本地连接默认参数，无需手工生成密钥
 
-## Repositories
+## 相关仓库
 
-- [Pyrois](https://github.com/Antiony043/Pyrois): Complete desktop workbench (`Pyrois.exe`) and full source tree
-- [Phaethon](https://github.com/Antiony043/Phaethon): Standalone headless console server (`Phaethon.exe`)
-- [Eous](https://github.com/Antiony043/Eous): Client patch (`Eous.exe` + `Corona.dll`)
+- [Pyrois](https://github.com/Antiony043/Pyrois)：完整桌面工作台（`Pyrois.exe`）与全量源码
+- [Phaethon](https://github.com/Antiony043/Phaethon)：独立无界面控制台服务端（`Phaethon.exe`）
+- [Eous](https://github.com/Antiony043/Eous)：配套客户端补丁（`Eous.exe` + `Corona.dll`）
 
-## Building from Source
+## 从源码构建
 
-Requires Zig `0.17.0` (`.zigversion`): [Windows x86_64](https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip) · [All builds](https://ziglang.org/download/).
+需要 Zig `0.17.0`（见 `.zigversion`）：[Windows x86_64](https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip) · [其他平台](https://ziglang.org/download/)。
 
 ```powershell
 zig version
 zig build --prefix dist -Doptimize=ReleaseFast
 ```
 
-To build only the standalone console server (`Phaethon.exe`):
+仅编译独立服务端（`Phaethon.exe`）：
 
 ```powershell
 zig build build-server --prefix dist -Doptimize=ReleaseFast
 ```
 
-To build the client patch (`Eous.exe` / `Corona.dll`):
+编译客户端补丁（`Eous.exe` / `Corona.dll`）：
 
 ```powershell
 Set-Location Eous
 zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client-patch -Doptimize=ReleaseFast
 ```
 
-## Configuration
+## 运行配置
 
-The server loads [phaethon.zon](packaging/phaethon.zon) beside the executable and listens on `127.0.0.1` (`20100/TCP`, `12401/TCP`, `20501/UDP`). Optional custom keys can be generated with `tools/New-PyroisServerKeys.ps1` and overridden in `phaethon.zon` or `<game_dir>/eous/`.
+服务端默认读取可执行文件同目录下的 [phaethon.zon](packaging/phaethon.zon)，监听 `127.0.0.1` 的 `20100/TCP`、`12401/TCP` 与 `20501/UDP`。如需自定义密钥或端点，可使用 `tools/New-PyroisServerKeys.ps1` 并在 `phaethon.zon` 或游戏目录 `eous/` 下覆盖。
 
-## Acknowledgements & Community
+## 致谢与社区
 
-> **Note:** Pyrois is independently maintained. The author is **not** a member of or affiliated with ReversedRooms.
+> **声明：** 本项目由个人独立维护，**作者并非 ReversedRooms 成员**。
 
-Built on open-source protocol research, game data schemas, and patch designs from **ReversedRooms** and **Xeon**:
+协议资料、游戏数据与客户端连接思路参考自 **ReversedRooms** 与 **Xeon** 的开源仓库：
 
-- **Remielle**: [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy) · [CovenantOfDayat/remielle](https://git.xeondev.com/CovenantOfDayat/remielle)
-- **Thaumiel**: [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel) · [CovenantOfDayat/thaumiel](https://git.xeondev.com/CovenantOfDayat/thaumiel)
-- **Dear ImGui**: [ocornut/imgui](https://github.com/ocornut/imgui)
-- **Zift / Zstandard**: [DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
-- **Application Icon**: Artwork by **鹦鹉啄木** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
+- **Remielle**：[remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy) · [CovenantOfDayat/remielle](https://git.xeondev.com/CovenantOfDayat/remielle)
+- **Thaumiel**：[remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel) · [CovenantOfDayat/thaumiel](https://git.xeondev.com/CovenantOfDayat/thaumiel)
+- **Dear ImGui**：[ocornut/imgui](https://github.com/ocornut/imgui)
+- **Zift / Zstandard**：[DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
+- **应用图标**：由 **won戏疯子** 绘制（[assets/branding/SOURCE.md](assets/branding/SOURCE.md)）
 
-ReversedRooms channels (please report Pyrois issues in this repository):
+ReversedRooms 社区（Pyrois 使用问题请直接在本仓库提交 Issue）：
 
-- [Remielle Discord](https://remielle.xeondev.com)
-- [ReversedRooms Discord](https://discord.xeondev.com)
-- [ReversedRooms Telegram](https://t.me/reversedrooms)
+- [Remielle Discord](https://remielle.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
 
-## License
+## 开源许可
 
-Licensed under [AGPL-3.0-only](LICENSE) and provided as-is without warranty. Third-party attributions are in [THIRD_PARTY.md](THIRD_PARTY.md).
+本项目自有源码采用 [AGPL-3.0-only](LICENSE)，按原样提供，不附带任何担保。第三方组件来源与许可详见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
-> Provided strictly for personal local learning and offline single-player testing. Game client assets belong to their respective copyright holders.
+> 仅供个人本地学习、协议研究与单人离线测试使用，游戏客户端及美术资源版权归原版权方所有。

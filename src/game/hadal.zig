@@ -11,13 +11,13 @@ const pb = @import("protocol").pb.main;
 const Entrance = struct { id: u32, zone: u32, kind: pb.EntranceType = .SCHEDULED };
 const AssaultNode = struct { entrance: Entrance, name: [:0]const u8 };
 pub const assault_nodes = [_]AssaultNode{
-    .{ .entrance = .{ .id = 9, .zone = 6905111 }, .name = "危局试炼 1" },
-    .{ .entrance = .{ .id = 10, .zone = 6905211 }, .name = "危局试炼 2" },
-    .{ .entrance = .{ .id = 11, .zone = 6905311 }, .name = "危局试炼 3" },
+    .{ .entrance = .{ .id = 9, .zone = 6905411 }, .name = "危局试炼 1" },
+    .{ .entrance = .{ .id = 10, .zone = 6905511 }, .name = "危局试炼 2" },
+    .{ .entrance = .{ .id = 11, .zone = 6905611 }, .name = "危局试炼 3" },
     .{ .entrance = .{ .id = 16, .zone = 690502 }, .name = "危局绝境 1" },
-    .{ .entrance = .{ .id = 17, .zone = 6905121 }, .name = "危局绝境 2" },
-    .{ .entrance = .{ .id = 18, .zone = 6905221 }, .name = "危局绝境 3" },
-    .{ .entrance = .{ .id = 19, .zone = 6905321 }, .name = "危局绝境 4" },
+    .{ .entrance = .{ .id = 17, .zone = 6905421 }, .name = "危局绝境 2" },
+    .{ .entrance = .{ .id = 18, .zone = 6905521 }, .name = "危局绝境 3" },
+    .{ .entrance = .{ .id = 19, .zone = 6905621 }, .name = "危局绝境 4" },
 };
 
 fn assaultNodeIndex(entrance_id: u32) ?usize {
@@ -27,15 +27,15 @@ fn assaultNodeIndex(entrance_id: u32) ?usize {
 
 pub const defaults = [_]Entrance{
     .{ .id = 901, .zone = 890011 }, // Training via the Hadal menu
-    .{ .id = 1, .zone = 620631 },
+    .{ .id = 1, .zone = 620661 },
     .{ .id = 2, .zone = 61001, .kind = .CONSTANT },
     .{ .id = 3, .zone = 61002, .kind = .CONSTANT },
     .{ .id = 4, .zone = 61003 },
     assault_nodes[0].entrance,
     assault_nodes[1].entrance,
     assault_nodes[2].entrance,
-    .{ .id = 13, .zone = 620641 },
-    .{ .id = 14, .zone = 620651 },
+    .{ .id = 13, .zone = 620671 },
+    .{ .id = 14, .zone = 620681 },
     assault_nodes[3].entrance,
     assault_nodes[4].entrance,
     assault_nodes[5].entrance,
@@ -45,7 +45,7 @@ pub const defaults = [_]Entrance{
 pub const Change = struct { entrance_id: u32, zone_id: u32 };
 
 pub const Calendar = struct {
-    zones: [assault_nodes.len]u32 = .{ 6905111, 6905211, 6905311, 690502, 6905121, 6905221, 6905321 },
+    zones: [assault_nodes.len]u32 = .{ 6905411, 6905511, 6905611, 690502, 6905421, 6905521, 6905621 },
 
     pub const header = "PYROISC3";
     const file_size = header.len + assault_nodes.len * @sizeOf(u32);

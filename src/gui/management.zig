@@ -994,7 +994,7 @@ fn seedFreeDraft(p: *PlayerDraft) void {
 }
 
 // Omitted rows keep their positions in the form. An explicitly entered raw
-// property with ID zero remains distinct from the “None” menu selection.
+// property with ID zero remains distinct from the "None" menu selection.
 fn selectFreeRow(p: *PlayerDraft, row: usize, stat: ?Disc.Stat) void {
     const draft = &p.custom_disc;
     if (stat) |s| {
@@ -1315,7 +1315,7 @@ test "equipment pickers list descending IDs and manual W-Engine creation exclude
     const a = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
-    const source = try std.Io.Dir.cwd().readFileAllocOptions(std.testing.io, "assets/cnbeta345/filecfg/WeaponTemplateTb.zon", a, .unlimited, .of(u8), 0);
+    const source = try std.Io.Dir.cwd().readFileAllocOptions(std.testing.io, "assets/cnbeta350/filecfg/WeaponTemplateTb.zon", a, .unlimited, .of(u8), 0);
     defer a.free(source);
     const templates = try game.Assets.parseTable(struct { item_id: u32, weapon_name: []const u8 }, a, arena.allocator(), source);
     var p: PlayerDraft = .{};

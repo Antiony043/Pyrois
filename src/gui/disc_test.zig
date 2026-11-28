@@ -23,7 +23,7 @@ test "manual S disc keeps chosen slot, stats and upgrades through sync and saved
     defer tmp.cleanup();
     const io = std.testing.io;
     const a = std.testing.allocator;
-    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer dir.close(io);
     var assets = try game.Assets.load(a, io, dir);
     defer assets.deinit();

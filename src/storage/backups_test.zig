@@ -6,7 +6,7 @@ const io = std.testing.io;
 const a = std.testing.allocator;
 
 fn assetsLoad() !game.Assets {
-    const dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    const dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer dir.close(io);
     return game.Assets.load(a, io, dir);
 }
@@ -151,7 +151,7 @@ test "account packages restore complete player content, preserve target credenti
     var listing = try Backups.list(a, io, dir, &assets);
     defer listing.deinit();
     try std.testing.expectEqual(1, listing.entries.len);
-    try std.testing.expectEqual(65, listing.entries[0].summary.?.avatars);
+    try std.testing.expectEqual(66, listing.entries[0].summary.?.avatars);
     var package = try Backups.load(a, io, dir, listing.entries[0].filename, &assets);
     defer package.deinit(a);
     try std.testing.expectEqual(record.data.id, package.summary.uid);

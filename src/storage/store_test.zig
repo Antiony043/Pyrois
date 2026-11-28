@@ -97,7 +97,7 @@ test "an unreadable marker cannot prevent protection of existing data" {
 }
 
 fn loadAssets() !game.Assets {
-    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer dir.close(io);
     return game.Assets.load(std.testing.allocator, io, dir);
 }
@@ -116,13 +116,13 @@ fn contentBackupCount(dir: std.Io.Dir) !usize {
     return count;
 }
 
-// An older content snapshot in the current Pyrois schema. The last default avatar (1661) is omitted.
+// An older content snapshot in the current Pyrois schema. The last default avatar (1671) is omitted.
 fn saveOlderRoster(store: *Store) !*Store.Record {
     const record = try store.createOrLogin("test-old-roster", "test-password");
     const player = try store.ensurePlayer(record);
-    try std.testing.expectEqual(65, player.avatars.items.len);
-    try std.testing.expectEqual(1661, @backingInt(player.avatars.items[64].id));
-    player.avatars.items.len = 64;
+    try std.testing.expectEqual(66, player.avatars.items.len);
+    try std.testing.expectEqual(1671, @backingInt(player.avatars.items[65].id));
+    player.avatars.items.len = 65;
     player.avatars.items[0].level = 12;
     player.avatars.items[0].exp = 123;
     player.avatars.items[0].rank = 2;
@@ -186,7 +186,7 @@ test "login adds missing default avatars once and preserves the complete saved a
     var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
     defer store.deinit();
     const record = store.getById(1).?;
-    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
     const player = try store.ensurePlayer(record);
     try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
     const backups = try tmp.dir.openDir(io, "backups", .{ .iterate = true });
@@ -196,39 +196,39 @@ test "login adds missing default avatars once and preserves the complete saved a
     try std.testing.expectEqual(1, entries.entries.len);
     var safety = try Store.Backups.load(std.testing.allocator, io, backups, entries.entries[0].filename, &assets);
     defer safety.deinit(std.testing.allocator);
-    try std.testing.expectEqual(64, safety.summary.avatars);
+    try std.testing.expectEqual(65, safety.summary.avatars);
     try std.testing.expectEqualSlices(u8, saved_before, safety.bytes[Store.Backups.header_size..]);
-    try std.testing.expectEqual(65, player.avatars.items.len);
-    try std.testing.expectEqual(1661, @backingInt(player.avatars.items[64].id));
-    try std.testing.expectEqual(60, player.avatars.items[64].level);
-    try std.testing.expectEqual(6, player.avatars.items[64].rank);
-    try std.testing.expectEqual(6, player.avatars.items[64].talents);
+    try std.testing.expectEqual(66, player.avatars.items.len);
+    try std.testing.expectEqual(1671, @backingInt(player.avatars.items[65].id));
+    try std.testing.expectEqual(60, player.avatars.items[65].level);
+    try std.testing.expectEqual(6, player.avatars.items[65].rank);
+    try std.testing.expectEqual(6, player.avatars.items[65].talents);
     try player.validate(&assets);
     // Encode a shallow view excluding the appended entry: every original field,
     // including credentials, item UIDs, cosmetics and teams, must stay identical.
     var prior_content = record.data;
-    prior_content.player.?.avatars.items = player.avatars.items[0..64];
+    prior_content.player.?.avatars.items = player.avatars.items[0..65];
     const preserved = try pb.encodeAlloc(.stable, std.testing.allocator, prior_content);
     defer std.testing.allocator.free(preserved);
     try std.testing.expectEqualSlices(u8, original, preserved);
     var restarted = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
     defer restarted.deinit();
     const restored = restarted.getById(1).?;
-    try std.testing.expectEqual(65, restored.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(66, restored.data.player.?.avatars.items.len);
     // Once persisted, another ensure must not even attempt a replacement write.
     var failing_vtable = io.vtable.*;
     failing_vtable.dirRename = failRename;
     store.io = .{ .userdata = io.userdata, .vtable = &failing_vtable };
     restarted.io = store.io;
-    try std.testing.expectEqual(65, (try store.ensurePlayer(record)).avatars.items.len);
-    try std.testing.expectEqual(65, (try restarted.ensurePlayer(restored)).avatars.items.len);
+    try std.testing.expectEqual(66, (try store.ensurePlayer(record)).avatars.items.len);
+    try std.testing.expectEqual(66, (try restarted.ensurePlayer(restored)).avatars.items.len);
     try std.testing.expect(!record.dirty and !restored.dirty);
     try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
     store.io = io;
     _ = try Store.Backups.create(&store, 1, true);
     var current = try Store.Backups.load(std.testing.allocator, io, backups, "current-1.pbackup", &assets);
     defer current.deinit(std.testing.allocator);
-    try std.testing.expectEqual(65, current.summary.avatars);
+    try std.testing.expectEqual(66, current.summary.avatars);
     var retained = try Store.Backups.load(std.testing.allocator, io, backups, entries.entries[0].filename, &assets);
     defer retained.deinit(std.testing.allocator);
     try std.testing.expectEqualSlices(u8, saved_before, retained.bytes[Store.Backups.header_size..]);
@@ -271,11 +271,11 @@ test "content upgrade accepts alternate protobuf encodings and backs up their ex
     var store = try Store.open(allocator, io, tmp.dir, &assets);
     defer store.deinit();
     const record = store.getById(1).?;
-    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
     try std.testing.expectEqual(2, record.data.player.?.quick_teams.items.len);
     try std.testing.expectEqualDeep(Player.QuickTeam{}, record.data.player.?.quick_teams.items[1]);
     const upgraded = try store.ensurePlayer(record);
-    try std.testing.expectEqual(65, upgraded.avatars.items.len);
+    try std.testing.expectEqual(66, upgraded.avatars.items.len);
     try std.testing.expectEqualDeep(Player.QuickTeam{}, upgraded.quick_teams.items[1]);
     const backups = try tmp.dir.openDir(io, "backups", .{ .iterate = true });
     defer backups.close(io);
@@ -303,9 +303,9 @@ test "failed roster upgrade preserves disk and retries without duplicate avatars
     try std.testing.expectError(error.AccessDenied, store.ensurePlayer(record));
     try std.testing.expect(record.dirty);
     try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
-    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(66, record.data.player.?.avatars.items.len);
     try std.testing.expectError(error.AccessDenied, store.ensurePlayer(record));
-    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(66, record.data.player.?.avatars.items.len);
     const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
     defer std.testing.allocator.free(after);
     try std.testing.expectEqualSlices(u8, before, after);
@@ -314,7 +314,7 @@ test "failed roster upgrade preserves disk and retries without duplicate avatars
     try std.testing.expect(!record.dirty);
     var restarted = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
     defer restarted.deinit();
-    try std.testing.expectEqual(65, restarted.getById(1).?.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(66, restarted.getById(1).?.data.player.?.avatars.items.len);
     try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
 }
 
@@ -337,7 +337,7 @@ test "read-only export leaves older roster untouched and invalid old state is re
     const source = try arena.allocator().dupeSentinel(u8, output.written(), 0);
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const exported = try std.zon.parse.fromSlice(Export, .{ .gpa = std.testing.allocator, .arena = arena.allocator(), .source = source, .ignore_unknown_fields = true, .diagnostics = &diagnostics });
-    try std.testing.expectEqual(64, exported.player.avatars.len);
+    try std.testing.expectEqual(65, exported.player.avatars.len);
     const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
     defer std.testing.allocator.free(after);
     try std.testing.expectEqualSlices(u8, before, after);
@@ -562,14 +562,14 @@ test "content upgrade protection failure leaves old roster and original save unt
     // A real filesystem obstacle prevents publication of the protective package.
     try tmp.dir.writeFile(io, .{ .sub_path = "backups", .data = "blocking file" });
     if (store.ensurePlayer(record)) |_| return error.ExpectedProtectionFailure else |_| {}
-    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
     try std.testing.expect(!record.dirty);
     const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
     defer std.testing.allocator.free(after);
     try std.testing.expectEqualSlices(u8, before, after);
     try tmp.dir.rename("backups", tmp.dir, "blocker.saved", io);
     _ = try store.ensurePlayer(record);
-    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(66, record.data.player.?.avatars.items.len);
     try std.testing.expectEqual(1, try contentBackupCount(tmp.dir));
 }
 
@@ -583,7 +583,7 @@ test "content upgrade refuses missing or changed saved sources instead of manufa
     const record = try saveOlderRoster(&store);
     try tmp.dir.rename("account-1.pyrois", tmp.dir, "original.saved", io);
     try std.testing.expectError(error.ContentUpgradeSourceMissing, store.ensurePlayer(record));
-    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
     try std.testing.expect(!record.dirty);
     try std.testing.expectEqual(0, try contentBackupCount(tmp.dir));
     try tmp.dir.rename("original.saved", tmp.dir, "account-1.pyrois", io);
@@ -595,7 +595,7 @@ test "content upgrade refuses missing or changed saved sources instead of manufa
     const before = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
     defer std.testing.allocator.free(before);
     try std.testing.expectError(error.ContentUpgradeSourceChanged, store.ensurePlayer(record));
-    try std.testing.expectEqual(64, record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(65, record.data.player.?.avatars.items.len);
     try std.testing.expectEqual(2, record.data.player.?.city_time.day);
     try std.testing.expect(!record.dirty);
     try std.testing.expectEqual(0, try contentBackupCount(tmp.dir));

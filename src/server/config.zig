@@ -9,7 +9,7 @@ client_secret_path: ?[]const u8 = null,
 
 pub const Paths = struct {
     data_dir: []const u8 = "data",
-    assets_dir: []const u8 = "assets/cnbeta345",
+    assets_dir: []const u8 = "assets/cnbeta350",
     keys_path: ?[]const u8 = null,
     client_secret_path: ?[]const u8 = null,
 
@@ -49,13 +49,15 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024), .of(u8), 0);
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     var paths = try std.zon.parse.fromSlice(Paths, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics });
-    // Migrate legacy 3.4.2 / 3.4.3 default asset paths to 3.4.5.
+    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to 3.5.0.
     if (std.mem.eql(u8, paths.assets_dir, "assets/cnbeta342") or
         std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta342") or
         std.mem.eql(u8, paths.assets_dir, "assets/cnbeta343") or
-        std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta343"))
+        std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta343") or
+        std.mem.eql(u8, paths.assets_dir, "assets/cnbeta345") or
+        std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta345"))
     {
-        paths.assets_dir = "assets/cnbeta345";
+        paths.assets_dir = "assets/cnbeta350";
     }
     return .{ .arena = arena, .paths = paths };
 }

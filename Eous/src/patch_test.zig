@@ -65,7 +65,7 @@ test "fixed device hook uses strict W^X trampoline and forwards each argument an
     try std.testing.expectError(error.UnexpectedDeviceFpPrologue, patch.prepareDeviceFpOriginal(entry, &status));
     try std.testing.expectEqual(0, status.code);
     // Fixed stack frame returning instance + 7 with matching epilogue.
-    const prefix = @import("cnbeta345.zig").device_fp_prefix;
+    const prefix = @import("cnbeta350.zig").device_fp_prefix;
     try patch.write(entry, &(prefix ++ .{ 0x48, 0x8d, 0x41, 7, 0x48, 0x83, 0xc4, 0x48, 0x5b, 0x5f, 0x5e, 0x5d, 0xc3 }), &status);
     const original = try patch.prepareDeviceFpOriginal(entry, &status);
     defer _ = win32.kernel32.VirtualFree(original, 0, .{ .RELEASE = true });

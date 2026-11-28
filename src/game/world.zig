@@ -253,7 +253,7 @@ fn readPos(bytes: []const u8, offset: usize) Position {
 
 test "world loader indexes all floors, groups, and portals in ConfigFloor and ConfigGroup" {
     const io = std.testing.io;
-    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta345", .{});
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
     defer dir.close(io);
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

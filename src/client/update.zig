@@ -263,7 +263,7 @@ test "ZIFF preview validates envelope and compares installed source version" {
     try tmp.dir.createDirPath(io, "ZenlessZoneZeroBeta_Data");
     try tmp.dir.writeFile(io, .{ .sub_path = "ZenlessZoneZeroBeta_Data/resources.assets", .data = "app_version {\"DispatchVersion\":\"CNBetaWin3.4.4\"}" });
     const source = "CNBetaWin3.4.4";
-    const target = "CNBetaWin3.4.5";
+    const target = "CNBetaWin3.5.0";
     const header_len = 106 + source.len + target.len;
     var bytes: [16 + header_len + 64]u8 = @splat(0);
     @memcpy(bytes[0..4], "ZIFF");

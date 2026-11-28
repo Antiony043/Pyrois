@@ -1,21 +1,18 @@
 ﻿# SPDX-License-Identifier: AGPL-3.0-only
-# CNBetaWin3.4.5 词条及强化分配基于 Remielle rmctl/src/rand_properties.zig。
 # Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 # See ../vendor/remielle/LICENSE.
-# 输出定向创建的 ZON 文本；仅点击应用后才会修改在线库存。
 param(
     [Parameter(Mandatory)][ValidateRange(1, 4294967295)][uint32]$PlayerUid,
     [ValidateRange(1, 40)][int]$Count = 1,
     [string]$OutputPath = ''
 )
 $ErrorActionPreference = 'Stop'
-$suitPath = Join-Path $PSScriptRoot '../assets/cnbeta345/filecfg/EquipmentSuitTemplateTb.zon'
+$suitPath = Join-Path $PSScriptRoot '../assets/cnbeta350/filecfg/EquipmentSuitTemplateTb.zon'
 $suits = @(foreach ($match in (Select-String -LiteralPath $suitPath -Pattern '^\s*\.id = (\d+),$')) {
     [int]$match.Matches[0].Groups[1].Value
 })
-if ($suits.Count -eq 0) { throw '未找到 CNBetaWin3.4.5 驱动盘套装。' }
+if ($suits.Count -eq 0) { throw '未找到 CNBetaWin3.5.0 驱动盘套装。' }
 
-# 键、适用主词条槽、主词条基础值、副词条基础值（0 表示不可用）。
 $stats = @(
     @(11103, '1', 550, 112),  @(11102, '456', 750, 300),
     @(12103, '2', 79, 19),    @(12102, '456', 750, 300),

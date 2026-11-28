@@ -54,7 +54,7 @@ pub const Form = struct { id: u32, avatar_id: u32 };
 pub const BigScenePortal = struct { id: u32, area_id: u32 };
 pub const BattleEvent = struct { id: u32, local_play_type: u32 };
 pub const PlayType = struct { id: u32, local_play_type: u32 };
-pub const LayerInfo = struct { id: u32, room_ids: []const u32 };
+pub const LayerInfo = struct { layer_id: u32, layer_room_ids: []const u32 };
 pub const DefaultNpc = struct { section_id: u32, tag_id: u32, interact_id: u32 };
 pub const Rotation = struct { entrance_id: u32, zone_id: u32, last_layer: u32 };
 pub const ZoneQuest = struct { quest_id: u32, layer_id: u32 };
@@ -219,7 +219,7 @@ pub fn validate(assets: *const Assets) !void {
     try unique(BigScenePortal, assets.big_scene_portals, "id");
     try unique(BattleEvent, assets.battle_events, "id");
     try unique(PlayType, assets.play_types, "id");
-    try unique(LayerInfo, assets.layer_infos, "id");
+    try unique(LayerInfo, assets.layer_infos, "layer_id");
     if (assets.avatars.len == 0 or assets.buddies.len == 0 or assets.weapons.len == 0 or assets.levels.len == 0)
         return error.EmptyTemplate;
     if (assets.findAvatar(2011) == null or assets.findAvatar(2021) == null or assets.findSection(1) == null)
@@ -339,7 +339,7 @@ pub fn findPlayTypeByLocal(assets: *const Assets, local_play_type: u32) ?*const 
     return null;
 }
 pub fn findLayerInfo(assets: *const Assets, layer_id: u32) ?*const LayerInfo {
-    for (assets.layer_infos) |*item| if (item.id == layer_id) {
+    for (assets.layer_infos) |*item| if (item.layer_id == layer_id) {
         return item;
     };
     return null;

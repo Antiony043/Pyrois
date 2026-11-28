@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! CNBetaWin3.4.5 application frames (Remielle 7491865 messaging.zig contract).
+//! CNBetaWin3.5.0 application frames (Remielle 7491865 messaging.zig contract).
 //! Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 //! See ../../vendor/remielle/LICENSE.
 const std = @import("std");

@@ -1,6 +1,6 @@
 const std = @import("std");
 const parameters = @import("parameters.zig");
-const profile = @import("cnbeta345.zig");
+const profile = @import("cnbeta350.zig");
 const win32 = @import("win32.zig");
 const W = std.unicode.utf8ToUtf16LeStringLiteral;
 
