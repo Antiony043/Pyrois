@@ -33,7 +33,6 @@ pub const Floor = struct {
 pub const Group = struct {
     id: u32,
     vo_group_type: u32,
-    group_usage: u32,
     monster_config_ids: []const u32,
     monster_ids: []const i32,
     monster_positions: []const Position,
@@ -163,7 +162,6 @@ fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
         const id = readU32(bytes, gid_off + i * 4);
         const m_base = gmeta_off + i * 32;
         const vo_group_type = readU32(bytes, m_base);
-        const group_usage = readU32(bytes, m_base + 4);
         const g_start = readU32(bytes, m_base + 8);
         const g_len = readU32(bytes, m_base + 12);
         const m_start = readU32(bytes, m_base + 16);
@@ -215,7 +213,6 @@ fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
         group.* = .{
             .id = id,
             .vo_group_type = vo_group_type,
-            .group_usage = group_usage,
             .monster_config_ids = m_cids,
             .monster_ids = m_ids,
             .monster_positions = m_pos,

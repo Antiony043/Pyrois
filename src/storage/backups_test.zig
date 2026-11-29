@@ -511,3 +511,37 @@ test "cached package is revalidated against current assets before preview or any
     try std.testing.expectEqualSlices(u8, original, after);
     try std.testing.expectError(error.FileNotFound, destination.dir.openDir(io, "backups", .{}));
 }
+
+test "createNamed accepts 64-byte ASCII and 21-CJK-char backup labels" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try assetsLoad();
+    defer assets.deinit();
+    var lease = try Store.Lease.acquire(io, tmp.dir);
+    defer lease.release(io);
+    var store = try Store.open(a, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createOrLogin("max-label", "test-pass");
+    _ = try store.ensurePlayer(record);
+    try store.save(record);
+
+    const ascii_64: [64]u8 = @splat('a');
+    var cjk_21: [63]u8 = undefined;
+    for (0..21) |i| @memcpy(cjk_21[i * 3 ..][0..3], "备");
+    try std.testing.expectEqual(@as(usize, 1), try Backups.createNamed(&store, record.data.id, false, &ascii_64));
+    try std.testing.expectEqual(@as(usize, 1), try Backups.createNamed(&store, record.data.id, false, &cjk_21));
+
+    const dir = try tmp.dir.openDir(io, "backups", .{ .iterate = true });
+    defer dir.close(io);
+    var listing = try Backups.list(a, io, dir, &assets);
+    defer listing.deinit();
+    try std.testing.expectEqual(@as(usize, 2), listing.entries.len);
+    var found_ascii = false;
+    var found_cjk = false;
+    for (listing.entries) |entry| {
+        const label = Backups.extractLabel(entry.filename) orelse continue;
+        if (std.mem.eql(u8, label, &ascii_64)) found_ascii = true;
+        if (std.mem.eql(u8, label, &cjk_21)) found_cjk = true;
+    }
+    try std.testing.expect(found_ascii and found_cjk);
+}

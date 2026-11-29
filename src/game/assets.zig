@@ -58,7 +58,6 @@ pub const LayerInfo = struct { layer_id: u32, layer_room_ids: []const u32 };
 pub const DefaultNpc = struct { section_id: u32, tag_id: u32, interact_id: u32 };
 pub const Rotation = struct { entrance_id: u32, zone_id: u32, last_layer: u32 };
 pub const ZoneQuest = struct { quest_id: u32, layer_id: u32 };
-pub const Quest = struct { quest_id: u32, quest_type: u32 };
 pub const Training = struct { id: u32, battle_event_id: u32 };
 pub const Weapon = struct { base_property: Stat, rand_property: Stat, item_id: u32, avatar_id: u32, star_limit: u32, refine_limit: u32 };
 pub const Equipment = struct { item_id: u32 };
@@ -83,7 +82,6 @@ suits: []const Suit = &.{},
 zone_layers: []const Layer = &.{},
 rotations: []const Rotation = &.{},
 zone_quests: []const ZoneQuest = &.{},
-quests: []const Quest = &.{},
 free_training: Training = .{ .id = 0, .battle_event_id = 0 },
 weapons: []const Weapon = &.{},
 equipment: []const Equipment = &.{},
@@ -137,7 +135,6 @@ pub fn load(allocator: Allocator, io: std.Io, directory: std.Io.Dir) !Assets {
     }
     assets.rotations = rotations.items;
     assets.zone_quests = try loadTable(ZoneQuest, allocator, arena, io, directory, "HadalZoneQuestTemplateTb");
-    assets.quests = try loadTable(Quest, allocator, arena, io, directory, "QuestConfigTemplateTb");
     const training = try loadTable(Training, allocator, arena, io, directory, "TrainingQuestTemplateTb");
     if (training.len == 0 or training[0].id == 0 or training[0].battle_event_id == 0) return error.MissingDefaultTemplate;
     assets.free_training = training[0];

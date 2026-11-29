@@ -221,15 +221,17 @@ fn chooseExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool) !
     _ = try self.pickExecutable(allocator, game, &self.launcher_path);
 }
 
-fn pickExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool, output: *[32768:0]u8) !bool {
-    var wide: [32768]u16 = @splat(0);
-    const result = if (game) gui.pyrois_gui_choose_game(&wide, wide.len) else gui.pyrois_gui_choose_eous(&wide, wide.len);
+fn pickExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool, output: [:0]u8) !bool {
+    const wide = try allocator.alloc(u16, 32768);
+    defer allocator.free(wide);
+    @memset(wide, 0);
+    const result = if (game) gui.pyrois_gui_choose_game(wide.ptr, @intCast(wide.len)) else gui.pyrois_gui_choose_eous(wide.ptr, @intCast(wide.len));
     if (result == 1223) return false;
     if (result != 0) {
         self.setMessage(.{ "选择程序失败（系统代码 {d}）。", "Cannot choose executable (system code {d})." }, .{result});
         return false;
     }
-    const path = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(&wide, 0));
+    const path = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(wide.ptr, 0));
     defer allocator.free(path);
     if (game) {
         try selectGameExecutable(output, allocator, path);
@@ -242,7 +244,7 @@ fn pickExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool, out
     return true;
 }
 
-fn selectGameExecutable(output: *[32768:0]u8, allocator: std.mem.Allocator, game_path: []const u8) !void {
+fn selectGameExecutable(output: [:0]u8, allocator: std.mem.Allocator, game_path: []const u8) !void {
     if (!std.ascii.eqlIgnoreCase(std.fs.path.basename(game_path), "ZenlessZoneZeroBeta.exe")) return error.InvalidGameExecutableName;
     if (!std.fs.path.isAbsolute(game_path) or std.fs.path.getWin32PathType(u8, game_path) == .rooted) return error.AbsoluteGamePathRequired;
     const directory = std.fs.path.dirname(game_path) orelse return error.InvalidGameDirectory;
@@ -391,26 +393,14 @@ pub fn draw(self: *Settings, host: *core.Host, launcher: *Launcher, blocked: boo
     if (!self.result_ok and self.message[0] != 0) gui.pyrois_gui_text(self.messageText());
 }
 
-pub fn drawWizard(self: *Settings, host: *core.Host, launcher: *Launcher, file_busy: bool) void {
-    const visible = gui.pyrois_gui_begin_card("first-run-game-path", tr("选择游戏程序", "Select your game"), tr("选择 ZenlessZoneZeroBeta.exe 定位游戏目录。", "Choose ZenlessZoneZeroBeta.exe to set the game folder."));
-    defer gui.pyrois_gui_end_card();
-    if (!visible) return;
-    gui.pyrois_gui_begin_disabled(file_busy);
-    defer gui.pyrois_gui_end_disabled();
-    if (gui.pyrois_gui_form_button(tr("选择游戏程序…", "Choose game..."), 110, .primary, false)) {
-        self.finishFirstRun(host, launcher, true) catch |err| self.setMessage(.{ "未能设置游戏路径（{t}）。请选择游戏程序，并检查桌面设置文件能否写入。", "Could not set the game path ({t}). Select the game executable and check that preferences are writable." }, .{err});
-    }
-    if (gui.pyrois_gui_form_button(tr("稍后设置", "Set up later"), 92, .ghost, true)) {
-        self.finishFirstRun(host, launcher, false) catch |err| self.setMessage(.{ "无法记住稍后设置（{t}）。请检查桌面设置文件能否写入。", "Could not remember this choice ({t}). Check that preferences are writable." }, .{err});
-    }
-}
-
 pub fn finishFirstRun(self: *Settings, host: *core.Host, launcher: *Launcher, choose_game: bool) !void {
     var value = self.saved;
-    var selected: [32768:0]u8 = undefined;
+    const selected = try host.allocator.allocSentinel(u8, 32768, 0);
+    defer host.allocator.free(selected);
+    selected[0] = 0;
     if (choose_game) {
-        if (!try self.pickExecutable(host.allocator, true, &selected)) return;
-        value.launcher_path = std.mem.sliceTo(&selected, 0);
+        if (!try self.pickExecutable(host.allocator, true, selected)) return;
+        value.launcher_path = std.mem.sliceTo(selected, 0);
     }
     value.wizard_completed = true;
     const editing_path = !std.mem.eql(u8, self.saved.launcher_path, std.mem.sliceTo(&self.launcher_path, 0));

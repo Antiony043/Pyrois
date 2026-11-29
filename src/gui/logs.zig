@@ -360,11 +360,16 @@ pub fn drawExport(self: *Self, state: logging.Diagnostics, updates_page: bool) v
     gui.pyrois_gui_begin_disabled(self.task != null);
     defer gui.pyrois_gui_end_disabled();
     if (gui.pyrois_gui_action_button(tr("导出诊断", "Export diagnostics"), .ghost, if (updates_page) 84 else 0, if (updates_page) 32 else 26)) {
-        var path: [32768]u16 = @splat(0);
-        const status = gui.pyrois_gui_choose_diagnostics(&path, path.len);
+        const path = self.allocator.alloc(u16, 32768) catch |err| {
+            self.fail(err);
+            return;
+        };
+        defer self.allocator.free(path);
+        @memset(path, 0);
+        const status = gui.pyrois_gui_choose_diagnostics(path.ptr, @intCast(path.len));
         if (status != 1223) {
             if (status != 0) self.fail(error.FileDialogFailed) else {
-                self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(&path, 0)) catch |err| {
+                self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(path.ptr, 0)) catch |err| {
                     self.fail(err);
                     return;
                 };

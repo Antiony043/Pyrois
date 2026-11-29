@@ -50,7 +50,6 @@ pub extern fn pyrois_gui_separator() void;
 pub extern fn pyrois_gui_same_line() void;
 pub extern fn pyrois_gui_begin_disabled(disabled: bool) void;
 pub extern fn pyrois_gui_end_disabled() void;
-pub extern fn pyrois_gui_button(label: [*:0]const u8) bool;
 pub extern fn pyrois_gui_choose_eous(path: [*]u16, capacity: u32) u32;
 pub extern fn pyrois_gui_choose_game(path: [*]u16, capacity: u32) u32;
 pub extern fn pyrois_gui_choose_backup(path: [*]u16, capacity: u32, save: bool) u32;

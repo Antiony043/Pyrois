@@ -303,7 +303,7 @@ pub fn logFn(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
     writer.print(prefix ++ format, args) catch {
         const suffix = " [truncated]";
         var end = @min(writer.end, buffer.len - suffix.len);
-        while (end > 0 and buffer[end] & 0xc0 == 0x80) end -= 1;
+        while (end > 0 and end < writer.end and buffer[end] & 0xc0 == 0x80) end -= 1;
         @memcpy(buffer[end..][0..suffix.len], suffix);
         writer.end = end + suffix.len;
     };

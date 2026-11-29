@@ -60,7 +60,6 @@ void pyrois_gui_separator(void);
 void pyrois_gui_same_line(void);
 void pyrois_gui_begin_disabled(bool disabled);
 void pyrois_gui_end_disabled(void);
-bool pyrois_gui_button(const char* label);
 uint32_t pyrois_gui_choose_eous(uint16_t* path, uint32_t capacity);
 uint32_t pyrois_gui_choose_game(uint16_t* path, uint32_t capacity);
 uint32_t pyrois_gui_choose_backup(uint16_t* path, uint32_t capacity, bool save);

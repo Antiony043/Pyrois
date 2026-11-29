@@ -113,6 +113,27 @@ pub fn build(b: *std.Build) void {
     run_server.step.dependOn(build_server);
     run_server.addPassthruArgs();
     b.step("server", "Run the shared Phaethon core without GUI").dependOn(&run_server.step);
+    const bench_codec = b.createModule(.{
+        .root_source_file = b.path("src/protocol/protobuf.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    bench_codec.addImport("wire_types", wire_types);
+    bench_codec.addImport("wire_desc", wire_desc);
+    bench_codec.addImport("wire_stable", wire_stable);
+    const packet_head_bench = b.addExecutable(.{
+        .name = "bench-packet-head",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/benchmarks/packet_head.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "codec", .module = bench_codec }},
+        }),
+    });
+    packet_head_bench.root_module.linkSystemLibrary("kernel32", .{ .use_pkg_config = .no });
+    const run_bench = b.addRunArtifact(packet_head_bench);
+    run_bench.has_side_effects = true;
+    b.step("bench-packet-head", "Run PacketHead protobuf round-trip microbenchmark").dependOn(&run_bench.step);
     const client_test_fixtures = buildClientTestFixtures(b, target, optimize);
     const patch_test_paths = blk: {
         const current_corona = b.addLibrary(.{

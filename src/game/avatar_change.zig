@@ -22,8 +22,6 @@ pub fn errorRetcode(err: anyerror) i32 {
     return switch (err) {
         error.WeaponNotOwned, error.DiscNotOwned, error.UnknownSkin => ext.Retcode.item_not_found.int(),
         error.InvalidSlot, error.InvalidDiscCount => ext.Retcode.avatar_invalid_dress_index.int(),
-        error.DiscNotEquipped => ext.Retcode.avatar_dress_index_not_equipped.int(),
-        error.AvatarNoWeapon => ext.Retcode.avatar_no_weapon.int(),
         error.MissingAccessory, error.InvalidMindscape => ext.Retcode.invalid_request_data.int(),
         else => ext.Retcode.avatar_param_error.int(),
     };
@@ -113,7 +111,7 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
             const slot = std.enums.fromInt(Player.EquipmentSlots.Slot, param.dress_index) orelse return error.InvalidSlot;
             if (@backingInt(disc.id) % 10 != param.dress_index) return error.DiscSlotMismatch;
             for (player.avatars.items) |*other| {
-                if (other.equipment.at(slot).get() == uid) return error.DiscInUse;
+                if (other != owner and other.equipment.at(slot).get() == uid) return error.DiscInUse;
             }
             next.equipment.at(slot).* = .fromUid(uid);
         }

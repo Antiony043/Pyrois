@@ -707,8 +707,8 @@
     },
     {
       "path": "vendor/zift/SOURCE.md",
-      "size": 442,
-      "sha256": "2dae133b35c1d9abc457f296aa025999a63df78f86ffe049c39f2907df1e6f89"
+      "size": 423,
+      "sha256": "498e8b4b0e78733b99f932e714b2b0aac7ed5d4bafbff6a47c19973fc99ff0a7"
     },
     {
       "path": "vendor/zift/zstd-LICENSE.txt",

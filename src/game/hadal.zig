@@ -45,7 +45,11 @@ pub const defaults = [_]Entrance{
 pub const Change = struct { entrance_id: u32, zone_id: u32 };
 
 pub const Calendar = struct {
-    zones: [assault_nodes.len]u32 = .{ 6905411, 6905511, 6905611, 690502, 6905421, 6905521, 6905621 },
+    zones: [assault_nodes.len]u32 = blk: {
+        var defaults_zones: [assault_nodes.len]u32 = undefined;
+        for (assault_nodes, 0..) |node, i| defaults_zones[i] = node.entrance.zone;
+        break :blk defaults_zones;
+    },
 
     pub const header = "PYROISC3";
     const file_size = header.len + assault_nodes.len * @sizeOf(u32);

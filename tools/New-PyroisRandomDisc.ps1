@@ -1,4 +1,5 @@
-﻿# SPDX-License-Identifier: AGPL-3.0-only
+﻿#requires -Version 5.1
+# SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 # See ../vendor/remielle/LICENSE.
 param(
@@ -7,6 +8,7 @@ param(
     [string]$OutputPath = ''
 )
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
 $suitPath = Join-Path $PSScriptRoot '../assets/cnbeta350/filecfg/EquipmentSuitTemplateTb.zon'
 $suits = @(foreach ($match in (Select-String -LiteralPath $suitPath -Pattern '^\s*\.id = (\d+),$')) {
     [int]$match.Matches[0].Groups[1].Value

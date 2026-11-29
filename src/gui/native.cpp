@@ -712,16 +712,6 @@ void pyrois_gui_separator() { ImGui::Separator(); }
 void pyrois_gui_same_line() { ImGui::SameLine(); }
 void pyrois_gui_begin_disabled(bool disabled) { ImGui::BeginDisabled(disabled); }
 void pyrois_gui_end_disabled() { ImGui::EndDisabled(); }
-static void wrap_inline(float width) {
-    const auto cursor = ImGui::GetCursorScreenPos();
-    const auto previous_end = ImGui::GetItemRectMax();
-    if (cursor.x >= previous_end.x && cursor.y < previous_end.y && width > ImGui::GetContentRegionAvail().x)
-        ImGui::NewLine();
-}
-bool pyrois_gui_button(const char* label) {
-    wrap_inline(ImGui::CalcTextSize(label, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x);
-    return ImGui::Button(label);
-}
 bool pyrois_gui_disclosure(const char* label) {
     const auto& colors = ImGui::GetStyle().Colors;
     ImGui::PushStyleColor(ImGuiCol_Header, colors[ImGuiCol_ChildBg]);

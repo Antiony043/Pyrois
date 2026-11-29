@@ -317,7 +317,7 @@ fn executeExport(panel: *Panel, a: std.mem.Allocator, io: Io) !void {
     } else {
         const src = std.mem.sliceTo(&panel.path, 0);
         if (src.len == 0) return error.NoBackupSelected;
-        const bytes = try Io.Dir.cwd().readFileAlloc(io, src, a, .limited(64 * 1024 * 1024));
+        const bytes = try Io.Dir.cwd().readFileAlloc(io, src, a, .limited(Backups.max_size));
         defer a.free(bytes);
         var atomic = try Io.Dir.cwd().createFileAtomic(io, dest, .{ .replace = false });
         defer atomic.deinit(io);
@@ -604,7 +604,7 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
     else
         tr("尚未进入游戏", "Not in game yet"));
     var time_buffer: [32]u8 = undefined;
-    var date_buffer: [192]u8 = undefined;
+    var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     const date = if (entry) |file| (if (file_row)
         format(&date_buffer, "备份时间 (UTC)：{s}", "Backed up (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)}) catch unreachable
     else if (Backups.extractLabel(file.filename)) |label|
@@ -1136,4 +1136,28 @@ test "backup selection, export and credential-confirmed recovery use the inspect
     defer reopened.deinit();
     const restored = try reopened.createOrLogin("test-panel-recovery", "test-password");
     try std.testing.expectEqualStrings(original.data.token, restored.data.token);
+}
+
+test "long pbackup label formats latest backup date line without buffer overflow" {
+    const previous = i18n.current;
+    defer i18n.current = previous;
+    const prefix = "backup-1-20261128T000000000Z--long-manual-label-";
+    const suffix = ".pbackup";
+    var filename_buf: [prefix.len + 140 + suffix.len]u8 = undefined;
+    @memcpy(filename_buf[0..prefix.len], prefix);
+    @memset(filename_buf[prefix.len .. prefix.len + 140], 'x');
+    @memcpy(filename_buf[prefix.len + 140 ..], suffix);
+    const filename = filename_buf[0..];
+    try std.testing.expect(filename.len > 192 and filename.len <= Io.Dir.max_name_bytes);
+    const extracted = Backups.extractLabel(filename).?;
+    var time_buffer: [32]u8 = undefined;
+    var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
+    for ([_]i18n.Language{ .zh_cn, .en }) |lang| {
+        i18n.current = lang;
+        const formatted = try format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{
+            timestamp(1764288000000, &time_buffer),
+            extracted,
+        });
+        try std.testing.expect(std.mem.endsWith(u8, formatted, extracted));
+    }
 }

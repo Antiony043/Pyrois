@@ -11,7 +11,7 @@ pub const version: u32 = 1;
 pub const header_size = 60;
 pub const extension = ".pbackup";
 // Cap individual account backup packages at Store.max_file_bytes + backup header.
-const max_size: usize = Store.max_file_bytes + header_size;
+pub const max_size: usize = Store.max_file_bytes + header_size;
 
 pub const Summary = struct {
     uid: u32,
@@ -190,7 +190,7 @@ pub fn createNamed(store: *Store, uid: ?u32, current: bool, raw_label: []const u
         const name = if (current)
             try std.fmt.bufPrint(&name_buffer, "current-{d}.pbackup", .{record.data.id})
         else if (label.len != 0) blk: {
-            var suffix_buf: [72]u8 = undefined;
+            var suffix_buf: [80]u8 = undefined;
             const labelled = try std.fmt.bufPrint(&suffix_buf, "--{s}{s}", .{ label, extension });
             break :blk try uniqueName(store.io, "backup", record.data.id, labelled, &name_buffer);
         } else try uniqueName(store.io, "backup", record.data.id, extension, &name_buffer);

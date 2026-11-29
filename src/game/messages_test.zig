@@ -488,6 +488,11 @@ test "drive discs exchange between owners and reject a partially invalid batch" 
     params[1] = .{ .dress_index = 1, .equip_uid = 0x20000 }; // occupied by the other avatar
     try std.testing.expect(!(try fixture.request(a, pb.EquipmentSuitDressCsReq{ .avatar_id = @backingInt(first.id), .param_list = .fromOwnedSlice(&params) })).changed);
     try std.testing.expectEqual(.none, first.equipment.one);
+    _ = try fixture.request(a, pb.EquipmentDressCsReq{ .avatar_id = @backingInt(first.id), .dress_index = 1, .equip_uid = 0x20001 });
+    params[1] = .{ .dress_index = 2, .equip_uid = 0x20002 }; // retains own slot 1 while equipping slot 2
+    try std.testing.expect((try fixture.request(a, pb.EquipmentSuitDressCsReq{ .avatar_id = @backingInt(first.id), .param_list = .fromOwnedSlice(&params) })).changed);
+    try std.testing.expectEqual(0x20001, @backingInt(first.equipment.one));
+    try std.testing.expectEqual(0x20002, @backingInt(first.equipment.two));
     try std.testing.expect(!(try fixture.request(a, pb.EquipmentDressCsReq{ .avatar_id = @backingInt(first.id), .dress_index = 2, .equip_uid = 0x20001 })).changed);
     try std.testing.expectEqual(3, fixture.player.equipment.items.len);
     try fixture.player.validate(&fixture.assets);

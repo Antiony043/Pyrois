@@ -14,10 +14,6 @@ const Session = @This();
 cur_battle: ?HadalBattle = null,
 view_objects: ?ViewObjects = null,
 
-pub fn reset(session: *Session) void {
-    session.* = .{};
-}
-
 pub const RoomSummary = struct {
     avatar_count: usize = 0,
     avatars: [3]Member = undefined,
@@ -105,7 +101,6 @@ pub const ViewObjects = struct {
 
     master_entity_id: u32 = makeEntityId(.avatar, 1),
     entity_seq: u24 = 2,
-    pending_master_appear: bool = true,
     buffer: [World.max_floor_groups]u32 = undefined,
     inactive_count: usize = 0,
     active_count: usize = 0,

@@ -382,7 +382,7 @@ pub const Workspace = struct {
             gui.pyrois_gui_muted("Phaethon · Eous / Corona");
             gui.pyrois_gui_text("Copyright (C) 2026 Antiony043");
             gui.pyrois_gui_text(tr("AGPL-3.0-only · 按现状提供，无任何担保", "AGPL-3.0-only · Provided WITHOUT ANY WARRANTY"));
-            gui.pyrois_gui_muted(tr("许可与第三方来源见程序目录 LICENSE 与版本与来源.md（源码见 docs/third-party.md）", "See LICENSE and docs/third-party.md for license terms and notices."));
+            gui.pyrois_gui_muted(tr("许可与第三方来源见程序目录 LICENSE 与 THIRD_PARTY.md", "See LICENSE and THIRD_PARTY.md for license terms and notices."));
             if (gui.pyrois_gui_form_button(tr("关闭", "Close"), 84, .primary, false)) gui.pyrois_gui_close_popup();
         }
         {
