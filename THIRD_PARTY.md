@@ -4,9 +4,9 @@ Original Pyrois code is licensed under [AGPL-3.0-only](LICENSE) (`Copyright (C) 
 
 | Component | Source & License |
 |---|---|
-| Remielle (`remielle/remielle-legacy` `2c45ce6b`, `7491865`; `CovenantOfDayat/remielle` `d89f54a9`) | Protocol definitions, initial xorpad, 35 verbatim inputs + 5 derived templates (`vendor/remielle/SOURCE.json`), default test RSA keys/secrets, and adapted logic; AGPL-3.0 ([vendor/remielle/LICENSE](vendor/remielle/LICENSE)) |
+| Remielle / Cecilia (`remielle/remielle-legacy` `2c45ce6b`, `7491865`; `cecilia/cecilia`, formerly `CovenantOfDayat/remielle`, `d89f54a9`) | Protocol definitions, initial xorpad, 35 verbatim inputs + 5 derived templates (`vendor/remielle/SOURCE.json`), default test RSA keys/secrets, and adapted logic; AGPL-3.0 ([vendor/remielle/LICENSE](vendor/remielle/LICENSE)) |
 | Client public key parameter | `src/protocol/fixtures/crypto/client-public.bin` (`5ba34ba3...`), AGPL-3.0 |
-| Eous / Corona (`remielle/thaumiel` `43175d5d`, `f61aab00`; `CovenantOfDayat/thaumiel` `7830b403`) | Client hook offsets, SHA-256/PE checks, and built-in `CNBetaWin3.5.0` defaults; AGPL-3.0 ([Remielle-patch-AGPL-3.0.txt](Eous/licenses/Remielle-patch-AGPL-3.0.txt)) |
+| Eous / Corona (`remielle/thaumiel` `43175d5d`, `f61aab00`; `cecilia/harp`, formerly `CovenantOfDayat/thaumiel`, `7830b403`) | Client hook offsets, SHA-256/PE checks, and built-in `CNBetaWin3.5.0` defaults; AGPL-3.0 ([Remielle-patch-AGPL-3.0.txt](Eous/licenses/Remielle-patch-AGPL-3.0.txt)) |
 | [Dear ImGui](https://github.com/ocornut/imgui) (`v1.93.0`, `c1aaac65`) | Omar Cornut, MIT ([LICENSE.txt](vendor/imgui/LICENSE.txt)); ProggyClean / ProggyForever (MIT); Japanese glyph ranges from Agency for Cultural Affairs & Ministry of Justice Japan ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); [stb.txt](packaging/stb.txt) |
 | [Zift](https://github.com/DynamiByte/Zift) (`1.0.0-dev.2`, `5e572848`) & [Zstandard](https://github.com/facebook/zstd) | Compiled into `Pyrois.exe`; AGPL-3.0 ([LICENSE.txt](vendor/zift/LICENSE.txt)) & BSD ([zstd-LICENSE.txt](vendor/zift/zstd-LICENSE.txt)) |
 | Zig & runtime libraries | Zig (MIT); mingw-w64 / libc++ / libc++abi / libunwind |

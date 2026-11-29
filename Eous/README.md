@@ -35,4 +35,4 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 
 > **声明：** 本项目由个人独立维护，**作者并非 ReversedRooms 成员**。
 
-连接偏移参考自 [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel) 与 [CovenantOfDayat/thaumiel](https://git.xeondev.com/CovenantOfDayat/thaumiel)。采用 [AGPL-3.0-only](../LICENSE) 许可，详见 [THIRD_PARTY.md](THIRD_PARTY.md) 与 [Remielle-patch-AGPL-3.0.txt](licenses/Remielle-patch-AGPL-3.0.txt)。
+连接偏移参考自 [cecilia/harp](https://git.xeondev.com/cecilia/harp) 与 [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)。采用 [AGPL-3.0-only](../LICENSE) 许可，详见 [THIRD_PARTY.md](THIRD_PARTY.md) 与 [Remielle-patch-AGPL-3.0.txt](licenses/Remielle-patch-AGPL-3.0.txt)。

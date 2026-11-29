@@ -22,7 +22,7 @@
 
 > 进入游戏后，可直接在左侧栏管理角色、装备、备份或应用 `.ziff` 更新。
 
-## 主要特性
+## 已实现的功能
 
 - 本地登录与多账号存档
 - 主城 NPC 与大世界探索
@@ -69,15 +69,15 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 
 协议资料、游戏数据与客户端连接思路参考自 **ReversedRooms** 与 **Xeon** 的开源仓库：
 
-- **Remielle**：[remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy) · [CovenantOfDayat/remielle](https://git.xeondev.com/CovenantOfDayat/remielle)
-- **Thaumiel**：[remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel) · [CovenantOfDayat/thaumiel](https://git.xeondev.com/CovenantOfDayat/thaumiel)
+- **Cecilia（原 Remielle）**：[cecilia/cecilia](https://git.xeondev.com/cecilia/cecilia) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
+- **Harp（原 Thaumiel）**：[cecilia/harp](https://git.xeondev.com/cecilia/harp) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
 - **Dear ImGui**：[ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**：[DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
 - **应用图标**：由 **won戏疯子** 绘制（[assets/branding/SOURCE.md](assets/branding/SOURCE.md)）
 
 ReversedRooms 社区（Pyrois 使用问题请直接在本仓库提交 Issue）：
 
-- [Remielle Discord](https://remielle.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
+- [Cecilia Discord](https://cecilia.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
 
 ## 开源许可
 

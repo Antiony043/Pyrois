@@ -69,15 +69,15 @@ The server loads [phaethon.zon](packaging/phaethon.zon) beside the executable an
 
 Built on open-source protocol research, game data schemas, and patch designs from **ReversedRooms** and **Xeon**:
 
-- **Remielle**: [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy) · [CovenantOfDayat/remielle](https://git.xeondev.com/CovenantOfDayat/remielle)
-- **Thaumiel**: [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel) · [CovenantOfDayat/thaumiel](https://git.xeondev.com/CovenantOfDayat/thaumiel)
+- **Cecilia (formerly Remielle)**: [cecilia/cecilia](https://git.xeondev.com/cecilia/cecilia) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
+- **Harp (formerly Thaumiel)**: [cecilia/harp](https://git.xeondev.com/cecilia/harp) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
 - **Dear ImGui**: [ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**: [DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
 - **Application Icon**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
 
 ReversedRooms channels (please report Pyrois issues in this repository):
 
-- [Remielle Discord](https://remielle.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
+- [Cecilia Discord](https://cecilia.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
 
 ## License
 
