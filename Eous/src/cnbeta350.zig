@@ -15,6 +15,7 @@ pub const set_login_json: usize = 0x849C840;
 pub const load_sdk_file: usize = 0x1EA94230;
 pub const sdk_keys = [_]usize{ 0x57B1508, 0x57B1510, 0x57B1520 };
 pub const crypto_string: usize = 0x57DEA98;
+pub const dither_alpha_strings = [_]usize{ 0x57BE6C0, 0x57BE6C8 };
 pub const device_fp: usize = 0x1E671D40;
 // Seven complete position-independent instructions. The 14-byte detour
 // falls inside the last instruction, so resume after its full 21 bytes.
