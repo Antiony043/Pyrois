@@ -1404,7 +1404,7 @@ test "big scene floor flow, portal queries and hadal retry work over KCP" {
     try std.testing.expect(city.scene.?.hall_scene_data.?.npc_list.items.len > 0);
     try client.ack(a, es_id);
 
-    // Hadal 61003 ambush battle + RebeginHadalBattle retry.
+    // Hadal 61003 ambush battle + RestartHadalZoneBattle retry.
     var ambush = pb.StartHadalZoneBattleCsReq{ .zone_id = 61003, .layer_index = 1 };
     try ambush.first_room_avatar_id_list.append(a, 1011);
     const amb_id = try client.send(a, ambush);
@@ -1414,10 +1414,13 @@ test "big scene floor flow, portal queries and hadal retry work over KCP" {
     try std.testing.expectEqual(0, amb_rsp.retcode);
     _ = amb_id;
 
-    const retry_id = try client.send(a, game.ext_proto.RebeginHadalBattleCsReq{});
+    const retry_id = try client.send(a, pb.RestartHadalZoneBattleCsReq{});
     const retry_scene = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
     try std.testing.expectEqual(6100201, retry_scene.scene.?.scene_id);
-    try client.ack(a, retry_id);
+    const retry_reply = try client.receive(a);
+    try std.testing.expectEqual(retry_id, retry_reply.head.ack_packet_id);
+    const retry_rsp = try retry_reply.decode(pb.RestartHadalZoneBattleScRsp, a);
+    try std.testing.expectEqual(0, retry_rsp.retcode);
 
     try stopHost(&f.host);
 }

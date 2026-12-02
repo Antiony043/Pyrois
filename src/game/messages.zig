@@ -78,7 +78,7 @@ pub fn activity(command: u16) ?[]const u8 {
         cmd(ext.ModPostGirlCsReq) => "post girl change",
         cmd(pb.StartTrainingQuestCsReq) => "training entry",
         cmd(pb.StartHadalZoneBattleCsReq) => "challenge entry",
-        cmd(ext.RebeginHadalBattleCsReq) => "challenge retry",
+        cmd(pb.RestartHadalZoneBattleCsReq) => "challenge retry",
         cmd(ext.HadalStatEndRoomCsReq) => "room summary",
         cmd(ext.EndBattleCsReq) => "battle settlement",
         cmd(pb.LeaveCurSceneCsReq) => "scene exit",
@@ -273,7 +273,7 @@ pub fn handle(
         cmd(ext.SceneEntityMoveCsReq) => return handleSceneEntityMove(arena, assets, session, body, request_packet_id),
         cmd(pb.StartTrainingQuestCsReq) => return handleTraining(arena, assets, player, body, request_packet_id),
         cmd(pb.StartHadalZoneBattleCsReq) => return handleHadalStart(arena, assets, player, session, body, request_packet_id),
-        cmd(ext.RebeginHadalBattleCsReq) => return handleHadalRetry(arena, assets, player, session, body, request_packet_id),
+        cmd(pb.RestartHadalZoneBattleCsReq) => return handleHadalRetry(arena, assets, player, session, body, request_packet_id),
         cmd(ext.HadalStatEndRoomCsReq) => return handleHadalStatEndRoom(arena, session, body, request_packet_id),
         cmd(ext.EndBattleCsReq) => return handleEndBattle(arena, assets, session, body, request_packet_id),
         cmd(pb.EnterWorldCsReq) => return handleEnterWorld(arena, assets, player, session, body, request_packet_id, false),
@@ -740,21 +740,21 @@ fn handleHadalStart(arena: Allocator, assets: *const Assets, player: *const Play
 }
 
 fn handleHadalRetry(arena: Allocator, assets: *const Assets, player: *const Player, session: *Session, body: []const u8, packet_id: u32) !Result {
-    _ = try decode(ext.RebeginHadalBattleCsReq, arena, body);
+    _ = try decode(pb.RestartHadalZoneBattleCsReq, arena, body);
     var result: Result = .{};
     const current = session.cur_battle orelse {
-        try result.fail(arena, packet_id, .dungeon_no_retry);
+        try result.emit(arena, packet_id, pb.RestartHadalZoneBattleScRsp{ .retcode = ext.Retcode.dungeon_no_retry.int() });
         return result;
     };
     const notify = buildHadalEnterNotify(arena, assets, player, &current.options) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => {
-            try result.fail(arena, packet_id, .avatar_param_error);
+            try result.emit(arena, packet_id, pb.RestartHadalZoneBattleScRsp{ .retcode = ext.Retcode.avatar_param_error.int() });
             return result;
         },
     };
     try result.emit(arena, 0, notify);
-    try result.success(arena, packet_id);
+    try result.emit(arena, packet_id, pb.RestartHadalZoneBattleScRsp{});
     session.cur_battle = .init(current.options);
     return result;
 }

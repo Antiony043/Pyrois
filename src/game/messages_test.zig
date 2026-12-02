@@ -683,7 +683,7 @@ test "allocation failure before section output leaves persistent state unchanged
     const needed = blk: {
         var req_arena: std.heap.ArenaAllocator = .init(allocator);
         defer req_arena.deinit();
-        var counter = std.testing.FailingAllocator.init(req_arena.allocator(), .{});
+        var counter = std.testing.FailingAllocator.init(req_arena.allocator(), .{ .resize_fail_index = 0 });
         var session: Session = .{};
         var dirty = false;
         _ = try Messages.handle(counter.allocator(), &fixture.assets, .{
@@ -698,7 +698,7 @@ test "allocation failure before section output leaves persistent state unchanged
         defer reset_player.deinit(allocator);
         var req_arena: std.heap.ArenaAllocator = .init(allocator);
         defer req_arena.deinit();
-        var failing = std.testing.FailingAllocator.init(req_arena.allocator(), .{ .fail_index = fail_index });
+        var failing = std.testing.FailingAllocator.init(req_arena.allocator(), .{ .fail_index = fail_index, .resize_fail_index = 0 });
         var session: Session = .{};
         var dirty = false;
         try std.testing.expectError(error.OutOfMemory, Messages.handle(failing.allocator(), &fixture.assets, .{
@@ -706,6 +706,7 @@ test "allocation failure before section output leaves persistent state unchanged
             .allocator = allocator,
             .needs_save = &dirty,
         }, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0, &.{}));
+        try std.testing.expect(failing.has_induced_failure);
         try std.testing.expectEqual(1, @backingInt(reset_player.hall.section_id));
         try std.testing.expectEqualStrings("", reset_player.hall.transform_id);
         try std.testing.expect(!dirty);
@@ -1137,14 +1138,22 @@ test "big scene floor flow, portal queries, form switch, hadal retry and settlem
     try std.testing.expectEqual(1502, f.player.effectiveGuiseId());
 
     // Hadal retry + room stat + EndBattle settlement notify.
-    const retry_fail = try f.request(a, ext.RebeginHadalBattleCsReq{});
-    try std.testing.expectEqual(ext.Retcode.dungeon_no_retry, try expectDummyFail(a, retry_fail.outgoing.items[0]));
+    const retry_fail = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(@as(usize, 1), retry_fail.outgoing.items.len);
+    try std.testing.expectEqual(@as(u32, 77), retry_fail.outgoing.items[0].reply_to);
+    const retry_fail_rsp = try decoded(pb.RestartHadalZoneBattleScRsp, a, retry_fail.outgoing.items[0]);
+    try std.testing.expectEqual(ext.Retcode.dungeon_no_retry.int(), retry_fail_rsp.retcode);
 
     var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
     try start.first_room_avatar_id_list.append(a, 1011);
     _ = try f.request(a, start);
-    const retried = try f.request(a, ext.RebeginHadalBattleCsReq{});
+    const retried = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(@as(usize, 2), retried.outgoing.items.len);
+    try std.testing.expectEqual(@as(u32, 0), retried.outgoing.items[0].reply_to);
     try std.testing.expectEqual(cmdIdOf(pb.EnterSceneScNotify), retried.outgoing.items[0].command);
+    try std.testing.expectEqual(@as(u32, 77), retried.outgoing.items[1].reply_to);
+    const retried_rsp = try decoded(pb.RestartHadalZoneBattleScRsp, a, retried.outgoing.items[1]);
+    try std.testing.expectEqual(@as(i32, 0), retried_rsp.retcode);
 
     var av_rec: ext.BattleDataRecord = .{};
     try av_rec.avatar_member_list.append(a, .{ .avatar_id = 1011, .damage = 5000 });
@@ -1213,4 +1222,52 @@ test "post girl changes sync, persist and reject invalid selections" {
     try std.testing.expectEqualSlices(u32, &.{ 3510000, Player.default_post_girl_id }, fixture.player.post_girl.show_ids.items);
     try std.testing.expect(fixture.player.post_girl.random_toggle);
     try fixture.player.validate(&fixture.assets);
+}
+
+test "RestartHadalZoneBattle uses protocol 8603/3836, decodes obfuscated request fields, and encodes XOR retcodes" {
+    try std.testing.expectEqual(@as(u16, 8603), cmdIdOf(pb.RestartHadalZoneBattleCsReq));
+    try std.testing.expectEqual(@as(u16, 3836), cmdIdOf(pb.RestartHadalZoneBattleScRsp));
+    try std.testing.expectEqualStrings("RestartHadalZoneBattleCsReq", Messages.requestName(8603).?);
+    try std.testing.expect(Messages.requestName(3263) == null);
+    try std.testing.expectEqualStrings("challenge retry", Messages.activity(8603).?);
+
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Obfuscated RestartHadalZoneBattleCsReq fields 11 and 12 (bool = true) must decode cleanly.
+    const raw_req = [_]u8{ 0x58, 0x01, 0x60, 0x01 };
+    var req_reader: std.Io.Reader = .fixed(&raw_req);
+    _ = try codec.decode(.main, pb.RestartHadalZoneBattleCsReq, a, &req_reader);
+
+    for ([_]i32{ 0, ext.Retcode.dungeon_no_retry.int(), -1 }) |retcode| {
+        const encoded = try codec.encodeAlloc(.main, a, pb.RestartHadalZoneBattleScRsp{ .retcode = retcode });
+        if (retcode == 0) {
+            try std.testing.expectEqualSlices(u8, &.{ 0x08, 0x92, 0x3b }, encoded);
+        }
+        var rsp_reader: std.Io.Reader = .fixed(encoded);
+        const roundtrip = try codec.decode(.main, pb.RestartHadalZoneBattleScRsp, a, &rsp_reader);
+        try std.testing.expectEqual(retcode, roundtrip.retcode);
+    }
+
+    var f = try Fixture.init();
+    defer f.deinit();
+    try std.testing.expectError(error.UnsupportedCommand, handle(a, allocator, &f.assets, &f.player, &f.session, 3263, "", 77, 123456789));
+
+    var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
+    try start.first_room_avatar_id_list.append(a, 1011);
+    _ = try f.request(a, start);
+
+    const obf_retried = try handle(a, allocator, &f.assets, &f.player, &f.session, 8603, &raw_req, 77, 123456789);
+    try std.testing.expectEqual(@as(usize, 2), obf_retried.outgoing.items.len);
+    try std.testing.expectEqual(cmdIdOf(pb.EnterSceneScNotify), obf_retried.outgoing.items[0].command);
+    const obf_rsp = try decoded(pb.RestartHadalZoneBattleScRsp, a, obf_retried.outgoing.items[1]);
+    try std.testing.expectEqual(@as(i32, 0), obf_rsp.retcode);
+
+    // Trigger buildHadalEnterNotify failure on retry after removing the deployed avatar.
+    f.player.avatars.clearRetainingCapacity();
+    const avatar_err = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(@as(usize, 1), avatar_err.outgoing.items.len);
+    const avatar_rsp = try decoded(pb.RestartHadalZoneBattleScRsp, a, avatar_err.outgoing.items[0]);
+    try std.testing.expectEqual(ext.Retcode.avatar_param_error.int(), avatar_rsp.retcode);
 }

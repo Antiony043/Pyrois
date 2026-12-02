@@ -395,10 +395,6 @@ pub const ModPostGirlCsReq = struct {
     pub const post_girl_random_toggle_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
 };
 
-pub const RebeginHadalBattleCsReq = struct {
-    pub const cmd_id: u16 = 3263;
-};
-
 pub const BattleRecordMemberData = struct {
     avatar_id: u32 = 0,
     buddy_id: u32 = 0,
@@ -512,7 +508,6 @@ pub const cs_req_types = .{
     SceneEntityMoveCsReq,
     AvatarSetFormCsReq,
     ModPostGirlCsReq,
-    RebeginHadalBattleCsReq,
     HadalStatEndRoomCsReq,
     EndBattleCsReq,
 };
@@ -530,7 +525,6 @@ pub fn requestName(command: u16) ?[]const u8 {
         "SceneEntityMoveCsReq",
         "AvatarSetFormCsReq",
         "ModPostGirlCsReq",
-        "RebeginHadalBattleCsReq",
         "HadalStatEndRoomCsReq",
         "EndBattleCsReq",
     }) |T, name| {
