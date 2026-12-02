@@ -771,6 +771,12 @@ bool pyrois_gui_input_text(const char* label, char* buffer, size_t capacity) {
     end_form_row();
     return changed;
 }
+bool pyrois_gui_input_password(const char* label, char* buffer, size_t capacity) {
+    if (!begin_form_row(label)) return false;
+    const bool changed = ImGui::InputText("##value", buffer, capacity, ImGuiInputTextFlags_Password);
+    end_form_row();
+    return changed;
+}
 bool pyrois_gui_selectable(const char* label, bool selected) {
     const bool chosen = ImGui::Selectable(label, selected);
     if (selected) ImGui::SetItemDefaultFocus();

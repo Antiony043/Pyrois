@@ -56,6 +56,7 @@ pub extern fn pyrois_gui_choose_backup(path: [*]u16, capacity: u32, save: bool) 
 pub extern fn pyrois_gui_choose_diagnostics(path: [*]u16, capacity: u32) u32;
 pub extern fn pyrois_gui_choose_ziff(path: [*]u16, capacity: u32) u32;
 pub extern fn pyrois_gui_input_text(label: [*:0]const u8, buffer: [*]u8, capacity: usize) bool;
+pub extern fn pyrois_gui_input_password(label: [*:0]const u8, buffer: [*]u8, capacity: usize) bool;
 pub extern fn pyrois_gui_picker_search(hint: [*:0]const u8, buffer: [*]u8, capacity: usize) void;
 pub extern fn pyrois_gui_selectable(label: [*:0]const u8, selected: bool) bool;
 pub extern fn pyrois_gui_slider_u8(label: [*:0]const u8, value: *u8, min: u8, max: u8) void;

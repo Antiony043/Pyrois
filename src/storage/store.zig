@@ -126,6 +126,26 @@ pub fn verifyToken(store: *const Store, id: u32, token: []const u8) ?*Record {
     return if (std.crypto.timing_safe.eql([64]u8, record.data.token[0..64].*, token[0..64].*)) record else null;
 }
 
+pub const Credentials = struct {
+    salt: [16]u8,
+    password_hash: [32]u8,
+    token: [64]u8,
+};
+
+pub fn generateToken(io: Io) ![64]u8 {
+    var random_token: [32]u8 = undefined;
+    try io.randomSecure(&random_token);
+    return std.fmt.bytesToHex(random_token, .lower);
+}
+
+pub fn deriveCredentials(gpa: Allocator, io: Io, password: []const u8) !Credentials {
+    var credentials: Credentials = undefined;
+    try io.randomSecure(&credentials.salt);
+    credentials.token = try generateToken(io);
+    try argon2.kdf(gpa, &credentials.password_hash, password, &credentials.salt, .owasp_2id, .argon2id, io);
+    return credentials;
+}
+
 pub fn createOrLogin(store: *Store, name: []const u8, password: []const u8) !*Record {
     try validateName(name);
     for (store.records.items) |record| {
@@ -141,18 +161,14 @@ pub fn createOrLogin(store: *Store, name: []const u8, password: []const u8) !*Re
     record.* = .{ .arena = .init(store.gpa), .data = .{}, .dirty = true };
     errdefer destroyRecord(store.gpa, record);
     const arena = record.arena.allocator();
-    const salt = try arena.alloc(u8, 16);
-    try store.io.randomSecure(salt);
-    var random_token: [32]u8 = undefined;
-    try store.io.randomSecure(&random_token);
-    const hash = try arena.alloc(u8, 32);
-    try argon2.kdf(store.gpa, hash, password, salt, .owasp_2id, .argon2id, store.io);
+    var credentials = try deriveCredentials(store.gpa, store.io, password);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&credentials));
     record.data = .{
         .id = @intCast(store.next_id),
         .name = try arena.dupe(u8, name),
-        .salt = salt,
-        .password_hash = hash,
-        .token = try arena.dupe(u8, &std.fmt.bytesToHex(random_token, .lower)),
+        .salt = try arena.dupe(u8, &credentials.salt),
+        .password_hash = try arena.dupe(u8, &credentials.password_hash),
+        .token = try arena.dupe(u8, &credentials.token),
     };
     try store.saveNew(record);
     store.records.appendAssumeCapacity(record);
@@ -229,7 +245,7 @@ pub fn parseAccountFilename(name: []const u8) !?u32 {
     return id;
 }
 
-fn validateName(name: []const u8) !void {
+pub fn validateName(name: []const u8) !void {
     if (name.len > 31) return error.NameTooLong;
     if (name.len == 0 or !std.unicode.utf8ValidateSlice(name)) return error.InvalidAccountName;
 }

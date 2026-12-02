@@ -545,3 +545,134 @@ test "createNamed accepts 64-byte ASCII and 21-CJK-char backup labels" {
     }
     try std.testing.expect(found_ascii and found_cjk);
 }
+
+test "importAsNew allocates next UID on UID or name conflicts without overwriting existing saves" {
+    var source = std.testing.tmpDir(.{ .iterate = true });
+    defer source.cleanup();
+    var target = std.testing.tmpDir(.{ .iterate = true });
+    defer target.cleanup();
+    var assets = try assetsLoad();
+    defer assets.deinit();
+
+    // Source directory has Alice (UID 1 with progress) and NoPlayer (UID 2 without player).
+    var source_store = try Store.open(a, io, source.dir, &assets);
+    defer source_store.deinit();
+    const alice = try source_store.createOrLogin("Alice", "alice-pass");
+    const alice_player = try source_store.ensurePlayer(alice);
+    alice_player.avatars.items[0].level = 37;
+    alice_player.city_time = .{ .minutes = 640, .day = 4 };
+    try alice_player.equipment.append(alice.arena.allocator(), .{
+        .uid = @fromBackingInt(@as(u32, 0x20001)),
+        .id = @fromBackingInt(@as(u32, 31041)),
+        .level = 15,
+        .star = 5,
+    });
+    alice_player.avatars.items[0].equipment.one = .fromUid(@fromBackingInt(@as(u32, 0x20001)));
+    alice_player.avatars.items[0].weapon_uid = .fromUid(alice_player.weapons.items[0].uid);
+    try alice_player.quick_teams.append(alice.arena.allocator(), .{
+        .name = try alice.arena.allocator().dupe(u8, "SquadOne"),
+        .first = alice_player.avatars.items[0].id,
+    });
+    alice.dirty = true;
+    _ = try source_store.createOrLogin("NoPlayer", "np-pass");
+    try std.testing.expectEqual(2, try Backups.create(&source_store, null, true));
+
+    const source_backups = try source.dir.openDir(io, "backups", .{});
+    defer source_backups.close(io);
+    var alice_pkg = try Backups.load(a, io, source_backups, "current-1.pbackup", &assets);
+    defer alice_pkg.deinit(a);
+    var np_pkg = try Backups.load(a, io, source_backups, "current-2.pbackup", &assets);
+    defer np_pkg.deinit(a);
+    const orig_alice_token = try a.dupe(u8, alice_pkg.record.data.token);
+    defer a.free(orig_alice_token);
+
+    // Target directory already has Bob on UID 1.
+    var target_lease = try Store.Lease.acquire(io, target.dir);
+    defer target_lease.release(io);
+    var target_store = try Store.open(a, io, target.dir, &assets);
+    defer target_store.deinit();
+    _ = try target_store.createOrLogin("Bob", "bob-pass");
+    const bob_bytes = try target.dir.readFileAlloc(io, "account-1.pyrois", a, .unlimited);
+    defer a.free(bob_bytes);
+
+    // Same-UID overwrite path still blocks on UID conflict.
+    try std.testing.expectError(error.AccountUidConflict, Backups.Target.open(a, io, target.dir, &assets, &alice_pkg));
+
+    // Preview detects next_uid = 2 and no name conflict with "Alice".
+    const preview1 = try Backups.previewImportAsNew(a, io, target.dir, &assets, &alice_pkg);
+    try std.testing.expectEqual(@as(u32, 2), preview1.next_uid);
+    try std.testing.expect(!preview1.package_name_conflict);
+
+    // Import Alice as UID 2 keeping package password (token must rotate).
+    const res1 = try Backups.importAsNew(&target_store, &alice_pkg, .{});
+    try std.testing.expectEqual(@as(u32, 2), res1.uid);
+    try std.testing.expectEqualStrings("Alice", std.mem.sliceTo(&res1.name, 0));
+    try std.testing.expect(!res1.used_custom_password);
+    try std.testing.expectEqual(@as(u32, 1), alice_pkg.record.data.id);
+    try std.testing.expectEqual(@as(u32, 1), @backingInt(alice_pkg.record.data.player.?.uid));
+
+    // Account 1 ("Bob") must be byte-for-byte untouched.
+    const bob_after = try target.dir.readFileAlloc(io, "account-1.pyrois", a, .unlimited);
+    defer a.free(bob_after);
+    try std.testing.expectEqualSlices(u8, bob_bytes, bob_after);
+
+    // Name conflict now triggers for Alice; custom name & password allocate UID 3.
+    const preview2 = try Backups.previewImportAsNew(a, io, target.dir, &assets, &alice_pkg);
+    try std.testing.expectEqual(@as(u32, 3), preview2.next_uid);
+    try std.testing.expect(preview2.package_name_conflict);
+    try std.testing.expectError(error.AccountNameConflict, Backups.importAsNew(&target_store, &alice_pkg, .{}));
+
+    try std.testing.expectError(error.InvalidAccountName, Backups.importAsNew(&target_store, &alice_pkg, .{ .name = "" }));
+    const too_long: [32]u8 = @splat('x');
+    try std.testing.expectError(error.NameTooLong, Backups.importAsNew(&target_store, &alice_pkg, .{ .name = &too_long }));
+    try std.testing.expectError(error.InvalidPassword, Backups.importAsNew(&target_store, &alice_pkg, .{ .name = "AliceClone", .password = "" }));
+
+    const res2 = try Backups.importAsNew(&target_store, &alice_pkg, .{ .name = "AliceClone", .password = "new-clone-pass" });
+    try std.testing.expectEqual(@as(u32, 3), res2.uid);
+    try std.testing.expectEqualStrings("AliceClone", std.mem.sliceTo(&res2.name, 0));
+    try std.testing.expect(res2.used_custom_password);
+
+    // Player-less account package imports cleanly as UID 4.
+    const res3 = try Backups.importAsNew(&target_store, &np_pkg, .{});
+    try std.testing.expectEqual(@as(u32, 4), res3.uid);
+
+    // Unexpected file occupying next UID must fail without modifying store.next_id or overwriting file.
+    try target.dir.writeFile(io, .{ .sub_path = "account-5.pyrois", .data = "occupying save" });
+    try std.testing.expectError(error.PathAlreadyExists, Backups.importAsNew(&target_store, &np_pkg, .{ .name = "BlockedFive" }));
+    try std.testing.expectEqual(@as(u64, 5), target_store.next_id);
+    const occupied = try target.dir.readFileAlloc(io, "account-5.pyrois", a, .unlimited);
+    defer a.free(occupied);
+    try std.testing.expectEqualStrings("occupying save", occupied);
+    try target.dir.deleteFile(io, "account-5.pyrois");
+
+    // Reopen from disk and authenticate both original-password and custom-password imports.
+    var reopened = try Store.open(a, io, target.dir, &assets);
+    defer reopened.deinit();
+    const loaded_alice = try reopened.createOrLogin("Alice", "alice-pass");
+    try std.testing.expectEqual(@as(u32, 2), loaded_alice.data.id);
+    try std.testing.expectEqual(@as(u32, 2), @backingInt(loaded_alice.data.player.?.uid));
+    try std.testing.expect(!std.mem.eql(u8, orig_alice_token, loaded_alice.data.token));
+    try std.testing.expectEqual(@as(u32, 37), loaded_alice.data.player.?.avatars.items[0].level);
+    try std.testing.expectEqual(@as(u32, 640), loaded_alice.data.player.?.city_time.minutes);
+    try std.testing.expectEqual(@as(usize, 1), loaded_alice.data.player.?.equipment.items.len);
+    try std.testing.expectEqualStrings("SquadOne", loaded_alice.data.player.?.quick_teams.items[0].name);
+
+    try std.testing.expectError(error.WrongPassword, reopened.createOrLogin("AliceClone", "alice-pass"));
+    const loaded_clone = try reopened.createOrLogin("AliceClone", "new-clone-pass");
+    try std.testing.expectEqual(@as(u32, 3), loaded_clone.data.id);
+    try std.testing.expectEqual(@as(u32, 3), @backingInt(loaded_clone.data.player.?.uid));
+    try std.testing.expectEqual(@as(u32, 37), loaded_clone.data.player.?.avatars.items[0].level);
+
+    const loaded_np = try reopened.createOrLogin("NoPlayer", "np-pass");
+    try std.testing.expectEqual(@as(u32, 4), loaded_np.data.id);
+    try std.testing.expect(loaded_np.data.player == null);
+
+    // Deleting highest UID 4 persists uid_watermark so the next importAsNew allocates UID 5 (never reuses 4).
+    const deletion = try Backups.inspectDeletion(a, io, target.dir, &assets, Backups.summarize(loaded_np));
+    var safety: [128:0]u8 = @splat(0);
+    try Backups.deleteAccount(&reopened, deletion, &safety);
+    var after_delete = try Store.open(a, io, target.dir, &assets);
+    defer after_delete.deinit();
+    const res4 = try Backups.importAsNew(&after_delete, &np_pkg, .{});
+    try std.testing.expectEqual(@as(u32, 5), res4.uid);
+}

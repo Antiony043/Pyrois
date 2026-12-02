@@ -66,6 +66,7 @@ uint32_t pyrois_gui_choose_backup(uint16_t* path, uint32_t capacity, bool save);
 uint32_t pyrois_gui_choose_diagnostics(uint16_t* path, uint32_t capacity);
 uint32_t pyrois_gui_choose_ziff(uint16_t* path, uint32_t capacity);
 bool pyrois_gui_input_text(const char* label, char* buffer, size_t capacity);
+bool pyrois_gui_input_password(const char* label, char* buffer, size_t capacity);
 void pyrois_gui_picker_search(const char* hint, char* buffer, size_t capacity);
 bool pyrois_gui_selectable(const char* label, bool selected);
 void pyrois_gui_slider_u8(const char* label, uint8_t* value, uint8_t min, uint8_t max);

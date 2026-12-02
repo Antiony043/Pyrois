@@ -391,3 +391,100 @@ pub fn restore(target: *Target, package: *const Package, options: RestoreOptions
     var borrowed: Store.Record = .{ .arena = undefined, .data = data, .dirty = true };
     if (inspection.replaces_existing) try store.save(&borrowed) else try store.saveNew(&borrowed);
 }
+
+pub const ImportAsNewOptions = struct {
+    /// Null keeps the package's original account name.
+    name: ?[]const u8 = null,
+    /// Null keeps the package's original salt/password hash (rotating the session token).
+    /// Non-null derives fresh Argon2id credentials for this password.
+    password: ?[]const u8 = null,
+};
+
+pub const ImportAsNewPreview = struct {
+    next_uid: u32,
+    package_name_conflict: bool,
+};
+
+pub const ImportAsNewResult = struct {
+    uid: u32,
+    name: [32:0]u8 = @splat(0),
+    used_custom_password: bool = false,
+};
+
+/// Inspects whether `package` can be imported into `dir` as a newly allocated UID
+/// while keeping strict directory validation intact.
+pub fn previewImportAsNew(allocator: Allocator, io: Io, dir: Io.Dir, assets: *const game.Assets, package: *const Package) !ImportAsNewPreview {
+    if (package.record.data.player) |*player| try player.validate(assets);
+    var store = try Store.open(allocator, io, dir, assets);
+    defer store.deinit();
+    if (store.next_id > std.math.maxInt(u32)) return error.AccountIdsExhausted;
+    var package_name_conflict = false;
+    for (store.records.items) |record| {
+        if (std.mem.eql(u8, record.data.name, package.record.data.name)) {
+            package_name_conflict = true;
+            break;
+        }
+    }
+    return .{
+        .next_uid = @intCast(store.next_id),
+        .package_name_conflict = package_name_conflict,
+    };
+}
+
+/// Imports `package` as a brand-new account under `Store.next_id`, remapping
+/// `Account.id` and `Player.uid` without overwriting any existing save.
+/// The caller holds the data-directory Lease.
+pub fn importAsNew(store: *Store, package: *const Package, options: ImportAsNewOptions) !ImportAsNewResult {
+    if (package.record.data.player) |*player| try player.validate(store.assets);
+    const target_name = options.name orelse package.record.data.name;
+    try Store.validateName(target_name);
+    for (store.records.items) |existing| {
+        if (std.mem.eql(u8, existing.data.name, target_name)) return error.AccountNameConflict;
+    }
+    if (options.password) |password| {
+        if (password.len == 0 or std.mem.indexOfScalar(u8, password, 0) != null or !std.unicode.utf8ValidateSlice(password)) {
+            return error.InvalidPassword;
+        }
+    }
+    if (store.next_id > std.math.maxInt(u32)) return error.AccountIdsExhausted;
+    const new_uid: u32 = @intCast(store.next_id);
+
+    var data = package.record.data;
+    data.id = new_uid;
+    data.name = target_name;
+    if (data.player) |*player| player.uid = @fromBackingInt(new_uid);
+
+    var derived: Store.Credentials = undefined;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&derived));
+    var rotated_token: [64]u8 = undefined;
+    defer std.crypto.secureZero(u8, &rotated_token);
+    if (options.password) |password| {
+        derived = try Store.deriveCredentials(store.gpa, store.io, password);
+        data.salt = &derived.salt;
+        data.password_hash = &derived.password_hash;
+        data.token = &derived.token;
+    } else {
+        rotated_token = try Store.generateToken(store.io);
+        data.token = &rotated_token;
+    }
+
+    try store.records.ensureUnusedCapacity(store.gpa, 1);
+    const encoded = try pb.encodeAlloc(.stable, store.gpa, data);
+    defer store.gpa.free(encoded);
+    const record = try store.gpa.create(Store.Record);
+    record.* = .{ .arena = .init(store.gpa), .data = .{}, .dirty = true };
+    errdefer Store.destroyRecord(store.gpa, record);
+    var reader: Io.Reader = .fixed(encoded);
+    record.data = try pb.decode(.stable, Store.Account, record.arena.allocator(), &reader);
+
+    try store.saveNew(record);
+    store.records.appendAssumeCapacity(record);
+    store.next_id += 1;
+
+    var result: ImportAsNewResult = .{
+        .uid = new_uid,
+        .used_custom_password = options.password != null,
+    };
+    @memcpy(result.name[0..target_name.len], target_name);
+    return result;
+}
