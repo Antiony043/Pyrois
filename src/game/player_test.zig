@@ -56,8 +56,10 @@ test "initial player defaults and ownership" {
     try std.testing.expectEqual(0x10000, @backingInt(first.weapons.items[0].uid));
     try std.testing.expectEqual(360, first.city_time.minutes);
     try std.testing.expectEqual(1, first.city_time.day);
-    try std.testing.expectEqual(2011, @backingInt(first.basic.avatar_id));
-    try std.testing.expectEqual(2011, @backingInt(first.basic.control_avatar_id));
+    try std.testing.expectEqual(@as(u32, Player.default_protagonist_id), @backingInt(first.basic.avatar_id));
+    try std.testing.expectEqual(@as(u32, Player.default_protagonist_id), @backingInt(first.basic.control_avatar_id));
+    try std.testing.expectEqual(@as(u32, 2021), @backingInt(first.basic.avatar_id));
+    try std.testing.expectEqual(@as(u32, 2021), @backingInt(first.basic.control_avatar_id));
     try std.testing.expectEqual(@as(u32, Player.default_guise_id), @backingInt(first.basic.guise_id));
     try std.testing.expectEqualSlices(u32, &.{Player.default_post_girl_id}, first.post_girl.show_ids.items);
     try std.testing.expect(!first.post_girl.random_toggle);
@@ -94,6 +96,12 @@ test "loaded state rejects unknown references and invalid values without filling
     player.post_girl.show_ids.items.len = 1;
     player.avatars.items[0].id = @fromBackingInt(@intCast(999999));
     try std.testing.expectError(error.UnknownTemplate, player.validate(&assets));
+    player.avatars.items[0].id = @fromBackingInt(@intCast(1011));
+    // Existing saves with Wise (2011) remain completely valid.
+    player.basic.avatar_id = @fromBackingInt(@intCast(2011));
+    player.basic.control_avatar_id = @fromBackingInt(@intCast(2011));
+    player.basic.guise_id = @fromBackingInt(@intCast(2011));
+    try player.validate(&assets);
 }
 
 test "new player allocation failure is leak free" {

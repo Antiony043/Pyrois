@@ -10,6 +10,7 @@ const Assets = @import("assets.zig");
 const Player = @This();
 const Field = struct { number: u29, xor: u32 = 0 };
 
+pub const default_protagonist_id: u32 = 2021;
 pub const default_guise_id: u32 = 1641;
 pub const default_post_girl_id: u32 = 3510060;
 
@@ -361,9 +362,9 @@ pub fn initNew(allocator: std.mem.Allocator, assets: *const Assets, uid: PlayerU
     player.nickname = try allocator.dupe(u8, "Proxy");
     player.basic = .{
         .level = assets.maxPlayerLevel(),
-        .avatar_id = @fromBackingInt(@intCast(2011)),
-        .control_avatar_id = @fromBackingInt(@intCast(2011)),
-        .guise_id = @fromBackingInt(@intCast(2011)),
+        .avatar_id = @fromBackingInt(default_protagonist_id),
+        .control_avatar_id = @fromBackingInt(default_protagonist_id),
+        .guise_id = @fromBackingInt(default_protagonist_id),
     };
     _ = try player.addMissingDefaultAvatars(allocator, assets);
     if (player.avatar(@fromBackingInt(default_guise_id)) != null) {
