@@ -131,10 +131,13 @@ pub const Normal = struct {
     }
 };
 
-pub fn random(rng: std.Random, suit: u32, properties: *[5]Property) !game.Admin.DiscSpec {
+pub fn random(rng: std.Random, suit: u32, fixed_slot: ?u8, properties: *[5]Property) !game.Admin.DiscSpec {
     // S-rank disc IDs place rarity 4 and partition slot 1..6 in the final two digits.
     if (suit == 0 or suit % 100 != 0) return error.InvalidSuitId;
-    const slot = rng.intRangeAtMost(u8, 1, 6);
+    const slot = if (fixed_slot) |chosen| blk: {
+        if (chosen < 1 or chosen > 6) return error.InvalidSlot;
+        break :blk chosen;
+    } else rng.intRangeAtMost(u8, 1, 6);
     var pool: [stats.len]Stat = undefined;
     var count: usize = 0;
     for (stats) |stat| {

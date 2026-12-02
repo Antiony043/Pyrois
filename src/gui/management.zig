@@ -123,6 +123,7 @@ const PlayerDraft = struct {
     disc_advanced: bool = false,
     free_omitted: [4]bool = @splat(false),
     suit: u32 = 31000,
+    random_slot: ?u8 = null,
     disc_count_text: [12:0]u8 = blk: {
         var text: [12:0]u8 = @splat(0);
         text[0] = '1';
@@ -736,7 +737,15 @@ fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, runn
         .random_discs => {
             chooseSet(&p.suit);
             const count = drawDiscCount(p);
-            gui.pyrois_gui_text(tr("每张为所选套装的 15 级 S 级盘，槽位、主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank disc from this set, with random slot, stats, and 4–5 total substat upgrades."));
+            gui.pyrois_gui_control_gap(2);
+            drawRandomSlotButtons(&p.random_slot);
+            gui.pyrois_gui_control_gap(2);
+            var desc_buf: [256]u8 = undefined;
+            if (p.random_slot) |slot| {
+                gui.pyrois_gui_text(format(&desc_buf, "每张为所选套装的 {d} 号位 15 级 S 级盘，主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank slot {d} disc from this set, with random stats and 4–5 total substat upgrades.", .{slot}) catch unreachable);
+            } else {
+                gui.pyrois_gui_text(tr("每张为所选套装的 15 级 S 级盘，槽位、主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank disc from this set, with random slot, stats, and 4–5 total substat upgrades."));
+            }
             gui.pyrois_gui_begin_disabled(!ready or count == null or p.suit == 0 or p.suit % 100 != 0);
             const create = gui.pyrois_gui_action_button(tr("提交创建随机盘###create_random_discs", "Create random discs###create_random_discs"), .primary, 130, 32);
             gui.pyrois_gui_end_disabled();
@@ -750,7 +759,7 @@ fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, runn
                 var prng = std.Random.DefaultPrng.init(seed);
                 var items: [40]game.Admin.DiscSpec = undefined;
                 var props: [40][5]Property = undefined;
-                for (items[0..count.?], props[0..count.?]) |*item, *dst| item.* = try Disc.random(prng.random(), p.suit, dst);
+                for (items[0..count.?], props[0..count.?]) |*item, *dst| item.* = try Disc.random(prng.random(), p.suit, p.random_slot, dst);
                 try panel.sendEdit(host, .{ .discs = items[0..count.?] });
             }
         },
@@ -776,6 +785,35 @@ fn chooseField(label: [:0]const u8, selected: anytype, names: std.enums.EnumFiel
     defer gui.pyrois_gui_end_control_combo();
     inline for (std.meta.tags(E)) |tag| {
         if (gui.pyrois_gui_selectable(labels.get(tag), selected.* == tag)) selected.* = tag;
+    }
+}
+
+fn toggleRandomSlot(selected: *?u8, slot: ?u8) void {
+    if (slot == null or selected.* == slot) {
+        selected.* = null;
+    } else {
+        selected.* = slot;
+    }
+}
+
+fn drawRandomSlotButtons(selected: *?u8) void {
+    gui.pyrois_gui_muted(tr("固定位置（可选，不选则随机 1–6 号位）", "Fixed slot (optional; unselected rolls slots 1–6)"));
+    if (gui.pyrois_gui_form_button(tr("随机###random-slot-any", "Random###random-slot-any"), 64, if (selected.* == null) .primary else .ghost, false)) {
+        toggleRandomSlot(selected, null);
+    }
+    const labels = [_][:0]const u8{
+        "1###random-slot-1",
+        "2###random-slot-2",
+        "3###random-slot-3",
+        "4###random-slot-4",
+        "5###random-slot-5",
+        "6###random-slot-6",
+    };
+    for (labels, 1..) |label, idx| {
+        const slot: u8 = @intCast(idx);
+        if (gui.pyrois_gui_form_button(label, 40, if (selected.* == slot) .primary else .ghost, true)) {
+            toggleRandomSlot(selected, slot);
+        }
     }
 }
 
@@ -1594,4 +1632,28 @@ test "history owns and marks shortened messages and global operations do not mat
     try std.testing.expect(std.mem.startsWith(u8, message, "失败原因"));
     try std.testing.expect(entry.matches(.schedule, null));
     try std.testing.expect(!entry.matches(null, 17));
+}
+
+test "random disc fixed slot selection toggles cleanly and resets on target change" {
+    const allocator = std.testing.allocator;
+    var host: core.Host = .{ .io = std.testing.io, .allocator = allocator, .config_path = "unused", .view = .{ .state = .running } };
+    var panel: Panel = .{};
+    defer panel.deinit(allocator);
+
+    try std.testing.expectEqual(@as(?u8, null), panel.player.random_slot);
+    toggleRandomSlot(&panel.player.random_slot, 4);
+    try std.testing.expectEqual(@as(?u8, 4), panel.player.random_slot);
+    toggleRandomSlot(&panel.player.random_slot, 6);
+    try std.testing.expectEqual(@as(?u8, 6), panel.player.random_slot);
+    toggleRandomSlot(&panel.player.random_slot, 6);
+    try std.testing.expectEqual(@as(?u8, null), panel.player.random_slot);
+    toggleRandomSlot(&panel.player.random_slot, 2);
+    try std.testing.expectEqual(@as(?u8, 2), panel.player.random_slot);
+    toggleRandomSlot(&panel.player.random_slot, null);
+    try std.testing.expectEqual(@as(?u8, null), panel.player.random_slot);
+
+    panel.selectUid(&host, 17);
+    toggleRandomSlot(&panel.player.random_slot, 3);
+    panel.selectUid(&host, 0);
+    try std.testing.expectEqual(@as(?u8, null), panel.player.random_slot);
 }

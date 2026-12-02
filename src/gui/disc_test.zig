@@ -112,3 +112,65 @@ test "normal manual disc rejects incompatible and duplicate stats and more than 
     draft.suit = 31041;
     try std.testing.expectError(error.InvalidSuitId, draft.build(&props));
 }
+
+test "random discs support both random slots and fixed slots 1-6 with valid slot-matched stats" {
+    var prng = std.Random.DefaultPrng.init(0x5a5a_1234);
+    const rng = prng.random();
+    var props: [5]Property = undefined;
+
+    var seen_slots: [6]bool = @splat(false);
+    for (0..64) |_| {
+        const spec = try Disc.random(rng, 31000, null, &props);
+        const slot: u8 = @intCast(spec.id - 31040);
+        try std.testing.expect(slot >= 1 and slot <= 6);
+        seen_slots[slot - 1] = true;
+        try std.testing.expectEqual(@as(u8, 15), spec.level);
+        try std.testing.expectEqual(@as(u8, 5), spec.star);
+        try std.testing.expectEqual(@as(usize, 5), spec.properties.len);
+        const main_stat = Disc.statByKey(spec.properties[0].key).?;
+        try std.testing.expect(main_stat.acceptsMain(slot));
+        var total_rolls: u32 = 0;
+        for (spec.properties[1..], 0..) |sub, idx| {
+            try std.testing.expect(sub.key != main_stat.key);
+            try std.testing.expect(Disc.statByKey(sub.key).?.sub_base != 0);
+            try std.testing.expect(sub.add_value >= 1);
+            total_rolls += sub.add_value - 1;
+            for (spec.properties[1 .. 1 + idx]) |prev| try std.testing.expect(prev.key != sub.key);
+        }
+        try std.testing.expect(total_rolls == 4 or total_rolls == 5);
+    }
+    var distinct_count: usize = 0;
+    for (seen_slots) |seen| if (seen) {
+        distinct_count += 1;
+    };
+    try std.testing.expect(distinct_count >= 4);
+
+    for (1..7) |s| {
+        const fixed: u8 = @intCast(s);
+        for (0..20) |_| {
+            const spec = try Disc.random(rng, 31000, fixed, &props);
+            try std.testing.expectEqual(31040 + @as(u32, fixed), spec.id);
+            const main_stat = Disc.statByKey(spec.properties[0].key).?;
+            try std.testing.expect(main_stat.acceptsMain(fixed));
+            switch (fixed) {
+                1 => try std.testing.expectEqual(@as(u32, 11103), spec.properties[0].key),
+                2 => try std.testing.expectEqual(@as(u32, 12103), spec.properties[0].key),
+                3 => try std.testing.expectEqual(@as(u32, 13103), spec.properties[0].key),
+                else => {},
+            }
+            var total_rolls: u32 = 0;
+            for (spec.properties[1..], 0..) |sub, idx| {
+                try std.testing.expect(sub.key != main_stat.key);
+                try std.testing.expect(Disc.statByKey(sub.key).?.sub_base != 0);
+                try std.testing.expect(sub.add_value >= 1);
+                total_rolls += sub.add_value - 1;
+                for (spec.properties[1 .. 1 + idx]) |prev| try std.testing.expect(prev.key != sub.key);
+            }
+            try std.testing.expect(total_rolls == 4 or total_rolls == 5);
+        }
+    }
+
+    try std.testing.expectError(error.InvalidSlot, Disc.random(rng, 31000, 0, &props));
+    try std.testing.expectError(error.InvalidSlot, Disc.random(rng, 31000, 7, &props));
+    try std.testing.expectError(error.InvalidSuitId, Disc.random(rng, 31041, 1, &props));
+}
