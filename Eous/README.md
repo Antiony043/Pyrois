@@ -1,9 +1,9 @@
 # Eous
 
-![version](https://img.shields.io/badge/version-0.1.1-blue)
+![version](https://img.shields.io/badge/version-0.2.0-blue)
 ![license](https://img.shields.io/badge/license-AGPL--3.0--only-green)
 
-面向 Windows x64 的客户端配套补丁（`Eous.exe` + `Corona.dll`），当前支持客户端版本 `CNBetaWin3.5.0`，配合 Pyrois 与 Phaethon 构建使用。
+面向 Windows x64 的客户端配套补丁（`Eous.exe` + `Corona.dll`），当前支持客户端版本 `CNBetaWin3.5.0`（默认禁用近距/低角度自由视角角色虚化），配合 Pyrois 与 Phaethon 构建使用。
 
 ## 安装使用
 
