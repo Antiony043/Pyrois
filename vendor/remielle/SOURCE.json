@@ -4,11 +4,11 @@
     "client_version": "CNBetaWin3.5.0",
     "license": "AGPL-3.0",
     "acquired": "2026-11-28",
-    "method": "git clone; 35 verbatim upstream files + 5 converted/derived templates",
+    "method": "git clone; 35 verbatim upstream files + 10 converted/derived templates",
     "source_repository": "https://git.xeondev.com/remielle/remielle-legacy",
     "supplementary_source": {
-        "project": "Remielle (CovenantOfDayat/remielle)",
-        "commit": "d89f54a99f78707713b8e843f8a3778de543d1c8",
+        "project": "Cecilia (cecilia/cecilia, formerly CovenantOfDayat/remielle)",
+        "commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
         "license": "AGPL-3.0"
     },
     "files": [
@@ -271,21 +271,21 @@
         },
         {
             "path": "assets/cnbeta350/filecfg/BattleEventConfigTemplateTb.zon",
-            "source_commit": "d89f54a99f78707713b8e843f8a3778de543d1c8",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
             "source_path": "assets/TemplateTb/BattleEventConfigTemplateTb.bin",
             "origin": "converted",
             "converter": "build/convert-templatetb.zig",
-            "bytes": 113969,
-            "sha256": "4d30a4af4746ddcc0cc9e1932ae6a455827376172e5d45a0d8f5125873534045"
+            "bytes": 114410,
+            "sha256": "3376957a1e48ccb5cd219bb0b4c152bdeaed3837b69c62c4dc89de7be59d9783"
         },
         {
             "path": "assets/cnbeta350/filecfg/BigScenePortalTemplateTb.zon",
-            "source_commit": "d89f54a99f78707713b8e843f8a3778de543d1c8",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
             "source_path": "assets/TemplateTb/BigScenePortalTemplateTb.bin",
             "origin": "converted",
             "converter": "build/convert-templatetb.zig",
-            "bytes": 7935,
-            "sha256": "b6342f60f7c272e1833ac9cb3a0e7a34e50ac1d32ae8998625a9ab2d046c1710"
+            "bytes": 8061,
+            "sha256": "2bcca8cd8db8a3c65607026dc24eb39195373191b1ff6f546dcad6914e48436c"
         },
         {
             "path": "assets/cnbeta350/filecfg/LayerInfoTemplateTb.zon",
@@ -315,19 +315,19 @@
         },
         {
             "path": "assets/cnbeta350/world/ConfigFloor.bin",
-            "source_commit": "d89f54a99f78707713b8e843f8a3778de543d1c8",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
             "source_path": "assets/LevelWorld/bin/ConfigFloor.bin",
             "origin": "verbatim",
-            "bytes": 37416,
-            "sha256": "a10f0b7691ac017d0aa0635a6401415b22bdec19a4a47b9592e53a0807fb3706"
+            "bytes": 39512,
+            "sha256": "7d49d1d00bac24f3740bdd97f9b8a9e094b33d00e8f6f9af22da70264bb49ed2"
         },
         {
             "path": "assets/cnbeta350/world/ConfigGroup.bin",
-            "source_commit": "d89f54a99f78707713b8e843f8a3778de543d1c8",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
             "source_path": "assets/LevelWorld/bin/ConfigGroup.bin",
             "origin": "verbatim",
-            "bytes": 1140916,
-            "sha256": "967ac44c8e3de72376dd82766b1a7989c16886c05928adfb2e4e3bd7aa2ea9c7"
+            "bytes": 1173675,
+            "sha256": "9b73419c3f8497eef279f77a5d9e2d9e28e03ce73986167ae1091b0cd8ae74ad"
         },
         {
             "path": "vendor/remielle/LICENSE",
@@ -336,6 +336,51 @@
             "origin": "verbatim",
             "bytes": 33952,
             "sha256": "b2a1cbaaf046b1bc9b171ee760da8f94372c05b7353a7fcc142193a00b32bac7"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/ActivityBattleQuestTemplateTb.zon",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
+            "source_path": "assets/TemplateTb/ActivityBattleQuestTemplateTb.bin",
+            "origin": "converted",
+            "converter": "build/convert-templatetb.zig",
+            "bytes": 11993,
+            "sha256": "a7c4aafb0df356551164e1528b52be43f180ac635db42ea64f5345766121f297"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/CameraStickersTemplateTb.zon",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
+            "source_path": "assets/TemplateTb/CameraStickersTemplateTb.bin",
+            "origin": "converted",
+            "converter": "build/convert-templatetb.zig",
+            "bytes": 845,
+            "sha256": "cafb8890eb098c963f2901b8f32fe969c64ca2fd6d59d90cdbbcff3c37e8e3d9"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/PhotoAvatarSpecialGestureTemplateTb.zon",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
+            "source_path": "assets/TemplateTb/PhotoAvatarSpecialGestureTemplateTb.bin",
+            "origin": "converted",
+            "converter": "build/convert-templatetb.zig",
+            "bytes": 45,
+            "sha256": "ce66c99bb320cebc6077aa7d70a775de0081c7069524d0f30f11cc2e0b6b41ff"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/PhotoFiltersCfgTemplateTb.zon",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
+            "source_path": "assets/TemplateTb/PhotoFiltersCfgTemplateTb.bin",
+            "origin": "converted",
+            "converter": "build/convert-templatetb.zig",
+            "bytes": 187,
+            "sha256": "45ae9f509393c0206b245ac2ad6785a26cb51626c201ed0752e5517d3e544f32"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/PhotoFrameTemplateTb.zon",
+            "source_commit": "e4ccd606572ca9d63a8f9f3d141a7365d29fc778",
+            "source_path": "assets/TemplateTb/PhotoFrameTemplateTb.bin",
+            "origin": "converted",
+            "converter": "build/convert-templatetb.zig",
+            "bytes": 702,
+            "sha256": "26674008896db471ed34a0e441b27e4526cabee0bb90f8adb1abce8fd99e3824"
         }
     ]
 }
