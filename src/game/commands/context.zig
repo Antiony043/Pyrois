@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Shared dispatch environment, typed handler Context, minimal response
+//! resolution, and deduplicated PlayerSyncScNotify staging.
+// Adapted from Remielle 7491865 / Pyrois messaging pipeline.
+
+const std = @import("std");
+const Assets = @import("../assets.zig");
+const Player = @import("../player.zig");
+const Session = @import("../session.zig");
+const hadal = @import("../hadal.zig");
+const Training = @import("../training.zig");
+const ext = @import("../ext_proto.zig");
+const codec = @import("protocol").pb;
+const Allocator = std.mem.Allocator;
+
+pub const Outgoing = struct { command: u16, body: []const u8, reply_to: u32 = 0 };
+
+pub const Result = struct {
+    outgoing: std.ArrayList(Outgoing) = .empty,
+
+    pub fn emit(result: *Result, arena: Allocator, reply_to: u32, message: anytype) !void {
+        try result.outgoing.append(arena, .{
+            .command = cmd(@TypeOf(message)),
+            .body = try codec.encodeAlloc(.main, arena, message),
+            .reply_to = reply_to,
+        });
+    }
+
+    pub fn success(result: *Result, arena: Allocator, reply_to: u32) !void {
+        try result.outgoing.append(arena, .{
+            .command = ext.DummyScRsp.cmd_id,
+            .body = "",
+            .reply_to = reply_to,
+        });
+    }
+
+    pub fn fail(result: *Result, arena: Allocator, reply_to: u32, retcode: ext.Retcode) !void {
+        try result.emit(arena, reply_to, ext.DummyScRsp{ .retcode = retcode.int() });
+    }
+};
+
+pub fn cmd(comptime T: type) u16 {
+    if (@hasDecl(T, "cmd_id")) return T.cmd_id;
+    return codec.cmdId(T).?;
+}
+
+pub fn decode(comptime T: type, arena: Allocator, body: []const u8) !T {
+    return codec.decodeBorrowed(.main, T, arena, body);
+}
+
+pub const DispatchEnv = struct {
+    arena: Allocator,
+    assets: *const Assets,
+    edit: Player.Edit,
+    session: *Session,
+    packet_id: u32,
+    unix_ms: i64,
+    calendar: *const hadal.Calendar,
+    training_override: *const Training.TrainingOverride,
+};
+
+fn shortTypeName(comptime T: type) []const u8 {
+    if (@hasDecl(T, "pb_desc_name")) return T.pb_desc_name;
+    const full = @typeName(T);
+    const dot = std.mem.lastIndexOfScalar(u8, full, '.') orelse return full;
+    return full[dot + 1 ..];
+}
+
+/// Resolves the dedicated `XxxScRsp` type if present with a valid descriptor
+/// `cmd_id`; returns `null` when the wire protocol falls back to `DummyScRsp`.
+pub fn minimalResponseType(comptime Request: type) ?type {
+    const req_name = shortTypeName(Request);
+    if (!std.mem.endsWith(u8, req_name, "CsReq")) return null;
+    const rsp_name = req_name[0 .. req_name.len - "CsReq".len] ++ "ScRsp";
+    if (@hasDecl(codec.main, rsp_name) and
+        @hasDecl(codec.main_desc, rsp_name) and
+        @hasDecl(@field(codec.main_desc, rsp_name), "cmd_id"))
+    {
+        return @field(codec.main, rsp_name);
+    }
+    if (@hasDecl(ext, rsp_name) and @hasDecl(@field(ext, rsp_name), "cmd_id")) {
+        return @field(ext, rsp_name);
+    }
+    return null;
+}
+
+pub fn Context(comptime Request: type) type {
+    return struct {
+        const Self = @This();
+        pub const RequestType = Request;
+
+        env: *DispatchEnv,
+        result: Result = .{},
+
+        pub fn arena(self: *const Self) Allocator {
+            return self.env.arena;
+        }
+
+        pub fn assets(self: *const Self) *const Assets {
+            return self.env.assets;
+        }
+
+        pub fn edit(self: *const Self) Player.Edit {
+            return self.env.edit;
+        }
+
+        pub fn player(self: *const Self) *Player {
+            return self.env.edit.player;
+        }
+
+        pub fn session(self: *const Self) *Session {
+            return self.env.session;
+        }
+
+        pub fn packetId(self: *const Self) u32 {
+            return self.env.packet_id;
+        }
+
+        pub fn unixMs(self: *const Self) i64 {
+            return self.env.unix_ms;
+        }
+
+        pub fn calendar(self: *const Self) *const hadal.Calendar {
+            return self.env.calendar;
+        }
+
+        pub fn trainingOverride(self: *const Self) Training.TrainingOverride {
+            return self.env.training_override.*;
+        }
+
+        pub fn emit(self: *Self, reply_to: u32, message: anytype) !void {
+            try self.result.emit(self.env.arena, reply_to, message);
+        }
+
+        pub fn notify(self: *Self, message: anytype) !void {
+            try self.result.emit(self.env.arena, 0, message);
+        }
+
+        pub fn respond(self: *Self, message: anytype) !void {
+            try self.result.emit(self.env.arena, self.env.packet_id, message);
+        }
+
+        pub fn respondMinimal(self: *Self) !void {
+            if (comptime minimalResponseType(Request)) |Rsp| {
+                try self.respond(Rsp{});
+            } else {
+                try self.result.success(self.env.arena, self.env.packet_id);
+            }
+        }
+
+        pub fn fail(self: *Self, retcode: ext.Retcode) !void {
+            try self.result.fail(self.env.arena, self.env.packet_id, retcode);
+        }
+    };
+}
+
+/// Staged `ext.PlayerSyncScNotify` builder preventing duplicate same-ID entries
+/// and overflowing static slots before serialization succeeds.
+pub const SyncBuilder = struct {
+    sync: ext.PlayerSyncScNotify = .{},
+    dirty: bool = false,
+
+    fn ensureMisc(self: *SyncBuilder) *codec.main.MiscSync {
+        if (self.sync.misc == null) self.sync.misc = .{};
+        return &self.sync.misc.?;
+    }
+
+    pub fn setSelfBasic(self: *SyncBuilder, info: ext.SelfBasicInfo) void {
+        self.sync.self_basic_info = info;
+        self.dirty = true;
+    }
+
+    pub fn setAccessory(self: *SyncBuilder, accessory: codec.main.PlayerAccessorySync) void {
+        self.ensureMisc().player_accessory = accessory;
+        self.dirty = true;
+    }
+
+    pub fn setBigScene(self: *SyncBuilder, big_scene: ext.BigSceneSync) void {
+        self.sync.big_scene = big_scene;
+        self.dirty = true;
+    }
+
+    pub fn setQuickTeam(self: *SyncBuilder, quick_team: codec.main.QuickTeamSync) void {
+        self.ensureMisc().quick_team = quick_team;
+        self.dirty = true;
+    }
+
+    pub fn setPostGirl(self: *SyncBuilder, post_girl: codec.main.PostGirlSync) void {
+        self.ensureMisc().post_girl = post_girl;
+        self.dirty = true;
+    }
+
+    pub fn setPhotoCamera(self: *SyncBuilder, photo_camera: codec.main.PhotoCameraSync) void {
+        self.ensureMisc().photo_camera = photo_camera;
+        self.dirty = true;
+    }
+
+    pub fn addAvatar(self: *SyncBuilder, arena: Allocator, info: codec.main.AvatarInfo) !void {
+        if (self.sync.avatar == null) self.sync.avatar = .{};
+        const list = &self.sync.avatar.?.avatar_list;
+        for (list.items) |*existing| {
+            if (existing.id == info.id) {
+                existing.* = info;
+                self.dirty = true;
+                return;
+            }
+        }
+        try list.append(arena, info);
+        self.dirty = true;
+    }
+
+    pub fn addMaterial(self: *SyncBuilder, arena: Allocator, item: codec.main.MaterialInfo) !void {
+        if (self.sync.item == null) self.sync.item = .{};
+        const list = &self.sync.item.?.material_list;
+        for (list.items) |*existing| {
+            if (existing.id == item.id) {
+                existing.* = item;
+                self.dirty = true;
+                return;
+            }
+        }
+        try list.append(arena, item);
+        self.dirty = true;
+    }
+
+    pub fn addEquip(self: *SyncBuilder, arena: Allocator, info: ext.ExtEquipInfo) !void {
+        if (self.sync.item == null) self.sync.item = .{};
+        const list = &self.sync.item.?.equip_list;
+        for (list.items) |*existing| {
+            if (existing.uid == info.uid) {
+                existing.* = info;
+                self.dirty = true;
+                return;
+            }
+        }
+        try list.append(arena, info);
+        self.dirty = true;
+    }
+
+    pub fn setDelEquips(self: *SyncBuilder, arena: Allocator, uids: []const u32) !void {
+        if (self.sync.item == null) self.sync.item = .{};
+        try self.sync.item.?.del_ids_8.appendSlice(arena, uids);
+        try self.sync.item.?.del_ids_14.appendSlice(arena, uids);
+        try self.sync.item.?.del_ids_15.appendSlice(arena, uids);
+        self.dirty = true;
+    }
+
+    pub fn emit(self: *const SyncBuilder, arena: Allocator, result: *Result) !void {
+        if (!self.dirty) return;
+        try result.emit(arena, 0, self.sync);
+    }
+};

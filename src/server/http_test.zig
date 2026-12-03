@@ -88,24 +88,31 @@ test "SDK response contract preserves account identity and JSON escaping" {
 }
 
 test "dispatch uses fixed version and reports malformed or unsupported input" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
     const keys = try testKeys();
-    var dispatch = try http.Dispatch.init(std.testing.allocator, std.testing.io, &keys, "test-client-secret");
+    var dispatch = try http.Dispatch.init(std.testing.allocator, std.testing.io, &keys, "test-client-secret", false);
     defer dispatch.deinit(std.testing.allocator);
-    const region = dispatch.handle("/query_dispatch?" ++ dispatch_query);
-    try std.testing.expectEqual(region.status, dispatch.handle("/query_dispatch?&" ++ dispatch_query ++ "&&").status);
-    try std.testing.expectEqual(400, dispatch.handle("/query_gateway/pyrois").status);
-    try std.testing.expectEqual(400, dispatch.handle("/query_gateway/pyrois?" ++ gateway_query ++ "&no-value").status);
+    const region = dispatch.handle(allocator, "/query_dispatch?" ++ dispatch_query);
+    try std.testing.expectEqual(region.status, dispatch.handle(allocator, "/query_dispatch?&" ++ dispatch_query ++ "&&").status);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_gateway/pyrois").status);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_gateway/pyrois?" ++ gateway_query ++ "&no-value").status);
     try std.testing.expectEqual(200, region.status);
     try std.testing.expect(std.mem.find(u8, region.body, "http://127.0.0.1:12401/query_gateway/pyrois") != null);
-    try std.testing.expectEqualStrings("{\"retcode\":70}", dispatch.handle("/query_dispatch?version=bad&language=2&channel_id=1&sub_channel_id=1&platform=3").body);
-    try std.testing.expectEqual(400, dispatch.handle("/query_dispatch?version=CNBetaWin3.5.0").status);
-    try std.testing.expectEqual(400, dispatch.handle("/query_dispatch?" ++ dispatch_query ++ "&language=2").status);
-    try std.testing.expectEqual(400, dispatch.handle("/query_dispatch?version=CNBetaWin3.5.0&language=bad&channel_id=1&sub_channel_id=1&platform=3").status);
-    try std.testing.expectEqual(404, dispatch.handle("/unknown").status);
-    try std.testing.expectEqual(404, dispatch.handle("/query_gateway/unknown?" ++ gateway_query).status);
-    try std.testing.expectEqualStrings("{\"retcode\":70}", dispatch.handle("/query_gateway/pyrois?version=CNBetaWin3.4.3&language=2&channel_id=1&sub_channel_id=1&platform=3&rsa_ver=1&seed=testseed&token=testtoken").body);
-    try std.testing.expectEqual(400, dispatch.handle("/query_gateway/pyrois?" ++ dispatch_query).status);
-    try std.testing.expectError(error.MissingClientSecret, http.Dispatch.init(std.testing.allocator, std.testing.io, &keys, ""));
+    const bad_dispatch = dispatch.handle(allocator, "/query_dispatch?version=bad&language=2&channel_id=1&sub_channel_id=1&platform=3");
+    const bad_dispatch_json = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bad_dispatch.body, .{});
+    try std.testing.expectEqual(72, bad_dispatch_json.object.get("retcode").?.integer);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?version=CNBetaWin3.5.0").status);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?" ++ dispatch_query ++ "&language=2").status);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?version=CNBetaWin3.5.0&language=bad&channel_id=1&sub_channel_id=1&platform=3").status);
+    try std.testing.expectEqual(404, dispatch.handle(allocator, "/unknown").status);
+    try std.testing.expectEqual(404, dispatch.handle(allocator, "/query_gateway/unknown?" ++ gateway_query).status);
+    const bad_gw = dispatch.handle(allocator, "/query_gateway/pyrois?version=CNBetaWin3.4.3&language=2&channel_id=1&sub_channel_id=1&platform=3&rsa_ver=1&seed=testseed&token=testtoken");
+    const bad_gw_json = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bad_gw.body, .{});
+    try std.testing.expectEqual(72, bad_gw_json.object.get("retcode").?.integer);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_gateway/pyrois?" ++ dispatch_query).status);
+    try std.testing.expectError(error.MissingClientSecret, http.Dispatch.init(std.testing.allocator, std.testing.io, &keys, "", false));
 }
 
 test "gateway RSA blocks contain fixed resource metadata and signature covers plaintext" {
@@ -113,9 +120,9 @@ test "gateway RSA blocks contain fixed resource metadata and signature covers pl
     defer arena.deinit();
     const allocator = arena.allocator();
     const keys = try testKeys();
-    var dispatch = try http.Dispatch.init(allocator, std.testing.io, &keys, "test-client-secret");
+    var dispatch = try http.Dispatch.init(allocator, std.testing.io, &keys, "test-client-secret", false);
     defer dispatch.deinit(allocator);
-    const response = dispatch.handle("/query_gateway/pyrois?" ++ gateway_query);
+    const response = dispatch.handle(allocator, "/query_gateway/pyrois?" ++ gateway_query);
     const envelope = try std.json.parseFromSliceLeaky(struct { content: []const u8, sign: []const u8 }, allocator, response.body, .{});
     const decoder = std.base64.standard.Decoder;
     const ciphertext = try allocator.alloc(u8, try decoder.calcSizeForSlice(envelope.content));
@@ -136,22 +143,22 @@ test "gateway RSA blocks contain fixed resource metadata and signature covers pl
     try std.testing.expectEqualStrings("test-client-secret", obj.get("client_secret_key").?.string);
     try std.testing.expectEqual(20501, obj.get("gateway").?.object.get("port").?.integer);
     const cdn = obj.get("cdn_conf_ext").?.object;
-    try std.testing.expectEqualStrings("20893147", cdn.get("design_data").?.object.get("data_revision").?.string);
-    try std.testing.expectEqualStrings("20896750", cdn.get("game_res").?.object.get("res_revision").?.string);
+    try std.testing.expectEqualStrings("20904810", cdn.get("design_data").?.object.get("data_revision").?.string);
+    try std.testing.expectEqualStrings("20911196", cdn.get("game_res").?.object.get("res_revision").?.string);
     try std.testing.expectEqualStrings("20863416", cdn.get("game_res").?.object.get("audio_revision").?.string);
     try std.testing.expectEqualStrings("20893147", cdn.get("silence_data").?.object.get("silence_revision").?.string);
-    try std.testing.expectEqualStrings("https://autopatchcn.juequling.com/design_data/beta_live/output_20896750_f2b09f710d/client_silence/", cdn.get("silence_data").?.object.get("base_url").?.string);
+    try std.testing.expectEqualStrings("https://autopatchcn.juequling.com/design_data/beta_live/output_20911196_4297396931/client_silence/", cdn.get("silence_data").?.object.get("base_url").?.string);
     const FileVersion = struct { fileName: []const u8, fileSize: u32, fileMD5: []const u8 };
     const data_files = try std.json.parseFromSliceLeaky([]FileVersion, allocator, cdn.get("design_data").?.object.get("md5_files").?.string, .{});
     const res_files = try std.json.parseFromSliceLeaky([]FileVersion, allocator, cdn.get("game_res").?.object.get("md5_files").?.string, .{});
     try std.testing.expectEqual(1, data_files.len);
     try std.testing.expectEqualStrings("data_version", data_files[0].fileName);
-    try std.testing.expectEqual(6672, data_files[0].fileSize);
-    try std.testing.expectEqualStrings("5027025871367023818", data_files[0].fileMD5);
+    try std.testing.expectEqual(6668, data_files[0].fileSize);
+    try std.testing.expectEqualStrings("14100536520629080028", data_files[0].fileMD5);
     try std.testing.expectEqual(3, res_files.len);
     try std.testing.expectEqualStrings("res_version", res_files[0].fileName);
-    try std.testing.expectEqual(3244987, res_files[0].fileSize);
-    try std.testing.expectEqualStrings("1328034819739012490", res_files[0].fileMD5);
+    try std.testing.expectEqual(3244990, res_files[0].fileSize);
+    try std.testing.expectEqualStrings("9234785359024025806", res_files[0].fileMD5);
     var signature: [128]u8 = undefined;
     try decoder.decode(&signature, envelope.sign);
     var hash: [32]u8 = undefined;
@@ -160,4 +167,33 @@ test "gateway RSA blocks contain fixed resource metadata and signature covers pl
     try std.testing.expect(std.mem.allEqual(u8, signature[2..76], 0xff));
     try std.testing.expectEqualSlices(u8, &.{ 0, 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0, 0x04, 0x20 }, signature[76..96]);
     try std.testing.expectEqualSlices(u8, &hash, signature[96..]);
+}
+
+test "audio overlay rewrites game_res manifest and redirects /game_res requests with 301" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const keys = try testKeys();
+    var dispatch = try http.Dispatch.init(allocator, std.testing.io, &keys, "test-client-secret", true);
+    defer dispatch.deinit(allocator);
+
+    const ver_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/audio_version");
+    try std.testing.expectEqual(@as(u16, 301), ver_rsp.status);
+    try std.testing.expect(std.mem.endsWith(u8, ver_rsp.location.?, "/oversea/audio_version"));
+
+    const audio_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/Audio/English(US)/voice.pck");
+    try std.testing.expectEqual(@as(u16, 301), audio_rsp.status);
+    try std.testing.expectEqualStrings(
+        "https://autopatchos.zenlesszonezero.com/game_res/3.3_live/output_19815450_204c0cf87e/client/StandaloneWindows64/oversea/Audio/English(US)/voice.pck",
+        audio_rsp.location.?,
+    );
+
+    const cn_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/res_version");
+    try std.testing.expectEqual(@as(u16, 301), cn_rsp.status);
+    try std.testing.expectEqualStrings(
+        "https://autopatchcn.juequling.com/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/res_version",
+        cn_rsp.location.?,
+    );
+
+    try std.testing.expectEqual(@as(u16, 400), dispatch.handle(allocator, "/game_res/bad/Audio/voice.pck").status);
 }

@@ -712,16 +712,6 @@ void pyrois_gui_separator() { ImGui::Separator(); }
 void pyrois_gui_same_line() { ImGui::SameLine(); }
 void pyrois_gui_begin_disabled(bool disabled) { ImGui::BeginDisabled(disabled); }
 void pyrois_gui_end_disabled() { ImGui::EndDisabled(); }
-static void wrap_inline(float width) {
-    const auto cursor = ImGui::GetCursorScreenPos();
-    const auto previous_end = ImGui::GetItemRectMax();
-    if (cursor.x >= previous_end.x && cursor.y < previous_end.y && width > ImGui::GetContentRegionAvail().x)
-        ImGui::NewLine();
-}
-bool pyrois_gui_button(const char* label) {
-    wrap_inline(ImGui::CalcTextSize(label, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x);
-    return ImGui::Button(label);
-}
 bool pyrois_gui_disclosure(const char* label) {
     const auto& colors = ImGui::GetStyle().Colors;
     ImGui::PushStyleColor(ImGuiCol_Header, colors[ImGuiCol_ChildBg]);
@@ -781,6 +771,12 @@ bool pyrois_gui_input_text(const char* label, char* buffer, size_t capacity) {
     end_form_row();
     return changed;
 }
+bool pyrois_gui_input_password(const char* label, char* buffer, size_t capacity) {
+    if (!begin_form_row(label)) return false;
+    const bool changed = ImGui::InputText("##value", buffer, capacity, ImGuiInputTextFlags_Password);
+    end_form_row();
+    return changed;
+}
 bool pyrois_gui_selectable(const char* label, bool selected) {
     const bool chosen = ImGui::Selectable(label, selected);
     if (selected) ImGui::SetItemDefaultFocus();
@@ -809,6 +805,7 @@ bool pyrois_gui_take_close_request() {
     return requested;
 }
 void pyrois_gui_confirm_close() { if (host.window) DestroyWindow(host.window); }
+void pyrois_gui_set_clipboard_text(const char* text) { ImGui::SetClipboardText(text); }
 void pyrois_gui_wake() {
     // thread_id stays valid until Zig has joined the service worker.
     PostThreadMessageW(host.thread_id, service_update_message, 0, 0);

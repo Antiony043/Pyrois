@@ -20,6 +20,7 @@ var sdk_config: [:0]const u8 = undefined;
 var sdk_public_key: [:0]const u8 = undefined;
 var server_public_key: [:0]const u8 = undefined;
 var crypto_string: [:0]const u8 = undefined;
+const dither_replacement: [:0]const u8 = "InvalidProperty";
 var login_hook: patch.Hook = undefined;
 var device_original: *const fn (*anyopaque) callconv(.c) *ManagedString = undefined;
 
@@ -259,6 +260,14 @@ const GameAssembly = struct {
         return result;
     }
 
+    fn ditherAlphaAddresses(self: GameAssembly) [profile.dither_alpha_strings.len]usize {
+        var result: [profile.dither_alpha_strings.len]usize = undefined;
+        for (profile.dither_alpha_strings, &result) |offset, *slot| {
+            slot.* = self.base + offset;
+        }
+        return result;
+    }
+
     fn managedString(self: GameAssembly, text: [:0]const u8) *ManagedString {
         const from_ansi: *const fn ([*:0]const u8) callconv(.c) *ManagedString = @ptrFromInt(self.address(.string_from_ansi));
         return from_ansi(text.ptr);
@@ -275,6 +284,13 @@ const GameAssembly = struct {
             @as(**ManagedString, @ptrFromInt(slot_addr)).* = sdk_key;
         }
         @as(**ManagedString, @ptrFromInt(self.address(.crypto_string))).* = self.managedString(crypto_str);
+    }
+
+    fn disableCameraDither(self: GameAssembly) void {
+        const replacement = self.managedString(dither_replacement);
+        for (self.ditherAlphaAddresses()) |slot_addr| {
+            @as(**ManagedString, @ptrFromInt(slot_addr)).* = replacement;
+        }
     }
 
     fn setServerRsaKey(self: GameAssembly, server_key_xml: [:0]const u8) !void {
@@ -302,6 +318,9 @@ fn installConnectionPatches(diag: *Diagnostics) !void {
     _ = try patch.Hook.install(device_entry, @intFromPtr(&deviceFingerprint), &diag.win32);
     diag.at("apply paired public parameters");
     game_assembly.applyPublicParameters(sdk_public_key, crypto_string);
+    diag.at("disable camera character dither");
+    game_assembly.disableCameraDither();
+    logInfo("camera character dither disabled ({d} shader property slots)", .{profile.dither_alpha_strings.len});
     try game_assembly.setServerRsaKey(server_public_key);
     // Future calls keep the fixed false result without reinstalling hooks over
     // their own bytes. Only this known startup gate is replaced (`xor eax, eax; ret`).
@@ -371,6 +390,18 @@ test "GameAssembly computes typed offsets and SDK key slots" {
     for (profile.sdk_keys, slots) |offset, actual| {
         try std.testing.expectEqual(0x1000_0000 + offset, actual);
     }
+}
+
+test "GameAssembly computes dither alpha string slots and default replacement" {
+    const sample: GameAssembly = .{ .base = 0x1000_0000 };
+    const expected = [_]usize{ 0x57BE6C0, 0x57BE6C8 };
+    try std.testing.expectEqualSlices(usize, &expected, &profile.dither_alpha_strings);
+    const slots = sample.ditherAlphaAddresses();
+    try std.testing.expectEqual(expected.len, slots.len);
+    for (expected, slots) |offset, actual| {
+        try std.testing.expectEqual(0x1000_0000 + offset, actual);
+    }
+    try std.testing.expectEqualStrings("InvalidProperty", dither_replacement);
 }
 
 test "Diagnostics.at clears stale Win32 error codes" {

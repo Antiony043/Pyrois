@@ -10,9 +10,102 @@ const Allocator = std.mem.Allocator;
 
 pub const max_floor_groups = 2048;
 
-pub const Vec3 = struct { x: i32, y: i32, z: i32 };
-pub const Position = struct { x: i32, y: i32, z: i32, euler_y: i32 };
-pub const BattleRegionArea = struct { height_y: i32, origin: Vec3 };
+pub const Vec3 = extern struct {
+    x: i32,
+    y: i32,
+    z: i32,
+
+    comptime {
+        std.debug.assert(@sizeOf(Vec3) == 12);
+        std.debug.assert(std.meta.hasUniqueRepresentation(Vec3));
+    }
+};
+
+pub const Position = extern struct {
+    x: i32,
+    y: i32,
+    z: i32,
+    euler_y: i32,
+
+    comptime {
+        std.debug.assert(@sizeOf(Position) == 16);
+        std.debug.assert(std.meta.hasUniqueRepresentation(Position));
+    }
+};
+
+pub const BattleRegionArea = extern struct {
+    height_y: i32,
+    origin: Vec3,
+
+    comptime {
+        std.debug.assert(@sizeOf(BattleRegionArea) == 16);
+        std.debug.assert(std.meta.hasUniqueRepresentation(BattleRegionArea));
+    }
+};
+
+const FloorHeader = extern struct {
+    count: u32,
+    ids_off: u32,
+    meta_off: u32,
+    gids_off: u32,
+    str_off: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(FloorHeader) == 20);
+        std.debug.assert(std.meta.hasUniqueRepresentation(FloorHeader));
+    }
+};
+
+const FloorMeta = extern struct {
+    scene_config_id: u32,
+    gid_start: u32,
+    gid_len: u32,
+    md5_start: u32,
+    md5_len: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(FloorMeta) == 20);
+        std.debug.assert(std.meta.hasUniqueRepresentation(FloorMeta));
+    }
+};
+
+const GroupHeader = extern struct {
+    group_count: u32,
+    gid_off: u32,
+    gmeta_off: u32,
+    region_off: u32,
+    monster_count: u32,
+    m_cid_off: u32,
+    m_id_off: u32,
+    m_pos_off: u32,
+    gadget_count: u32,
+    g_id_off: u32,
+    g_cid_off: u32,
+    g_pos_off: u32,
+    g_type_off: u32,
+    reserved: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(GroupHeader) == 56);
+        std.debug.assert(std.meta.hasUniqueRepresentation(GroupHeader));
+    }
+};
+
+const GroupMeta = extern struct {
+    vo_group_type: u32,
+    reserved: u32,
+    m_start: u32,
+    m_len: u32,
+    g_start: u32,
+    g_len: u32,
+    r_start: u32,
+    r_len: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(GroupMeta) == 32);
+        std.debug.assert(std.meta.hasUniqueRepresentation(GroupMeta));
+    }
+};
 
 pub const GadgetType = enum(u8) {
     default = 0,
@@ -33,7 +126,6 @@ pub const Floor = struct {
 pub const Group = struct {
     id: u32,
     vo_group_type: u32,
-    group_usage: u32,
     monster_config_ids: []const u32,
     monster_ids: []const i32,
     monster_positions: []const Position,
@@ -56,14 +148,28 @@ const max_world_bytes: usize = 64 * 1024 * 1024;
 /// Allocates loaded slices and index tables onto `arena`. Validates file spans
 /// and floor group counts once at loading; unresolved group IDs in upstream
 /// floor data are skipped cleanly by consumers.
-pub fn load(arena: Allocator, io: std.Io, directory: std.Io.Dir) !World {
-    const floor_bytes = try directory.readFileAlloc(io, "world/ConfigFloor.bin", arena, .limited(max_world_bytes));
-    const group_bytes = try directory.readFileAlloc(io, "world/ConfigGroup.bin", arena, .limited(max_world_bytes));
+pub fn load(gpa: Allocator, arena: Allocator, io: std.Io, directory: std.Io.Dir) !World {
+    const floor_bytes = try directory.readFileAlloc(io, "world/ConfigFloor.bin", gpa, .limited(max_world_bytes));
+    defer gpa.free(floor_bytes);
+    const group_bytes = try directory.readFileAlloc(io, "world/ConfigGroup.bin", gpa, .limited(max_world_bytes));
+    defer gpa.free(group_bytes);
 
     var world: World = .{};
     world.floors = try parseFloors(arena, floor_bytes, &world.floor_index);
     world.groups = try parseGroups(arena, group_bytes, &world.group_index);
 
+    for (world.floors) |floor| {
+        if (floor.group_ids.len > max_floor_groups) return error.InvalidWorldData;
+    }
+    return world;
+}
+
+pub fn loadFloorsOnly(gpa: Allocator, arena: Allocator, io: std.Io, directory: std.Io.Dir) !World {
+    const floor_bytes = try directory.readFileAlloc(io, "world/ConfigFloor.bin", gpa, .limited(max_world_bytes));
+    defer gpa.free(floor_bytes);
+
+    var world: World = .{};
+    world.floors = try parseFloors(arena, floor_bytes, &world.floor_index);
     for (world.floors) |floor| {
         if (floor.group_ids.len > max_floor_groups) return error.InvalidWorldData;
     }
@@ -81,7 +187,7 @@ pub fn findGroup(world: *const World, group_id: u32) ?*const Group {
 }
 
 fn parseFloors(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapUnmanaged(u32, usize)) ![]const Floor {
-    if (bytes.len < 20) return error.InvalidWorldData;
+    if (bytes.len < @sizeOf(FloorHeader)) return error.InvalidWorldData;
     const count = readU32(bytes, 0);
     const ids_off = readU32(bytes, 4);
     const meta_off = readU32(bytes, 8);
@@ -89,10 +195,16 @@ fn parseFloors(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
     const str_off = readU32(bytes, 16);
 
     try checkSpan(bytes.len, ids_off, count, 4);
-    try checkSpan(bytes.len, meta_off, count, 20);
+    try checkSpan(bytes.len, meta_off, count, @sizeOf(FloorMeta));
     if (gids_off > str_off or str_off > bytes.len) return error.InvalidWorldData;
 
     const total_gids = (str_off - gids_off) / 4;
+    const all_gids = try arena.alloc(u32, total_gids);
+    for (all_gids, 0..) |*dst, j| {
+        dst.* = readU32(bytes, gids_off + j * 4);
+    }
+    const str_slice = try arena.dupe(u8, bytes[str_off..]);
+
     const floors = try arena.alloc(Floor, count);
     try index_map.ensureTotalCapacity(arena, count);
 
@@ -106,13 +218,7 @@ fn parseFloors(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
         const md5_len = readU32(bytes, m_base + 16);
 
         if (@as(u64, gid_start) + gid_len > total_gids) return error.InvalidWorldData;
-        const str_slice = bytes[str_off..];
         if (@as(u64, md5_start) + md5_len > str_slice.len) return error.InvalidWorldData;
-
-        const group_ids = try arena.alloc(u32, gid_len);
-        for (group_ids, 0..) |*dst, j| {
-            dst.* = readU32(bytes, gids_off + (gid_start + j) * 4);
-        }
 
         const slot = index_map.getOrPutAssumeCapacity(id);
         if (slot.found_existing) return error.DuplicateTemplateId;
@@ -121,7 +227,7 @@ fn parseFloors(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
         floor.* = .{
             .id = id,
             .scene_config_id = scene_config_id,
-            .group_ids = group_ids,
+            .group_ids = all_gids[gid_start..][0..gid_len],
             .md5 = str_slice[md5_start..][0..md5_len],
         };
     }
@@ -129,7 +235,7 @@ fn parseFloors(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
 }
 
 fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapUnmanaged(u32, usize)) ![]const Group {
-    if (bytes.len < 56) return error.InvalidWorldData;
+    if (bytes.len < @sizeOf(GroupHeader)) return error.InvalidWorldData;
     const group_count = readU32(bytes, 0);
     const gid_off = readU32(bytes, 4);
     const gmeta_off = readU32(bytes, 8);
@@ -145,7 +251,7 @@ fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
     const g_type_off = readU32(bytes, 48);
 
     try checkSpan(bytes.len, gid_off, group_count, 4);
-    try checkSpan(bytes.len, gmeta_off, group_count, 32);
+    try checkSpan(bytes.len, gmeta_off, group_count, @sizeOf(GroupMeta));
     try checkSpan(bytes.len, m_cid_off, monster_count, 4);
     try checkSpan(bytes.len, m_id_off, monster_count, 4);
     try checkSpan(bytes.len, m_pos_off, monster_count, 16);
@@ -156,6 +262,39 @@ fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
     if (region_off > m_cid_off or (m_cid_off - region_off) % 16 != 0) return error.InvalidWorldData;
     const region_count = (m_cid_off - region_off) / 16;
 
+    const all_m_cids = try arena.alloc(u32, monster_count);
+    const all_m_ids = try arena.alloc(i32, monster_count);
+    const all_m_pos = try arena.alloc(Position, monster_count);
+    for (0..monster_count) |j| {
+        all_m_cids[j] = readU32(bytes, m_cid_off + j * 4);
+        all_m_ids[j] = readI32(bytes, m_id_off + j * 4);
+        all_m_pos[j] = readPos(bytes, m_pos_off + j * 16);
+    }
+
+    const all_g_ids = try arena.alloc(i32, gadget_count);
+    const all_g_cids = try arena.alloc(u32, gadget_count);
+    const all_g_pos = try arena.alloc(Position, gadget_count);
+    const all_g_types = try arena.alloc(GadgetType, gadget_count);
+    for (0..gadget_count) |j| {
+        all_g_ids[j] = readI32(bytes, g_id_off + j * 4);
+        all_g_cids[j] = readU32(bytes, g_cid_off + j * 4);
+        all_g_pos[j] = readPos(bytes, g_pos_off + j * 16);
+        all_g_types[j] = @fromBackingInt(@intCast(bytes[g_type_off + j]));
+    }
+
+    const all_regions = try arena.alloc(BattleRegionArea, region_count);
+    for (all_regions, 0..) |*reg, j| {
+        const off = region_off + j * 16;
+        reg.* = .{
+            .height_y = readI32(bytes, off),
+            .origin = .{
+                .x = readI32(bytes, off + 4),
+                .y = readI32(bytes, off + 8),
+                .z = readI32(bytes, off + 12),
+            },
+        };
+    }
+
     const groups = try arena.alloc(Group, group_count);
     try index_map.ensureTotalCapacity(arena, group_count);
 
@@ -163,7 +302,6 @@ fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
         const id = readU32(bytes, gid_off + i * 4);
         const m_base = gmeta_off + i * 32;
         const vo_group_type = readU32(bytes, m_base);
-        const group_usage = readU32(bytes, m_base + 4);
         const g_start = readU32(bytes, m_base + 8);
         const g_len = readU32(bytes, m_base + 12);
         const m_start = readU32(bytes, m_base + 16);
@@ -175,39 +313,6 @@ fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
         if (@as(u64, m_start) + m_len > monster_count) return error.InvalidWorldData;
         if (@as(u64, r_start) + r_len > region_count) return error.InvalidWorldData;
 
-        const m_cids = try arena.alloc(u32, m_len);
-        const m_ids = try arena.alloc(i32, m_len);
-        const m_pos = try arena.alloc(Position, m_len);
-        for (0..m_len) |j| {
-            m_cids[j] = readU32(bytes, m_cid_off + (m_start + j) * 4);
-            m_ids[j] = readI32(bytes, m_id_off + (m_start + j) * 4);
-            m_pos[j] = readPos(bytes, m_pos_off + (m_start + j) * 16);
-        }
-
-        const g_ids = try arena.alloc(i32, g_len);
-        const g_cids = try arena.alloc(u32, g_len);
-        const g_pos = try arena.alloc(Position, g_len);
-        const g_types = try arena.alloc(GadgetType, g_len);
-        for (0..g_len) |j| {
-            g_ids[j] = readI32(bytes, g_id_off + (g_start + j) * 4);
-            g_cids[j] = readU32(bytes, g_cid_off + (g_start + j) * 4);
-            g_pos[j] = readPos(bytes, g_pos_off + (g_start + j) * 16);
-            g_types[j] = @fromBackingInt(@intCast(bytes[g_type_off + g_start + j]));
-        }
-
-        const regions = try arena.alloc(BattleRegionArea, r_len);
-        for (regions, 0..) |*reg, j| {
-            const off = region_off + (r_start + j) * 16;
-            reg.* = .{
-                .height_y = readI32(bytes, off),
-                .origin = .{
-                    .x = readI32(bytes, off + 4),
-                    .y = readI32(bytes, off + 8),
-                    .z = readI32(bytes, off + 12),
-                },
-            };
-        }
-
         const slot = index_map.getOrPutAssumeCapacity(id);
         if (slot.found_existing) return error.DuplicateTemplateId;
         slot.value_ptr.* = i;
@@ -215,15 +320,14 @@ fn parseGroups(arena: Allocator, bytes: []const u8, index_map: *std.AutoHashMapU
         group.* = .{
             .id = id,
             .vo_group_type = vo_group_type,
-            .group_usage = group_usage,
-            .monster_config_ids = m_cids,
-            .monster_ids = m_ids,
-            .monster_positions = m_pos,
-            .gadget_ids = g_ids,
-            .gadget_config_ids = g_cids,
-            .gadget_positions = g_pos,
-            .gadget_types = g_types,
-            .battle_regions = regions,
+            .monster_config_ids = all_m_cids[m_start..][0..m_len],
+            .monster_ids = all_m_ids[m_start..][0..m_len],
+            .monster_positions = all_m_pos[m_start..][0..m_len],
+            .gadget_ids = all_g_ids[g_start..][0..g_len],
+            .gadget_config_ids = all_g_cids[g_start..][0..g_len],
+            .gadget_positions = all_g_pos[g_start..][0..g_len],
+            .gadget_types = all_g_types[g_start..][0..g_len],
+            .battle_regions = all_regions[r_start..][0..r_len],
         };
     }
     return groups;
@@ -258,9 +362,9 @@ test "world loader indexes all floors, groups, and portals in ConfigFloor and Co
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
-    const world = try World.load(arena.allocator(), io, dir);
-    try std.testing.expectEqual(222, world.floors.len);
-    try std.testing.expectEqual(6316, world.groups.len);
+    const world = try World.load(std.testing.allocator, arena.allocator(), io, dir);
+    try std.testing.expectEqual(244, world.floors.len);
+    try std.testing.expectEqual(6553, world.groups.len);
     const first_floor = world.findFloor(world.floors[0].id).?;
     try std.testing.expect(first_floor.scene_config_id != 0);
     var portal_count: usize = 0;
@@ -268,4 +372,8 @@ test "world loader indexes all floors, groups, and portals in ConfigFloor and Co
         portal_count += 1;
     };
     try std.testing.expect(portal_count > 0);
+
+    const floors_only = try World.loadFloorsOnly(std.testing.allocator, arena.allocator(), io, dir);
+    try std.testing.expectEqual(244, floors_only.floors.len);
+    try std.testing.expectEqual(@as(usize, 0), floors_only.groups.len);
 }

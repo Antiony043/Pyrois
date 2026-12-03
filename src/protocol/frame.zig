@@ -6,7 +6,19 @@
 const std = @import("std");
 const Xorpad = @import("xorpad.zig");
 
-pub const header_size = 12;
+const WireHeader = extern struct {
+    magic: [4]u8,
+    command: u16,
+    head_length: u16,
+    body_length: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(WireHeader) == 12);
+        std.debug.assert(std.meta.hasUniqueRepresentation(WireHeader));
+    }
+};
+
+pub const header_size = @sizeOf(WireHeader);
 pub const overhead = header_size + 4;
 const magic = [_]u8{ 1, 0x23, 0x45, 0x67 };
 const trailer = [_]u8{ 0x89, 0xab, 0xcd, 0xef };
@@ -67,4 +79,24 @@ pub fn encode(writer: *std.Io.Writer, command: u16, head: []const u8, body: []co
         }
     } else try writer.writeAll(body);
     try writer.writeAll(&trailer);
+}
+
+/// Encodes one complete frame directly into `out` and XORs its body in place.
+/// Caller must ensure `out.len >= overhead + head.len + body.len`.
+pub fn encodeSlice(out: []u8, command: u16, head: []const u8, body: []const u8, pad: ?*const Xorpad) error{MessageTooLarge}![]u8 {
+    const head_length = std.math.cast(u16, head.len) orelse return error.MessageTooLarge;
+    const body_length = std.math.cast(u32, body.len) orelse return error.MessageTooLarge;
+    const total = overhead + head.len + body.len;
+    std.debug.assert(out.len >= total);
+
+    @memcpy(out[0..4], &magic);
+    std.mem.writeInt(u16, out[4..6], command, .big);
+    std.mem.writeInt(u16, out[6..8], head_length, .big);
+    std.mem.writeInt(u32, out[8..12], body_length, .big);
+    @memcpy(out[header_size..][0..head.len], head);
+    const body_dst = out[header_size + head.len ..][0..body.len];
+    @memcpy(body_dst, body);
+    if (pad) |p| p.apply(0, body_dst);
+    @memcpy(out[header_size + head.len + body.len ..][0..4], &trailer);
+    return out[0..total];
 }

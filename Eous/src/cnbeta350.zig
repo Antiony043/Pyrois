@@ -15,6 +15,7 @@ pub const set_login_json: usize = 0x849C840;
 pub const load_sdk_file: usize = 0x1EA94230;
 pub const sdk_keys = [_]usize{ 0x57B1508, 0x57B1510, 0x57B1520 };
 pub const crypto_string: usize = 0x57DEA98;
+pub const dither_alpha_strings = [_]usize{ 0x57BE6C0, 0x57BE6C8 };
 pub const device_fp: usize = 0x1E671D40;
 // Seven complete position-independent instructions. The 14-byte detour
 // falls inside the last instruction, so resume after its full 21 bytes.
@@ -64,4 +65,32 @@ test "loaded image identity rejects the prior release and truncated PE headers" 
     std.mem.writeInt(u32, header[0x3c..0x40], 512 - 83, .little);
     try std.testing.expectError(error.InvalidGameAssembly, verifyImage(&header));
     try std.testing.expectError(error.InvalidGameAssembly, verifyImage(header[0..32]));
+}
+
+test "all 3.5.0 RVAs are non-zero, distinct, and within image_size" {
+    const all_rvas = [_]usize{
+        startup_gate,
+        string_from_ansi,
+        set_login_json,
+        load_sdk_file,
+        sdk_keys[0],
+        sdk_keys[1],
+        sdk_keys[2],
+        crypto_string,
+        dither_alpha_strings[0],
+        dither_alpha_strings[1],
+        device_fp,
+        rsa_create,
+        rsa_from_xml,
+        statics,
+    };
+    for (all_rvas, 0..) |rva, i| {
+        try std.testing.expect(rva > 0);
+        try std.testing.expect(rva < image_size);
+        for (all_rvas[0..i]) |prev| {
+            try std.testing.expect(prev != rva);
+        }
+    }
+    try std.testing.expect(device_fp + device_fp_prefix.len <= image_size);
+    try std.testing.expect(server_rsa_field > 0);
 }

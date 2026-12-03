@@ -156,7 +156,7 @@ fn saveOlderRoster(store: *Store) !*Store.Record {
         .level = 10,
         .star = 5,
     });
-    try player.equipment.items[0].properties.append(allocator, .{ .key = 12101, .base_value = 100, .add_value = 5 });
+    try player.equipment.items[0].properties.append(.{ .key = 12101, .base_value = 100, .add_value = 5 });
     player.hall.transform = .{ .position = .{ .x = 12.5, .y = 1, .z = -3 }, .rotation = .{ .y = 90 } };
     player.city_time = .{ .minutes = 720, .day = 2 };
     try player.quick_teams.append(allocator, .{
@@ -509,7 +509,7 @@ test "read-only ZON export preserves item identities references and omits creden
         .level = 10,
         .star = 5,
     });
-    try player.equipment.items[0].properties.append(record.arena.allocator(), .{ .key = 12101, .base_value = 100, .add_value = 5 });
+    try player.equipment.items[0].properties.append(.{ .key = 12101, .base_value = 100, .add_value = 5 });
     player.avatars.items[0].weapon_uid = .fromUid(player.weapons.items[0].uid);
     player.avatars.items[0].equipment.one = .fromUid(player.equipment.items[0].uid);
     player.hall.transform = .{ .position = .{ .x = 12.5, .y = 1, .z = -3 }, .rotation = .{ .y = 90 } };
@@ -602,4 +602,185 @@ test "content upgrade refuses missing or changed saved sources instead of manufa
     const after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
     defer std.testing.allocator.free(after);
     try std.testing.expectEqualSlices(u8, before, after);
+}
+
+test "createPresetAccount builds graduated roster, prevents name collisions and reloads cleanly" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+    var preset = try game.Preset.loadFromFile(std.testing.allocator, io, "assets/presets/graduation.zon");
+    defer preset.deinit();
+
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createPresetAccount("grad-user", "strong-pass", preset.entries);
+    try std.testing.expectEqual(@as(u32, 1), record.data.id);
+    try std.testing.expectEqual(@as(usize, 66), record.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(@as(usize, 396), record.data.player.?.equipment.items.len);
+    try std.testing.expectError(error.AccountNameConflict, store.createPresetAccount("grad-user", "other-pass", preset.entries));
+
+    var reopened = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer reopened.deinit();
+    const loaded = reopened.getById(1).?;
+    try std.testing.expectEqual(@as(usize, 66), loaded.data.player.?.avatars.items.len);
+    try std.testing.expectEqual(@as(usize, 396), loaded.data.player.?.equipment.items.len);
+    for (loaded.data.player.?.equipment.items) |disc| try std.testing.expect(disc.locked);
+}
+
+test "LoadDiagnostics pinpoints save failures without emitting redaction trigger words" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+
+    // 1. Corrupt header magic.
+    var diag: game.LoadDiagnostics = .{};
+    try std.testing.expectError(error.InvalidSaveHeader, Store.decodeRecordWithDiagnostics(std.testing.allocator, "BADMAGIC00000000", 5, &assets, &diag));
+    var summary_buf: [320]u8 = undefined;
+    const header_summary = diag.formatSummary(&summary_buf);
+    try std.testing.expect(std.mem.find(u8, header_summary, "uid=5") != null);
+    try std.testing.expect(std.mem.find(u8, header_summary, "save header") != null);
+
+    // 2. Corrupt player disc template inside a saved account.
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createOrLogin("diaguser", "strong-pass");
+    const player = try store.ensurePlayer(record);
+    try player.equipment.append(record.arena.allocator(), .{
+        .uid = @fromBackingInt(@as(u32, 0x20005)),
+        .id = @fromBackingInt(@as(u32, 99999999)),
+        .level = 1,
+        .star = 5,
+    });
+    try store.save(record);
+    const saved_bytes = try tmp.dir.readFileAlloc(io, "account-1.pyrois", std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(saved_bytes);
+
+    diag.reset();
+    diag.setFile("C:\\private\\account-1.pyrois");
+    try std.testing.expectError(error.UnknownTemplate, Store.decodeRecordWithDiagnostics(std.testing.allocator, saved_bytes, 1, &assets, &diag));
+    const player_summary = diag.formatSummary(&summary_buf);
+    try std.testing.expectEqual(@as(?u32, 1), diag.uid);
+    try std.testing.expectEqual(@as(?u32, 99999999), diag.template_id);
+    try std.testing.expectEqual(@as(?u32, 0x20005), diag.entity_uid);
+    try std.testing.expect(std.mem.find(u8, player_summary, "file=account-1.pyrois") != null);
+    try std.testing.expect(std.mem.find(u8, player_summary, "tpl=99999999") != null);
+
+    // 3. Corrupt auth field length and ensure diagnostic summary avoids log redaction keywords.
+    var broken_data = record.data;
+    broken_data.player = null;
+    broken_data.token = "short";
+    const payload = try pb.encodeAlloc(.stable, std.testing.allocator, broken_data);
+    defer std.testing.allocator.free(payload);
+    var header: [Store.header_size]u8 = undefined;
+    @memcpy(header[0..8], Store.magic);
+    std.mem.writeInt(u32, header[8..12], Store.schema_version, .little);
+    std.mem.writeInt(u32, header[12..16], @intCast(payload.len), .little);
+    const framed = try std.mem.concat(std.testing.allocator, u8, &.{ &header, payload });
+    defer std.testing.allocator.free(framed);
+
+    diag.reset();
+    try std.testing.expectError(error.InvalidSavedCredentials, Store.decodeRecordWithDiagnostics(std.testing.allocator, framed, 1, &assets, &diag));
+    const auth_summary = diag.formatSummary(&summary_buf);
+    try std.testing.expect(std.mem.find(u8, auth_summary, "auth_fields") != null);
+    for ([_][]const u8{ "password", "token", "secret", "private", ":\\", ":/" }) |forbidden| {
+        try std.testing.expect(std.mem.find(u8, auth_summary, forbidden) == null);
+    }
+}
+
+test "exportSaved and importZon round-trip edits, preserve credentials, and reject invalid ZON" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record1 = try store.createOrLogin("alice", "pass-alice");
+    const p1 = try store.ensurePlayer(record1);
+    p1.camera_master_mode = true;
+    try p1.system_settings.keyboard.append(record1.arena.allocator(), .{ .input = 11, .key = 32 });
+    try p1.equipment.append(record1.arena.allocator(), .{
+        .uid = @fromBackingInt(@as(u32, 0x20001)),
+        .id = @fromBackingInt(@as(u32, 31021)),
+        .level = 15,
+        .star = 5,
+        .locked = true,
+        .properties = blk: {
+            var props: game.Player.Equipment.Properties = .empty;
+            try props.append(.{ .key = 11102, .base_value = 400, .add_value = 200 });
+            break :blk props;
+        },
+    });
+    try store.save(record1);
+
+    const record2 = try store.createOrLogin("bob", "pass-bob");
+    _ = try store.ensurePlayer(record2);
+
+    var exported = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer exported.deinit();
+    try Store.exportSaved(io, tmp.dir, 1, &assets, std.testing.allocator, &exported.writer);
+    try std.testing.expect(std.mem.find(u8, exported.written(), "pass-alice") == null);
+
+    // Edit readable ZON nickname and import back into UID 1.
+    const edited = try std.mem.replaceOwned(u8, std.testing.allocator, exported.written(), "\"Proxy\"", "\"EditedProxy\"");
+    defer std.testing.allocator.free(edited);
+    const edited_z = try std.testing.allocator.dupeSentinel(u8, edited, 0);
+    defer std.testing.allocator.free(edited_z);
+
+    var diag: game.LoadDiagnostics = .{};
+    try std.testing.expectEqual(@as(u32, 1), try store.importZonWithDiagnostics(edited_z, null, &diag));
+    try std.testing.expectEqualStrings("EditedProxy", store.getById(1).?.data.player.?.nickname);
+    try std.testing.expect(store.getById(1).?.data.player.?.camera_master_mode);
+
+    // Check pre-import backup was created under backups/.
+    var bdir = try tmp.dir.openDir(io, "backups", .{ .iterate = true });
+    defer bdir.close(io);
+    var listing = try Store.Backups.list(std.testing.allocator, io, bdir, &assets);
+    defer listing.deinit();
+    try std.testing.expect(listing.entries.len >= 1);
+    var found_pre_import = false;
+    for (listing.entries) |entry| {
+        if (std.mem.find(u8, entry.filename, "--before-zon-import.pbackup") != null) found_pre_import = true;
+    }
+    try std.testing.expect(found_pre_import);
+
+    // Remap UID 1 export onto UID 2, keeping bob's credentials intact.
+    try std.testing.expectEqual(@as(u32, 2), try store.importZonWithDiagnostics(edited_z, 2, &diag));
+
+    // Reject unknown ZON fields, invalid format, and >5 disc properties without altering disk save.
+    const bad_field: [:0]const u8 = ".{ .format = \"Pyrois\", .schema_version = 1, .account_id = 1, .account_name = \"alice\", .extra = 1, .player = null }";
+    try std.testing.expectError(error.ParseZon, store.importZonWithDiagnostics(bad_field, null, &diag));
+
+    const bad_format = try std.mem.replaceOwned(u8, std.testing.allocator, edited, "\"Pyrois\"", "\"OtherServer\"");
+    defer std.testing.allocator.free(bad_format);
+    const bad_format_z = try std.testing.allocator.dupeSentinel(u8, bad_format, 0);
+    defer std.testing.allocator.free(bad_format_z);
+    try std.testing.expectError(error.InvalidZonExport, store.importZonWithDiagnostics(bad_format_z, null, &diag));
+
+    const bad_tpl = try std.mem.replaceOwned(u8, std.testing.allocator, edited, ".id = 31021", ".id = 99999999");
+    defer std.testing.allocator.free(bad_tpl);
+    const bad_tpl_z = try std.testing.allocator.dupeSentinel(u8, bad_tpl, 0);
+    defer std.testing.allocator.free(bad_tpl_z);
+    try std.testing.expectError(error.UnknownTemplate, store.importZonWithDiagnostics(bad_tpl_z, null, &diag));
+
+    const six_props = try std.mem.replaceOwned(
+        u8,
+        std.testing.allocator,
+        edited,
+        ".properties = .{ .{ .key = 11102, .base_value = 400, .add_value = 200, }, }",
+        ".properties = .{ .{ .key = 11102, .base_value = 1, .add_value = 0 }, .{ .key = 11102, .base_value = 1, .add_value = 0 }, .{ .key = 11102, .base_value = 1, .add_value = 0 }, .{ .key = 11102, .base_value = 1, .add_value = 0 }, .{ .key = 11102, .base_value = 1, .add_value = 0 }, .{ .key = 11102, .base_value = 1, .add_value = 0 } }",
+    );
+    defer std.testing.allocator.free(six_props);
+    const six_props_z = try std.testing.allocator.dupeSentinel(u8, six_props, 0);
+    defer std.testing.allocator.free(six_props_z);
+    try std.testing.expectError(error.InvalidItem, store.importZonWithDiagnostics(six_props_z, null, &diag));
+
+    var reopened = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer reopened.deinit();
+    try std.testing.expectEqualStrings("EditedProxy", reopened.getById(1).?.data.player.?.nickname);
+    try std.testing.expectEqualStrings("EditedProxy", reopened.getById(2).?.data.player.?.nickname);
+    try std.testing.expectEqual(reopened.getById(1).?, try reopened.createOrLogin("alice", "pass-alice"));
+    try std.testing.expectEqual(reopened.getById(2).?, try reopened.createOrLogin("bob", "pass-bob"));
 }

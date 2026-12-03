@@ -3,7 +3,7 @@
   <h1>Pyrois</h1>
   <p>简体中文 | <a href="README_EN.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.1-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
@@ -12,7 +12,7 @@
 
 ## 下载与快速开始
 
-新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.1.1-win-x64.zip`）。
+新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.2.0-win-x64.zip`）。
 
 1. 提前准备好 `CNBetaWin3.5.0` 客户端（仓库与发布包均不含游戏本体）。
 2. 将压缩包**完整解压**到任意可写目录（不要直接在压缩软件内双击），运行 `Pyrois.exe`。
@@ -24,11 +24,12 @@
 
 ## 已实现的功能
 
-- 本地登录与多账号存档
+- 本地登录与多账号存档（含跨用户「作为新账号导入」与一键预制满配账号）
 - 主城 NPC 与大世界探索
-- 自由训练、式舆防卫战与危局强袭战
-- 角色、音擎、驱动盘、时装、觉醒、动态壁纸与快捷配队
-- 原生 Windows 桌面工作台（支持在线/离线编辑、账号备份恢复与内置 `.ziff` 客户端更新）
+- 自由训练（支持 VR 拍照活动重玩热切换）、式舆防卫战与危局强袭战（含重开）
+- 角色、音擎、驱动盘（支持游戏内锁定/弃置/批量拆解与批量随机固定位置）、时装、觉醒、动态壁纸与快捷配队
+- 拍照模式全解锁与大师模式、鼠键键位持久化、可选测试服语音覆盖（`audio_overlay`）与近距角色去虚化
+- 原生 Windows 桌面工作台（支持在线/离线编辑、账号备份导出恢复、双向 `.zon` 文本导出/回导与内置 `.ziff` 客户端更新）
 - 内置本地连接默认参数，无需手工生成密钥
 
 ## 相关仓库

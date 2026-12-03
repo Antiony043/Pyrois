@@ -22,8 +22,6 @@ pub fn errorRetcode(err: anyerror) i32 {
     return switch (err) {
         error.WeaponNotOwned, error.DiscNotOwned, error.UnknownSkin => ext.Retcode.item_not_found.int(),
         error.InvalidSlot, error.InvalidDiscCount => ext.Retcode.avatar_invalid_dress_index.int(),
-        error.DiscNotEquipped => ext.Retcode.avatar_dress_index_not_equipped.int(),
-        error.AvatarNoWeapon => ext.Retcode.avatar_no_weapon.int(),
         error.MissingAccessory, error.InvalidMindscape => ext.Retcode.invalid_request_data.int(),
         else => ext.Retcode.avatar_param_error.int(),
     };
@@ -48,9 +46,11 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
     var change: Change = .{ .basic = player.basic };
     const basic = &change.basic;
     if (T == pb.ModAvatarCsReq) {
-        if (request.control_avatar_id != 2011 and request.control_avatar_id != 2021) return error.InvalidProtagonist;
+        if (request.control_avatar_id != 0) {
+            if (request.control_avatar_id != 2011 and request.control_avatar_id != 2021) return error.InvalidProtagonist;
+            basic.control_avatar_id = @fromBackingInt(request.control_avatar_id);
+        }
         const resolved_guise = if (assets.findForm(request.control_guise_avatar_id)) |form| form.avatar_id else request.control_guise_avatar_id;
-        basic.control_avatar_id = @fromBackingInt(request.control_avatar_id);
         basic.guise_id = @fromBackingInt(resolved_guise);
         basic.guise_skin_id = switch (resolved_guise) {
             0 => .none,
@@ -113,7 +113,7 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
             const slot = std.enums.fromInt(Player.EquipmentSlots.Slot, param.dress_index) orelse return error.InvalidSlot;
             if (@backingInt(disc.id) % 10 != param.dress_index) return error.DiscSlotMismatch;
             for (player.avatars.items) |*other| {
-                if (other.equipment.at(slot).get() == uid) return error.DiscInUse;
+                if (other != owner and other.equipment.at(slot).get() == uid) return error.DiscInUse;
             }
             next.equipment.at(slot).* = .fromUid(uid);
         }

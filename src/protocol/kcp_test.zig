@@ -318,13 +318,151 @@ fn allocationScenario(failing: std.mem.Allocator) !void {
     defer output.deinit();
     const input: [kcp.mss + 3]u8 = @splat(42);
     try a.send(&input);
+    try a.send("single");
     try a.flush(0, &output);
     for (output.datagrams.items) |packet| try b.input(packet, 1);
     const message = (try b.receive()).?;
     defer failing.free(message);
     try testing.expectEqualSlices(u8, &input, message);
+    const single = (try b.receive()).?;
+    defer failing.free(single);
+    try testing.expectEqualStrings("single", single);
     output.clear();
     try b.flush(1, &output);
     for (output.datagrams.items) |packet| try a.input(packet, 2);
     try testing.expectEqual(0, a.pendingSegments());
+}
+
+test "deque middle insert and middle ACK removal preserve sequence ordering across wrap" {
+    var a = kcp.Session.init(allocator, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 1, 2);
+    defer b.deinit();
+    var out_a = kcp.Output.init(allocator);
+    defer out_a.deinit();
+    var out_b = kcp.Output.init(allocator);
+    defer out_b.deinit();
+
+    // Advance front head before inserting/removing middle indices so wrap paths run too.
+    for (0..6) |i| {
+        var msg: [16]u8 = undefined;
+        const s = try std.fmt.bufPrint(&msg, "warm-{d}", .{i});
+        try a.send(s);
+    }
+    try a.flush(0, &out_a);
+    for (out_a.datagrams.items) |pkt| try b.input(pkt, 1);
+    out_a.clear();
+    for (0..6) |_| {
+        const got = (try b.receive()).?;
+        allocator.free(got);
+    }
+    try b.flush(2, &out_b);
+    for (out_b.datagrams.items) |pkt| try a.input(pkt, 3);
+    out_b.clear();
+    try testing.expectEqual(0, a.pendingSegments());
+
+    for (0..8) |i| {
+        var msg: [16]u8 = undefined;
+        const s = try std.fmt.bufPrint(&msg, "msg-{d}", .{i});
+        try a.send(s);
+    }
+    try a.flush(10, &out_a);
+    try testing.expectEqual(8, out_a.datagrams.items.len);
+
+    // Out-of-order PUSH delivery exercising both front-half and back-half shifts.
+    for ([_]usize{ 0, 7, 2, 5, 1, 6, 3, 4 }) |idx| {
+        try b.input(out_a.datagrams.items[idx], 11);
+    }
+    for (0..8) |i| {
+        var msg: [16]u8 = undefined;
+        const expected = try std.fmt.bufPrint(&msg, "msg-{d}", .{i});
+        const got = (try b.receive()).?;
+        defer allocator.free(got);
+        try testing.expectEqualStrings(expected, got);
+    }
+
+    // Generate individual ACKs, skip UNA advancement by dropping earliest ACK first,
+    // then feed middle ACKs in mixed order to exercise both halves of dequeRemoveAt.
+    try b.flush(12, &out_b);
+    try testing.expectEqual(8, out_b.datagrams.items.len);
+    for ([_]usize{ 2, 5, 1, 6, 3, 4, 7, 0 }) |idx| {
+        try a.input(out_b.datagrams.items[idx], 13);
+    }
+    try testing.expectEqual(0, a.pendingSegments());
+}
+
+const CountingAllocator = struct {
+    backing: std.mem.Allocator,
+    alloc_calls: usize = 0,
+    free_calls: usize = 0,
+
+    fn allocFn(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+        const self: *CountingAllocator = @ptrCast(@alignCast(ctx));
+        self.alloc_calls += 1;
+        return self.backing.rawAlloc(len, alignment, ret_addr);
+    }
+
+    fn resizeFn(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
+        const self: *CountingAllocator = @ptrCast(@alignCast(ctx));
+        return self.backing.rawResize(memory, alignment, new_len, ret_addr);
+    }
+
+    fn remapFn(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
+        const self: *CountingAllocator = @ptrCast(@alignCast(ctx));
+        return self.backing.rawRemap(memory, alignment, new_len, ret_addr);
+    }
+
+    fn freeFn(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+        const self: *CountingAllocator = @ptrCast(@alignCast(ctx));
+        self.free_calls += 1;
+        self.backing.rawFree(memory, alignment, ret_addr);
+    }
+
+    fn interface(self: *CountingAllocator) std.mem.Allocator {
+        return .{
+            .ptr = self,
+            .vtable = &.{
+                .alloc = allocFn,
+                .resize = resizeFn,
+                .remap = remapFn,
+                .free = freeFn,
+            },
+        };
+    }
+};
+
+test "Output slab reuse performs zero steady-state allocations and single-fragment receive transfers ownership" {
+    var counter: CountingAllocator = .{ .backing = allocator };
+    var output = kcp.Output.init(counter.interface());
+    defer output.deinit();
+
+    var a = kcp.Session.init(allocator, 1, 2);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 1, 2);
+    defer b.deinit();
+
+    // Warm up Output slab capacity with 4 segments.
+    for (0..4) |_| try a.send("warmup");
+    try a.flush(0, &output);
+    try testing.expectEqual(4, output.datagrams.items.len);
+    for (output.datagrams.items) |pkt| try b.input(pkt, 1);
+    output.clear();
+    for (0..4) |_| allocator.free((try b.receive()).?);
+
+    const allocs_after_warmup = counter.alloc_calls;
+    const frees_after_warmup = counter.free_calls;
+
+    // Steady-state flush within warmed slab count allocates and frees zero times.
+    for (0..4) |_| try a.send("steady");
+    try a.flush(10, &output);
+    try testing.expectEqual(4, output.datagrams.items.len);
+    for (output.datagrams.items) |pkt| try b.input(pkt, 11);
+    output.clear();
+    try testing.expectEqual(allocs_after_warmup, counter.alloc_calls);
+    try testing.expectEqual(frees_after_warmup, counter.free_calls);
+    for (0..4) |_| {
+        const single = (try b.receive()).?;
+        defer allocator.free(single);
+        try testing.expectEqualStrings("steady", single);
+    }
 }

@@ -31,6 +31,11 @@ const RsaKeyBlob = extern struct {
     cb_modulus: u32,
     cb_prime1: u32,
     cb_prime2: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(RsaKeyBlob) == 24);
+        std.debug.assert(std.meta.hasUniqueRepresentation(RsaKeyBlob));
+    }
 };
 
 extern "bcrypt" fn BCryptOpenAlgorithmProvider(phAlgorithm: *?*anyopaque, pszAlgId: [*:0]const u16, pszImplementation: ?[*:0]const u16, dwFlags: u32) callconv(.winapi) i32;
@@ -511,7 +516,8 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
                 gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
             }
             if (self.assets != .ready) {
-                drawStatus(tr("缺少数据资源目录：assets/cnbeta350", "Missing data directory: assets/cnbeta350"), .failure);
+                const default_assets_dir = comptime (core.Config.Paths{}).assets_dir;
+                drawStatus(tr("缺少数据资源目录：" ++ default_assets_dir, "Missing data directory: " ++ default_assets_dir), .failure);
             }
         },
         .unchecked => {},

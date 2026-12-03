@@ -1,7 +1,8 @@
 const std = @import("std");
 const logging = @import("logging");
 const gui = @import("native.zig");
-const tr = @import("i18n.zig").tr;
+const i18n = @import("i18n.zig");
+const tr = i18n.tr;
 const Self = @This();
 
 allocator: std.mem.Allocator,
@@ -12,6 +13,7 @@ mode: enum { live, history } = .live,
 info: bool = true,
 warnings: bool = true,
 errors: bool = true,
+debug_logs: bool = false,
 follow: bool = true,
 jump: bool = true,
 after: u64 = 0,
@@ -30,6 +32,8 @@ done: std.atomic.Value(bool) = .init(false),
 request: enum { list, load, export_report } = .list,
 request_path: ?[]u8 = null,
 request_name: [80:0]u8 = @splat(0),
+request_version: [64]u8 = @splat(0),
+request_service_state: [64]u8 = @splat(0),
 request_state: logging.Diagnostics = .{ .version = "", .service_state = "" },
 result_error: ?anyerror = null,
 result_segments: []logging.Segment = &.{},
@@ -140,12 +144,14 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
         return;
     }
     gui.pyrois_gui_begin_console_toolbar();
-    const previous_filters = .{ self.info, self.warnings, self.errors };
+    const previous_filters = .{ self.info, self.warnings, self.errors, self.debug_logs };
     gui.pyrois_gui_checkbox(tr("信息", "Info"), &self.info);
     gui.pyrois_gui_same_line();
     gui.pyrois_gui_checkbox(tr("警告", "Warn"), &self.warnings);
     gui.pyrois_gui_same_line();
     gui.pyrois_gui_checkbox(tr("错误", "Errors"), &self.errors);
+    gui.pyrois_gui_same_line();
+    gui.pyrois_gui_checkbox(tr("调试", "Debug"), &self.debug_logs);
     gui.pyrois_gui_control_inline(12);
     if (gui.pyrois_gui_action_button(tr("清空视图", "Clear view"), .ghost, 0, 26)) {
         self.after = self.journal.latestSequence();
@@ -156,6 +162,10 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
         self.jump = true;
     }
     gui.pyrois_gui_item_hint(tr("隐藏此刻以前的记录。仍可在历史日志中查看已保存的会话。", "Hide entries shown so far. Saved sessions remain available in log history."));
+    gui.pyrois_gui_same_line();
+    if (gui.pyrois_gui_action_button(tr("复制日志", "Copy logs"), .ghost, 0, 26)) {
+        self.copyLiveLogs();
+    }
     gui.pyrois_gui_same_line();
     self.drawExport(state, false);
     gui.pyrois_gui_end_console_toolbar();
@@ -197,21 +207,13 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
             var rows: usize = 0;
             for (self.entries) |*entry| {
                 if (!self.includes(entry.level)) continue;
-                const stamp: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(@max(0, entry.milliseconds), 1000)) };
-                const time = stamp.getDaySeconds();
-                const kind = switch (entry.level) {
-                    .info => "INFO ",
-                    .warn => "WARN ",
-                    .err => "ERR  ",
-                    .debug => "DEBUG",
-                };
                 var buffer: [1700]u8 = undefined;
-                const line = std.fmt.bufPrint(&buffer, "{d:0>2}:{d:0>2}:{d:0>2} {s} {s}", .{ time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), kind, entry.text() }) catch unreachable;
+                const line = formatLiveLine(&buffer, entry);
                 gui.pyrois_gui_console_line(line.ptr, line.len, logTone(entry.level));
                 rows += 1;
             }
             if (rows == 0) gui.pyrois_gui_muted(if (self.entries.len == 0) tr("暂无日志。", "No logs yet.") else tr("当前筛选下无日志。", "No logs match current filters."));
-            const filters_changed = !std.meta.eql(previous_filters, .{ self.info, self.warnings, self.errors });
+            const filters_changed = !std.meta.eql(previous_filters, .{ self.info, self.warnings, self.errors, self.debug_logs });
             if (self.follow and (self.jump or new_entries or filters_changed or !bottom)) gui.pyrois_gui_scroll_bottom();
             self.jump = false;
         }
@@ -244,10 +246,82 @@ fn observeScroll(self: *Self, y: f32, at_bottom: bool) void {
     self.previous_y = y;
 }
 
+fn formatLiveLine(buffer: *[1700]u8, entry: *const logging.Entry) []const u8 {
+    const stamp: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(@max(0, entry.milliseconds), 1000)) };
+    const time = stamp.getDaySeconds();
+    const kind = switch (entry.level) {
+        .info => "INFO ",
+        .warn => "WARN ",
+        .err => "ERR  ",
+        .debug => "DEBUG",
+    };
+    return std.fmt.bufPrint(buffer, "{d:0>2}:{d:0>2}:{d:0>2} {s} {s}", .{ time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), kind, entry.text() }) catch unreachable;
+}
+
+fn copySlice(dest: *[64]u8, src: []const u8) []const u8 {
+    const len = @min(dest.len, src.len);
+    @memcpy(dest[0..len], src[0..len]);
+    return dest[0..len];
+}
+
+fn finishClipboard(
+    self: *Self,
+    out: *std.Io.Writer.Allocating,
+    count: usize,
+    empty_msg: [:0]const u8,
+    comptime ok_zh: []const u8,
+    comptime ok_en: []const u8,
+) void {
+    if (count == 0) {
+        _ = std.fmt.bufPrintSentinel(&self.feedback, "{s}", .{empty_msg}, 0) catch {};
+        return;
+    }
+    out.writer.writeByte(0) catch |err| return self.fail(err);
+    const written = out.written();
+    gui.pyrois_gui_set_clipboard_text(@ptrCast(written[0 .. written.len - 1 :0].ptr));
+    _ = if (i18n.current == .en)
+        std.fmt.bufPrintSentinel(&self.feedback, ok_en, .{count}, 0) catch {}
+    else
+        std.fmt.bufPrintSentinel(&self.feedback, ok_zh, .{count}, 0) catch {};
+}
+
+fn copyLiveLogs(self: *Self) void {
+    var out = std.Io.Writer.Allocating.init(self.allocator);
+    defer out.deinit();
+    var count: usize = 0;
+    for (self.entries) |*entry| {
+        if (!self.includes(entry.level)) continue;
+        var buffer: [1700]u8 = undefined;
+        const line = formatLiveLine(&buffer, entry);
+        if (count != 0) out.writer.writeByte('\n') catch |err| return self.fail(err);
+        out.writer.writeAll(line) catch |err| return self.fail(err);
+        count += 1;
+    }
+    self.finishClipboard(&out, count, tr("当前筛选下没有可复制的日志。", "No visible log entries to copy."), "已复制 {d} 条日志到剪贴板。", "Copied {d} log entries to clipboard.");
+}
+
+fn copyHistoryPage(self: *Self) void {
+    if (self.pages.len == 0) return;
+    var out = std.Io.Writer.Allocating.init(self.allocator);
+    defer out.deinit();
+    const start = self.pages[self.page];
+    const end = if (self.page + 1 < self.pages.len) self.pages[self.page + 1] else self.history.len;
+    var lines = std.mem.splitScalar(u8, self.history[start..end], '\n');
+    var count: usize = 0;
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        if (!self.includes(historyLevel(line))) continue;
+        if (count != 0) out.writer.writeByte('\n') catch |err| return self.fail(err);
+        out.writer.writeAll(line) catch |err| return self.fail(err);
+        count += 1;
+    }
+    self.finishClipboard(&out, count, tr("当前页没有可复制的日志。", "No visible log entries on this page."), "已复制本页 {d} 条日志到剪贴板。", "Copied {d} log entries from this page.");
+}
+
 fn includes(self: *const Self, level: std.log.Level) bool {
     return switch (level) {
         .info => self.info,
-        .debug => false,
+        .debug => self.debug_logs,
         .warn => self.warnings,
         .err => self.errors,
     };
@@ -307,6 +381,8 @@ fn drawHistory(self: *Self) void {
         } else {
             gui.pyrois_gui_same_line();
             gui.pyrois_gui_muted(std.fmt.bufPrintSentinel(&buffer, "{s} {d} / {d}", .{ tr("页", "Page"), self.page + 1, self.pages.len }, 0) catch unreachable);
+            gui.pyrois_gui_same_line();
+            if (gui.pyrois_gui_action_button(tr("复制本页", "Copy page"), .ghost, 0, 28)) self.copyHistoryPage();
         }
     } else gui.pyrois_gui_muted(tr("按会话分段", "Saved per session"));
     gui.pyrois_gui_separator();
@@ -360,15 +436,27 @@ pub fn drawExport(self: *Self, state: logging.Diagnostics, updates_page: bool) v
     gui.pyrois_gui_begin_disabled(self.task != null);
     defer gui.pyrois_gui_end_disabled();
     if (gui.pyrois_gui_action_button(tr("导出诊断", "Export diagnostics"), .ghost, if (updates_page) 84 else 0, if (updates_page) 32 else 26)) {
-        var path: [32768]u16 = @splat(0);
-        const status = gui.pyrois_gui_choose_diagnostics(&path, path.len);
+        const path = self.allocator.alloc(u16, 32768) catch |err| {
+            self.fail(err);
+            return;
+        };
+        defer self.allocator.free(path);
+        @memset(path, 0);
+        const default_name = std.unicode.utf8ToUtf16LeStringLiteral("pyrois-diagnostics.txt");
+        @memcpy(path[0..default_name.len], default_name);
+        const status = gui.pyrois_gui_choose_diagnostics(path.ptr, @intCast(path.len));
         if (status != 1223) {
             if (status != 0) self.fail(error.FileDialogFailed) else {
-                self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(&path, 0)) catch |err| {
+                self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(path.ptr, 0)) catch |err| {
                     self.fail(err);
                     return;
                 };
-                self.request_state = state;
+                self.request_state = .{
+                    .version = copySlice(&self.request_version, state.version),
+                    .service_state = copySlice(&self.request_service_state, state.service_state),
+                    .client_running = state.client_running,
+                    .unsaved = state.unsaved,
+                };
                 self.request = .export_report;
                 self.begin();
             }

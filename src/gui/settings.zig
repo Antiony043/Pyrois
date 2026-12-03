@@ -1,4 +1,5 @@
 const std = @import("std");
+const game_mod = @import("game");
 const gui = @import("native.zig");
 const prefs = @import("preferences.zig");
 const i18n = @import("i18n.zig");
@@ -25,6 +26,11 @@ wizard: bool = false,
 client_check: setup.ClientStatus = .{},
 checked_path_hash: u64 = 0,
 client_check_seq: u32 = 0,
+server_loaded: bool = false,
+server_audio_overlay: bool = false,
+server_training_saved: game_mod.Training.TrainingOverride = .none,
+server_training_draft: game_mod.Training.TrainingOverride = .none,
+server_pending_training: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, io: std.Io) !Settings {
     const directory = try std.process.executableDirPathAlloc(io, allocator);
@@ -221,15 +227,17 @@ fn chooseExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool) !
     _ = try self.pickExecutable(allocator, game, &self.launcher_path);
 }
 
-fn pickExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool, output: *[32768:0]u8) !bool {
-    var wide: [32768]u16 = @splat(0);
-    const result = if (game) gui.pyrois_gui_choose_game(&wide, wide.len) else gui.pyrois_gui_choose_eous(&wide, wide.len);
+fn pickExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool, output: [:0]u8) !bool {
+    const wide = try allocator.alloc(u16, 32768);
+    defer allocator.free(wide);
+    @memset(wide, 0);
+    const result = if (game) gui.pyrois_gui_choose_game(wide.ptr, @intCast(wide.len)) else gui.pyrois_gui_choose_eous(wide.ptr, @intCast(wide.len));
     if (result == 1223) return false;
     if (result != 0) {
         self.setMessage(.{ "选择程序失败（系统代码 {d}）。", "Cannot choose executable (system code {d})." }, .{result});
         return false;
     }
-    const path = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(&wide, 0));
+    const path = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(wide.ptr, 0));
     defer allocator.free(path);
     if (game) {
         try selectGameExecutable(output, allocator, path);
@@ -242,7 +250,7 @@ fn pickExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool, out
     return true;
 }
 
-fn selectGameExecutable(output: *[32768:0]u8, allocator: std.mem.Allocator, game_path: []const u8) !void {
+fn selectGameExecutable(output: [:0]u8, allocator: std.mem.Allocator, game_path: []const u8) !void {
     if (!std.ascii.eqlIgnoreCase(std.fs.path.basename(game_path), "ZenlessZoneZeroBeta.exe")) return error.InvalidGameExecutableName;
     if (!std.fs.path.isAbsolute(game_path) or std.fs.path.getWin32PathType(u8, game_path) == .rooted) return error.AbsoluteGamePathRequired;
     const directory = std.fs.path.dirname(game_path) orelse return error.InvalidGameDirectory;
@@ -331,6 +339,145 @@ fn drawBackupCard(self: *Settings) void {
     gui.pyrois_gui_muted(tr("正常停服后自动更新当前备份。", "Updates each account's current backup after a normal stop."));
 }
 
+fn syncServerState(self: *Settings, host: *core.Host) void {
+    const snapshot = host.snapshot();
+    if (self.server_pending_training and !snapshot.admin_pending) {
+        self.server_pending_training = false;
+        self.server_training_saved = snapshot.training_override;
+        self.server_training_draft = snapshot.training_override;
+        const raw = std.mem.sliceTo(&snapshot.admin_result, 0);
+        self.setRawResult(snapshot.admin_ok, raw, raw);
+    }
+    if (!self.server_loaded) {
+        self.server_loaded = true;
+        var doc: ?core.Config.Document = core.Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
+            error.FileNotFound => null,
+            else => blk: {
+                self.setMessage(.{ "无法读取服务器配置（{t}）。", "Cannot read server configuration ({t})." }, .{err});
+                break :blk null;
+            },
+        };
+        if (doc) |*d| {
+            defer d.deinit();
+            self.server_audio_overlay = d.paths.audio_overlay;
+            self.server_training_saved = d.paths.training_override;
+            self.server_training_draft = d.paths.training_override;
+        }
+    }
+    if (snapshot.state == .running and !self.server_pending_training and !std.meta.eql(self.server_training_saved, snapshot.training_override)) {
+        const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
+        self.server_training_saved = snapshot.training_override;
+        if (unchanged) self.server_training_draft = snapshot.training_override;
+    }
+}
+
+fn saveServerConfig(self: *Settings, host: *core.Host, new_audio_overlay: bool, new_training: game_mod.Training.TrainingOverride) !void {
+    var doc: ?core.Config.Document = core.Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => return err,
+    };
+    defer if (doc) |*d| d.deinit();
+    var paths = if (doc) |d| d.paths else core.Config.Paths{};
+    paths.audio_overlay = new_audio_overlay;
+    paths.training_override = new_training;
+    try core.Config.savePaths(host.allocator, host.io, host.config_path, paths);
+    self.server_audio_overlay = new_audio_overlay;
+    self.server_training_saved = new_training;
+    self.server_training_draft = new_training;
+}
+
+fn drawServerCard(self: *Settings, host: *core.Host) void {
+    const visible = gui.pyrois_gui_begin_settings_card("preferences-server", tr("服务端与训练配置", "Server & VR Training"), 0, true);
+    defer gui.pyrois_gui_end_card();
+    if (!visible) return;
+
+    const stopped = host.done.load(.acquire);
+    const snapshot = host.snapshot();
+
+    gui.pyrois_gui_begin_disabled(!stopped);
+    var overlay = self.server_audio_overlay;
+    gui.pyrois_gui_checkbox(tr("启用外服语音覆盖（Audio Overlay）", "Enable overseas audio overlay (Audio Overlay)"), &overlay);
+    gui.pyrois_gui_end_disabled();
+    if (stopped and overlay != self.server_audio_overlay) {
+        self.saveServerConfig(host, overlay, self.server_training_saved) catch |err| {
+            self.setMessage(.{ "保存服务端配置失败（{t}）。请检查 phaethon.zon。", "Could not save server config ({t}). Check phaethon.zon." }, .{err});
+            overlay = self.server_audio_overlay;
+        };
+        if (overlay == self.server_audio_overlay) {
+            self.setResult(true, .{ "外服语音覆盖设置已保存，重启服务端生效。", "Audio overlay setting saved; restart the server to take effect." }, .{});
+        }
+    }
+    gui.pyrois_gui_muted(tr("开启后首次登录将从官方 CDN 下载约 8 GB 外服语音资源；仅可在服务停止时切换。", "Downloads ~8 GB of overseas voice data on first login when enabled; change only while the server is stopped."));
+
+    gui.pyrois_gui_control_gap(6);
+    const mode_preview = switch (self.server_training_draft) {
+        .none => tr("默认 VR 训练（120 关原样映射）", "Default VR Training (120 quests)"),
+        .combat_pause => tr("拍照作战模式（v2.3 / v3.1）", "Combat Pause (v2.3 / v3.1)"),
+    };
+    const mode_longest = tr("默认 VR 训练（120 关原样映射）", "Default VR Training (120 quests)");
+    if (gui.pyrois_gui_begin_stacked_combo(tr("VR 训练模式覆写", "VR Training Override"), mode_preview, mode_longest, 260, false)) {
+        defer gui.pyrois_gui_end_stacked_combo();
+        if (gui.pyrois_gui_selectable(tr("默认 VR 训练（120 关原样映射）", "Default VR Training (120 quests)"), self.server_training_draft == .none)) {
+            self.server_training_draft = .none;
+        }
+        if (gui.pyrois_gui_selectable(tr("拍照作战模式（v2.3 / v3.1）", "Combat Pause (v2.3 / v3.1)"), self.server_training_draft == .combat_pause)) {
+            if (self.server_training_draft != .combat_pause) {
+                self.server_training_draft = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 1 } };
+            }
+        }
+    }
+
+    var stage_buf: [192]u8 = undefined;
+    switch (self.server_training_draft) {
+        .none => {},
+        .combat_pause => |*cp| {
+            if (gui.pyrois_gui_begin_stacked_combo(tr("拍照活动版本", "Combat Pause Version"), cp.revision.label(), "v3.1", 120, false)) {
+                defer gui.pyrois_gui_end_stacked_combo();
+                if (gui.pyrois_gui_selectable("v2.3", cp.revision == .v2_3)) cp.revision = .v2_3;
+                if (gui.pyrois_gui_selectable("v3.1", cp.revision == .v3_1)) cp.revision = .v3_1;
+            }
+            const cur_stage = game_mod.Training.combatPauseStage(cp.revision, cp.stage_index);
+            const cur_name = if (cur_stage) |s| (if (i18n.current == .en) s.name_en else s.name_zh) else "Unknown";
+            const stage_preview = std.fmt.bufPrintSentinel(&stage_buf, "{d} · {s}", .{ cp.stage_index, cur_name }, 0) catch cur_name;
+            if (gui.pyrois_gui_begin_stacked_combo(tr("关卡序号（1–6）", "Stage (1–6)"), stage_preview, "6 · Miasma Doppelganger - Rebel", 280, true)) {
+                defer gui.pyrois_gui_end_stacked_combo();
+                for (1..7) |idx| {
+                    const stage_idx: u8 = @intCast(idx);
+                    const s = game_mod.Training.combatPauseStage(cp.revision, stage_idx);
+                    const name = if (s) |item| (if (i18n.current == .en) item.name_en else item.name_zh) else "Unknown";
+                    var item_buf: [192]u8 = undefined;
+                    const item_label = std.fmt.bufPrintSentinel(&item_buf, "{d} · {s}###cp-stage-{d}", .{ stage_idx, name, stage_idx }, 0) catch continue;
+                    if (gui.pyrois_gui_selectable(item_label, cp.stage_index == stage_idx)) cp.stage_index = stage_idx;
+                }
+            }
+        },
+    }
+
+    const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
+    const can_apply = !unchanged and !self.server_pending_training and
+        ((snapshot.state == .running and !snapshot.admin_pending) or (snapshot.state != .running and stopped));
+    gui.pyrois_gui_control_gap(2);
+    gui.pyrois_gui_begin_disabled(!can_apply);
+    const apply = gui.pyrois_gui_form_button(tr("应用训练覆写###apply-training-override", "Apply training override###apply-training-override"), 132, .primary, false);
+    gui.pyrois_gui_end_disabled();
+    if (apply) {
+        if (snapshot.state == .running) {
+            host.submitTrainingOverride(self.server_training_draft) catch |err| {
+                self.setMessage(.{ "提交训练覆写失败（{t}）。", "Could not submit training override ({t})." }, .{err});
+                return;
+            };
+            self.server_pending_training = true;
+        } else {
+            self.saveServerConfig(host, self.server_audio_overlay, self.server_training_draft) catch |err| {
+                self.setMessage(.{ "保存训练覆写失败（{t}）。请检查 phaethon.zon。", "Could not save training override ({t}). Check phaethon.zon." }, .{err});
+                return;
+            };
+            self.setResult(true, .{ "VR 训练覆写已保存，下次启动服务后生效。", "VR training override saved; applies on next server start." }, .{});
+        }
+    }
+    gui.pyrois_gui_muted(tr("覆写生效时，在游戏内进入任意 VR 训练关即进入对应拍照作战模式（运行中支持热切换，无需重启）。", "When active, entering any VR training quest launches the selected Combat Pause stage (hot-swappable while running)."));
+}
+
 fn drawAppearanceCard(self: *Settings, host: *core.Host) void {
     const visible = gui.pyrois_gui_begin_settings_card("preferences-appearance", tr("外观与窗口", "Appearance & Window"), 0, true);
     defer gui.pyrois_gui_end_card();
@@ -364,12 +511,14 @@ fn resetDefaults(self: *Settings) void {
 }
 
 pub fn draw(self: *Settings, host: *core.Host, launcher: *Launcher, blocked: bool, client_busy: bool) void {
+    self.syncServerState(host);
     const scroll = gui.pyrois_gui_begin_settings_scroll();
     defer gui.pyrois_gui_end_child();
     if (!scroll) return;
     gui.pyrois_gui_begin_disabled(blocked or client_busy);
     defer gui.pyrois_gui_end_disabled();
     self.drawGameCard(host, launcher);
+    self.drawServerCard(host);
     self.drawBackupCard();
     self.drawAppearanceCard(host);
     if (gui.pyrois_gui_reset_defaults_button(tr("恢复默认", "Reset to Defaults"))) {
@@ -391,26 +540,14 @@ pub fn draw(self: *Settings, host: *core.Host, launcher: *Launcher, blocked: boo
     if (!self.result_ok and self.message[0] != 0) gui.pyrois_gui_text(self.messageText());
 }
 
-pub fn drawWizard(self: *Settings, host: *core.Host, launcher: *Launcher, file_busy: bool) void {
-    const visible = gui.pyrois_gui_begin_card("first-run-game-path", tr("选择游戏程序", "Select your game"), tr("选择 ZenlessZoneZeroBeta.exe 定位游戏目录。", "Choose ZenlessZoneZeroBeta.exe to set the game folder."));
-    defer gui.pyrois_gui_end_card();
-    if (!visible) return;
-    gui.pyrois_gui_begin_disabled(file_busy);
-    defer gui.pyrois_gui_end_disabled();
-    if (gui.pyrois_gui_form_button(tr("选择游戏程序…", "Choose game..."), 110, .primary, false)) {
-        self.finishFirstRun(host, launcher, true) catch |err| self.setMessage(.{ "未能设置游戏路径（{t}）。请选择游戏程序，并检查桌面设置文件能否写入。", "Could not set the game path ({t}). Select the game executable and check that preferences are writable." }, .{err});
-    }
-    if (gui.pyrois_gui_form_button(tr("稍后设置", "Set up later"), 92, .ghost, true)) {
-        self.finishFirstRun(host, launcher, false) catch |err| self.setMessage(.{ "无法记住稍后设置（{t}）。请检查桌面设置文件能否写入。", "Could not remember this choice ({t}). Check that preferences are writable." }, .{err});
-    }
-}
-
 pub fn finishFirstRun(self: *Settings, host: *core.Host, launcher: *Launcher, choose_game: bool) !void {
     var value = self.saved;
-    var selected: [32768:0]u8 = undefined;
+    const selected = try host.allocator.allocSentinel(u8, 32768, 0);
+    defer host.allocator.free(selected);
+    selected[0] = 0;
     if (choose_game) {
-        if (!try self.pickExecutable(host.allocator, true, &selected)) return;
-        value.launcher_path = std.mem.sliceTo(&selected, 0);
+        if (!try self.pickExecutable(host.allocator, true, selected)) return;
+        value.launcher_path = std.mem.sliceTo(selected, 0);
     }
     value.wizard_completed = true;
     const editing_path = !std.mem.eql(u8, self.saved.launcher_path, std.mem.sliceTo(&self.launcher_path, 0));

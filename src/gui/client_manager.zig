@@ -173,10 +173,13 @@ fn line(ctx: *anyopaque, text: []const u8) void {
     const self: *Panel = @ptrCast(@alignCast(ctx));
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
-    const value = text[text.len - @min(text.len, self.progress.len - 1) ..];
+    var slice_start = text.len - @min(text.len, self.progress.len - 1);
+    while (slice_start < text.len and (text[slice_start] & 0xc0) == 0x80) slice_start += 1;
+    const value = text[slice_start..];
     const required = value.len + 1;
     if (self.progress_len + required > self.progress.len) {
-        const remove = self.progress_len + required - self.progress.len;
+        var remove = self.progress_len + required - self.progress.len;
+        while (remove < self.progress_len and (self.progress[remove] & 0xc0) == 0x80) remove += 1;
         std.mem.copyForwards(u8, self.progress[0 .. self.progress_len - remove], self.progress[remove..self.progress_len]);
         self.progress_len -= remove;
     }
@@ -245,7 +248,11 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
         const visible = gui.pyrois_gui_begin_settings_card("update-status", tr("更新状态", "Update status"), 0, true);
         defer gui.pyrois_gui_end_card();
         if (visible) {
-            gui.pyrois_gui_text(tr("支持客户端版本：3.5.0", "Supported client version: 3.5.0"));
+            const short_client_version = comptime if (std.mem.startsWith(u8, core.client_version, "CNBetaWin"))
+                core.client_version["CNBetaWin".len..]
+            else
+                core.client_version;
+            gui.pyrois_gui_text(tr("支持客户端版本：" ++ short_client_version, "Supported client version: " ++ short_client_version));
             gui.pyrois_gui_control_gap(4);
             if (!self.busy()) {
                 if (!host.done.load(.acquire) or (target != null and launcher.modificationBlocked())) {
@@ -333,6 +340,8 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
                 gui.pyrois_gui_close_popup();
             }
             gui.pyrois_gui_end_disabled();
+        } else if (open) {
+            self.confirmation = null;
         }
         if (!open) self.confirmation = null;
     }

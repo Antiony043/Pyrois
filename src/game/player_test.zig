@@ -56,8 +56,10 @@ test "initial player defaults and ownership" {
     try std.testing.expectEqual(0x10000, @backingInt(first.weapons.items[0].uid));
     try std.testing.expectEqual(360, first.city_time.minutes);
     try std.testing.expectEqual(1, first.city_time.day);
-    try std.testing.expectEqual(2011, @backingInt(first.basic.avatar_id));
-    try std.testing.expectEqual(2011, @backingInt(first.basic.control_avatar_id));
+    try std.testing.expectEqual(@as(u32, Player.default_protagonist_id), @backingInt(first.basic.avatar_id));
+    try std.testing.expectEqual(@as(u32, Player.default_protagonist_id), @backingInt(first.basic.control_avatar_id));
+    try std.testing.expectEqual(@as(u32, 2021), @backingInt(first.basic.avatar_id));
+    try std.testing.expectEqual(@as(u32, 2021), @backingInt(first.basic.control_avatar_id));
     try std.testing.expectEqual(@as(u32, Player.default_guise_id), @backingInt(first.basic.guise_id));
     try std.testing.expectEqualSlices(u32, &.{Player.default_post_girl_id}, first.post_girl.show_ids.items);
     try std.testing.expect(!first.post_girl.random_toggle);
@@ -94,6 +96,12 @@ test "loaded state rejects unknown references and invalid values without filling
     player.post_girl.show_ids.items.len = 1;
     player.avatars.items[0].id = @fromBackingInt(@intCast(999999));
     try std.testing.expectError(error.UnknownTemplate, player.validate(&assets));
+    player.avatars.items[0].id = @fromBackingInt(@intCast(1011));
+    // Existing saves with Wise (2011) remain completely valid.
+    player.basic.avatar_id = @fromBackingInt(@intCast(2011));
+    player.basic.control_avatar_id = @fromBackingInt(@intCast(2011));
+    player.basic.guise_id = @fromBackingInt(@intCast(2011));
+    try player.validate(&assets);
 }
 
 test "new player allocation failure is leak free" {
@@ -118,11 +126,8 @@ test "persisted equipment references stay exact and duplicate identities fail" {
     var player = try Player.initNew(allocator, &assets, @fromBackingInt(@intCast(1)));
     defer player.deinit(allocator);
     var disk: Player.Equipment = .{ .uid = @fromBackingInt(@intCast(0x20000)), .id = @fromBackingInt(@intCast(31021)), .level = 15, .star = 5 };
-    try disk.properties.append(allocator, .{ .key = 12101, .base_value = 316, .add_value = 7 });
-    player.equipment.append(allocator, disk) catch |err| {
-        disk.properties.deinit(allocator);
-        return err;
-    };
+    try disk.properties.append(.{ .key = 12101, .base_value = 316, .add_value = 7 });
+    try player.equipment.append(allocator, disk);
     player.avatars.items[0].weapon_uid = .fromUid(player.weapons.items[0].uid);
     player.avatars.items[0].equipment.one = .fromUid(disk.uid);
     try player.validate(&assets);
@@ -217,4 +222,54 @@ test "avatar form_id and big_scene persist across schema 1 encode and decode" {
     try std.testing.expectEqual(1502, @backingInt(decoded_player.avatar(@fromBackingInt(@as(u32, 1501))).?.form_id));
     try std.testing.expectEqualSlices(u32, &.{ Player.default_post_girl_id, other_post_girl }, decoded_player.post_girl.show_ids.items);
     try std.testing.expect(decoded_player.post_girl.random_toggle);
+}
+
+test "camera master mode, system settings and disc flags keep schema 1 backward compatibility" {
+    const allocator = std.testing.allocator;
+    const protocol = @import("protocol").pb;
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(allocator, std.testing.io, directory);
+    defer assets.deinit();
+
+    var legacy = try Player.initNew(allocator, &assets, @fromBackingInt(@as(u32, 9)));
+    defer legacy.deinit(allocator);
+    const legacy_bytes = try protocol.encodeAlloc(.stable, allocator, legacy);
+    defer allocator.free(legacy_bytes);
+
+    var legacy_reader = std.Io.Reader.fixed(legacy_bytes);
+    var decoded_legacy = try protocol.decode(.stable, Player, allocator, &legacy_reader);
+    defer decoded_legacy.deinit(allocator);
+    try decoded_legacy.validate(&assets);
+    try std.testing.expect(!decoded_legacy.camera_master_mode);
+    try std.testing.expectEqual(@as(usize, 0), decoded_legacy.system_settings.keyboard.items.len);
+
+    legacy.camera_master_mode = true;
+    try legacy.system_settings.keyboard.append(allocator, .{ .input = 1, .key = 17 });
+    try legacy.system_settings.mouse.append(allocator, .{ .input = 2, .key = 0 });
+    const disc_id: u32 = assets.equipment[0].item_id;
+    try legacy.equipment.append(allocator, .{
+        .uid = @fromBackingInt(@as(u32, 0x20001)),
+        .id = @fromBackingInt(disc_id),
+        .level = 15,
+        .star = 5,
+        .locked = true,
+    });
+    try legacy.validate(&assets);
+
+    const upgraded_bytes = try protocol.encodeAlloc(.stable, allocator, legacy);
+    defer allocator.free(upgraded_bytes);
+    var up_reader = std.Io.Reader.fixed(upgraded_bytes);
+    var decoded_up = try protocol.decode(.stable, Player, allocator, &up_reader);
+    defer decoded_up.deinit(allocator);
+    try decoded_up.validate(&assets);
+    try std.testing.expect(decoded_up.camera_master_mode);
+    try std.testing.expectEqual(@as(usize, 1), decoded_up.system_settings.keyboard.items.len);
+    try std.testing.expectEqual(@as(i32, 17), decoded_up.system_settings.keyboard.items[0].key);
+    try std.testing.expectEqual(@as(usize, 1), decoded_up.system_settings.mouse.items.len);
+    try std.testing.expect(decoded_up.equipment.items[0].locked);
+    try std.testing.expect(!decoded_up.equipment.items[0].trashed);
+
+    decoded_up.equipment.items[0].trashed = true;
+    try std.testing.expectError(error.InvalidItem, decoded_up.validate(&assets));
 }

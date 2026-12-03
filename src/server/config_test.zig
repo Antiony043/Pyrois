@@ -238,3 +238,29 @@ test "omitting keys_path and client_secret_path selects built-in defaults" {
     try std.testing.expect(config.keys_path == null);
     try std.testing.expect(config.client_secret_path == null);
 }
+
+test "retired boss_duel training override migrates cleanly to none without rewriting disk" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const legacy = ".{ .training_override = .{ .boss_duel = .{ .quest_id = 12840006 } } }\n";
+    try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = legacy });
+    const path = try tmp.dir.realPathFileAlloc(io, "phaethon.zon", allocator);
+    defer allocator.free(path);
+
+    var doc = try Config.readDocument(allocator, io, path);
+    defer doc.deinit();
+    try std.testing.expect(doc.paths.training_override == .none);
+
+    var config = try Config.load(allocator, io, path, null);
+    defer config.deinit();
+    try std.testing.expect(config.training_override == .none);
+
+    const unchanged = try tmp.dir.readFileAlloc(io, "phaethon.zon", allocator, .limited(4096));
+    defer allocator.free(unchanged);
+    try std.testing.expectEqualStrings(legacy, unchanged);
+
+    try Config.savePaths(allocator, io, path, .{ .training_override = .none });
+    var reread = try Config.readDocument(allocator, io, path);
+    defer reread.deinit();
+    try std.testing.expect(reread.paths.training_override == .none);
+}

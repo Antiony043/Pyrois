@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Big Scene (open exploration floor, group streaming, rollback points, and movement) handlers.
+
+const std = @import("std");
+const Player = @import("../player.zig");
+const Session = @import("../session.zig");
+const World = @import("../world.zig");
+const battle = @import("../battle.zig");
+const ext = @import("../ext_proto.zig");
+const pack = @import("pack.zig");
+const ctx_mod = @import("context.zig");
+const Context = ctx_mod.Context;
+const Allocator = std.mem.Allocator;
+
+pub fn handleFloorBlockedGroups(ctx: *Context(ext.GetFloorBlockedGroupListCsReq), _: ext.GetFloorBlockedGroupListCsReq) !void {
+    try ctx.respondMinimal();
+}
+
+pub fn handleFloorActiveGroups(ctx: *Context(ext.GetFloorActiveGroupListCsReq), request: ext.GetFloorActiveGroupListCsReq) !void {
+    var response: ext.GetFloorActiveGroupListScRsp = .{};
+    if (ctx.assets().world.findFloor(request.floor_id)) |floor| {
+        try response.group_id_list.appendSlice(ctx.arena(), floor.group_ids);
+    }
+    try ctx.respond(response);
+}
+
+pub fn handleFloorGroupMembers(ctx: *Context(ext.GetFloorGroupMemberListCsReq), request: ext.GetFloorGroupMemberListCsReq) !void {
+    var response: ext.GetFloorGroupMemberListScRsp = .{};
+    if (ctx.assets().world.findFloor(request.floor_id)) |floor| {
+        for (floor.group_ids) |gid| {
+            const group = ctx.assets().world.findGroup(gid) orelse continue;
+            for (group.gadget_types, group.gadget_config_ids) |gtype, cid| {
+                if (gtype == .portal) {
+                    try response.active_group_member_list.append(ctx.arena(), .{ .group_id = gid, .config_id = cid });
+                }
+            }
+        }
+    }
+    try ctx.respond(response);
+}
+
+pub fn handleGetBigSceneData(ctx: *Context(ext.GetBigSceneDataCsReq), _: ext.GetBigSceneDataCsReq) !void {
+    const arena = ctx.arena();
+    const assets = ctx.assets();
+    const player = ctx.player();
+    var team: ext.BigSceneTeamData = .{};
+    for (player.avatars.items) |avatar| {
+        try team.scene_avatar_list.append(arena, .{
+            .avatar_id = @backingInt(avatar.id),
+            .source = 1,
+            .cur_state = 1,
+            .cur_hp = 100,
+            .operation = 0,
+        });
+    }
+    for (player.bigSceneLineup()) |id_opt| {
+        const id = id_opt orelse continue;
+        const avatar = player.avatar(@fromBackingInt(id)) orelse continue;
+        try team.cur_scene_avatar_list.append(arena, .{
+            .avatar_id = id,
+            .source = 1,
+            .cur_state = 1,
+            .cur_hp = 100,
+            .operation = 0,
+            .unit = try battle.packUnit(arena, assets, player, avatar),
+        });
+    }
+    try ctx.respond(ext.GetBigSceneDataScRsp{ .big_scene_team = team });
+}
+
+pub fn handleBigSceneTeamReplace(ctx: *Context(ext.BigSceneTeamReplaceCsReq), request: ext.BigSceneTeamReplaceCsReq) !void {
+    const arena = ctx.arena();
+    const assets = ctx.assets();
+    const player = ctx.player();
+    const requested = request.new_team_avatar_id_list.items;
+    if (requested.len > 3) {
+        try ctx.fail(.avatar_param_error);
+        return;
+    }
+    var new_ids: [3]?u32 = .{ null, null, null };
+    for (requested, 0..) |id, i| {
+        if (player.avatar(@fromBackingInt(id)) == null) {
+            try ctx.fail(.avatar_param_error);
+            return;
+        }
+        for (requested[0..i]) |prev| if (prev == id) {
+            try ctx.fail(.avatar_param_error);
+            return;
+        };
+        new_ids[i] = id;
+    }
+
+    const prev_ids = player.bigSceneLineup();
+    var bs_sync: ext.BigSceneSync = .{ .is_team_replaced = true };
+    for (prev_ids) |id_opt| {
+        const id = id_opt orelse continue;
+        try bs_sync.scene_avatar_list.append(arena, .{
+            .avatar_id = id,
+            .source = 1,
+            .cur_state = 1,
+            .cur_hp = 100,
+            .operation = 3,
+        });
+    }
+    for (new_ids) |id_opt| {
+        const id = id_opt orelse continue;
+        const already_in_prev = for (prev_ids) |prev| {
+            if (prev == id) break true;
+        } else false;
+        if (!already_in_prev) {
+            try bs_sync.scene_avatar_list.append(arena, .{
+                .avatar_id = id,
+                .source = 1,
+                .cur_state = 1,
+                .cur_hp = 100,
+                .operation = 3,
+            });
+        }
+        const avatar = player.avatar(@fromBackingInt(id)).?;
+        try bs_sync.cur_scene_avatar_list.append(arena, .{
+            .avatar_id = id,
+            .source = 1,
+            .cur_state = 1,
+            .cur_hp = 100,
+            .operation = 0,
+            .unit = try battle.packUnit(arena, assets, player, avatar),
+        });
+    }
+
+    var sync: ctx_mod.SyncBuilder = .{};
+    sync.setAccessory(.{
+        .control_guise_avatar_id = player.effectiveGuiseId(),
+        .control_guise_avatar_skin_id = @backingInt(player.basic.guise_skin_id),
+    });
+    sync.setBigScene(bs_sync);
+    try sync.emit(arena, &ctx.result);
+    try ctx.respondMinimal();
+
+    const next_bs: Player.BigScene = .{
+        .cur_floor_id = player.big_scene.cur_floor_id,
+        .position = player.big_scene.position,
+        .rotation = player.big_scene.rotation,
+        .lineup_1 = if (new_ids[0]) |id| @fromBackingInt(id) else .none,
+        .lineup_2 = if (new_ids[1]) |id| @fromBackingInt(id) else .none,
+        .lineup_3 = if (new_ids[2]) |id| @fromBackingInt(id) else .none,
+    };
+    if (!std.meta.eql(player.big_scene, next_bs)) {
+        player.big_scene = next_bs;
+        ctx.edit().needs_save.* = true;
+    }
+}
+
+pub fn handleEnterFloor(ctx: *Context(ext.EnterFloorCsReq), request: ext.EnterFloorCsReq) !void {
+    const player = ctx.player();
+    const floor = ctx.assets().world.findFloor(request.floor_id) orelse {
+        try ctx.fail(.scene_not_found);
+        return;
+    };
+    const rbp = request.rollback_point orelse {
+        try ctx.fail(.invalid_request_data);
+        return;
+    };
+    const pos = rbp.position orelse {
+        try ctx.fail(.invalid_request_data);
+        return;
+    };
+    const rot = rbp.rotation orelse {
+        try ctx.fail(.invalid_request_data);
+        return;
+    };
+
+    var draft = player.*;
+    draft.big_scene.cur_floor_id = request.floor_id;
+    draft.big_scene.position = .{ .x = pos.x, .y = pos.y, .z = pos.z };
+    draft.big_scene.rotation = .{ .x = rot.x, .y = rot.y, .z = rot.z };
+
+    try ctx.notify(pack.packEnterFloor(&draft, floor));
+    try ctx.respondMinimal();
+
+    if (!std.meta.eql(player.big_scene, draft.big_scene)) ctx.edit().needs_save.* = true;
+    player.big_scene = draft.big_scene;
+    ctx.session().view_objects = null;
+}
+
+pub fn handleEnterFloorDone(ctx: *Context(ext.EnterFloorDoneCsReq), _: ext.EnterFloorDoneCsReq) !void {
+    const arena = ctx.arena();
+    const assets = ctx.assets();
+    const player = ctx.player();
+    if (ctx.session().view_objects != null or player.big_scene.cur_floor_id == 0) {
+        try ctx.fail(.scene_not_right);
+        return;
+    }
+    const floor = assets.world.findFloor(player.big_scene.cur_floor_id) orelse {
+        try ctx.fail(.scene_not_right);
+        return;
+    };
+    var vo: Session.ViewObjects = .{};
+    vo.init(floor.group_ids);
+    const p = player.big_scene.position;
+    vo.activateNear(&assets.world, .{ p.x, p.y, p.z });
+
+    var master_appear: ext.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
+    try master_appear.entity_list.append(arena, .{
+        .entity_id = vo.master_entity_id,
+        .position = .{ .x = p.x, .y = p.y, .z = p.z },
+        .rotation = .{},
+        .entity = .{ .Avatar = .{ .avatar_id = @intCast(player.controlBigSceneAvatarId()) } },
+    });
+    try ctx.notify(master_appear);
+    try emitActivatedGroups(arena, &assets.world, &vo, &ctx.result);
+    try ctx.respondMinimal();
+
+    ctx.session().view_objects = vo;
+}
+
+pub fn handleActiveRollbackPoint(ctx: *Context(ext.ActiveRollbackPointCsReq), request: ext.ActiveRollbackPointCsReq) !void {
+    const player = ctx.player();
+    const rbp = request.rollback_point orelse {
+        try ctx.fail(.invalid_request_data);
+        return;
+    };
+    const pos = rbp.position orelse {
+        try ctx.fail(.invalid_request_data);
+        return;
+    };
+    const rot = rbp.rotation orelse {
+        try ctx.fail(.invalid_request_data);
+        return;
+    };
+    const next_pos: Player.IntVec3 = .{ .x = pos.x, .y = pos.y, .z = pos.z };
+    const next_rot: Player.IntVec3 = .{ .x = rot.x, .y = rot.y, .z = rot.z };
+    try ctx.respondMinimal();
+
+    if (!std.meta.eql(player.big_scene.position, next_pos) or !std.meta.eql(player.big_scene.rotation, next_rot)) {
+        player.big_scene.position = next_pos;
+        player.big_scene.rotation = next_rot;
+        ctx.edit().needs_save.* = true;
+    }
+}
+
+pub fn handleSceneEntityMove(ctx: *Context(ext.SceneEntityMoveCsReq), request: ext.SceneEntityMoveCsReq) !void {
+    const arena = ctx.arena();
+    const assets = ctx.assets();
+    const vo = if (ctx.session().view_objects) |*ptr| ptr else {
+        try ctx.fail(.scene_not_right);
+        return;
+    };
+    if (request.entity_motion) |motion| {
+        if (motion.position == null) {
+            try ctx.fail(.invalid_request_data);
+            return;
+        }
+    }
+    for (request.motion_list.items) |motion| {
+        if (motion.position == null) {
+            try ctx.fail(.invalid_request_data);
+            return;
+        }
+    }
+
+    const saved_seq = vo.entity_seq;
+    const saved_ready = vo.ready_count;
+    const saved_active = vo.active_count;
+    const saved_inactive = vo.inactive_count;
+    errdefer {
+        const added = vo.active_count - saved_active;
+        if (added != 0) {
+            const dst_start = saved_inactive - added;
+            const src_start = vo.buffer.len - vo.active_count;
+            @memcpy(vo.buffer[dst_start..saved_inactive], vo.buffer[src_start..][0..added]);
+        }
+        vo.entity_seq = saved_seq;
+        vo.ready_count = saved_ready;
+        vo.active_count = saved_active;
+        vo.inactive_count = saved_inactive;
+    }
+
+    if (request.entity_motion) |motion| {
+        const pos = motion.position.?;
+        if (motion.entity_id == vo.master_entity_id) {
+            vo.activateNear(&assets.world, .{ pos.x, pos.y, pos.z });
+        }
+    }
+    for (request.motion_list.items) |motion| {
+        const pos = motion.position.?;
+        if (motion.entity_id == vo.master_entity_id) {
+            vo.activateNear(&assets.world, .{ pos.x, pos.y, pos.z });
+        }
+    }
+    if (vo.active_count > saved_active) {
+        try emitActivatedGroups(arena, &assets.world, vo, &ctx.result);
+    }
+    try ctx.respondMinimal();
+}
+
+fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewObjects, result: *ctx_mod.Result) !void {
+    const activated = vo.flushPendingGroups();
+    if (activated.len == 0) return;
+
+    var creates: ext.GroupMemberCreateScNotify = .{};
+    for (activated) |gid| {
+        const group = world.findGroup(gid) orelse continue;
+        for (group.gadget_config_ids) |cid| {
+            try creates.group_member_list.append(arena, .{ .group_id = gid, .config_id = cid });
+        }
+        for (group.monster_config_ids) |cid| {
+            try creates.group_member_list.append(arena, .{ .group_id = gid, .config_id = cid });
+        }
+    }
+    try result.emit(arena, 0, creates);
+
+    for (activated) |gid| {
+        const group = world.findGroup(gid) orelse continue;
+        var member_cids: std.ArrayList(u32) = .empty;
+        try member_cids.appendSlice(arena, group.gadget_config_ids);
+        try member_cids.appendSlice(arena, group.monster_config_ids);
+        try result.emit(arena, 0, ext.GroupOrderReadyScNotify{ .group_info = .{
+            .group_id = gid,
+            .member_config_id_list = member_cids,
+            .reason = .{ .group_order_reason = 1 },
+        } });
+    }
+
+    var batch: ext.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
+    const batch_limit = 128;
+    var open_type_entry = [1]ext.StringIntEntry{.{ .key = "OpenType", .value = 0 }};
+    for (activated) |gid| {
+        const group = world.findGroup(gid) orelse continue;
+        for (group.gadget_config_ids, group.gadget_ids, group.gadget_positions) |cid, gadget_id, pos| {
+            try batch.entity_list.append(arena, .{
+                .entity_id = vo.nextEntityId(.gadget),
+                .group_id = gid,
+                .config_id = cid,
+                .position = .{ .x = pos.x, .y = pos.y, .z = pos.z },
+                .rotation = .{ .y = pos.euler_y },
+                .member_variables = .fromOwnedSlice(&open_type_entry),
+                .entity = .{ .Gadget = .{ .gadget_id = gadget_id } },
+            });
+            if (batch.entity_list.items.len >= batch_limit) {
+                try result.emit(arena, 0, batch);
+                batch.entity_list.clearRetainingCapacity();
+            }
+        }
+        for (group.monster_config_ids, group.monster_ids, group.monster_positions) |cid, monster_id, pos| {
+            try batch.entity_list.append(arena, .{
+                .entity_id = vo.nextEntityId(.monster),
+                .group_id = gid,
+                .config_id = cid,
+                .position = .{ .x = pos.x, .y = pos.y, .z = pos.z },
+                .rotation = .{ .y = pos.euler_y },
+                .entity = .{ .Monster = .{ .monster_id = monster_id } },
+            });
+            if (batch.entity_list.items.len >= batch_limit) {
+                try result.emit(arena, 0, batch);
+                batch.entity_list.clearRetainingCapacity();
+            }
+        }
+    }
+    if (batch.entity_list.items.len != 0) {
+        try result.emit(arena, 0, batch);
+    }
+}

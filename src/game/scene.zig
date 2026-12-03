@@ -31,10 +31,52 @@ pub const Graph = struct {
     }
 };
 
+const ObjectsHeader = extern struct {
+    count: u32,
+    tags: u32,
+    interacts: u32,
+    names: u32,
+    strings: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(ObjectsHeader) == 20);
+        std.debug.assert(std.meta.hasUniqueRepresentation(ObjectsHeader));
+    }
+};
+
+const MainCityHeader = extern struct {
+    count: u32,
+    ids: u32,
+    events: u32,
+    actions: u32,
+    changes: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(MainCityHeader) == 20);
+        std.debug.assert(std.meta.hasUniqueRepresentation(MainCityHeader));
+    }
+};
+
+const InteractsHeader = extern struct {
+    count: u32,
+    ids: u32,
+    events: u32,
+    actions: u32,
+    changes: u32,
+    sections: u32,
+    uis: u32,
+    strings: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(InteractsHeader) == 32);
+        std.debug.assert(std.meta.hasUniqueRepresentation(InteractsHeader));
+    }
+};
+
 /// The returned allocation belongs to allocator; strings borrow bytes. The
 /// caller keeps bytes alive until the objects are no longer used.
 pub fn decodeObjects(allocator: Allocator, bytes: []const u8) ![]const Object {
-    if (bytes.len < 20) return error.InvalidSceneData;
+    if (bytes.len < @sizeOf(ObjectsHeader)) return error.InvalidSceneData;
     const count = try word(bytes, 0);
     const tags = try word(bytes, 4);
     const interacts = try word(bytes, 8);
@@ -60,7 +102,7 @@ pub fn decodeObjects(allocator: Allocator, bytes: []const u8) ![]const Object {
 /// Graph arrays belong to allocator; strings borrow bytes. Error frees arrays
 /// created by this operation, so callers may also use a general allocator.
 pub fn decodeGraph(allocator: Allocator, bytes: []const u8, kind: enum { main_city, interacts }) !Graph {
-    const header_size: usize = if (kind == .main_city) 20 else 32;
+    const header_size: usize = if (kind == .main_city) @sizeOf(MainCityHeader) else @sizeOf(InteractsHeader);
     if (bytes.len < header_size or bytes.len > std.math.maxInt(u32)) return error.InvalidSceneData;
     const count = try word(bytes, 0);
     var offsets: [7]u32 = @splat(@intCast(bytes.len));

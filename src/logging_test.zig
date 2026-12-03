@@ -284,3 +284,35 @@ test "redaction covers strings, mixed args, and direct records" {
     try std.testing.expect(std.mem.indexOf(u8, report, "MissingClientSecret") == null);
     try std.testing.expect(std.mem.indexOf(u8, report, "InvalidToken") == null);
 }
+
+test "truncated multi-byte log lines preserve valid UTF-8 without reading past written length" {
+    var journal = try logging.Journal.initMemory(a, io, .{});
+    defer journal.deinit();
+    logging.attach(&journal);
+    defer logging.detach();
+    var long_cjk: [6 * 300]u8 = undefined;
+    for (0..300) |i| @memcpy(long_cjk[i * 6 ..][0..6], "中文");
+    logging.logFn(.info, .default, "{s}", .{&long_cjk});
+    const entries = try journal.snapshot(a, .all, 0);
+    defer a.free(entries);
+    try std.testing.expectEqual(1, entries.len);
+    const text = entries[0].text();
+    try std.testing.expect(std.mem.endsWith(u8, text, " [truncated]"));
+    try std.testing.expect(std.unicode.utf8ValidateSlice(text));
+}
+
+test "exportDiagnostics writes cleanly to an absolute file path" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_abs = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir_abs);
+    const out_abs = try std.fs.path.join(a, &.{ dir_abs, "abs-diagnostics.txt" });
+    defer a.free(out_abs);
+    var journal = try logging.Journal.initMemory(a, io, .{});
+    defer journal.deinit();
+    journal.record(.info, "abs export probe");
+    try journal.exportDiagnostics(std.Io.Dir.cwd(), out_abs, .{ .version = "v0.2.0", .service_state = "stopped" });
+    const content = try tmp.dir.readFileAlloc(io, "abs-diagnostics.txt", a, .limited(4096));
+    defer a.free(content);
+    try std.testing.expect(std.mem.indexOf(u8, content, "abs export probe") != null);
+}

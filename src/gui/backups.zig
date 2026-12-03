@@ -7,11 +7,12 @@ const tr = i18n.tr;
 const Panel = @This();
 const Backups = core.Backups;
 const Io = std.Io;
-const Job = enum { refresh, backup, preview, restore, export_file, inspect_deletion, delete_account, delete_backup };
-const Dialog = enum { create_backup, restore, import_file, delete_account, delete_backup };
+const Job = enum { refresh, backup, preview, restore, import_as_new, create_preset, export_file, inspect_deletion, delete_account, delete_backup };
+const Dialog = enum { create_backup, restore, import_file, create_preset, delete_account, delete_backup };
 const CheckedTarget = struct {
     path: []u8,
     status: union(enum) { ready: Backups.Preview, blocked: anyerror },
+    import_new: ?Backups.ImportAsNewPreview = null,
 };
 
 initialized: bool = false,
@@ -47,6 +48,17 @@ target: ?CheckedTarget = null,
 deletion: ?Backups.Deletion = null,
 restore_credentials: bool = false,
 job_restore_credentials: bool = false,
+import_as_new: bool = false,
+import_custom_password: bool = false,
+import_name: [32:0]u8 = @splat(0),
+import_password: [128:0]u8 = @splat(0),
+job_import_custom_password: bool = false,
+job_import_name: [32:0]u8 = @splat(0),
+job_import_password: [128:0]u8 = @splat(0),
+preset_name: [32:0]u8 = @splat(0),
+preset_password: [128:0]u8 = @splat(0),
+job_preset_name: [32:0]u8 = @splat(0),
+job_preset_password: [128:0]u8 = @splat(0),
 
 pub fn busy(panel: *const Panel) bool {
     return panel.future != null or panel.pending_host;
@@ -65,7 +77,9 @@ pub fn dismissDialog(panel: *Panel) void {
 fn dialogTitle(dialog: Dialog) [:0]const u8 {
     return switch (dialog) {
         .create_backup => tr("创建手动备份###backup-create", "Create manual backup###backup-create"),
-        .import_file, .restore => tr("确认恢复账号###backup-confirm", "Restore account###backup-confirm"),
+        .import_file => tr("导入账号包###backup-confirm", "Import account package###backup-confirm"),
+        .restore => tr("确认恢复账号###backup-confirm", "Restore account###backup-confirm"),
+        .create_preset => tr("创建预制满配账号###preset-create", "Create starter account###preset-create"),
         .delete_account => tr("确认删除账号###account-delete", "Confirm account deletion###account-delete"),
         .delete_backup => tr("确认删除备份###backup-delete", "Confirm backup deletion###backup-delete"),
     };
@@ -120,7 +134,7 @@ pub fn poll(panel: *Panel, host: *core.Host) void {
         panel.future.?.await(host.io);
         panel.future = null;
         panel.retain_write_result = panel.job == .refresh and panel.refresh_after_write and panel.ok;
-        panel.refresh_after_write = panel.ok and (panel.job == .backup or panel.job == .restore or panel.job == .delete_account or panel.job == .delete_backup);
+        panel.refresh_after_write = panel.ok and (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset or panel.job == .delete_account or panel.job == .delete_backup);
     }
     if (panel.pending_host) {
         const snapshot = host.snapshot();
@@ -164,7 +178,7 @@ fn start(panel: *Panel, host: *core.Host, job: Job) void {
         panel.pending_host = true;
         return;
     }
-    panel.exclusive = job == .backup or job == .restore or job == .delete_account;
+    panel.exclusive = job == .backup or job == .restore or job == .import_as_new or job == .create_preset or job == .delete_account;
     if (panel.exclusive) host.beginStoppedOperation() catch |err| {
         panel.report(false, "此操作要求服务已停止（{t}）。请先停止服务并等待保存完成。", "This operation requires a stopped service ({t}). Stop the service and wait for saving to finish.", .{err});
         return;
@@ -194,8 +208,22 @@ fn start(panel: *Panel, host: *core.Host, job: Job) void {
         panel.job_path[name.len] = 0;
     }
     panel.job_restore_credentials = panel.restore_credentials;
+    if (job == .import_as_new) {
+        panel.job_import_custom_password = panel.import_custom_password;
+        panel.job_import_name = panel.import_name;
+        panel.job_import_password = panel.import_password;
+        std.crypto.secureZero(u8, &panel.import_password);
+    } else if (job == .create_preset) {
+        panel.job_preset_name = panel.preset_name;
+        panel.job_preset_password = panel.preset_password;
+        std.crypto.secureZero(u8, &panel.preset_password);
+    }
     panel.done.store(false, .release);
     panel.future = host.io.concurrent(work, .{ panel, host }) catch |err| {
+        std.crypto.secureZero(u8, &panel.job_import_password);
+        @memset(&panel.job_import_name, 0);
+        std.crypto.secureZero(u8, &panel.job_preset_password);
+        @memset(&panel.job_preset_name, 0);
         panel.freeJobPaths(host.allocator);
         if (panel.exclusive) host.endStoppedOperation();
         panel.report(false, "无法开始文件操作（{t}）。", "Could not start the file operation ({t}).", .{err});
@@ -212,6 +240,10 @@ fn freeJobPaths(panel: *Panel, allocator: std.mem.Allocator) void {
 
 fn work(panel: *Panel, host: *core.Host) void {
     defer {
+        std.crypto.secureZero(u8, &panel.job_import_password);
+        @memset(&panel.job_import_name, 0);
+        std.crypto.secureZero(u8, &panel.job_preset_password);
+        @memset(&panel.job_preset_name, 0);
         panel.freeJobPaths(host.allocator);
         if (panel.exclusive) host.endStoppedOperation();
         panel.done.store(true, .release);
@@ -232,6 +264,12 @@ fn clearSelection(panel: *Panel, a: std.mem.Allocator) void {
     panel.target = null;
     panel.deletion = null;
     panel.restore_credentials = false;
+    panel.import_as_new = false;
+    panel.import_custom_password = false;
+    @memset(&panel.import_name, 0);
+    std.crypto.secureZero(u8, &panel.import_password);
+    @memset(&panel.preset_name, 0);
+    std.crypto.secureZero(u8, &panel.preset_password);
     panel.backup_name[0] = 0;
     panel.delete_filename[0] = 0;
 }
@@ -245,6 +283,18 @@ fn inspectTarget(a: std.mem.Allocator, io: Io, data_path: []const u8, assets: *c
     var target = try Backups.Target.open(a, io, data_dir, assets, package);
     defer target.deinit();
     return target.preview(package);
+}
+
+fn inspectImportAsNew(a: std.mem.Allocator, io: Io, data_path: []const u8, assets: *const game.Assets, package: *const Backups.Package) !Backups.ImportAsNewPreview {
+    const data_dir = Io.Dir.openDirAbsolute(io, data_path, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => {
+            if (package.record.data.player) |*player| try player.validate(assets);
+            return .{ .next_uid = 1, .package_name_conflict = false };
+        },
+        else => return err,
+    };
+    defer data_dir.close(io);
+    return Backups.previewImportAsNew(a, io, data_dir, assets, package);
 }
 
 fn execute(panel: *Panel, host: *core.Host) !void {
@@ -268,19 +318,29 @@ fn execute(panel: *Panel, host: *core.Host) !void {
         panel.report(true, "已删除备份文件：{s}", "Deleted backup file: {s}", .{name});
         return;
     }
-    if (panel.job == .restore) {
+    if (panel.job == .restore or panel.job == .import_as_new) {
         const target = panel.target orelse return error.PreviewRequired;
-        if (target.status != .ready) return error.PreviewRequired;
+        if (panel.job == .restore) {
+            if (target.status != .ready) return error.PreviewRequired;
+        } else {
+            if (target.import_new == null) return error.PreviewRequired;
+        }
         if (!std.mem.eql(u8, target.path, config.data_dir)) return error.TargetChangedPreviewAgain;
     }
     const assets_dir = try Io.Dir.openDirAbsolute(io, config.assets_dir, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(a, io, assets_dir);
+    var asset_diag: game.LoadDiagnostics = .{};
+    var assets = game.Assets.loadForSaveValidationWithDiagnostics(a, io, assets_dir, &asset_diag) catch |err| {
+        var diag_buf: [256]u8 = undefined;
+        const summary = asset_diag.formatSummary(&diag_buf);
+        if (summary.len != 0) std.log.warn("Account operation asset load failed ({t}): {s}", .{ err, summary });
+        return err;
+    };
     defer assets.deinit();
     if (panel.job == .preview) return panel.executePreview(a, io, config.data_dir, &assets);
     var data_dir = Io.Dir.openDirAbsolute(io, config.data_dir, .{ .iterate = true }) catch |err| blk: {
         if (err != error.FileNotFound) return err;
-        if (panel.job == .restore) break :blk try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
+        if (panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset) break :blk try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
         if (panel.job == .refresh) {
             panel.backup_dir = try std.fs.path.join(a, &.{ config.data_dir, "backups" });
             panel.report(true, "当前数据目录尚未创建。可先运行服务创建账号，或选择账号包导入。", "The data directory does not exist yet. Run the service to create an account, or select a package to import.", .{});
@@ -289,7 +349,7 @@ fn execute(panel: *Panel, host: *core.Host) !void {
         return err;
     };
     defer data_dir.close(io);
-    var lease: ?core.Store.Lease = if (panel.job == .backup or panel.job == .restore or panel.job == .delete_account)
+    var lease: ?core.Store.Lease = if (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset or panel.job == .delete_account)
         try core.Store.Lease.acquire(io, data_dir)
     else
         null;
@@ -300,6 +360,8 @@ fn execute(panel: *Panel, host: *core.Host) !void {
         .refresh => try panel.executeRefresh(a, io, config.data_dir, data_dir, &assets),
         .backup => try panel.executeBackup(a, io, data_dir, &assets),
         .restore => try panel.executeRestore(a, io, config.data_dir, data_dir, &assets),
+        .import_as_new => try panel.executeImportAsNew(a, io, data_dir, &assets),
+        .create_preset => try panel.executeCreatePreset(a, io, config.assets_dir, data_dir, &assets),
         .preview, .export_file, .delete_backup => unreachable,
     }
 }
@@ -317,12 +379,19 @@ fn executeExport(panel: *Panel, a: std.mem.Allocator, io: Io) !void {
     } else {
         const src = std.mem.sliceTo(&panel.path, 0);
         if (src.len == 0) return error.NoBackupSelected;
-        const bytes = try Io.Dir.cwd().readFileAlloc(io, src, a, .limited(64 * 1024 * 1024));
+        const bytes = blk: {
+            if (std.fs.path.isAbsolute(src)) {
+                const parent = std.fs.path.dirname(src) orelse return error.InvalidPath;
+                const base = std.fs.path.basename(src);
+                if (base.len == 0) return error.InvalidPath;
+                var src_dir = try Io.Dir.openDirAbsolute(io, parent, .{});
+                defer src_dir.close(io);
+                break :blk try src_dir.readFileAlloc(io, base, a, .limited(Backups.max_size));
+            }
+            break :blk try Io.Dir.cwd().readFileAlloc(io, src, a, .limited(Backups.max_size));
+        };
         defer a.free(bytes);
-        var atomic = try Io.Dir.cwd().createFileAtomic(io, dest, .{ .replace = false });
-        defer atomic.deinit(io);
-        try atomic.file.writePositionalAll(io, bytes, 0);
-        atomic.link(io) catch |err| switch (err) {
+        Backups.exportBytes(io, Io.Dir.cwd(), dest, bytes) catch |err| switch (err) {
             error.PathAlreadyExists => {
                 panel.report(false, "导出目标已存在。请选择新文件名，已有文件已保留。", "The export destination already exists. Choose a new filename. The existing file was preserved.", .{});
                 return;
@@ -334,21 +403,44 @@ fn executeExport(panel: *Panel, a: std.mem.Allocator, io: Io) !void {
 }
 
 fn executePreview(panel: *Panel, a: std.mem.Allocator, io: Io, data_dir_path: []const u8, assets: *const game.Assets) !void {
-    panel.package = Backups.load(a, io, Io.Dir.cwd(), std.mem.sliceTo(&panel.job_path, 0), assets) catch |err| {
+    var diag: game.LoadDiagnostics = .{};
+    panel.package = Backups.loadWithDiagnostics(a, io, Io.Dir.cwd(), std.mem.sliceTo(&panel.job_path, 0), assets, &diag) catch |err| {
+        var diag_buf: [256]u8 = undefined;
+        const summary = diag.formatSummary(&diag_buf);
+        if (summary.len != 0) std.log.warn("Backup package validation failed ({t}): {s}", .{ err, summary });
         switch (err) {
-            error.UnsupportedBackupVersion, error.UnsupportedSchemaVersion => panel.report(false, "当前版本无法读取此账号包或存档格式（{t}）。请选择兼容的备份文件。", "This package or save format is unsupported ({t}). Select a compatible backup.", .{err}),
-            error.InvalidBackupHeader, error.InvalidBackupLength, error.BackupHashMismatch, error.InvalidSaveHeader, error.InvalidSaveLength => panel.report(false, "账号包未通过完整性校验（{t}）。请重新取得完整的备份文件。", "The package failed integrity checks ({t}). Obtain a complete backup file and retry.", .{err}),
-            else => panel.report(false, "无法读取或校验所选账号包（{t}）。请检查来源路径和备份内容。", "Could not read or validate the selected package ({t}). Check the source path and backup contents.", .{err}),
+            error.UnsupportedBackupVersion, error.UnsupportedSchemaVersion => panel.report(false, "当前版本无法读取此账号包或存档格式（{t}：{s}）。请选择兼容的备份文件。", "This package or save format is unsupported ({t}: {s}). Select a compatible backup.", .{ err, summary }),
+            error.InvalidBackupHeader, error.InvalidBackupLength, error.BackupHashMismatch, error.InvalidSaveHeader, error.InvalidSaveLength => panel.report(false, "账号包未通过完整性校验（{t}：{s}）。请重新取得完整的备份文件。", "The package failed integrity checks ({t}: {s}). Obtain a complete backup file and retry.", .{ err, summary }),
+            else => panel.report(false, "无法读取或校验所选账号包（{t}：{s}）。请检查来源路径和备份内容。", "Could not read or validate the selected package ({t}: {s}). Check the source path and backup contents.", .{ err, summary }),
         }
         return;
     };
     const path = try a.dupe(u8, data_dir_path);
     const preview = inspectTarget(a, io, data_dir_path, assets, &panel.package.?) catch |err| {
-        panel.target = .{ .path = path, .status = .{ .blocked = err } };
-        panel.report(false, "账号包已校验，但当前目标无法恢复（{t}）。", "The package passed validation, but restoration to the current target is unavailable ({t}).", .{err});
+        const import_new = if (err == error.AccountUidConflict or err == error.AccountNameConflict)
+            inspectImportAsNew(a, io, data_dir_path, assets, &panel.package.?) catch null
+        else
+            null;
+        panel.target = .{ .path = path, .status = .{ .blocked = err }, .import_new = import_new };
+        if (import_new) |info| {
+            panel.import_as_new = true;
+            switch (err) {
+                error.AccountUidConflict => panel.report(true, "账号包已校验；本地已有其他账号占用原 UID，无法覆盖。可作为新账号导入（分配新 UID {d}）。", "Package validated. Another account uses this UID, so overwriting is blocked. Import as a new account instead (new UID {d}).", .{info.next_uid}),
+                error.AccountNameConflict => panel.report(true, "账号包已校验；本地已存在同名账号，无法直接覆盖。请设置新账号名后作为新账号导入（分配新 UID {d}）。", "Package validated. An account with this name already exists, so direct restore is blocked. Enter a new login name to import as a new account (new UID {d}).", .{info.next_uid}),
+                else => unreachable,
+            }
+        } else {
+            panel.import_as_new = false;
+            panel.report(false, "账号包已校验，但当前目标无法恢复（{t}）。", "The package passed validation, but restoration to the current target is unavailable ({t}).", .{err});
+        }
         return;
     };
-    panel.target = .{ .path = path, .status = .{ .ready = preview } };
+    const import_new = if (preview.target_damaged == null)
+        inspectImportAsNew(a, io, data_dir_path, assets, &panel.package.?) catch null
+    else
+        null;
+    panel.import_as_new = false;
+    panel.target = .{ .path = path, .status = .{ .ready = preview }, .import_new = import_new };
     panel.report(true, "校验通过，请核对下方内容与凭据设置。", "Package validated. Review details and credentials below.", .{});
 }
 
@@ -387,8 +479,16 @@ fn executeRefresh(panel: *Panel, a: std.mem.Allocator, io: Io, data_dir_path: []
     panel.listing = listing;
     panel.backup_dir = path;
     // A broken account must not hide the usable packages needed to fix it.
-    var store = core.Store.open(a, io, data_dir, assets) catch |err| {
-        panel.report(false, "账号读取失败（{t}）；备份列表已读取。可选择有效包预览对应 UID 的恢复，其它坏档仍会阻止写入。", "Account loading failed ({t}); the backup list is available. Select a valid package to preview recovery of its UID. Other invalid saves still block writes.", .{err});
+    var diag: game.LoadDiagnostics = .{};
+    var store = core.Store.openWithDiagnostics(a, io, data_dir, assets, &diag) catch |err| {
+        var diag_buf: [256]u8 = undefined;
+        const summary = diag.formatSummary(&diag_buf);
+        if (summary.len != 0) {
+            std.log.warn("Account loading failed ({t}): {s}", .{ err, summary });
+            panel.report(false, "账号读取失败（{t}：{s}）；备份列表已读取。可选择有效包预览对应 UID 的恢复，其它坏档仍会阻止写入。", "Account loading failed ({t}: {s}); the backup list is available. Select a valid package to preview recovery of its UID. Other invalid saves still block writes.", .{ err, summary });
+        } else {
+            panel.report(false, "账号读取失败（{t}）；备份列表已读取。可选择有效包预览对应 UID 的恢复，其它坏档仍会阻止写入。", "Account loading failed ({t}); the backup list is available. Select a valid package to preview recovery of its UID. Other invalid saves still block writes.", .{err});
+        }
         return;
     };
     defer store.deinit();
@@ -436,13 +536,121 @@ fn executeRestore(panel: *Panel, a: std.mem.Allocator, io: Io, data_dir_path: []
     }
 }
 
+fn executeImportAsNew(panel: *Panel, a: std.mem.Allocator, io: Io, data_dir: Io.Dir, assets: *const game.Assets) !void {
+    const package = if (panel.package) |*package| package else return error.NoBackupSelected;
+    const preview = panel.target.?.import_new orelse return error.PreviewRequired;
+    var store = try core.Store.open(a, io, data_dir, assets);
+    defer store.deinit();
+    if (store.next_id > std.math.maxInt(u32)) return error.AccountIdsExhausted;
+    var name_conflict = false;
+    for (store.records.items) |record| {
+        if (std.mem.eql(u8, record.data.name, package.record.data.name)) {
+            name_conflict = true;
+            break;
+        }
+    }
+    if (@as(u32, @intCast(store.next_id)) != preview.next_uid or name_conflict != preview.package_name_conflict)
+        return error.TargetChangedPreviewAgain;
+    const custom_name = std.mem.sliceTo(&panel.job_import_name, 0);
+    const custom_password = std.mem.sliceTo(&panel.job_import_password, 0);
+    const res = Backups.importAsNew(&store, package, .{
+        .name = if (custom_name.len != 0) custom_name else null,
+        .password = if (panel.job_import_custom_password) custom_password else null,
+    }) catch |err| switch (err) {
+        error.AccountNameConflict => {
+            panel.report(false, "目标目录中已存在同名账号，请更换新的登录账号名后重试。", "An account with this name already exists in the target folder. Enter a different login name and retry.", .{});
+            return;
+        },
+        error.NameTooLong => {
+            panel.report(false, "新账号名过长（最多 31 字节）。请缩短后重试。", "The new account name is too long (max 31 bytes). Shorten it and retry.", .{});
+            return;
+        },
+        error.InvalidAccountName => {
+            panel.report(false, "新账号名不能为空且须为有效 UTF-8 文本。", "The new account name cannot be empty and must be valid UTF-8.", .{});
+            return;
+        },
+        error.InvalidPassword => {
+            panel.report(false, "自定义密码不能为空且须为有效 UTF-8 文本。", "The custom password cannot be empty and must be valid UTF-8.", .{});
+            return;
+        },
+        error.AccountIdsExhausted => {
+            panel.report(false, "目标目录的可分配账号 UID 已达上限，无法继续新建账号。", "No more account UIDs are available in the target folder.", .{});
+            return;
+        },
+        error.UnknownTemplate => {
+            panel.report(false, "账号包包含当前游戏版本不支持的模板 ID，无法导入。", "The package contains template IDs unknown to the active assets directory and cannot be imported.", .{});
+            return;
+        },
+        else => return err,
+    };
+    const source_uid = package.summary.uid;
+    defer panel.clearSelection(a);
+    const imported_name = std.mem.sliceTo(&res.name, 0);
+    if (res.used_custom_password) {
+        panel.report(true, "已作为新账号导入：{s} · 新 UID {d}（原 UID {d}），已设置新登录密码。", "Imported as new account {s} · new UID {d} (source UID {d}) using the new password.", .{ imported_name, res.uid, source_uid });
+    } else {
+        panel.report(true, "已作为新账号导入：{s} · 新 UID {d}（原 UID {d}），保留原包登录密码。", "Imported as new account {s} · new UID {d} (source UID {d}) with the package's password.", .{ imported_name, res.uid, source_uid });
+    }
+}
+
+fn executeCreatePreset(panel: *Panel, a: std.mem.Allocator, io: Io, assets_dir: []const u8, data_dir: Io.Dir, assets: *const game.Assets) !void {
+    const name = std.mem.sliceTo(&panel.job_preset_name, 0);
+    const password = std.mem.sliceTo(&panel.job_preset_password, 0);
+    var loaded = game.Preset.loadBesideAssets(a, io, assets_dir) catch |err| switch (err) {
+        error.FileNotFound => {
+            panel.report(false, "未找到预制账号模板（assets/presets/graduation.zon）。", "Starter account preset file (assets/presets/graduation.zon) was not found.", .{});
+            return;
+        },
+        else => return err,
+    };
+    defer loaded.deinit();
+    var store = try core.Store.open(a, io, data_dir, assets);
+    defer store.deinit();
+    const record = store.createPresetAccount(name, password, loaded.entries) catch |err| switch (err) {
+        error.AccountNameConflict => {
+            panel.report(false, "目标目录已存在同名账号，请更换登录账号名后重试。", "An account with this name already exists. Enter a different login name.", .{});
+            return;
+        },
+        error.NameTooLong => {
+            panel.report(false, "账号名过长（最多 31 字节）。请缩短后重试。", "Account name is too long (max 31 bytes).", .{});
+            return;
+        },
+        error.InvalidAccountName => {
+            panel.report(false, "账号名不能为空且须为有效 UTF-8 文本。", "Account name cannot be empty and must be valid UTF-8.", .{});
+            return;
+        },
+        error.InvalidPassword => {
+            panel.report(false, "登录密码不能为空且须为有效 UTF-8 文本。", "Password cannot be empty and must be valid UTF-8.", .{});
+            return;
+        },
+        error.AccountIdsExhausted => {
+            panel.report(false, "目标目录的可分配账号 UID 已达上限。", "No more account UIDs are available in the target folder.", .{});
+            return;
+        },
+        else => return err,
+    };
+    panel.clearSelection(a);
+    panel.report(true, "已创建预制满配账号：{s} · UID {d}。", "Created starter account: {s} · UID {d}.", .{ record.data.name, record.data.id });
+}
+
 fn choose(panel: *Panel, host: *core.Host, save: bool) void {
     const wide = host.allocator.alloc(u16, 32768) catch |err| {
         panel.report(false, "无法分配路径缓冲区（{t}）。", "Could not allocate path buffer ({t}).", .{err});
         return;
     };
     defer host.allocator.free(wide);
-    wide[0] = 0;
+    @memset(wide, 0);
+    if (save) {
+        const current_src = std.mem.sliceTo(&panel.path, 0);
+        const base = std.fs.path.basename(current_src);
+        const default_name = if (base.len != 0) base else "account-backup.pbackup";
+        const default_wide = std.unicode.utf8ToUtf16LeAllocZ(host.allocator, default_name) catch |err| {
+            panel.report(false, "无法准备默认导出文件名（{t}）。", "Could not prepare default export filename ({t}).", .{err});
+            return;
+        };
+        defer host.allocator.free(default_wide);
+        if (default_wide.len < wide.len) @memcpy(wide[0..default_wide.len], default_wide);
+    }
     switch (gui.pyrois_gui_choose_backup(wide.ptr, @intCast(wide.len), save)) {
         0 => {},
         1223 => return,
@@ -524,6 +732,11 @@ pub fn draw(panel: *Panel, host: *core.Host) void {
         if (!panel.busy()) panel.dismissDialog();
         return;
     }
+    if (gui.pyrois_gui_form_button(tr("预制满配账号…", "Starter account..."), 116, .ghost, true)) {
+        @memset(&panel.preset_name, 0);
+        std.crypto.secureZero(u8, &panel.preset_password);
+        panel.requestDialog(.create_preset);
+    }
     if (gui.pyrois_gui_form_button(tr("刷新", "Refresh"), 84, .ghost, true)) {
         panel.start(host, .refresh);
         return;
@@ -573,8 +786,12 @@ fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry) bool {
     const id = std.fmt.bufPrintSentinel(&id_buffer, "bad-{x}", .{std.hash.Wyhash.hash(0, entry.filename)}, 0) catch unreachable;
     var title_buffer: [Io.Dir.max_name_bytes + 1]u8 = undefined;
     const title = std.fmt.bufPrintSentinel(&title_buffer, "{s}", .{entry.filename}, 0) catch unreachable;
-    var detail_buffer: [256]u8 = undefined;
-    const detail = format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?}) catch unreachable;
+    var detail_buffer: [320]u8 = undefined;
+    const diag_text = entry.diagnostic();
+    const detail = if (diag_text.len != 0)
+        format(&detail_buffer, "备份文件损坏（{t} · {s}）", "Corrupted backup ({t} · {s})", .{ entry.failure.?, diag_text }) catch unreachable
+    else
+        format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?}) catch unreachable;
     const action = gui.pyrois_gui_backup_row(id, title, detail, "", "", tr("导出", "Export"), tr("恢复", "Restore"), tr("删除", "Delete"), false, false, host.done.load(.acquire));
     if (action == .delete_item) {
         @memcpy(panel.delete_filename[0..entry.filename.len], entry.filename);
@@ -604,7 +821,7 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
     else
         tr("尚未进入游戏", "Not in game yet"));
     var time_buffer: [32]u8 = undefined;
-    var date_buffer: [192]u8 = undefined;
+    var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     const date = if (entry) |file| (if (file_row)
         format(&date_buffer, "备份时间 (UTC)：{s}", "Backed up (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)}) catch unreachable
     else if (Backups.extractLabel(file.filename)) |label|
@@ -685,7 +902,7 @@ fn drawDetails(package: *const Backups.Package) void {
 fn drawDialog(panel: *Panel, host: *core.Host) void {
     const dialog = panel.dialog orelse return;
     const missing = switch (dialog) {
-        .create_backup => false,
+        .create_backup, .create_preset => false,
         .delete_account => panel.deletion == null,
         .delete_backup => panel.delete_filename[0] == 0,
         .import_file, .restore => panel.package == null,
@@ -724,6 +941,53 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
                 panel.dismissDialog();
                 gui.pyrois_gui_close_popup();
                 panel.start(host, .backup);
+                return;
+            }
+        } else if (dialog == .create_preset) {
+            const desc = tr("新建一个预制满配账号：解锁全部 66 名可游玩角色（全员 60 级 / 核心 F / 技能满级），并为全员配置对应专武（限定 S 与沛洛伊斯 0+1、常驻 S 2+1、A 级 6+5）及 396 张 15 级 S 级已锁定定制驱动盘。", "Creates a pre-built starter account with all 66 playable agents (Lv.60 / Core F / Max skills), signature W-Engines & Mindscapes (Limited S & Pelois 0+1, Standard S 2+1, A-rank 6+5), and 396 locked custom S+15 Drive Discs.");
+            gui.pyrois_gui_text_wrapped(desc.ptr, desc.len);
+            gui.pyrois_gui_control_gap(4);
+            _ = gui.pyrois_gui_input_text(tr("登录账号名", "Login name"), &panel.preset_name, panel.preset_name.len + 1);
+            _ = gui.pyrois_gui_input_password(tr("登录密码", "Password"), &panel.preset_password, panel.preset_password.len + 1);
+            const name_slice = std.mem.sliceTo(&panel.preset_name, 0);
+            const pw_slice = std.mem.sliceTo(&panel.preset_password, 0);
+            var issue: ImportDraftIssue = .none;
+            if (name_slice.len == 0) {
+                issue = .name_invalid_utf8;
+            } else {
+                core.Store.validateName(name_slice) catch |err| switch (err) {
+                    error.NameTooLong => issue = .name_too_long,
+                    error.InvalidAccountName => issue = .name_invalid_utf8,
+                };
+            }
+            if (issue == .none) {
+                for (panel.accounts) |acc| {
+                    if (std.mem.eql(u8, std.mem.sliceTo(&acc.name, 0), name_slice)) {
+                        issue = .name_conflict_existing;
+                        break;
+                    }
+                }
+            }
+            if (issue == .none) {
+                if (pw_slice.len == 0) issue = .password_empty else if (!std.unicode.utf8ValidateSlice(pw_slice)) issue = .password_invalid_utf8;
+            }
+            switch (issue) {
+                .none => {},
+                .name_conflict_existing => gui.pyrois_gui_text(tr("目标目录已存在同名账号。", "An account with this name already exists.")),
+                .name_too_long => gui.pyrois_gui_text(tr("账号名最多 31 字节。", "Account name may be at most 31 bytes.")),
+                .name_invalid_utf8 => if (name_slice.len != 0) gui.pyrois_gui_text(tr("账号名须为有效 UTF-8 文本。", "Account name must be valid UTF-8.")),
+                .password_empty => gui.pyrois_gui_text(tr("请输入登录密码。", "Enter a password.")),
+                .password_invalid_utf8 => gui.pyrois_gui_text(tr("密码须为有效 UTF-8 文本。", "Password must be valid UTF-8.")),
+                .name_conflict_requires_new => unreachable,
+            }
+            if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
+            gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or issue != .none);
+            const create = gui.pyrois_gui_form_button(tr("立即创建###confirm_create_preset", "Create###confirm_create_preset"), 96, .primary, false);
+            gui.pyrois_gui_end_disabled();
+            if (create) {
+                panel.dismissDialog();
+                gui.pyrois_gui_close_popup();
+                panel.start(host, .create_preset);
                 return;
             }
         } else if (dialog == .delete_backup) {
@@ -803,35 +1067,125 @@ fn drawConfirmation(panel: *Panel, host: *core.Host, package: *const Backups.Pac
         gui.pyrois_gui_text_wrapped(target.path.ptr, target.path.len);
         switch (target.status) {
             .blocked => |err| {
-                const warning = format(&buffer, "无法恢复到此目录（{t}）。", "Cannot restore to this folder ({t}).", .{err}) catch unreachable;
-                gui.pyrois_gui_text_wrapped(warning.ptr, warning.len);
+                if (target.import_new) |info| {
+                    panel.import_as_new = true;
+                    const reason = switch (err) {
+                        error.AccountUidConflict => format(&buffer, "本地已有其他账号占用 UID {d}，无法覆盖原账号。可改为作为新账号导入：", "Another local account uses UID {d}, so overwriting is blocked. Import as a new account instead:", .{package.summary.uid}) catch unreachable,
+                        error.AccountNameConflict => format(&buffer, "本地已存在同名账号「{s}」，无法直接恢复。请指定新账号名后作为新账号导入：", "An account named \"{s}\" already exists here. Enter a new login name to import as a new account:", .{std.mem.sliceTo(&package.summary.name, 0)}) catch unreachable,
+                        else => format(&buffer, "无法恢复到原账号（{t}）。可改为作为新账号导入：", "Cannot restore to the original slot ({t}). Import as a new account instead:", .{err}) catch unreachable,
+                    };
+                    gui.pyrois_gui_text_wrapped(reason.ptr, reason.len);
+                    panel.drawImportAsNewSection(host, package, info);
+                } else {
+                    const warning = format(&buffer, "无法恢复到此目录（{t}）。", "Cannot restore to this folder ({t}).", .{err}) catch unreachable;
+                    gui.pyrois_gui_text_wrapped(warning.ptr, warning.len);
+                }
             },
             .ready => |preview| {
                 if (preview.target_damaged) |reason| {
                     const warning = format(&buffer, "目标文件已损坏（{t}），无法保留其登录凭据。", "The target file is damaged ({t}); its credentials cannot be preserved.", .{reason}) catch unreachable;
                     gui.pyrois_gui_text(warning);
                 }
-                if (preview.replaces_existing) {
-                    gui.pyrois_gui_checkbox(tr("同时恢复包内登录凭据###restore_credentials", "Use sign-in credentials from the package###restore_credentials"), &panel.restore_credentials);
-                    gui.pyrois_gui_text(if (panel.restore_credentials)
-                        tr("将替换进度和登录凭据；之后请使用备份时的账号密码。", "Replaces progress and credentials; sign in with the backup's credentials afterwards.")
-                    else if (preview.target_damaged != null)
-                        tr("目标凭据已损坏，请勾选上方选项后再恢复。", "Target credentials are damaged. Check the option above to restore.")
-                    else
-                        tr("仅替换角色与背包进度，保留当前密码。覆盖前会自动保存一份安全备份。", "Replaces progress while keeping current credentials, and saves a safety copy first."));
-                } else gui.pyrois_gui_text(tr("将导入为新账号，使用包内账号名与密码。", "Imports as a new account with the package's login and credentials."));
-                if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
-                gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or (preview.target_damaged != null and !panel.restore_credentials));
-                const confirm = gui.pyrois_gui_form_button(if (panel.dialog == .import_file) tr("导入", "Import") else tr("恢复", "Restore"), 84, .danger, false);
-                gui.pyrois_gui_end_disabled();
-                if (confirm) {
-                    panel.dismissDialog();
-                    gui.pyrois_gui_close_popup();
-                    panel.start(host, .restore);
+                if (target.import_new != null) {
+                    gui.pyrois_gui_checkbox(tr("作为新账号导入（分配新 UID）###import_as_new", "Import as new account (allocate new UID)###import_as_new"), &panel.import_as_new);
+                } else {
+                    panel.import_as_new = false;
+                }
+                if (panel.import_as_new) {
+                    panel.drawImportAsNewSection(host, package, target.import_new.?);
+                } else {
+                    if (preview.replaces_existing) {
+                        gui.pyrois_gui_checkbox(tr("同时恢复包内登录凭据###restore_credentials", "Use sign-in credentials from the package###restore_credentials"), &panel.restore_credentials);
+                        gui.pyrois_gui_text(if (panel.restore_credentials)
+                            tr("将替换进度和登录凭据；之后请使用备份时的账号密码。", "Replaces progress and credentials; sign in with the backup's credentials afterwards.")
+                        else if (preview.target_damaged != null)
+                            tr("目标凭据已损坏，请勾选上方选项后再恢复。", "Target credentials are damaged. Check the option above to restore.")
+                        else
+                            tr("仅替换角色与背包进度，保留当前密码。覆盖前会自动保存一份安全备份。", "Replaces progress while keeping current credentials, and saves a safety copy first."));
+                    } else gui.pyrois_gui_text(tr("将导入为新账号，使用包内账号名与密码。", "Imports as a new account with the package's login and credentials."));
+                    if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
+                    gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or (preview.target_damaged != null and !panel.restore_credentials));
+                    const confirm = gui.pyrois_gui_form_button(if (panel.dialog == .import_file) tr("导入", "Import") else tr("恢复", "Restore"), 84, .danger, false);
+                    gui.pyrois_gui_end_disabled();
+                    if (confirm) {
+                        panel.dismissDialog();
+                        gui.pyrois_gui_close_popup();
+                        panel.start(host, .restore);
+                    }
                 }
             },
         }
     } else gui.pyrois_gui_text(tr("无法核对目标目录。", "Target folder unavailable."));
+}
+
+const ImportDraftIssue = enum {
+    none,
+    name_conflict_requires_new,
+    name_conflict_existing,
+    name_too_long,
+    name_invalid_utf8,
+    password_empty,
+    password_invalid_utf8,
+};
+
+fn validateImportAsNewDraft(panel: *const Panel, package: *const Backups.Package, info: Backups.ImportAsNewPreview) ImportDraftIssue {
+    const entered_name = std.mem.sliceTo(&panel.import_name, 0);
+    const package_name = std.mem.sliceTo(&package.summary.name, 0);
+    if (entered_name.len == 0) {
+        if (info.package_name_conflict) return .name_conflict_requires_new;
+    } else {
+        core.Store.validateName(entered_name) catch |err| switch (err) {
+            error.NameTooLong => return .name_too_long,
+            error.InvalidAccountName => return .name_invalid_utf8,
+        };
+        if (std.mem.eql(u8, entered_name, package_name) and info.package_name_conflict) return .name_conflict_existing;
+        for (panel.accounts) |account| {
+            if (std.mem.eql(u8, std.mem.sliceTo(&account.name, 0), entered_name)) return .name_conflict_existing;
+        }
+    }
+    if (panel.import_custom_password) {
+        const password = std.mem.sliceTo(&panel.import_password, 0);
+        if (password.len == 0) return .password_empty;
+        if (!std.unicode.utf8ValidateSlice(password)) return .password_invalid_utf8;
+    }
+    return .none;
+}
+
+fn drawImportAsNewSection(panel: *Panel, host: *core.Host, package: *const Backups.Package, info: Backups.ImportAsNewPreview) void {
+    var buffer: [512]u8 = undefined;
+    const summary = format(&buffer, "将分配新 UID：{d}（原 UID {d}；同步重映射账号与玩家 UID，不覆盖现有账号）。", "Will allocate new UID {d} (source UID {d}; remaps account and player UIDs without overwriting existing saves).", .{ info.next_uid, package.summary.uid }) catch unreachable;
+    gui.pyrois_gui_text_wrapped(summary.ptr, summary.len);
+    _ = gui.pyrois_gui_input_text(if (info.package_name_conflict)
+        tr("新账号名（必填）", "New login name (required)")
+    else
+        tr("新账号名（可选，留空沿用原名）", "New login name (optional)"), &panel.import_name, panel.import_name.len + 1);
+    const was_custom_pw = panel.import_custom_password;
+    gui.pyrois_gui_checkbox(tr("设置新的登录密码###import_custom_pw", "Set a new password###import_custom_pw"), &panel.import_custom_password);
+    if (was_custom_pw and !panel.import_custom_password) std.crypto.secureZero(u8, &panel.import_password);
+    if (panel.import_custom_password) {
+        _ = gui.pyrois_gui_input_password(tr("新登录密码", "New password"), &panel.import_password, panel.import_password.len + 1);
+    } else {
+        gui.pyrois_gui_muted(tr("保留备份包内的原登录密码（并生成新会话令牌）。", "Keeps the password from the backup package (and issues a new token)."));
+    }
+    const issue = validateImportAsNewDraft(panel, package, info);
+    switch (issue) {
+        .none => {},
+        .name_conflict_requires_new => gui.pyrois_gui_text(tr("目标目录已存在同名账号，请输入新的登录账号名。", "Target folder already has an account with this name. Enter a new login name.")),
+        .name_conflict_existing => gui.pyrois_gui_text(tr("该账号名在目标目录中已存在，请换一个名称。", "That login name already exists in the target folder.")),
+        .name_too_long => gui.pyrois_gui_text(tr("账号名最多 31 字节。", "Account names may be at most 31 bytes.")),
+        .name_invalid_utf8 => gui.pyrois_gui_text(tr("账号名须为有效 UTF-8 文本。", "Account name must be valid UTF-8.")),
+        .password_empty => gui.pyrois_gui_text(tr("请输入新密码，或取消勾选以保留原密码。", "Enter a new password, or uncheck to keep the original password.")),
+        .password_invalid_utf8 => gui.pyrois_gui_text(tr("密码须为有效 UTF-8 文本。", "Password must be valid UTF-8.")),
+    }
+    if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
+    gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or issue != .none);
+    const confirm = gui.pyrois_gui_form_button(tr("作为新账号导入###confirm_import_new", "Import as new account###confirm_import_new"), 120, .primary, false);
+    gui.pyrois_gui_end_disabled();
+    if (confirm) {
+        panel.dismissDialog();
+        gui.pyrois_gui_close_popup();
+        panel.start(host, .import_as_new);
+    }
 }
 
 test "backup results retain both languages and original service messages" {
@@ -914,7 +1268,7 @@ test "a backup row cannot write to the same UID in a different data directory" {
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(a, io, assets_dir);
+    var assets = try game.Assets.loadForSaveValidation(a, io, assets_dir);
     defer assets.deinit();
     for ([_][]const u8{ "first", "second" }, [_][]const u8{ "Alice", "Bob" }) |path, name| {
         const data = try tmp.dir.createDirPathOpen(io, path, .{ .open_options = .{ .iterate = true } });
@@ -1026,7 +1380,7 @@ test "backup selection, export and credential-confirmed recovery use the inspect
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(a, io, assets_dir);
+    var assets = try game.Assets.loadForSaveValidation(a, io, assets_dir);
     defer assets.deinit();
     var store = try core.Store.open(a, io, data, &assets);
     defer store.deinit();
@@ -1136,4 +1490,138 @@ test "backup selection, export and credential-confirmed recovery use the inspect
     defer reopened.deinit();
     const restored = try reopened.createOrLogin("test-panel-recovery", "test-password");
     try std.testing.expectEqualStrings(original.data.token, restored.data.token);
+}
+
+test "long pbackup label formats latest backup date line without buffer overflow" {
+    const previous = i18n.current;
+    defer i18n.current = previous;
+    const prefix = "backup-1-20261128T000000000Z--long-manual-label-";
+    const suffix = ".pbackup";
+    var filename_buf: [prefix.len + 140 + suffix.len]u8 = undefined;
+    @memcpy(filename_buf[0..prefix.len], prefix);
+    @memset(filename_buf[prefix.len .. prefix.len + 140], 'x');
+    @memcpy(filename_buf[prefix.len + 140 ..], suffix);
+    const filename = filename_buf[0..];
+    try std.testing.expect(filename.len > 192 and filename.len <= Io.Dir.max_name_bytes);
+    const extracted = Backups.extractLabel(filename).?;
+    var time_buffer: [32]u8 = undefined;
+    var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
+    for ([_]i18n.Language{ .zh_cn, .en }) |lang| {
+        i18n.current = lang;
+        const formatted = try format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{
+            timestamp(1764288000000, &time_buffer),
+            extracted,
+        });
+        try std.testing.expect(std.mem.endsWith(u8, formatted, extracted));
+    }
+}
+
+test "panel importAsNew resolves UID and name conflicts with next UID allocation and clears passwords" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+    defer a.free(assets_path);
+    const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
+    defer assets_dir.close(io);
+    var assets = try game.Assets.loadForSaveValidation(a, io, assets_dir);
+    defer assets.deinit();
+
+    {
+        const first = try tmp.dir.createDirPathOpen(io, "first", .{ .open_options = .{ .iterate = true } });
+        defer first.close(io);
+        var store = try core.Store.open(a, io, first, &assets);
+        defer store.deinit();
+        const alice = try store.createOrLogin("Alice", "alice-pw");
+        const p = try store.ensurePlayer(alice);
+        p.avatars.items[0].level = 55;
+        alice.dirty = true;
+        _ = try Backups.create(&store, alice.data.id, true);
+
+        const second = try tmp.dir.createDirPathOpen(io, "second", .{ .open_options = .{ .iterate = true } });
+        defer second.close(io);
+        var store2 = try core.Store.open(a, io, second, &assets);
+        defer store2.deinit();
+        _ = try store2.createOrLogin("Bob", "bob-pw");
+    }
+
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const config_path = try std.fs.path.join(a, &.{ root, "config.zon" });
+    defer a.free(config_path);
+    try core.Config.savePaths(a, io, config_path, .{ .data_dir = "second", .assets_dir = assets_path, .keys_path = "unused.keys", .client_secret_path = "unused.secret" });
+
+    var host: core.Host = .{ .io = io, .allocator = a, .config_path = config_path };
+    var panel: Panel = .{ .initialized = true };
+    defer panel.deinit(&host);
+    try runTestJob(&panel, &host, .refresh);
+
+    const pkg_path = try tmp.dir.realPathFileAlloc(io, "first/backups/current-1.pbackup", a);
+    defer a.free(pkg_path);
+    _ = try std.fmt.bufPrintSentinel(&panel.path, "{s}", .{pkg_path}, 0);
+    panel.requestDialog(.import_file);
+    try runTestJob(&panel, &host, .preview);
+    try std.testing.expect(panel.ok);
+    try std.testing.expectEqual(error.AccountUidConflict, panel.target.?.status.blocked);
+    try std.testing.expectEqual(@as(u32, 2), panel.target.?.import_new.?.next_uid);
+    try std.testing.expect(!panel.target.?.import_new.?.package_name_conflict);
+    try std.testing.expect(panel.import_as_new);
+    try std.testing.expectEqual(ImportDraftIssue.none, validateImportAsNewDraft(&panel, &panel.package.?, panel.target.?.import_new.?));
+
+    // Import Alice as UID 2 keeping package password.
+    try runTestJob(&panel, &host, .import_as_new);
+    try std.testing.expect(panel.ok and panel.refresh_after_write);
+    try std.testing.expect(panel.package == null and panel.target == null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&panel.message, 0), "UID 2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&panel.message_en, 0), "new UID 2") != null);
+
+    // Previewing Alice again hits name conflict (Alice exists at UID 2); draft rejects blank name.
+    try runTestJob(&panel, &host, .refresh);
+    panel.requestDialog(.import_file);
+    try runTestJob(&panel, &host, .preview);
+    try std.testing.expect(panel.ok);
+    try std.testing.expectEqual(error.AccountNameConflict, panel.target.?.status.blocked);
+    try std.testing.expectEqual(@as(u32, 3), panel.target.?.import_new.?.next_uid);
+    try std.testing.expect(panel.target.?.import_new.?.package_name_conflict);
+    try std.testing.expectEqual(ImportDraftIssue.name_conflict_requires_new, validateImportAsNewDraft(&panel, &panel.package.?, panel.target.?.import_new.?));
+
+    // Custom name + custom password validates cleanly and zeroes password buffers.
+    _ = try std.fmt.bufPrintSentinel(&panel.import_name, "AliceTwo", .{}, 0);
+    panel.import_custom_password = true;
+    try std.testing.expectEqual(ImportDraftIssue.password_empty, validateImportAsNewDraft(&panel, &panel.package.?, panel.target.?.import_new.?));
+    _ = try std.fmt.bufPrintSentinel(&panel.import_password, "custom-secret", .{}, 0);
+    try std.testing.expectEqual(ImportDraftIssue.none, validateImportAsNewDraft(&panel, &panel.package.?, panel.target.?.import_new.?));
+
+    try runTestJob(&panel, &host, .import_as_new);
+    try std.testing.expect(panel.ok);
+    try std.testing.expectEqualSlices(u8, &@as([128:0]u8, @splat(0)), &panel.import_password);
+    try std.testing.expectEqualSlices(u8, &@as([128:0]u8, @splat(0)), &panel.job_import_password);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&panel.message_en, 0), "new UID 3") != null);
+
+    // Opt-in importAsNew when there is no UID conflict (targeting first/ where Alice is UID 1 -> UID 2).
+    try core.Config.savePaths(a, io, config_path, .{ .data_dir = "first", .assets_dir = assets_path, .keys_path = "unused.keys", .client_secret_path = "unused.secret" });
+    panel.clearList(a);
+    panel.clearSelection(a);
+    try runTestJob(&panel, &host, .refresh);
+    panel.requestDialog(.import_file);
+    try runTestJob(&panel, &host, .preview);
+    try std.testing.expect(panel.ok and panel.target.?.status == .ready);
+    try std.testing.expect(panel.target.?.import_new.?.package_name_conflict);
+    try std.testing.expect(!panel.import_as_new);
+    panel.import_as_new = true;
+    _ = try std.fmt.bufPrintSentinel(&panel.import_name, "AliceDup", .{}, 0);
+    try runTestJob(&panel, &host, .import_as_new);
+    try std.testing.expect(panel.ok);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&panel.message_en, 0), "new UID 2") != null);
+
+    const second = try tmp.dir.openDir(io, "second", .{ .iterate = true });
+    defer second.close(io);
+    var reopened = try core.Store.open(a, io, second, &assets);
+    defer reopened.deinit();
+    try std.testing.expectEqual(@as(u32, 1), (try reopened.createOrLogin("Bob", "bob-pw")).data.id);
+    try std.testing.expectEqual(@as(u32, 2), (try reopened.createOrLogin("Alice", "alice-pw")).data.id);
+    const alice_two = try reopened.createOrLogin("AliceTwo", "custom-secret");
+    try std.testing.expectEqual(@as(u32, 3), alice_two.data.id);
+    try std.testing.expectEqual(@as(u32, 55), alice_two.data.player.?.avatars.items[0].level);
 }

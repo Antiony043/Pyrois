@@ -397,3 +397,76 @@ test "truncated 4 GiB length-delimited field fails before huge allocation" {
     var reader: std.Io.Reader = .fixed(&.{ 0x0a, 0xff, 0xff, 0xff, 0xff, 0x0f });
     try std.testing.expectError(error.EndOfStream, pb.decode(.main, Bytes, std.testing.allocator, &reader));
 }
+
+test "decodeBorrowed borrows string slices zero-copy and matches decode boundaries" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const response: pb.main.PlayerGetTokenScRsp = .{
+        .sign = "borrowed-sign-value",
+        .uid = 10001,
+        .server_rand_key = "borrowed-rand-key",
+    };
+    const encoded = try pb.encodeAlloc(.main, std.testing.allocator, response);
+    defer std.testing.allocator.free(encoded);
+    try std.testing.expectEqual(encoded.len, pb.encodingLength(.main, response));
+
+    const decoded = try pb.decodeBorrowed(.main, pb.main.PlayerGetTokenScRsp, allocator, encoded);
+    try std.testing.expectEqualDeep(response, decoded);
+    try std.testing.expect(@intFromPtr(decoded.sign.ptr) >= @intFromPtr(encoded.ptr));
+    try std.testing.expect(@intFromPtr(decoded.sign.ptr) < @intFromPtr(encoded.ptr) + encoded.len);
+
+    // Truncated / malformed boundaries must match decode() without heap allocation.
+    try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, pb.main.PlayerGetTokenScRsp, std.testing.allocator, encoded[0 .. encoded.len - 1]));
+    try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, Scalar, std.testing.allocator, &.{ 0x0a, 0x00 }));
+}
+
+test "BoundedList matches ArrayList wire encoding and rejects overflow" {
+    const Entry = struct {
+        pub const key_field_desc: pb.FieldDesc = .{ .number = 1 };
+        pub const value_field_desc: pb.FieldDesc = .{ .number = 2 };
+        key: u32 = 0,
+        value: u32 = 0,
+    };
+    const ArrayMsg = struct {
+        pub const entries_field_desc: pb.FieldDesc = .{ .number = 5 };
+        entries: std.ArrayList(Entry) = .empty,
+    };
+    const BoundedMsg = struct {
+        pub const entries_field_desc: pb.FieldDesc = .{ .number = 5 };
+        entries: pb.BoundedList(Entry, 5) = .empty,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var arr_msg: ArrayMsg = .{};
+    var bnd_msg: BoundedMsg = .{};
+    for ([_]Entry{
+        .{ .key = 11103, .value = 550 },
+        .{ .key = 12103, .value = 300 },
+        .{ .key = 13103, .value = 450 },
+    }) |entry| {
+        try arr_msg.entries.append(a, entry);
+        try bnd_msg.entries.append(entry);
+    }
+
+    const expected = try pb.encodeAlloc(.main, a, arr_msg);
+    const actual = try pb.encodeAlloc(.main, a, bnd_msg);
+    try std.testing.expectEqualSlices(u8, expected, actual);
+
+    var reader: std.Io.Reader = .fixed(actual);
+    const dec_stream = try pb.decode(.main, BoundedMsg, a, &reader);
+    try std.testing.expectEqualDeep(bnd_msg, dec_stream);
+    const dec_borrowed = try pb.decodeBorrowed(.main, BoundedMsg, a, actual);
+    try std.testing.expectEqualDeep(bnd_msg, dec_borrowed);
+
+    var too_many: ArrayMsg = .{};
+    for (0..6) |i| try too_many.entries.append(a, .{ .key = @intCast(i + 1), .value = 10 });
+    const over_wire = try pb.encodeAlloc(.main, a, too_many);
+    var over_reader: std.Io.Reader = .fixed(over_wire);
+    try std.testing.expectError(error.Malformed, pb.decode(.main, BoundedMsg, a, &over_reader));
+    try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, BoundedMsg, a, over_wire));
+}
