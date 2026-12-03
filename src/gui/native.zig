@@ -122,3 +122,4 @@ pub extern fn pyrois_gui_scroll_top() void;
 pub extern fn pyrois_gui_item_hint(text: [*:0]const u8) void;
 pub extern fn pyrois_gui_action_button(label: [*:0]const u8, kind: FormButton, min_width: f32, height: f32) bool;
 pub extern fn pyrois_gui_status_text(text: [*]const u8, length: usize, tone: StatusTone) void;
+pub extern fn pyrois_gui_set_clipboard_text(text: [*:0]const u8) void;

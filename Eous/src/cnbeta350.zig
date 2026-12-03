@@ -66,3 +66,31 @@ test "loaded image identity rejects the prior release and truncated PE headers" 
     try std.testing.expectError(error.InvalidGameAssembly, verifyImage(&header));
     try std.testing.expectError(error.InvalidGameAssembly, verifyImage(header[0..32]));
 }
+
+test "all 3.5.0 RVAs are non-zero, distinct, and within image_size" {
+    const all_rvas = [_]usize{
+        startup_gate,
+        string_from_ansi,
+        set_login_json,
+        load_sdk_file,
+        sdk_keys[0],
+        sdk_keys[1],
+        sdk_keys[2],
+        crypto_string,
+        dither_alpha_strings[0],
+        dither_alpha_strings[1],
+        device_fp,
+        rsa_create,
+        rsa_from_xml,
+        statics,
+    };
+    for (all_rvas, 0..) |rva, i| {
+        try std.testing.expect(rva > 0);
+        try std.testing.expect(rva < image_size);
+        for (all_rvas[0..i]) |prev| {
+            try std.testing.expect(prev != rva);
+        }
+    }
+    try std.testing.expect(device_fp + device_fp_prefix.len <= image_size);
+    try std.testing.expect(server_rsa_field > 0);
+}

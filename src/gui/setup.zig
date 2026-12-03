@@ -31,6 +31,11 @@ const RsaKeyBlob = extern struct {
     cb_modulus: u32,
     cb_prime1: u32,
     cb_prime2: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(RsaKeyBlob) == 24);
+        std.debug.assert(std.meta.hasUniqueRepresentation(RsaKeyBlob));
+    }
 };
 
 extern "bcrypt" fn BCryptOpenAlgorithmProvider(phAlgorithm: *?*anyopaque, pszAlgId: [*:0]const u16, pszImplementation: ?[*:0]const u16, dwFlags: u32) callconv(.winapi) i32;

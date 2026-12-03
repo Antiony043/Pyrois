@@ -7,8 +7,8 @@ const tr = i18n.tr;
 const Panel = @This();
 const Backups = core.Backups;
 const Io = std.Io;
-const Job = enum { refresh, backup, preview, restore, import_as_new, export_file, inspect_deletion, delete_account, delete_backup };
-const Dialog = enum { create_backup, restore, import_file, delete_account, delete_backup };
+const Job = enum { refresh, backup, preview, restore, import_as_new, create_preset, export_file, inspect_deletion, delete_account, delete_backup };
+const Dialog = enum { create_backup, restore, import_file, create_preset, delete_account, delete_backup };
 const CheckedTarget = struct {
     path: []u8,
     status: union(enum) { ready: Backups.Preview, blocked: anyerror },
@@ -55,6 +55,10 @@ import_password: [128:0]u8 = @splat(0),
 job_import_custom_password: bool = false,
 job_import_name: [32:0]u8 = @splat(0),
 job_import_password: [128:0]u8 = @splat(0),
+preset_name: [32:0]u8 = @splat(0),
+preset_password: [128:0]u8 = @splat(0),
+job_preset_name: [32:0]u8 = @splat(0),
+job_preset_password: [128:0]u8 = @splat(0),
 
 pub fn busy(panel: *const Panel) bool {
     return panel.future != null or panel.pending_host;
@@ -75,6 +79,7 @@ fn dialogTitle(dialog: Dialog) [:0]const u8 {
         .create_backup => tr("创建手动备份###backup-create", "Create manual backup###backup-create"),
         .import_file => tr("导入账号包###backup-confirm", "Import account package###backup-confirm"),
         .restore => tr("确认恢复账号###backup-confirm", "Restore account###backup-confirm"),
+        .create_preset => tr("创建预制满配账号###preset-create", "Create starter account###preset-create"),
         .delete_account => tr("确认删除账号###account-delete", "Confirm account deletion###account-delete"),
         .delete_backup => tr("确认删除备份###backup-delete", "Confirm backup deletion###backup-delete"),
     };
@@ -129,7 +134,7 @@ pub fn poll(panel: *Panel, host: *core.Host) void {
         panel.future.?.await(host.io);
         panel.future = null;
         panel.retain_write_result = panel.job == .refresh and panel.refresh_after_write and panel.ok;
-        panel.refresh_after_write = panel.ok and (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .delete_account or panel.job == .delete_backup);
+        panel.refresh_after_write = panel.ok and (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset or panel.job == .delete_account or panel.job == .delete_backup);
     }
     if (panel.pending_host) {
         const snapshot = host.snapshot();
@@ -173,7 +178,7 @@ fn start(panel: *Panel, host: *core.Host, job: Job) void {
         panel.pending_host = true;
         return;
     }
-    panel.exclusive = job == .backup or job == .restore or job == .import_as_new or job == .delete_account;
+    panel.exclusive = job == .backup or job == .restore or job == .import_as_new or job == .create_preset or job == .delete_account;
     if (panel.exclusive) host.beginStoppedOperation() catch |err| {
         panel.report(false, "此操作要求服务已停止（{t}）。请先停止服务并等待保存完成。", "This operation requires a stopped service ({t}). Stop the service and wait for saving to finish.", .{err});
         return;
@@ -208,11 +213,17 @@ fn start(panel: *Panel, host: *core.Host, job: Job) void {
         panel.job_import_name = panel.import_name;
         panel.job_import_password = panel.import_password;
         std.crypto.secureZero(u8, &panel.import_password);
+    } else if (job == .create_preset) {
+        panel.job_preset_name = panel.preset_name;
+        panel.job_preset_password = panel.preset_password;
+        std.crypto.secureZero(u8, &panel.preset_password);
     }
     panel.done.store(false, .release);
     panel.future = host.io.concurrent(work, .{ panel, host }) catch |err| {
         std.crypto.secureZero(u8, &panel.job_import_password);
         @memset(&panel.job_import_name, 0);
+        std.crypto.secureZero(u8, &panel.job_preset_password);
+        @memset(&panel.job_preset_name, 0);
         panel.freeJobPaths(host.allocator);
         if (panel.exclusive) host.endStoppedOperation();
         panel.report(false, "无法开始文件操作（{t}）。", "Could not start the file operation ({t}).", .{err});
@@ -231,6 +242,8 @@ fn work(panel: *Panel, host: *core.Host) void {
     defer {
         std.crypto.secureZero(u8, &panel.job_import_password);
         @memset(&panel.job_import_name, 0);
+        std.crypto.secureZero(u8, &panel.job_preset_password);
+        @memset(&panel.job_preset_name, 0);
         panel.freeJobPaths(host.allocator);
         if (panel.exclusive) host.endStoppedOperation();
         panel.done.store(true, .release);
@@ -255,6 +268,8 @@ fn clearSelection(panel: *Panel, a: std.mem.Allocator) void {
     panel.import_custom_password = false;
     @memset(&panel.import_name, 0);
     std.crypto.secureZero(u8, &panel.import_password);
+    @memset(&panel.preset_name, 0);
+    std.crypto.secureZero(u8, &panel.preset_password);
     panel.backup_name[0] = 0;
     panel.delete_filename[0] = 0;
 }
@@ -314,12 +329,18 @@ fn execute(panel: *Panel, host: *core.Host) !void {
     }
     const assets_dir = try Io.Dir.openDirAbsolute(io, config.assets_dir, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(a, io, assets_dir);
+    var asset_diag: game.LoadDiagnostics = .{};
+    var assets = game.Assets.loadForSaveValidationWithDiagnostics(a, io, assets_dir, &asset_diag) catch |err| {
+        var diag_buf: [256]u8 = undefined;
+        const summary = asset_diag.formatSummary(&diag_buf);
+        if (summary.len != 0) std.log.warn("Account operation asset load failed ({t}): {s}", .{ err, summary });
+        return err;
+    };
     defer assets.deinit();
     if (panel.job == .preview) return panel.executePreview(a, io, config.data_dir, &assets);
     var data_dir = Io.Dir.openDirAbsolute(io, config.data_dir, .{ .iterate = true }) catch |err| blk: {
         if (err != error.FileNotFound) return err;
-        if (panel.job == .restore or panel.job == .import_as_new) break :blk try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
+        if (panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset) break :blk try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
         if (panel.job == .refresh) {
             panel.backup_dir = try std.fs.path.join(a, &.{ config.data_dir, "backups" });
             panel.report(true, "当前数据目录尚未创建。可先运行服务创建账号，或选择账号包导入。", "The data directory does not exist yet. Run the service to create an account, or select a package to import.", .{});
@@ -328,7 +349,7 @@ fn execute(panel: *Panel, host: *core.Host) !void {
         return err;
     };
     defer data_dir.close(io);
-    var lease: ?core.Store.Lease = if (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .delete_account)
+    var lease: ?core.Store.Lease = if (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset or panel.job == .delete_account)
         try core.Store.Lease.acquire(io, data_dir)
     else
         null;
@@ -340,6 +361,7 @@ fn execute(panel: *Panel, host: *core.Host) !void {
         .backup => try panel.executeBackup(a, io, data_dir, &assets),
         .restore => try panel.executeRestore(a, io, config.data_dir, data_dir, &assets),
         .import_as_new => try panel.executeImportAsNew(a, io, data_dir, &assets),
+        .create_preset => try panel.executeCreatePreset(a, io, config.assets_dir, data_dir, &assets),
         .preview, .export_file, .delete_backup => unreachable,
     }
 }
@@ -357,12 +379,19 @@ fn executeExport(panel: *Panel, a: std.mem.Allocator, io: Io) !void {
     } else {
         const src = std.mem.sliceTo(&panel.path, 0);
         if (src.len == 0) return error.NoBackupSelected;
-        const bytes = try Io.Dir.cwd().readFileAlloc(io, src, a, .limited(Backups.max_size));
+        const bytes = blk: {
+            if (std.fs.path.isAbsolute(src)) {
+                const parent = std.fs.path.dirname(src) orelse return error.InvalidPath;
+                const base = std.fs.path.basename(src);
+                if (base.len == 0) return error.InvalidPath;
+                var src_dir = try Io.Dir.openDirAbsolute(io, parent, .{});
+                defer src_dir.close(io);
+                break :blk try src_dir.readFileAlloc(io, base, a, .limited(Backups.max_size));
+            }
+            break :blk try Io.Dir.cwd().readFileAlloc(io, src, a, .limited(Backups.max_size));
+        };
         defer a.free(bytes);
-        var atomic = try Io.Dir.cwd().createFileAtomic(io, dest, .{ .replace = false });
-        defer atomic.deinit(io);
-        try atomic.file.writePositionalAll(io, bytes, 0);
-        atomic.link(io) catch |err| switch (err) {
+        Backups.exportBytes(io, Io.Dir.cwd(), dest, bytes) catch |err| switch (err) {
             error.PathAlreadyExists => {
                 panel.report(false, "导出目标已存在。请选择新文件名，已有文件已保留。", "The export destination already exists. Choose a new filename. The existing file was preserved.", .{});
                 return;
@@ -374,11 +403,15 @@ fn executeExport(panel: *Panel, a: std.mem.Allocator, io: Io) !void {
 }
 
 fn executePreview(panel: *Panel, a: std.mem.Allocator, io: Io, data_dir_path: []const u8, assets: *const game.Assets) !void {
-    panel.package = Backups.load(a, io, Io.Dir.cwd(), std.mem.sliceTo(&panel.job_path, 0), assets) catch |err| {
+    var diag: game.LoadDiagnostics = .{};
+    panel.package = Backups.loadWithDiagnostics(a, io, Io.Dir.cwd(), std.mem.sliceTo(&panel.job_path, 0), assets, &diag) catch |err| {
+        var diag_buf: [256]u8 = undefined;
+        const summary = diag.formatSummary(&diag_buf);
+        if (summary.len != 0) std.log.warn("Backup package validation failed ({t}): {s}", .{ err, summary });
         switch (err) {
-            error.UnsupportedBackupVersion, error.UnsupportedSchemaVersion => panel.report(false, "当前版本无法读取此账号包或存档格式（{t}）。请选择兼容的备份文件。", "This package or save format is unsupported ({t}). Select a compatible backup.", .{err}),
-            error.InvalidBackupHeader, error.InvalidBackupLength, error.BackupHashMismatch, error.InvalidSaveHeader, error.InvalidSaveLength => panel.report(false, "账号包未通过完整性校验（{t}）。请重新取得完整的备份文件。", "The package failed integrity checks ({t}). Obtain a complete backup file and retry.", .{err}),
-            else => panel.report(false, "无法读取或校验所选账号包（{t}）。请检查来源路径和备份内容。", "Could not read or validate the selected package ({t}). Check the source path and backup contents.", .{err}),
+            error.UnsupportedBackupVersion, error.UnsupportedSchemaVersion => panel.report(false, "当前版本无法读取此账号包或存档格式（{t}：{s}）。请选择兼容的备份文件。", "This package or save format is unsupported ({t}: {s}). Select a compatible backup.", .{ err, summary }),
+            error.InvalidBackupHeader, error.InvalidBackupLength, error.BackupHashMismatch, error.InvalidSaveHeader, error.InvalidSaveLength => panel.report(false, "账号包未通过完整性校验（{t}：{s}）。请重新取得完整的备份文件。", "The package failed integrity checks ({t}: {s}). Obtain a complete backup file and retry.", .{ err, summary }),
+            else => panel.report(false, "无法读取或校验所选账号包（{t}：{s}）。请检查来源路径和备份内容。", "Could not read or validate the selected package ({t}: {s}). Check the source path and backup contents.", .{ err, summary }),
         }
         return;
     };
@@ -446,8 +479,16 @@ fn executeRefresh(panel: *Panel, a: std.mem.Allocator, io: Io, data_dir_path: []
     panel.listing = listing;
     panel.backup_dir = path;
     // A broken account must not hide the usable packages needed to fix it.
-    var store = core.Store.open(a, io, data_dir, assets) catch |err| {
-        panel.report(false, "账号读取失败（{t}）；备份列表已读取。可选择有效包预览对应 UID 的恢复，其它坏档仍会阻止写入。", "Account loading failed ({t}); the backup list is available. Select a valid package to preview recovery of its UID. Other invalid saves still block writes.", .{err});
+    var diag: game.LoadDiagnostics = .{};
+    var store = core.Store.openWithDiagnostics(a, io, data_dir, assets, &diag) catch |err| {
+        var diag_buf: [256]u8 = undefined;
+        const summary = diag.formatSummary(&diag_buf);
+        if (summary.len != 0) {
+            std.log.warn("Account loading failed ({t}): {s}", .{ err, summary });
+            panel.report(false, "账号读取失败（{t}：{s}）；备份列表已读取。可选择有效包预览对应 UID 的恢复，其它坏档仍会阻止写入。", "Account loading failed ({t}: {s}); the backup list is available. Select a valid package to preview recovery of its UID. Other invalid saves still block writes.", .{ err, summary });
+        } else {
+            panel.report(false, "账号读取失败（{t}）；备份列表已读取。可选择有效包预览对应 UID 的恢复，其它坏档仍会阻止写入。", "Account loading failed ({t}); the backup list is available. Select a valid package to preview recovery of its UID. Other invalid saves still block writes.", .{err});
+        }
         return;
     };
     defer store.deinit();
@@ -552,13 +593,64 @@ fn executeImportAsNew(panel: *Panel, a: std.mem.Allocator, io: Io, data_dir: Io.
     }
 }
 
+fn executeCreatePreset(panel: *Panel, a: std.mem.Allocator, io: Io, assets_dir: []const u8, data_dir: Io.Dir, assets: *const game.Assets) !void {
+    const name = std.mem.sliceTo(&panel.job_preset_name, 0);
+    const password = std.mem.sliceTo(&panel.job_preset_password, 0);
+    var loaded = game.Preset.loadBesideAssets(a, io, assets_dir) catch |err| switch (err) {
+        error.FileNotFound => {
+            panel.report(false, "未找到预制账号模板（assets/presets/graduation.zon）。", "Starter account preset file (assets/presets/graduation.zon) was not found.", .{});
+            return;
+        },
+        else => return err,
+    };
+    defer loaded.deinit();
+    var store = try core.Store.open(a, io, data_dir, assets);
+    defer store.deinit();
+    const record = store.createPresetAccount(name, password, loaded.entries) catch |err| switch (err) {
+        error.AccountNameConflict => {
+            panel.report(false, "目标目录已存在同名账号，请更换登录账号名后重试。", "An account with this name already exists. Enter a different login name.", .{});
+            return;
+        },
+        error.NameTooLong => {
+            panel.report(false, "账号名过长（最多 31 字节）。请缩短后重试。", "Account name is too long (max 31 bytes).", .{});
+            return;
+        },
+        error.InvalidAccountName => {
+            panel.report(false, "账号名不能为空且须为有效 UTF-8 文本。", "Account name cannot be empty and must be valid UTF-8.", .{});
+            return;
+        },
+        error.InvalidPassword => {
+            panel.report(false, "登录密码不能为空且须为有效 UTF-8 文本。", "Password cannot be empty and must be valid UTF-8.", .{});
+            return;
+        },
+        error.AccountIdsExhausted => {
+            panel.report(false, "目标目录的可分配账号 UID 已达上限。", "No more account UIDs are available in the target folder.", .{});
+            return;
+        },
+        else => return err,
+    };
+    panel.clearSelection(a);
+    panel.report(true, "已创建预制满配账号：{s} · UID {d}。", "Created starter account: {s} · UID {d}.", .{ record.data.name, record.data.id });
+}
+
 fn choose(panel: *Panel, host: *core.Host, save: bool) void {
     const wide = host.allocator.alloc(u16, 32768) catch |err| {
         panel.report(false, "无法分配路径缓冲区（{t}）。", "Could not allocate path buffer ({t}).", .{err});
         return;
     };
     defer host.allocator.free(wide);
-    wide[0] = 0;
+    @memset(wide, 0);
+    if (save) {
+        const current_src = std.mem.sliceTo(&panel.path, 0);
+        const base = std.fs.path.basename(current_src);
+        const default_name = if (base.len != 0) base else "account-backup.pbackup";
+        const default_wide = std.unicode.utf8ToUtf16LeAllocZ(host.allocator, default_name) catch |err| {
+            panel.report(false, "无法准备默认导出文件名（{t}）。", "Could not prepare default export filename ({t}).", .{err});
+            return;
+        };
+        defer host.allocator.free(default_wide);
+        if (default_wide.len < wide.len) @memcpy(wide[0..default_wide.len], default_wide);
+    }
     switch (gui.pyrois_gui_choose_backup(wide.ptr, @intCast(wide.len), save)) {
         0 => {},
         1223 => return,
@@ -640,6 +732,11 @@ pub fn draw(panel: *Panel, host: *core.Host) void {
         if (!panel.busy()) panel.dismissDialog();
         return;
     }
+    if (gui.pyrois_gui_form_button(tr("预制满配账号…", "Starter account..."), 116, .ghost, true)) {
+        @memset(&panel.preset_name, 0);
+        std.crypto.secureZero(u8, &panel.preset_password);
+        panel.requestDialog(.create_preset);
+    }
     if (gui.pyrois_gui_form_button(tr("刷新", "Refresh"), 84, .ghost, true)) {
         panel.start(host, .refresh);
         return;
@@ -689,8 +786,12 @@ fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry) bool {
     const id = std.fmt.bufPrintSentinel(&id_buffer, "bad-{x}", .{std.hash.Wyhash.hash(0, entry.filename)}, 0) catch unreachable;
     var title_buffer: [Io.Dir.max_name_bytes + 1]u8 = undefined;
     const title = std.fmt.bufPrintSentinel(&title_buffer, "{s}", .{entry.filename}, 0) catch unreachable;
-    var detail_buffer: [256]u8 = undefined;
-    const detail = format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?}) catch unreachable;
+    var detail_buffer: [320]u8 = undefined;
+    const diag_text = entry.diagnostic();
+    const detail = if (diag_text.len != 0)
+        format(&detail_buffer, "备份文件损坏（{t} · {s}）", "Corrupted backup ({t} · {s})", .{ entry.failure.?, diag_text }) catch unreachable
+    else
+        format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?}) catch unreachable;
     const action = gui.pyrois_gui_backup_row(id, title, detail, "", "", tr("导出", "Export"), tr("恢复", "Restore"), tr("删除", "Delete"), false, false, host.done.load(.acquire));
     if (action == .delete_item) {
         @memcpy(panel.delete_filename[0..entry.filename.len], entry.filename);
@@ -801,7 +902,7 @@ fn drawDetails(package: *const Backups.Package) void {
 fn drawDialog(panel: *Panel, host: *core.Host) void {
     const dialog = panel.dialog orelse return;
     const missing = switch (dialog) {
-        .create_backup => false,
+        .create_backup, .create_preset => false,
         .delete_account => panel.deletion == null,
         .delete_backup => panel.delete_filename[0] == 0,
         .import_file, .restore => panel.package == null,
@@ -840,6 +941,53 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
                 panel.dismissDialog();
                 gui.pyrois_gui_close_popup();
                 panel.start(host, .backup);
+                return;
+            }
+        } else if (dialog == .create_preset) {
+            const desc = tr("新建一个预制满配账号：解锁全部 66 名可游玩角色（全员 60 级 / 核心 F / 技能满级），并为全员配置对应专武（限定 S 与沛洛伊斯 0+1、常驻 S 2+1、A 级 6+5）及 396 张 15 级 S 级已锁定定制驱动盘。", "Creates a pre-built starter account with all 66 playable agents (Lv.60 / Core F / Max skills), signature W-Engines & Mindscapes (Limited S & Pelois 0+1, Standard S 2+1, A-rank 6+5), and 396 locked custom S+15 Drive Discs.");
+            gui.pyrois_gui_text_wrapped(desc.ptr, desc.len);
+            gui.pyrois_gui_control_gap(4);
+            _ = gui.pyrois_gui_input_text(tr("登录账号名", "Login name"), &panel.preset_name, panel.preset_name.len + 1);
+            _ = gui.pyrois_gui_input_password(tr("登录密码", "Password"), &panel.preset_password, panel.preset_password.len + 1);
+            const name_slice = std.mem.sliceTo(&panel.preset_name, 0);
+            const pw_slice = std.mem.sliceTo(&panel.preset_password, 0);
+            var issue: ImportDraftIssue = .none;
+            if (name_slice.len == 0) {
+                issue = .name_invalid_utf8;
+            } else {
+                core.Store.validateName(name_slice) catch |err| switch (err) {
+                    error.NameTooLong => issue = .name_too_long,
+                    error.InvalidAccountName => issue = .name_invalid_utf8,
+                };
+            }
+            if (issue == .none) {
+                for (panel.accounts) |acc| {
+                    if (std.mem.eql(u8, std.mem.sliceTo(&acc.name, 0), name_slice)) {
+                        issue = .name_conflict_existing;
+                        break;
+                    }
+                }
+            }
+            if (issue == .none) {
+                if (pw_slice.len == 0) issue = .password_empty else if (!std.unicode.utf8ValidateSlice(pw_slice)) issue = .password_invalid_utf8;
+            }
+            switch (issue) {
+                .none => {},
+                .name_conflict_existing => gui.pyrois_gui_text(tr("目标目录已存在同名账号。", "An account with this name already exists.")),
+                .name_too_long => gui.pyrois_gui_text(tr("账号名最多 31 字节。", "Account name may be at most 31 bytes.")),
+                .name_invalid_utf8 => if (name_slice.len != 0) gui.pyrois_gui_text(tr("账号名须为有效 UTF-8 文本。", "Account name must be valid UTF-8.")),
+                .password_empty => gui.pyrois_gui_text(tr("请输入登录密码。", "Enter a password.")),
+                .password_invalid_utf8 => gui.pyrois_gui_text(tr("密码须为有效 UTF-8 文本。", "Password must be valid UTF-8.")),
+                .name_conflict_requires_new => unreachable,
+            }
+            if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
+            gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or issue != .none);
+            const create = gui.pyrois_gui_form_button(tr("立即创建###confirm_create_preset", "Create###confirm_create_preset"), 96, .primary, false);
+            gui.pyrois_gui_end_disabled();
+            if (create) {
+                panel.dismissDialog();
+                gui.pyrois_gui_close_popup();
+                panel.start(host, .create_preset);
                 return;
             }
         } else if (dialog == .delete_backup) {
@@ -1120,7 +1268,7 @@ test "a backup row cannot write to the same UID in a different data directory" {
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(a, io, assets_dir);
+    var assets = try game.Assets.loadForSaveValidation(a, io, assets_dir);
     defer assets.deinit();
     for ([_][]const u8{ "first", "second" }, [_][]const u8{ "Alice", "Bob" }) |path, name| {
         const data = try tmp.dir.createDirPathOpen(io, path, .{ .open_options = .{ .iterate = true } });
@@ -1232,7 +1380,7 @@ test "backup selection, export and credential-confirmed recovery use the inspect
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(a, io, assets_dir);
+    var assets = try game.Assets.loadForSaveValidation(a, io, assets_dir);
     defer assets.deinit();
     var store = try core.Store.open(a, io, data, &assets);
     defer store.deinit();
@@ -1377,7 +1525,7 @@ test "panel importAsNew resolves UID and name conflicts with next UID allocation
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(a, io, assets_dir);
+    var assets = try game.Assets.loadForSaveValidation(a, io, assets_dir);
     defer assets.deinit();
 
     {

@@ -805,6 +805,7 @@ bool pyrois_gui_take_close_request() {
     return requested;
 }
 void pyrois_gui_confirm_close() { if (host.window) DestroyWindow(host.window); }
+void pyrois_gui_set_clipboard_text(const char* text) { ImGui::SetClipboardText(text); }
 void pyrois_gui_wake() {
     // thread_id stays valid until Zig has joined the service worker.
     PostThreadMessageW(host.thread_id, service_update_message, 0, 0);

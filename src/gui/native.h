@@ -135,6 +135,7 @@ void pyrois_gui_scroll_top(void);
 void pyrois_gui_item_hint(const char* text);
 bool pyrois_gui_action_button(const char* label, enum PyroisFormButton kind, float min_width, float height);
 void pyrois_gui_status_text(const char* text, size_t length, enum PyroisStatusTone tone);
+void pyrois_gui_set_clipboard_text(const char* text);
 
 #ifdef __cplusplus
 }

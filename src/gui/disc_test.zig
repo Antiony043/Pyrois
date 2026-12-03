@@ -80,7 +80,7 @@ test "manual S disc keeps chosen slot, stats and upgrades through sync and saved
     });
     const custom = player.equipment.items[1];
     try std.testing.expectEqual(7, custom.level);
-    try std.testing.expectEqualSlices(Property, free.properties, custom.properties.items);
+    try std.testing.expectEqualSlices(Property, free.properties, custom.properties.constSlice());
 }
 
 test "normal manual disc rejects incompatible and duplicate stats and more than five upgrades" {

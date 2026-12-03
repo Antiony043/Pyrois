@@ -105,9 +105,11 @@ pub fn build(b: *std.Build) void {
     unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_module })).step);
     const install_server = b.addInstallArtifact(server, .{});
     const install_assets = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350"), .install_dir = .bin, .install_subdir = "assets/cnbeta350" });
+    const install_presets = b.addInstallDirectory(.{ .source_dir = b.path("assets/presets"), .install_dir = .bin, .install_subdir = "assets/presets" });
     const build_server = b.step("build-server", "Build and install Phaethon and assets without the GUI");
     build_server.dependOn(&install_server.step);
     build_server.dependOn(&install_assets.step);
+    build_server.dependOn(&install_presets.step);
     b.getInstallStep().dependOn(build_server);
     const run_server = b.addRunArtifact(server);
     run_server.step.dependOn(build_server);
@@ -162,6 +164,10 @@ pub fn build(b: *std.Build) void {
     };
     const TestSpec = struct {
         path: []const u8,
+        protocol: bool = true,
+        game: bool = true,
+        store: bool = true,
+        phaethon: bool = true,
         client_patch: bool = true,
         zift: bool = false,
         client_public: bool = false,
@@ -170,39 +176,17 @@ pub fn build(b: *std.Build) void {
         integration: bool = false,
     };
     for ([_]TestSpec{
-        .{ .path = "src/protocol/prng.zig" },
-        .{ .path = "src/protocol/xorpad_test.zig" },
-        .{ .path = "src/protocol/frame_test.zig" },
-        .{ .path = "src/protocol/crypto_test.zig" },
-        .{ .path = "src/protocol/kcp_test.zig" },
-        .{ .path = "src/protocol/protobuf_test.zig" },
-        .{ .path = "src/game/ext_proto.zig" },
-        .{ .path = "src/game/world.zig" },
-        .{ .path = "src/game/assets_test.zig" },
-        .{ .path = "src/game/player_test.zig" },
-        .{ .path = "src/game/messages_test.zig" },
-        .{ .path = "src/server/http_test.zig" },
-        .{ .path = "src/server/transport_test.zig" },
-        .{ .path = "src/storage/store_test.zig" },
-        .{ .path = "src/server/core_test.zig", .integration = true },
-        .{ .path = "src/server/core.zig" },
-        .{ .path = "src/server/config_test.zig" },
-        .{ .path = "src/gui/disc_test.zig" },
-        .{ .path = "src/gui/management.zig" },
-        .{ .path = "src/main.zig", .zift = true, .client_public = true, .client_fixtures = true, .patch_paths = true },
-        .{ .path = "src/logging_test.zig" },
-        .{ .path = "src/gui/logs.zig" },
-        .{ .path = "src/gui/preferences.zig" },
-        .{ .path = "src/gui/settings.zig", .client_public = true, .client_fixtures = true, .patch_paths = true },
-        .{ .path = "src/gui/setup.zig", .client_public = true, .patch_paths = true },
-        .{ .path = "src/storage/backups_test.zig" },
-        .{ .path = "src/storage/lease_test.zig" },
-        .{ .path = "src/gui/backups.zig" },
+        .{ .path = "src/protocol/tests.zig", .protocol = false, .game = false, .store = false, .phaethon = false },
+        .{ .path = "src/game/tests.zig", .game = false, .store = false, .phaethon = false },
+        .{ .path = "src/storage/tests.zig", .store = false, .phaethon = false },
+        .{ .path = "src/server/tests.zig", .phaethon = false },
+        .{ .path = "src/logging_test.zig", .protocol = false, .game = false, .store = false, .phaethon = false },
+        .{ .path = "src/gui/tests.zig", .client_public = true, .client_fixtures = true, .patch_paths = true },
         .{ .path = "src/client/process.zig" },
-        .{ .path = "src/client/update.zig", .client_fixtures = true },
         .{ .path = "src/client/patch.zig", .client_patch = false },
-        .{ .path = "src/client/patch_test.zig", .patch_paths = true },
-        .{ .path = "src/gui/client_launcher.zig", .client_fixtures = true },
+        .{ .path = "src/client/tests.zig", .client_fixtures = true, .patch_paths = true },
+        .{ .path = "src/main.zig", .zift = true, .client_public = true, .client_fixtures = true, .patch_paths = true },
+        .{ .path = "src/server/core_test.zig", .integration = true },
     }) |spec| {
         const unit = b.addTest(.{ .root_module = b.createModule(.{
             .root_source_file = b.path(spec.path),
@@ -212,10 +196,10 @@ pub fn build(b: *std.Build) void {
         unit.root_module.addImport("wire_types", wire_types);
         unit.root_module.addImport("wire_desc", wire_desc);
         unit.root_module.addImport("wire_stable", wire_stable);
-        unit.root_module.addImport("protocol", protocol);
-        unit.root_module.addImport("game", game);
-        unit.root_module.addImport("store", store);
-        unit.root_module.addImport("phaethon", phaethon);
+        if (spec.protocol) unit.root_module.addImport("protocol", protocol);
+        if (spec.game) unit.root_module.addImport("game", game);
+        if (spec.store) unit.root_module.addImport("store", store);
+        if (spec.phaethon) unit.root_module.addImport("phaethon", phaethon);
         unit.root_module.addImport("logging", logging);
         unit.root_module.addImport("client_process", client_process);
         unit.root_module.addImport("client_profile", client_profile);

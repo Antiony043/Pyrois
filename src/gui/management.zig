@@ -358,14 +358,15 @@ fn drawHistoryModal(panel: *Panel, trigger_open: bool) void {
 pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: bool) void {
     const running = snapshot.state == .running;
     const busy = closing or snapshot.admin_pending or panel.pending != null;
-    if (running and !busy and panel.page != .schedule and panel.listed_player != snapshot.player_uid) {
+    const global_scope = panel.page == .schedule;
+    if (running and !busy and !global_scope and panel.listed_player != snapshot.player_uid) {
         panel.listed_player = snapshot.player_uid;
         panel.refreshAccounts(host, snapshot.player_uid);
     }
 
     gui.pyrois_gui_heading(panel.page.label());
     var header_buf: [224]u8 = undefined;
-    if (panel.page != .schedule) {
+    if (!global_scope) {
         const uid = panel.data.uid;
         const selectable = running and panel.list_error == null and panel.ids.len != 0 and !busy and panel.pending == null;
         const selected = if (!running)
@@ -412,7 +413,7 @@ pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: b
     const scroll = gui.pyrois_gui_begin_control_scroll();
     defer gui.pyrois_gui_end_child();
     if (!scroll) return;
-    const ready = running and !closing and !snapshot.admin_pending and panel.pending == null and (panel.page == .schedule or (panel.list_error == null and panel.data.view != null));
+    const ready = running and !closing and !snapshot.admin_pending and panel.pending == null and (global_scope or (panel.list_error == null and panel.data.view != null));
     if (panel.page == .avatar) {
         {
             const visible = gui.pyrois_gui_begin_control_card("agent-editor", 0, 18, 14);
@@ -563,7 +564,7 @@ fn submit(panel: *Panel, host: *core.Host, cmd: core.ManagementCommand, override
         .edit => .edit,
         .save => .save,
         .kick, .schedule, .backup => .other,
-        .delete_account => unreachable,
+        .delete_account, .training_override => unreachable,
     };
     panel.pending_context = switch (cmd) {
         .inspect => null,
@@ -572,7 +573,7 @@ fn submit(panel: *Panel, host: *core.Host, cmd: core.ManagementCommand, override
         .kick => |uid| .{ .page = panel.page, .uid = uid, .kind = .disconnect },
         .schedule => .{ .page = .schedule, .uid = null, .kind = .schedule },
         .backup => |req| .{ .page = panel.page, .uid = req.uid, .kind = .backup },
-        .delete_account => unreachable,
+        .delete_account, .training_override => unreachable,
     };
     panel.local_error[0] = 0;
 }

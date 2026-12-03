@@ -301,13 +301,13 @@ test "free disc selection applies and survives save validation with its exact pr
     try std.testing.expectEqual(31026, @backingInt(item.id));
     try std.testing.expectEqual(2, item.star);
     try std.testing.expectEqual(7, item.level);
-    try std.testing.expectEqual(9, item.properties.items[0].base_value);
-    try std.testing.expectEqualSlices(Property, spec.properties, item.properties.items);
+    try std.testing.expectEqual(9, item.properties.constSlice()[0].base_value);
+    try std.testing.expectEqualSlices(Property, spec.properties, item.properties.constSlice());
     try store.save(account);
     var reloaded = try Store.open(a, io, tmp.dir, &assets);
     defer reloaded.deinit();
     const loaded = reloaded.records.items[0].data.player.?.equipment.items[0];
     try std.testing.expectEqual(31026, @backingInt(loaded.id));
     try std.testing.expectEqual(item.uid, loaded.uid);
-    try std.testing.expectEqualSlices(Property, spec.properties, loaded.properties.items);
+    try std.testing.expectEqualSlices(Property, spec.properties, loaded.properties.constSlice());
 }
