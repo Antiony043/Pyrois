@@ -95,6 +95,47 @@ fn readNullTerminatedFile(arena: std.mem.Allocator, io: std.Io, path: []const u8
     return try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena, .limited(Store.max_file_bytes), .of(u8), 0);
 }
 
+fn runImportZon(
+    io: std.Io,
+    arena: std.mem.Allocator,
+    data_dir: []const u8,
+    assets_dir_path: []const u8,
+    import_path: []const u8,
+    target_uid: ?u32,
+) !u32 {
+    const data = try std.Io.Dir.openDirAbsolute(io, data_dir, .{ .iterate = true });
+    defer data.close(io);
+    var lease = try Store.Lease.acquire(io, data);
+    defer lease.release(io);
+    const assets_dir = try std.Io.Dir.openDirAbsolute(io, assets_dir_path, .{});
+    defer assets_dir.close(io);
+    var load_diag: game.LoadDiagnostics = .{};
+    var assets = game.Assets.loadForSaveValidationWithDiagnostics(arena, io, assets_dir, &load_diag) catch |err| {
+        var diag_buf: [320]u8 = undefined;
+        const summary = load_diag.formatSummary(&diag_buf);
+        if (summary.len != 0) std.log.err("Import asset check failed ({t}): {s}", .{ err, summary });
+        return err;
+    };
+    defer assets.deinit();
+    load_diag.reset();
+    var store = Store.openWithDiagnostics(arena, io, data, &assets, &load_diag) catch |err| {
+        var diag_buf: [320]u8 = undefined;
+        const summary = load_diag.formatSummary(&diag_buf);
+        if (summary.len != 0) std.log.err("Import save store check failed ({t}): {s}", .{ err, summary });
+        return err;
+    };
+    defer store.deinit();
+    const source = try readNullTerminatedFile(arena, io, import_path);
+    load_diag.reset();
+    load_diag.setFile(import_path);
+    return store.importZonWithDiagnostics(source, target_uid, &load_diag) catch |err| {
+        var diag_buf: [320]u8 = undefined;
+        const summary = load_diag.formatSummary(&diag_buf);
+        if (summary.len != 0) std.log.err("Import ZON save failed ({t}): {s}", .{ err, summary });
+        return err;
+    };
+}
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const arena = init.arena.allocator();
@@ -160,37 +201,7 @@ pub fn main(init: std.process.Init) !void {
     if (options.import_zon_path) |import_path| {
         var config = try core.Config.load(arena, io, path, options.data_override);
         defer config.deinit();
-        const data = try std.Io.Dir.openDirAbsolute(io, config.data_dir, .{});
-        defer data.close(io);
-        var lease = try Store.Lease.acquire(io, data);
-        defer lease.release(io);
-        const assets_dir = try std.Io.Dir.openDirAbsolute(io, config.assets_dir, .{});
-        defer assets_dir.close(io);
-        var load_diag: game.LoadDiagnostics = .{};
-        var assets = game.Assets.loadForSaveValidationWithDiagnostics(arena, io, assets_dir, &load_diag) catch |err| {
-            var diag_buf: [320]u8 = undefined;
-            const summary = load_diag.formatSummary(&diag_buf);
-            if (summary.len != 0) std.log.err("Import asset check failed ({t}): {s}", .{ err, summary });
-            return err;
-        };
-        defer assets.deinit();
-        load_diag.reset();
-        var store = Store.openWithDiagnostics(arena, io, data, &assets, &load_diag) catch |err| {
-            var diag_buf: [320]u8 = undefined;
-            const summary = load_diag.formatSummary(&diag_buf);
-            if (summary.len != 0) std.log.err("Import save store check failed ({t}): {s}", .{ err, summary });
-            return err;
-        };
-        defer store.deinit();
-        const source = try readNullTerminatedFile(arena, io, import_path);
-        load_diag.reset();
-        load_diag.setFile(import_path);
-        const imported_uid = store.importZonWithDiagnostics(source, options.target_uid, &load_diag) catch |err| {
-            var diag_buf: [320]u8 = undefined;
-            const summary = load_diag.formatSummary(&diag_buf);
-            if (summary.len != 0) std.log.err("Import ZON save failed ({t}): {s}", .{ err, summary });
-            return err;
-        };
+        const imported_uid = try runImportZon(io, arena, config.data_dir, config.assets_dir, import_path, options.target_uid);
         std.log.info("Imported validated ZON save into account {d} (pre-import backup created)", .{imported_uid});
         return;
     }
@@ -252,4 +263,48 @@ test "export validates its arguments before opening configuration, logs or accou
     try std.testing.expectEqualStrings("edited.zon", import_opts.import_zon_path.?);
     try std.testing.expectEqual(2, import_opts.target_uid.?);
     try std.testing.expectEqualStrings("saved data", import_opts.data_override.?);
+}
+
+test "runImportZon opens absolute data_dir with iterate permission and imports edited ZON" {
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+
+    var test_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer test_arena.deinit();
+    const a = test_arena.allocator();
+
+    const data_dir = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const assets_dir = try std.Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+
+    {
+        var adir = try std.Io.Dir.openDirAbsolute(io, assets_dir, .{});
+        defer adir.close(io);
+        var assets = try game.Assets.loadForSaveValidation(std.testing.allocator, io, adir);
+        defer assets.deinit();
+        var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+        defer store.deinit();
+        const rec = try store.createOrLogin("cliuser", "cli-pass");
+        _ = try store.ensurePlayer(rec);
+
+        var exported = std.Io.Writer.Allocating.init(std.testing.allocator);
+        defer exported.deinit();
+        try Store.exportSaved(io, tmp.dir, 1, &assets, std.testing.allocator, &exported.writer);
+        const edited = try std.mem.replaceOwned(u8, std.testing.allocator, exported.written(), "\"Proxy\"", "\"CliImported\"");
+        defer std.testing.allocator.free(edited);
+        try tmp.dir.writeFile(io, .{ .sub_path = "edited.zon", .data = edited });
+    }
+
+    const import_path = try tmp.dir.realPathFileAlloc(io, "edited.zon", a);
+    try std.testing.expectEqual(@as(u32, 1), try runImportZon(io, a, data_dir, assets_dir, import_path, null));
+
+    {
+        var adir = try std.Io.Dir.openDirAbsolute(io, assets_dir, .{});
+        defer adir.close(io);
+        var assets = try game.Assets.loadForSaveValidation(std.testing.allocator, io, adir);
+        defer assets.deinit();
+        var reopened = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+        defer reopened.deinit();
+        try std.testing.expectEqualStrings("CliImported", reopened.getById(1).?.data.player.?.nickname);
+    }
 }
