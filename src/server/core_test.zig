@@ -454,8 +454,8 @@ fn copyPlayerView(allocator: std.mem.Allocator) !void {
     var weapons = [_]game.Player.Weapon{.{ .uid = @fromBackingInt(65536), .id = @fromBackingInt(14001), .level = 12 }};
     var properties = [_]game.Player.Equipment.Property{.{ .key = 11103, .base_value = 550, .add_value = 1 }};
     var discs = [_]game.Player.Equipment{
-        .{ .uid = @fromBackingInt(1), .id = @fromBackingInt(31041), .level = 7, .properties = .fromOwnedSlice(&properties) },
-        .{ .uid = @fromBackingInt(2), .id = @fromBackingInt(31041), .level = 15, .properties = .fromOwnedSlice(&properties) },
+        .{ .uid = @fromBackingInt(1), .id = @fromBackingInt(31041), .level = 7, .properties = try .fromSlice(&properties) },
+        .{ .uid = @fromBackingInt(2), .id = @fromBackingInt(31041), .level = 15, .properties = try .fromSlice(&properties) },
     };
     const player: game.Player = .{
         .uid = @fromBackingInt(9),
@@ -473,7 +473,7 @@ fn copyPlayerView(allocator: std.mem.Allocator) !void {
     try std.testing.expectEqual(12, view.weapons[0].level);
     try std.testing.expectEqual(view.weapons[0].uid, view.avatars[0].weapon_uid.get().?);
     try std.testing.expectEqual(view.equipment[0].uid, view.avatars[0].equipment.one.get().?);
-    for (view.equipment) |disc| try std.testing.expectEqual(550, disc.properties[0].base_value);
+    for (view.equipment) |disc| try std.testing.expectEqual(550, disc.properties.constSlice()[0].base_value);
 }
 
 test "player view owns nested inventory data and releases partial copies on allocation failure" {
@@ -827,7 +827,7 @@ test "schema 1 without quick teams accepts edits, restores the lineup and enters
     try std.testing.expectEqual(hall.section_id, returned.scene.?.hall_scene_data.?.section_id);
     try client.ack(a, leave);
     // Rejected drill emits non-zero DummyScRsp retcode. The same session can still train.
-    const drill_id = try client.send(a, pb.StartTrainingQuestCsReq{ .quest_id = 12254001, .avatar_id_list = start.first_room_avatar_id_list });
+    const drill_id = try client.send(a, pb.StartTrainingQuestCsReq{ .quest_id = 99999999, .avatar_id_list = start.first_room_avatar_id_list });
     const drill_rsp = try client.receive(a);
     try std.testing.expectEqual(drill_id, drill_rsp.head.ack_packet_id);
     const drill_dummy = try drill_rsp.decode(game.ext_proto.DummyScRsp, a);
@@ -1010,7 +1010,7 @@ test "Host TCP dispatch and KCP persistence" {
     const cross_account = try http(a, 20100, "POST", "/account/ma-passport/token/verifySToken", cross_account_body);
     try std.testing.expectEqual(-101, cross_account.object.get("retcode").?.integer);
     const rejected = try http(a, 12401, "GET", "/query_dispatch?version=CNBetaWin3.4.3&language=2&channel_id=1&sub_channel_id=1&platform=3", "");
-    try std.testing.expectEqual(70, rejected.object.get("retcode").?.integer);
+    try std.testing.expectEqual(72, rejected.object.get("retcode").?.integer);
     // Verify HEAD probes on dispatch and gateway endpoints before GET.
     const dispatch_head = try httpExchange(a, 12401, "HEAD", "/query_dispatch?" ++ dispatch_query ++ "&", "", .ok);
     try std.testing.expectEqual(0, dispatch_head.len);

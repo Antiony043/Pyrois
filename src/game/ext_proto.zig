@@ -44,6 +44,7 @@ pub const SelfBasicInfo = struct {
     world_level: u32 = 0,
     nick_name: []const u8 = "",
     control_guise_avatar_id: u32 = 0,
+    combat_avatar_id: u32 = 0,
 
     pub const avatar_id_field_desc: FieldDesc = .{ .number = 12, .xor = 5745 };
     pub const role_create_time_field_desc: FieldDesc = .{ .number = 10, .xor = 4304 };
@@ -54,6 +55,7 @@ pub const SelfBasicInfo = struct {
     pub const world_level_field_desc: FieldDesc = .{ .number = 13, .xor = 5892 };
     pub const nick_name_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
     pub const control_guise_avatar_id_field_desc: FieldDesc = .{ .number = 457, .xor = 15184 };
+    pub const combat_avatar_id_field_desc: FieldDesc = .{ .number = 1919, .xor = 7959 };
 };
 
 pub const GetSelfBasicInfoScRsp = struct {
@@ -152,11 +154,144 @@ pub const BigSceneSync = struct {
     pub const is_team_replaced_field_desc: FieldDesc = .{ .number = 1575, .xor = 0 };
 };
 
+pub const ExtEquipInfo = struct {
+    id: u32 = 0,
+    exp: u32 = 0,
+    uid: u32 = 0,
+    star: u32 = 0,
+    level: u32 = 0,
+    is_trashed: bool = false,
+    is_locked_flag: bool = false,
+    lock: bool = false,
+    sub_propertys: std.ArrayList(pb.EquipProperty) = .empty,
+    propertys: std.ArrayList(pb.EquipProperty) = .empty,
+
+    pub const id_field_desc: FieldDesc = .{ .number = 2, .xor = 11154 };
+    pub const exp_field_desc: FieldDesc = .{ .number = 3, .xor = 1474 };
+    pub const uid_field_desc: FieldDesc = .{ .number = 4, .xor = 5973 };
+    pub const star_field_desc: FieldDesc = .{ .number = 5, .xor = 15521 };
+    pub const level_field_desc: FieldDesc = .{ .number = 7, .xor = 15484 };
+    pub const is_trashed_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+    pub const is_locked_flag_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+    pub const lock_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
+    pub const sub_propertys_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
+    pub const propertys_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+};
+
+pub const ExtGetEquipDataScRsp = struct {
+    pub const cmd_id: u16 = 6006;
+    equip_list: std.ArrayList(ExtEquipInfo) = .empty,
+    retcode: i32 = 0,
+
+    pub const equip_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const retcode_field_desc: FieldDesc = .{ .number = 15, .xor = 15838 };
+};
+
+pub const ExtItemSync = struct {
+    weapon_list: std.ArrayList(pb.WeaponInfo) = .empty,
+    del_ids_8: std.ArrayList(u32) = .empty,
+    material_list: std.ArrayList(pb.MaterialInfo) = .empty,
+    equip_list: std.ArrayList(ExtEquipInfo) = .empty,
+    del_ids_14: std.ArrayList(u32) = .empty,
+    del_ids_15: std.ArrayList(u32) = .empty,
+
+    pub const weapon_list_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
+    pub const del_ids_8_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const material_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+    pub const equip_list_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
+    pub const del_ids_14_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const del_ids_15_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+};
+
+pub const EquipLockCsReq = struct {
+    pub const cmd_id: u16 = 6424;
+    equip_uid: u32 = 0,
+    locked: bool = false,
+    equip_uid_list: std.ArrayList(u32) = .empty,
+
+    pub const equip_uid_field_desc: FieldDesc = .{ .number = 4, .xor = 7490 };
+    pub const locked_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const equip_uid_list_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+};
+
+pub const EquipDiscardCsReq = struct {
+    pub const cmd_id: u16 = 3757;
+    equip_uid: u32 = 0,
+    trashed: bool = false,
+    equip_uid_list: std.ArrayList(u32) = .empty,
+
+    pub const equip_uid_field_desc: FieldDesc = .{ .number = 2, .xor = 12638 };
+    pub const trashed_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const equip_uid_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+};
+
+pub const EquipDecomposeCsReq = struct {
+    pub const cmd_id: u16 = 8195;
+    equip_uid_list: std.ArrayList(u32) = .empty,
+
+    pub const equip_uid_list_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+};
+
+pub const InputKeyMapEntry = struct {
+    key: u32 = 0,
+    value: i32 = 0,
+
+    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
+    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+};
+
+pub const InputSettings = struct {
+    input_key_map: std.ArrayList(InputKeyMapEntry) = .empty,
+
+    pub const input_key_map_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+};
+
+pub const InputSettingsMapEntry = struct {
+    key: u32 = 0,
+    value: ?InputSettings = null,
+
+    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
+    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+};
+
+pub const SystemSettings = struct {
+    input_settings_map: std.ArrayList(InputSettingsMapEntry) = .empty,
+
+    pub const input_settings_map_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+};
+
+pub const GetSystemSettingsCsReq = struct {
+    pub const cmd_id: u16 = 683;
+    type: u32 = 0,
+
+    pub const type_field_desc: FieldDesc = .{ .number = 7, .xor = 13986 };
+};
+
+pub const GetSystemSettingsScRsp = struct {
+    pub const cmd_id: u16 = 8356;
+    retcode: i32 = 0,
+    type: u32 = 0,
+    system_settings: ?SystemSettings = null,
+
+    pub const retcode_field_desc: FieldDesc = .{ .number = 4, .xor = 1098 };
+    pub const type_field_desc: FieldDesc = .{ .number = 8, .xor = 9958 };
+    pub const system_settings_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+};
+
+pub const ModSystemSettingsCsReq = struct {
+    pub const cmd_id: u16 = 9689;
+    type: u32 = 0,
+    input_settings: ?InputSettings = null,
+
+    pub const type_field_desc: FieldDesc = .{ .number = 7, .xor = 14548 };
+    pub const input_settings_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+};
+
 pub const PlayerSyncScNotify = struct {
     pub const cmd_id: u16 = 4812;
     self_basic_info: ?SelfBasicInfo = null,
     misc: ?pb.MiscSync = null,
-    item: ?pb.ItemSync = null,
+    item: ?ExtItemSync = null,
     avatar: ?pb.AvatarSync = null,
     big_scene: ?BigSceneSync = null,
     hadal_zone: ?pb.HadalZoneSync = null,
@@ -510,6 +645,11 @@ pub const cs_req_types = .{
     ModPostGirlCsReq,
     HadalStatEndRoomCsReq,
     EndBattleCsReq,
+    GetSystemSettingsCsReq,
+    ModSystemSettingsCsReq,
+    EquipLockCsReq,
+    EquipDiscardCsReq,
+    EquipDecomposeCsReq,
 };
 
 pub fn requestName(command: u16) ?[]const u8 {
@@ -527,6 +667,11 @@ pub fn requestName(command: u16) ?[]const u8 {
         "ModPostGirlCsReq",
         "HadalStatEndRoomCsReq",
         "EndBattleCsReq",
+        "GetSystemSettingsCsReq",
+        "ModSystemSettingsCsReq",
+        "EquipLockCsReq",
+        "EquipDiscardCsReq",
+        "EquipDecomposeCsReq",
     }) |T, name| {
         if (command == T.cmd_id) return name;
     }
@@ -565,4 +710,104 @@ test "extended descriptors round-trip signed XOR and nested oneof entities" {
     const dec_notify = try codec.decode(.main, SceneEntityAppearScNotify, arena_state.allocator(), &r_notify);
     try std.testing.expectEqual(1, dec_notify.appear_type);
     try std.testing.expectEqual(3001, dec_notify.entity_list.items[0].entity.?.Gadget.gadget_id);
+}
+
+test "ext_proto cmd_ids and field descriptors stay consistent with pb.main_desc" {
+    const ext = @This();
+    comptime {
+        @setEvalBranchQuota(2_000_000);
+        const main_desc = codec.main_desc;
+        var desc_by_cmd: [10_000]?[]const u8 = @splat(null);
+        for (@typeInfo(main_desc).@"struct".decl_names) |decl_name| {
+            const val = @field(main_desc, decl_name);
+            if (@TypeOf(val) != type) continue;
+            if (@typeInfo(val) != .@"struct") continue;
+            if (@hasDecl(val, "cmd_id")) {
+                if (val.cmd_id >= desc_by_cmd.len) @compileError("pb.main_desc cmd_id exceeds table");
+                desc_by_cmd[val.cmd_id] = decl_name;
+            }
+        }
+
+        const isObfuscatedName = struct {
+            fn check(name: []const u8) bool {
+                if (name.len != 11) return false;
+                for (name) |c| if (c < 'A' or c > 'Z') return false;
+                return true;
+            }
+        }.check;
+
+        const verifyStructFields = struct {
+            fn check(comptime ExtType: type, comptime DescType: type, comptime type_name: []const u8) void {
+                const desc_decl_names = @typeInfo(DescType).@"struct".decl_names;
+                var seen_numbers: [64]u29 = @splat(0);
+                var seen_count: usize = 0;
+                for (@typeInfo(ExtType).@"struct".decl_names) |decl_name| {
+                    if (!std.mem.endsWith(u8, decl_name, "_field_desc")) continue;
+                    const fd: FieldDesc = @field(ExtType, decl_name);
+                    if (fd.number == 0) @compileError(type_name ++ "." ++ decl_name ++ " has field number 0");
+                    for (seen_numbers[0..seen_count]) |prev| {
+                        if (prev == fd.number) @compileError(type_name ++ "." ++ decl_name ++ " duplicates field number");
+                    }
+                    seen_numbers[seen_count] = fd.number;
+                    seen_count += 1;
+
+                    if (@hasDecl(DescType, decl_name)) {
+                        const expected = @field(DescType, decl_name);
+                        if (expected.number != fd.number or expected.xor != fd.xor) {
+                            @compileError(type_name ++ "." ++ decl_name ++ " mismatches pb.main_desc by name");
+                        }
+                        continue;
+                    }
+                    var matched_num = false;
+                    for (desc_decl_names) |ddecl_name| {
+                        if (!std.mem.endsWith(u8, ddecl_name, "_field_desc")) continue;
+                        const dfd = @field(DescType, ddecl_name);
+                        if (dfd.number == fd.number) {
+                            if (dfd.xor != fd.xor) {
+                                @compileError(type_name ++ "." ++ decl_name ++ " XOR mismatches pb.main_desc");
+                            }
+                            matched_num = true;
+                            break;
+                        }
+                    }
+                    if (!matched_num) {
+                        @compileError(type_name ++ "." ++ decl_name ++ " field number missing from pb.main_desc");
+                    }
+                }
+            }
+        }.check;
+
+        var seen_ext_cmds: [10_000]bool = @splat(false);
+        for (@typeInfo(ext).@"struct".decl_names) |decl_name| {
+            const val = @field(ext, decl_name);
+            if (@TypeOf(val) != type or @typeInfo(val) != .@"struct") continue;
+
+            if (std.mem.endsWith(u8, decl_name, "CsReq")) {
+                if (!@hasDecl(val, "cmd_id")) @compileError(decl_name ++ " missing cmd_id");
+                const reg_name = requestName(val.cmd_id) orelse @compileError(decl_name ++ " missing from cs_req_types");
+                if (!std.mem.eql(u8, reg_name, decl_name)) {
+                    @compileError(decl_name ++ " mismatched requestName entry");
+                }
+            }
+
+            if (@hasDecl(val, "cmd_id")) {
+                if (val.cmd_id >= seen_ext_cmds.len) @compileError(decl_name ++ " cmd_id exceeds 9999");
+                if (seen_ext_cmds[val.cmd_id]) @compileError(decl_name ++ " duplicates cmd_id in ext_proto");
+                seen_ext_cmds[val.cmd_id] = true;
+
+                const desc_name = desc_by_cmd[val.cmd_id] orelse @compileError(decl_name ++ " cmd_id missing from pb.main_desc");
+                const alias_ok = std.mem.eql(u8, desc_name, decl_name) or
+                    isObfuscatedName(desc_name) or
+                    (std.mem.eql(u8, decl_name, "ExtGetEquipDataScRsp") and std.mem.eql(u8, desc_name, "GetEquipDataScRsp")) or
+                    (std.mem.eql(u8, decl_name, "HadalStatEndRoomCsReq") and std.mem.eql(u8, desc_name, "EndHadalZoneRoomCsReq"));
+                if (!alias_ok) @compileError(decl_name ++ " points to unexpected pb.main_desc struct: " ++ desc_name);
+
+                verifyStructFields(val, @field(main_desc, desc_name), decl_name);
+            }
+        }
+
+        verifyStructFields(SelfBasicInfo, main_desc.SelfBasicInfo, "SelfBasicInfo");
+        verifyStructFields(ExtEquipInfo, main_desc.EquipInfo, "ExtEquipInfo");
+        verifyStructFields(ExtItemSync, main_desc.ItemSync, "ExtItemSync");
+    }
 }

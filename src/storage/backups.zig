@@ -8,10 +8,24 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 
 pub const magic = "PYBACK01";
 pub const version: u32 = 1;
-pub const header_size = 60;
+pub const header_size = @sizeOf(Header);
 pub const extension = ".pbackup";
 // Cap individual account backup packages at Store.max_file_bytes + backup header.
 pub const max_size: usize = Store.max_file_bytes + header_size;
+
+const Header = extern struct {
+    magic: [8]u8,
+    version: u32,
+    // Offsets 12 and 20 are 4-byte aligned in the v1 header; keep unaligned u64 layout explicit.
+    payload_len: u64 align(1),
+    created_ms: u64 align(1),
+    sha256: [32]u8,
+
+    comptime {
+        std.debug.assert(@sizeOf(Header) == 60);
+        std.debug.assert(std.meta.hasUniqueRepresentation(Header));
+    }
+};
 
 pub const Summary = struct {
     uid: u32,
@@ -41,6 +55,12 @@ pub const Entry = struct {
     filename: []const u8,
     summary: ?Summary,
     failure: ?anyerror,
+    diagnostic_buf: [160]u8 = @splat(0),
+    diagnostic_len: u8 = 0,
+
+    pub fn diagnostic(self: *const Entry) []const u8 {
+        return self.diagnostic_buf[0..self.diagnostic_len];
+    }
 };
 pub const Listing = struct {
     arena: std.heap.ArenaAllocator,
@@ -66,15 +86,37 @@ pub fn summarize(record: *const Store.Record) Summary {
 
 /// Validates package header and payload without modifying directories or saves.
 pub fn load(allocator: Allocator, io: Io, dir: Io.Dir, path: []const u8, assets: *const game.Assets) !Package {
-    const bytes = try dir.readFileAlloc(io, path, allocator, .limited(max_size));
+    return loadWithDiagnostics(allocator, io, dir, path, assets, null);
+}
+
+pub fn loadWithDiagnostics(allocator: Allocator, io: Io, dir: Io.Dir, path: []const u8, assets: *const game.Assets, diag: ?*game.LoadDiagnostics) !Package {
+    if (diag) |d| d.setFile(path);
+    const bytes = dir.readFileAlloc(io, path, allocator, .limited(max_size)) catch |err| {
+        game.LoadDiagnostics.record(diag, .backup_package, null, null, null, "read failed: {t}", .{err});
+        return err;
+    };
     errdefer allocator.free(bytes);
-    if (bytes.len < header_size or !std.mem.eql(u8, bytes[0..8], magic)) return error.InvalidBackupHeader;
-    if (std.mem.readInt(u32, bytes[8..12], .little) != version) return error.UnsupportedBackupVersion;
-    if (std.mem.readInt(u64, bytes[12..20], .little) != bytes.len - header_size) return error.InvalidBackupLength;
+    if (bytes.len < header_size or !std.mem.eql(u8, bytes[0..8], magic)) {
+        game.LoadDiagnostics.record(diag, .backup_package, null, null, null, "backup header magic or size invalid", .{});
+        return error.InvalidBackupHeader;
+    }
+    const pkg_version = std.mem.readInt(u32, bytes[8..12], .little);
+    if (pkg_version != version) {
+        game.LoadDiagnostics.record(diag, .backup_package, null, null, null, "unsupported backup version={d}", .{pkg_version});
+        return error.UnsupportedBackupVersion;
+    }
+    const declared_len = std.mem.readInt(u64, bytes[12..20], .little);
+    if (declared_len != bytes.len - header_size) {
+        game.LoadDiagnostics.record(diag, .backup_package, null, null, null, "backup length mismatch", .{});
+        return error.InvalidBackupLength;
+    }
     var digest: [32]u8 = undefined;
     Sha256.hash(bytes[header_size..], &digest, .{});
-    if (!std.mem.eql(u8, &digest, bytes[28..60])) return error.BackupHashMismatch;
-    const record = try Store.decodeRecord(allocator, bytes[header_size..], null, assets);
+    if (!std.mem.eql(u8, &digest, bytes[28..60])) {
+        game.LoadDiagnostics.record(diag, .backup_package, null, null, null, "backup sha256 mismatch", .{});
+        return error.BackupHashMismatch;
+    }
+    const record = try Store.decodeRecordWithDiagnostics(allocator, bytes[header_size..], null, assets, diag);
     var summary = summarize(record);
     summary.created_ms = std.mem.readInt(u64, bytes[20..28], .little);
     return .{ .bytes = bytes, .record = record, .summary = summary };
@@ -89,9 +131,15 @@ pub fn list(allocator: Allocator, io: Io, dir: Io.Dir, assets: *const game.Asset
     while (try iterator.next(io)) |entry| {
         if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, extension)) continue;
         const name = try a.dupe(u8, entry.name);
-        var package = load(allocator, io, dir, entry.name, assets) catch |err| {
+        var diag: game.LoadDiagnostics = .{};
+        var package = loadWithDiagnostics(allocator, io, dir, entry.name, assets, &diag) catch |err| {
             if (err == error.OutOfMemory) return err;
-            try entries.append(a, .{ .filename = name, .summary = null, .failure = err });
+            var item: Entry = .{ .filename = name, .summary = null, .failure = err };
+            var sum_buf: [160]u8 = undefined;
+            const summary_text = diag.formatSummary(&sum_buf);
+            @memcpy(item.diagnostic_buf[0..summary_text.len], summary_text);
+            item.diagnostic_len = @intCast(summary_text.len);
+            try entries.append(a, item);
             continue;
         };
         defer package.deinit(allocator);
@@ -123,8 +171,7 @@ fn writePayload(io: Io, destination: Io.Dir, path: []const u8, payload: []const 
     Sha256.hash(payload, header[28..60], .{});
     var atomic = try destination.createFileAtomic(io, path, .{ .replace = publish == .replace });
     defer atomic.deinit(io);
-    try atomic.file.writePositionalAll(io, &header, 0);
-    try atomic.file.writePositionalAll(io, payload, header_size);
+    try Store.writeHeaderAndPayload(io, atomic.file, &header, payload);
     if (publish == .protect_deletion) try atomic.file.sync(io);
     if (publish == .replace) try atomic.replace(io) else try atomic.link(io);
 }
@@ -280,11 +327,29 @@ pub fn deleteAccount(store: *Store, selection: Deletion, safety_name: *[128:0]u8
 }
 
 /// Export never silently overwrites an existing user-selected file.
-pub fn exportPackage(io: Io, destination: Io.Dir, path: []const u8, package: *const Package) !void {
-    var atomic = try destination.createFileAtomic(io, path, .{});
+pub fn exportBytes(io: Io, destination: Io.Dir, path: []const u8, bytes: []const u8) !void {
+    if (path.len == 0) return error.InvalidPath;
+    var abs_dir: ?Io.Dir = null;
+    defer if (abs_dir) |*d| d.close(io);
+    var target_dir = destination;
+    var target_name = path;
+    if (std.fs.path.isAbsolute(path)) {
+        const parent = std.fs.path.dirname(path) orelse return error.InvalidPath;
+        const base = std.fs.path.basename(path);
+        if (base.len == 0) return error.InvalidPath;
+        abs_dir = try Io.Dir.openDirAbsolute(io, parent, .{});
+        target_dir = abs_dir.?;
+        target_name = base;
+    }
+    var atomic = try target_dir.createFileAtomic(io, target_name, .{ .replace = false });
     defer atomic.deinit(io);
-    try atomic.file.writePositionalAll(io, package.bytes, 0);
+    try atomic.file.writePositionalAll(io, bytes, 0);
     try atomic.link(io);
+}
+
+/// Export never silently overwrites an existing user-selected file.
+pub fn exportPackage(io: Io, destination: Io.Dir, path: []const u8, package: *const Package) !void {
+    return exportBytes(io, destination, path, package.bytes);
 }
 
 pub const Preview = struct {
@@ -302,8 +367,12 @@ pub const Target = struct {
     damaged: ?anyerror = null,
 
     pub fn open(allocator: Allocator, io: Io, dir: Io.Dir, assets: *const game.Assets, package: *const Package) !Target {
+        return openWithDiagnostics(allocator, io, dir, assets, package, null);
+    }
+
+    pub fn openWithDiagnostics(allocator: Allocator, io: Io, dir: Io.Dir, assets: *const game.Assets, package: *const Package, diag: ?*game.LoadDiagnostics) !Target {
         var target: Target = .{
-            .store = try Store.openForRestore(allocator, io, dir, assets, package.record.data.id),
+            .store = try Store.openForRestoreWithDiagnostics(allocator, io, dir, assets, package.record.data.id, diag),
             .uid = package.record.data.id,
         };
         errdefer target.deinit();
@@ -314,7 +383,7 @@ pub const Target = struct {
             else => return err,
         };
         // A valid but different identity is a conflict, not a corrupt target.
-        const record = Store.decodeRecord(allocator, target.original.?, null, assets) catch |err| {
+        const record = Store.decodeRecordWithDiagnostics(allocator, target.original.?, null, assets, diag) catch |err| {
             if (err == error.OutOfMemory or err == error.UnsupportedSchemaVersion) return err;
             target.damaged = err;
             return target;

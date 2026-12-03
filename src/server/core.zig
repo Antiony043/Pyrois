@@ -28,6 +28,7 @@ pub const ManagementCommand = union(enum) {
     schedule: []const u8,
     backup: BackupRequest,
     delete_account: Backups.Deletion,
+    training_override: game.Training.TrainingOverride,
 };
 pub const Snapshot = struct {
     state: State = .stopped,
@@ -38,6 +39,7 @@ pub const Snapshot = struct {
     admin_pending: bool = false,
     admin_ok: bool = false,
     schedule_zones: [schedule_nodes.len]u32 = (game.Hadal.Calendar{}).zones,
+    training_override: game.Training.TrainingOverride = .none,
     admin_result: [256:0]u8 = @splat(0),
     detail: [512:0]u8 = @splat(0),
 };
@@ -171,6 +173,10 @@ pub const Host = struct {
         try host.submitLocked(command);
     }
 
+    pub fn submitTrainingOverride(host: *Host, override: game.Training.TrainingOverride) !void {
+        try host.submit(.{ .training_override = override });
+    }
+
     pub fn submitBackupForDirectory(host: *Host, uid: ?u32, label: []const u8, expected_data: []const u8) !void {
         try host.submitForDirectory(.{ .backup = .{ .uid = uid, .label = label } }, expected_data);
     }
@@ -207,7 +213,7 @@ pub const Host = struct {
                 if (host.view.online and host.view.player_uid == selection.account.uid) return error.AccountOnline;
                 break :blk null;
             },
-            .kick, .save, .inspect => null,
+            .kick, .save, .inspect, .training_override => null,
         };
         if (input) |source| if (source.len > 128 * 1024) return error.OperationTooLarge;
         host.pending_command = switch (command) {
@@ -219,7 +225,7 @@ pub const Host = struct {
         host.admin_target = switch (command) {
             .edit => |edit| edit.uid,
             .save, .kick, .inspect => |uid| uid,
-            .schedule => 0,
+            .schedule, .training_override => 0,
             .backup => |req| req.uid orelse 0,
             .delete_account => |selection| selection.account.uid,
         };
@@ -286,6 +292,13 @@ pub const Host = struct {
         host.view.schedule_zones = calendar.zones;
     }
 
+    fn publishTrainingOverride(host: *Host, override: game.Training.TrainingOverride) void {
+        host.mutex.lockUncancelable(host.io);
+        host.view.training_override = override;
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
     fn finishAdmin(host: *Host, ok: bool, comptime fmt: []const u8, args: anytype) void {
         host.mutex.lockUncancelable(host.io);
         host.view.admin_pending = false;
@@ -299,7 +312,7 @@ pub const Host = struct {
             .edit => |edit| host.allocator.free(edit.source),
             .schedule => |source| host.allocator.free(source),
             .backup => |req| if (req.label.len != 0) host.allocator.free(req.label),
-            .kick, .save, .inspect, .delete_account => {},
+            .kick, .save, .inspect, .delete_account, .training_override => {},
         };
         host.pending_command = null;
         host.management_done.set(host.io);
@@ -438,6 +451,7 @@ const Runtime = struct {
     endpoints: *transport.Endpoints,
     dispatch: *const http.Dispatch,
     calendar: game.Hadal.Calendar,
+    training_override: game.Training.TrainingOverride = .none,
     connection: ?Connection = null,
     // Retained across failed saves; accepting another account is forbidden.
     unsaved: ?*Store.Record = null,
@@ -449,6 +463,16 @@ const Runtime = struct {
     recent_count: usize = 0,
     unhandled_count: u64 = 0,
     unhandled_receipts: u64 = 0,
+    packet_arena: std.heap.ArenaAllocator,
+    send_buffer: std.ArrayList(u8) = .empty,
+    kcp_output: kcp.Output,
+
+    fn deinit(runtime: *Runtime) void {
+        if (runtime.connection) |*connection| connection.transport.deinit();
+        runtime.kcp_output.deinit();
+        runtime.send_buffer.deinit(runtime.host.allocator);
+        runtime.packet_arena.deinit();
+    }
 
     fn report(runtime: *Runtime, state: State, comptime fmt: []const u8, args: anytype) void {
         const record = runtime.current;
@@ -513,12 +537,9 @@ const Runtime = struct {
         runtime.unhandled_receipts = 0;
     }
 
-    fn processHttp(runtime: *Runtime, request: *transport.Request, sdk: bool) !void {
+    fn processSdkHttp(runtime: *Runtime, request: *transport.Request) !void {
         const arena = request.arena.allocator();
-        const response = if (!sdk) blk: {
-            if (request.method != .GET and request.method != .HEAD) break :blk http.method_not_allowed;
-            break :blk runtime.dispatch.handle(request.target);
-        } else blk: {
+        const response = blk: {
             if (request.method != .POST and request.method != .GET) break :blk http.method_not_allowed;
             const action = http.parseSdk(arena, request.target, request.body, &runtime.keys) catch |err| switch (err) {
                 error.NotFound => break :blk http.not_found,
@@ -541,12 +562,7 @@ const Runtime = struct {
             };
             break :blk try http.sdkSuccess(arena, if (action == .combo) .combo else .account, .{ .id = record.data.id, .name = record.data.name, .token = record.data.token });
         };
-        if (!sdk and runtime.host.on_game_trace != null) {
-            const path = request.target[0 .. std.mem.findScalar(u8, request.target, '?') orelse request.target.len];
-            const body_bytes = if (request.method == .HEAD) 0 else response.body.len;
-            std.log.info("Dispatch {t} {s}: HTTP {d}, {d} body bytes", .{ request.method, path, response.status, body_bytes });
-        }
-        try request.respond(runtime.host.io, @fromBackingInt(@intCast(response.status)), response.content_type, response.body);
+        try request.respond(runtime.host.io, @fromBackingInt(@intCast(response.status)), response.content_type, response.body, response.location);
     }
 
     fn processUdp(runtime: *Runtime, incoming: Io.net.IncomingMessage) !void {
@@ -590,9 +606,8 @@ const Runtime = struct {
         try connection.transport.input(incoming.data, now);
         while (try connection.transport.receive()) |packet| {
             defer runtime.host.allocator.free(packet);
-            var arena = std.heap.ArenaAllocator.init(runtime.host.allocator);
-            defer arena.deinit();
-            const a = arena.allocator();
+            defer _ = runtime.packet_arena.reset(.{ .retain_with_limit = 256 * 1024 });
+            const a = runtime.packet_arena.allocator();
             if (connection.account == null) {
                 const request = try protocol.handshake.parseFirst(a, packet);
                 connection.trace(.{ .kind = .auth, .cmd = pb.cmdId(pb.main.PlayerGetTokenCsReq).? });
@@ -615,7 +630,7 @@ const Runtime = struct {
                 try runtime.host.registerPlayer(@backingInt(player.uid));
                 const body = try pb.encodeAlloc(.main, a, reply.message(@backingInt(player.uid)));
                 // Match the reference's explicit zero packet/ack fields (08 00 58 00).
-                try sendFrame(a, connection, &protocol.Xorpad.initial, pb.cmdId(pb.main.PlayerGetTokenScRsp).?, .init, body);
+                try runtime.sendFrame(connection, &protocol.Xorpad.initial, pb.cmdId(pb.main.PlayerGetTokenScRsp).?, .init, body);
                 connection.pad = session_pad;
                 connection.account = account;
                 runtime.current = account;
@@ -628,7 +643,7 @@ const Runtime = struct {
                 const head = try pb.decode(.stable, pb.stable.PacketHead, a, &head_reader);
                 connection.trace(.{ .kind = .rx, .cmd = decoded.command, .packet = head.packet_id, .ack = head.ack_packet_id });
                 const account = connection.account.?;
-                const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar) catch |err| switch (err) {
+                const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar, &runtime.training_override) catch |err| switch (err) {
                     error.UnsupportedCommand => {
                         if (!runtime.unhandled_ids.isSet(decoded.command)) {
                             if (runtime.host.on_game_trace != null) {
@@ -647,7 +662,7 @@ const Runtime = struct {
                         runtime.unhandled_count += 1;
                         // Acknowledge unhandled requests with an empty receipt; notifications need no reply.
                         if (head.packet_id != 0) {
-                            try sendFrame(a, connection, &connection.pad, pb.main_desc.LENKGLLAPBJ.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
+                            try runtime.sendFrame(connection, &connection.pad, pb.main_desc.LENKGLLAPBJ.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
                             connection.next_packet +%= 1;
                             runtime.unhandled_receipts += 1;
                         }
@@ -664,7 +679,7 @@ const Runtime = struct {
                 }
                 if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
                     runtime.game_save_due = now +% 1000;
-                try queueMessages(a, connection, result);
+                try runtime.queueMessages(connection, result);
                 if (runtime.unsaved != account) runtime.report(.running, serverText("游戏服务运行中", "Game service running"), .{});
             }
         }
@@ -759,11 +774,25 @@ const Runtime = struct {
                 try next.save(host.io, runtime.store.dir);
                 runtime.calendar = next;
                 host.publishCalendar(&next);
-                if (active) |c| queueMessages(a, c, result) catch |err| {
+                if (active) |c| runtime.queueMessages(c, result) catch |err| {
                     host.finishAdmin(false, serverText("危局期号已保存，通知入队失败（{t}）。请退出账号重登后核对。", "Rotation saved. Notification could not be queued ({t}). Sign out and back in to check."), .{err});
                     return;
                 };
                 host.finishAdmin(true, serverText("危局期号已保存，提交 {d} 项。请退出账号重登后生效。", "Saved {d} rotation changes. Sign out and back in to apply them."), .{changes.len});
+            },
+            .training_override => |override| {
+                try game.Training.validateOverride(override, runtime.assets);
+                var doc: ?Config.Document = Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
+                    error.FileNotFound => null,
+                    else => return err,
+                };
+                defer if (doc) |*d| d.deinit();
+                var paths = if (doc) |d| d.paths else Config.Paths{};
+                paths.training_override = override;
+                try Config.savePaths(host.allocator, host.io, host.config_path, paths);
+                runtime.training_override = override;
+                host.publishTrainingOverride(override);
+                host.finishAdmin(true, serverText("VR 训练覆写已更新，下次进入 VR 训练生效。", "VR training override updated; takes effect on next VR training entry."), .{});
             },
             .edit => unreachable,
         }
@@ -775,10 +804,10 @@ const Runtime = struct {
         const a = arena.allocator();
         var result: game.Messages.Result = .{};
         try result.emit(a, 0, pb.main.PlayerKickScNotify{ .reason = .PlayerKickReason_ServerClose });
-        try queueMessages(a, connection, result);
+        try runtime.queueMessages(connection, result);
         // Flush the encrypted reason while the session pad and KCP queue still exist.
         try runtime.flush(milliseconds(runtime.host.io));
-        if (connection.transport.send_queue.items.len != 0) return error.SendWindowFull;
+        if (connection.transport.send_queue.len != 0) return error.SendWindowFull;
     }
 
     fn findPlayer(runtime: *Runtime, uid: u32) !*Store.Record {
@@ -822,7 +851,7 @@ const Runtime = struct {
         };
         if (connection) |c| {
             runtime.report(.running, serverText("在线账号已保存", "Online account saved"), .{});
-            queueMessages(a, c, result) catch |err| {
+            runtime.queueMessages(c, result) catch |err| {
                 host.finishAdmin(false, serverText("UID {d}：已保存，但在线同步发送失败（{t}），请重新登录查看。", "UID {d}: saved, but online sync failed to queue ({t}). Sign in again to refresh."), .{ request.uid, err });
                 return;
             };
@@ -841,38 +870,61 @@ const Runtime = struct {
 
     fn flush(runtime: *Runtime, now: u32) !void {
         if (runtime.connection) |*connection| {
-            var output = kcp.Output.init(runtime.host.allocator);
-            defer output.deinit();
-            try connection.transport.update(now, &output);
-            for (output.datagrams.items) |packet| try runtime.endpoints.game.send(runtime.host.io, &connection.address, packet);
+            defer runtime.kcp_output.clear();
+            try connection.transport.update(now, &runtime.kcp_output);
+            for (runtime.kcp_output.datagrams.items) |packet| try runtime.endpoints.game.send(runtime.host.io, &connection.address, packet);
         }
+    }
+
+    fn queueMessages(runtime: *Runtime, connection: *Connection, result: game.Messages.Result) !void {
+        for (result.outgoing.items) |message| {
+            try runtime.sendFrame(connection, &connection.pad, message.command, .{ .packet_id = connection.next_packet, .ack_packet_id = message.reply_to }, message.body);
+            connection.next_packet +%= 1;
+        }
+    }
+
+    fn sendFrame(runtime: *Runtime, connection: *Connection, pad: *const protocol.Xorpad, command: u16, head: pb.stable.PacketHead, body: []const u8) !void {
+        // Two one-byte tags, each followed by a u32 varint of at most five bytes.
+        var header_bytes: [12]u8 = undefined;
+        var header: Io.Writer = .fixed(&header_bytes);
+        try pb.encode(.stable, &header, head);
+        if (body.len > protocol.kcp.max_message_size - protocol.frame.overhead - header.end) return error.MessageTooLarge;
+        const needed = protocol.frame.overhead + header.end + body.len;
+        try runtime.send_buffer.ensureTotalCapacity(runtime.host.allocator, needed);
+        runtime.send_buffer.items.len = needed;
+        const encoded = try protocol.frame.encodeSlice(runtime.send_buffer.items, command, header.buffered(), body, pad);
+        try connection.transport.send(encoded);
+        connection.trace(.{ .kind = .queued, .cmd = command, .packet = head.packet_id, .ack = head.ack_packet_id });
     }
 };
 
-fn queueMessages(a: std.mem.Allocator, connection: *Connection, result: game.Messages.Result) !void {
-    for (result.outgoing.items) |message| {
-        try sendFrame(a, connection, &connection.pad, message.command, .{ .packet_id = connection.next_packet, .ack_packet_id = message.reply_to }, message.body);
-        connection.next_packet +%= 1;
-    }
-}
+const DispatchContext = struct {
+    dispatch: *const http.Dispatch,
+    trace_enabled: bool,
 
-fn sendFrame(arena: std.mem.Allocator, connection: *Connection, pad: *const protocol.Xorpad, command: u16, head: pb.stable.PacketHead, body: []const u8) !void {
-    // Two one-byte tags, each followed by a u32 varint of at most five bytes.
-    var header_bytes: [12]u8 = undefined;
-    var header: Io.Writer = .fixed(&header_bytes);
-    try pb.encode(.stable, &header, head);
-    if (body.len > protocol.kcp.max_message_size - protocol.frame.overhead - header.end) return error.MessageTooLarge;
-    const packet = try arena.alloc(u8, protocol.frame.overhead + header.end + body.len);
-    defer arena.free(packet);
-    var output: Io.Writer = .fixed(packet);
-    try protocol.frame.encode(&output, command, header.buffered(), body, pad);
-    try connection.transport.send(output.buffered());
-    connection.trace(.{ .kind = .queued, .cmd = command, .packet = head.packet_id, .ack = head.ack_packet_id });
-}
+    fn handle(ctx_ptr: *const anyopaque, arena: std.mem.Allocator, method: std.http.Method, target: []const u8, body: []const u8) transport.HttpReply {
+        _ = body;
+        const ctx: *const DispatchContext = @ptrCast(@alignCast(ctx_ptr));
+        const response = if (method != .GET and method != .HEAD)
+            http.method_not_allowed
+        else
+            ctx.dispatch.handle(arena, target);
+        if (ctx.trace_enabled) {
+            const path = target[0 .. std.mem.findScalar(u8, target, '?') orelse target.len];
+            const body_bytes = if (method == .HEAD) 0 else response.body.len;
+            std.log.info("Dispatch {t} {s}: HTTP {d}, {d} body bytes", .{ method, path, response.status, body_bytes });
+        }
+        return .{
+            .status = @fromBackingInt(@intCast(response.status)),
+            .content_type = response.content_type,
+            .body = response.body,
+            .location = response.location,
+        };
+    }
+};
 
 const Event = union(enum) {
     sdk: anyerror!transport.Request,
-    dispatch: anyerror!transport.Request,
     udp: anyerror!Io.net.IncomingMessage,
     command: Io.Cancelable!u8,
     tick: Io.Cancelable!void,
@@ -909,12 +961,23 @@ fn run(host: *Host) !void {
         std.mem.trim(u8, bytes, "\r\n")
     else
         protocol.defaults.client_secret_key;
-    var dispatch = try http.Dispatch.init(gpa, io, &keys, client_secret);
+    var dispatch = try http.Dispatch.init(gpa, io, &keys, client_secret, config.audio_overlay);
     defer dispatch.deinit(gpa);
     const assets_dir = try Io.Dir.openDirAbsolute(io, config.assets_dir, .{});
     defer assets_dir.close(io);
-    var assets = try game.Assets.load(gpa, io, assets_dir);
+    var load_diag: game.LoadDiagnostics = .{};
+    var assets = game.Assets.loadWithDiagnostics(gpa, io, assets_dir, &load_diag) catch |err| {
+        var diag_buf: [320]u8 = undefined;
+        const summary = load_diag.formatSummary(&diag_buf);
+        if (summary.len != 0) {
+            host.publish(.failed, 0, false, false, serverText("加载游戏资产失败（{t}）：{s}", "Failed to load game assets ({t}): {s}"), .{ err, summary });
+            std.log.err("Failed to load game assets ({t}): {s}", .{ err, summary });
+        }
+        return err;
+    };
     defer assets.deinit();
+    try game.Training.validateOverride(config.training_override, &assets);
+    host.publishTrainingOverride(config.training_override);
     host.setRotationOptions(assets.rotations);
     defer host.setRotationOptions(&.{});
     var data_dir = try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
@@ -939,7 +1002,16 @@ fn run(host: *Host) !void {
         std.log.warn("Pre-upgrade snapshot failed ({t}). Check the data directory and available storage.", .{err});
         return err;
     };
-    var store = try Store.open(gpa, io, data_dir, &assets);
+    load_diag.reset();
+    var store = Store.openWithDiagnostics(gpa, io, data_dir, &assets, &load_diag) catch |err| {
+        var diag_buf: [320]u8 = undefined;
+        const summary = load_diag.formatSummary(&diag_buf);
+        if (summary.len != 0) {
+            host.publish(.failed, 0, false, false, serverText("打开账号存档失败（{t}）：{s}", "Failed to open account store ({t}): {s}"), .{ err, summary });
+            std.log.err("Failed to open account store ({t}): {s}", .{ err, summary });
+        }
+        return err;
+    };
     defer store.deinit();
     const calendar = try game.Hadal.Calendar.load(io, data_dir, gpa, &assets);
     host.publishCalendar(&calendar);
@@ -950,8 +1022,19 @@ fn run(host: *Host) !void {
         return err;
     };
     defer endpoints.deinit(io);
-    var runtime: Runtime = .{ .host = host, .keys = keys, .assets = &assets, .store = &store, .endpoints = &endpoints, .dispatch = &dispatch, .calendar = calendar };
-    defer if (runtime.connection) |*connection| connection.transport.deinit();
+    var runtime: Runtime = .{
+        .host = host,
+        .keys = keys,
+        .assets = &assets,
+        .store = &store,
+        .endpoints = &endpoints,
+        .dispatch = &dispatch,
+        .calendar = calendar,
+        .training_override = config.training_override,
+        .packet_arena = .init(gpa),
+        .kcp_output = .init(gpa),
+    };
+    defer runtime.deinit();
     var service_error: ?anyerror = null;
     serve(&runtime) catch |err| {
         host.stop_requested.store(true, .release);
@@ -989,12 +1072,24 @@ fn serve(runtime: *Runtime) !void {
     const io = host.io;
     const gpa = host.allocator;
     const endpoints = runtime.endpoints;
+    const dispatch_ctx: DispatchContext = .{
+        .dispatch = runtime.dispatch,
+        .trace_enabled = host.on_game_trace != null,
+    };
+    const dispatch_pool = try transport.HttpPool.init(
+        gpa,
+        &endpoints.dispatch,
+        transport.default_dispatch_workers,
+        transport.default_http_timeout,
+        .{ .context = &dispatch_ctx, .handle = DispatchContext.handle },
+    );
+    defer dispatch_pool.deinit(io);
+    try dispatch_pool.start(io);
     var buffer: [65535]u8 = undefined;
-    var results: [5]Event = undefined;
+    var results: [4]Event = undefined;
     var select = Io.Select(Event).init(io, &results);
     defer while (select.cancel()) |event| releaseEvent(event, io);
     try select.concurrent(.sdk, transport.readHttp, .{ io, gpa, &endpoints.sdk });
-    try select.concurrent(.dispatch, transport.readHttp, .{ io, gpa, &endpoints.dispatch });
     try select.concurrent(.udp, Io.net.Socket.receive, .{ &endpoints.game, io, &buffer });
     try select.concurrent(.command, Host.awaitCommand, .{host});
     var tick_pending = false;
@@ -1005,21 +1100,17 @@ fn serve(runtime: *Runtime) !void {
     while (true) {
         const event = try select.await();
         switch (event) {
-            .sdk, .dispatch => |result| {
+            .sdk => |result| {
                 if (result) |value| {
                     var request = value;
                     defer request.deinit(io);
-                    runtime.processHttp(&request, event == .sdk) catch |err| {
+                    runtime.processSdkHttp(&request) catch |err| {
                         runtime.report(.running, serverText("HTTP 操作失败：{t}", "HTTP operation failed ({t})"), .{err});
-                        request.respond(io, .internal_server_error, "application/json", "{\"error\":\"Operation failed\"}") catch |write_err|
+                        request.respond(io, .internal_server_error, "application/json", "{\"error\":\"Operation failed\"}", null) catch |write_err|
                             std.log.warn("HTTP error response failed: {t}", .{write_err});
                     };
                 } else |err| std.log.warn("HTTP request rejected: {t}", .{err});
-                if (event == .sdk) {
-                    try select.concurrent(.sdk, transport.readHttp, .{ io, gpa, &endpoints.sdk });
-                } else {
-                    try select.concurrent(.dispatch, transport.readHttp, .{ io, gpa, &endpoints.dispatch });
-                }
+                try select.concurrent(.sdk, transport.readHttp, .{ io, gpa, &endpoints.sdk });
             },
             .udp => |result| {
                 if (result) |message| runtime.processUdp(message) catch |err| {
@@ -1056,6 +1147,8 @@ fn serve(runtime: *Runtime) !void {
                                 error.AccountChangedPreviewAgain, error.BackupSourceChanged, error.AccountNotFound => host.finishAdmin(false, serverText("UID {d} 的存档已变化，请刷新列表并重新核对。", "UID {d} changed. Refresh the account list and review it again."), .{host.admin_target}),
                                 else => host.finishAdmin(false, serverText("删除 UID {d} 失败（{t}）。请核对数据目录的写入权限和账号状态。", "Could not delete UID {d} ({t}). Check the account state and data directory permissions."), .{ host.admin_target, err }),
                             }
+                        } else if (host.pending_command != null and host.pending_command.? == .training_override) {
+                            host.finishAdmin(false, serverText("VR 训练覆写保存失败（{t}）。", "Could not save VR training override ({t})."), .{err});
                         } else if (err == error.TargetSessionChanged) {
                             host.finishAdmin(false, serverText("UID {d}：登录状态已变化，操作未执行。请刷新后重试。", "UID {d}: session changed. Refresh and retry."), .{host.admin_target});
                         } else host.finishAdmin(false, serverText("UID {d}：操作失败（{t}）。", "UID {d}: operation failed ({t})."), .{ host.admin_target, err });
@@ -1088,12 +1181,13 @@ fn serve(runtime: *Runtime) !void {
         }
     }
     runtime.report(.stopping, serverText("正在停止接收请求并保存", "Stopping request handling and saving"), .{});
+    dispatch_pool.stop(io);
     // Drain already completed work; canceled accepts/body reads free their resources.
     while (select.cancel()) |event| switch (event) {
-        .sdk, .dispatch => |result| if (result) |value| {
+        .sdk => |result| if (result) |value| {
             var request = value;
             defer request.deinit(io);
-            runtime.processHttp(&request, event == .sdk) catch |err| std.log.warn("Final HTTP request failed: {t}", .{err});
+            runtime.processSdkHttp(&request) catch |err| std.log.warn("Final HTTP request failed: {t}", .{err});
         } else |_| {},
         .udp => |result| if (result) |message| {
             runtime.processUdp(message) catch |err| std.log.warn("Final game request failed: {t}", .{err});
@@ -1104,7 +1198,7 @@ fn serve(runtime: *Runtime) !void {
 
 fn releaseEvent(event: Event, io: Io) void {
     switch (event) {
-        .sdk, .dispatch => |result| if (result) |value| {
+        .sdk => |result| if (result) |value| {
             var request = value;
             request.deinit(io);
         } else |_| {},

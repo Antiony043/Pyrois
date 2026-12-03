@@ -300,3 +300,19 @@ test "truncated multi-byte log lines preserve valid UTF-8 without reading past w
     try std.testing.expect(std.mem.endsWith(u8, text, " [truncated]"));
     try std.testing.expect(std.unicode.utf8ValidateSlice(text));
 }
+
+test "exportDiagnostics writes cleanly to an absolute file path" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_abs = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir_abs);
+    const out_abs = try std.fs.path.join(a, &.{ dir_abs, "abs-diagnostics.txt" });
+    defer a.free(out_abs);
+    var journal = try logging.Journal.initMemory(a, io, .{});
+    defer journal.deinit();
+    journal.record(.info, "abs export probe");
+    try journal.exportDiagnostics(std.Io.Dir.cwd(), out_abs, .{ .version = "v0.2.0", .service_state = "stopped" });
+    const content = try tmp.dir.readFileAlloc(io, "abs-diagnostics.txt", a, .limited(4096));
+    defer a.free(content);
+    try std.testing.expect(std.mem.indexOf(u8, content, "abs export probe") != null);
+}

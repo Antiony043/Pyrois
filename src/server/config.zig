@@ -1,4 +1,5 @@
 const std = @import("std");
+const game = @import("game");
 const Config = @This();
 
 arena: std.heap.ArenaAllocator,
@@ -6,19 +7,42 @@ data_dir: []const u8,
 assets_dir: []const u8,
 keys_path: ?[]const u8 = null,
 client_secret_path: ?[]const u8 = null,
+audio_overlay: bool = false,
+training_override: game.Training.TrainingOverride = .none,
 
 pub const Paths = struct {
     data_dir: []const u8 = "data",
     assets_dir: []const u8 = "assets/cnbeta350",
     keys_path: ?[]const u8 = null,
     client_secret_path: ?[]const u8 = null,
+    audio_overlay: bool = false,
+    training_override: game.Training.TrainingOverride = .none,
 
     fn validate(paths: Paths, base: []const u8) !void {
         try validatePath(base, paths.data_dir);
         try validatePath(base, paths.assets_dir);
         if (paths.keys_path) |path| try validatePath(base, path);
         if (paths.client_secret_path) |path| try validatePath(base, path);
+        switch (paths.training_override) {
+            .none => {},
+            .combat_pause => |cp| _ = try cp.questId(),
+        }
     }
+};
+
+const DiskTrainingOverride = union(enum) {
+    none,
+    combat_pause: game.Training.CombatPause,
+    boss_duel: struct { quest_id: u32 = 0 },
+};
+
+const DiskPaths = struct {
+    data_dir: []const u8 = "data",
+    assets_dir: []const u8 = "assets/cnbeta350",
+    keys_path: ?[]const u8 = null,
+    client_secret_path: ?[]const u8 = null,
+    audio_overlay: bool = false,
+    training_override: DiskTrainingOverride = .none,
 };
 
 fn validatePath(base: []const u8, path: []const u8) !void {
@@ -48,7 +72,18 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     errdefer arena.deinit();
     const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024), .of(u8), 0);
     var diagnostics: std.zon.parse.Diagnostics = undefined;
-    var paths = try std.zon.parse.fromSlice(Paths, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics });
+    const disk = try std.zon.parse.fromSlice(DiskPaths, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics });
+    var paths: Paths = .{
+        .data_dir = disk.data_dir,
+        .assets_dir = disk.assets_dir,
+        .keys_path = disk.keys_path,
+        .client_secret_path = disk.client_secret_path,
+        .audio_overlay = disk.audio_overlay,
+        .training_override = switch (disk.training_override) {
+            .none, .boss_duel => .none,
+            .combat_pause => |cp| .{ .combat_pause = cp },
+        },
+    };
     // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to 3.5.0.
     if (std.mem.eql(u8, paths.assets_dir, "assets/cnbeta342") or
         std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta342") or
@@ -116,6 +151,8 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, path: []const u8, data_override:
         .assets_dir = assets_dir,
         .keys_path = keys_path,
         .client_secret_path = client_secret_path,
+        .audio_overlay = value.audio_overlay,
+        .training_override = value.training_override,
     };
 }
 

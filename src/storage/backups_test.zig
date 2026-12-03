@@ -1,5 +1,5 @@
 const std = @import("std");
-const Store = @import("store");
+const Store = @import("store.zig");
 const Backups = Store.Backups;
 const game = @import("game");
 const io = std.testing.io;
@@ -675,4 +675,23 @@ test "importAsNew allocates next UID on UID or name conflicts without overwritin
     defer after_delete.deinit();
     const res4 = try Backups.importAsNew(&after_delete, &np_pkg, .{});
     try std.testing.expectEqual(@as(u32, 5), res4.uid);
+}
+
+test "exportBytes writes absolute paths and preserves existing files without overwrite" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_abs = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir_abs);
+    const dest_abs = try std.fs.path.join(a, &.{ dir_abs, "exported-backup.pbackup" });
+    defer a.free(dest_abs);
+
+    try Backups.exportBytes(io, std.Io.Dir.cwd(), dest_abs, "backup-payload-v1");
+    const written = try tmp.dir.readFileAlloc(io, "exported-backup.pbackup", a, .limited(1024));
+    defer a.free(written);
+    try std.testing.expectEqualStrings("backup-payload-v1", written);
+
+    try std.testing.expectError(error.PathAlreadyExists, Backups.exportBytes(io, std.Io.Dir.cwd(), dest_abs, "overwrite-attempt"));
+    const preserved = try tmp.dir.readFileAlloc(io, "exported-backup.pbackup", a, .limited(1024));
+    defer a.free(preserved);
+    try std.testing.expectEqualStrings("backup-payload-v1", preserved);
 }

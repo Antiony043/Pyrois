@@ -46,9 +46,11 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
     var change: Change = .{ .basic = player.basic };
     const basic = &change.basic;
     if (T == pb.ModAvatarCsReq) {
-        if (request.control_avatar_id != 2011 and request.control_avatar_id != 2021) return error.InvalidProtagonist;
+        if (request.control_avatar_id != 0) {
+            if (request.control_avatar_id != 2011 and request.control_avatar_id != 2021) return error.InvalidProtagonist;
+            basic.control_avatar_id = @fromBackingInt(request.control_avatar_id);
+        }
         const resolved_guise = if (assets.findForm(request.control_guise_avatar_id)) |form| form.avatar_id else request.control_guise_avatar_id;
-        basic.control_avatar_id = @fromBackingInt(request.control_avatar_id);
         basic.guise_id = @fromBackingInt(resolved_guise);
         basic.guise_skin_id = switch (resolved_guise) {
             0 => .none,

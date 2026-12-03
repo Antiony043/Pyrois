@@ -100,47 +100,40 @@ const core_conversions = [_]CoreConversion{
 
 pub fn packUnit(arena: std.mem.Allocator, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) !pb.AvatarUnitInfo {
     const id = @backingInt(avatar.id);
-    const tpl = findBattleTemplate(assets, id) orelse return error.MissingBattleTemplate;
-    const adv = findAdvanceTemplate(assets, id, avatar.rank) orelse return error.MissingAdvanceTemplate;
+    const tpl = assets.findBattleAvatar(id) orelse return error.MissingBattleTemplate;
+    const adv = assets.findAdvance(id, avatar.rank) orelse return error.MissingAdvanceTemplate;
 
-    var stats: Property.Map = .empty;
-    try stats.ensureTotalCapacity(arena, @typeInfo(Property).@"enum".field_names.len);
-
+    var stats: StatTable = .{};
     loadAvatarBase(&stats, tpl, adv, avatar.level);
     applyCorePassive(&stats, assets, id, avatar.skills.core);
     applyEquippedWeapon(&stats, assets, player, avatar);
     applyEquippedDiscs(&stats, assets, player, avatar);
 
     // Reject oversized custom-disc modifiers before derived scaling amplifies them.
-    for (stats.values()) |value| {
+    for (stats.values) |value| {
         if (std.math.cast(i32, value) == null) return error.BattlePropertyOutOfRange;
     }
 
     resolveDerivedStats(&stats);
     applyCoreConversions(&stats, id, avatar.skills.core);
     if (tpl.weapon_type == rupture_weapon_type) {
-        addStat(&stats, .SkipDefAtk, @divFloor(getStat(&stats, .Atk) * 30, 100));
+        stats.add(.SkipDefAtk, @divFloor(stats.get(.Atk) * 30, 100));
     }
     populateBattleStats(&stats);
 
+    var emitted_count: usize = 0;
+    for (0..StatTable.count) |idx| {
+        if (stats.present.isSet(idx)) emitted_count += 1;
+    }
+
     var unit: pb.AvatarUnitInfo = .{ .avatar_id = id };
-    try unit.properties.ensureTotalCapacity(arena, stats.count());
-    var it = stats.iterator();
-    while (it.next()) |entry| {
-        const clamped = std.math.cast(i32, entry.value_ptr.*) orelse return error.BattlePropertyOutOfRange;
-        unit.properties.appendAssumeCapacity(.{ .key = @backingInt(entry.key_ptr.*), .value = clamped });
+    try unit.properties.ensureTotalCapacity(arena, emitted_count);
+    for (0..StatTable.count) |idx| {
+        if (!stats.present.isSet(idx)) continue;
+        const clamped = std.math.cast(i32, stats.values[idx]) orelse return error.BattlePropertyOutOfRange;
+        unit.properties.appendAssumeCapacity(.{ .key = StatTable.property_keys[idx], .value = clamped });
     }
     return unit;
-}
-
-fn findBattleTemplate(assets: *const Assets, id: u32) ?*const Assets.BattleAvatar {
-    for (assets.battle_avatars) |*row| if (row.id == id) return row;
-    return null;
-}
-
-fn findAdvanceTemplate(assets: *const Assets, id: u32, rank: u32) ?*const Assets.Advance {
-    for (assets.advances) |*row| if (row.avatar_id == id and row.id == rank) return row;
-    return null;
 }
 
 fn scaledGrowth(level: u32, growth: i32, advance: i32) i64 {
@@ -150,7 +143,7 @@ fn scaledGrowth(level: u32, growth: i32, advance: i32) i64 {
     return @as(i64, delta) + advance;
 }
 
-fn loadAvatarBase(stats: *Property.Map, tpl: *const Assets.BattleAvatar, adv: *const Assets.Advance, level: u32) void {
+fn loadAvatarBase(stats: *StatTable, tpl: *const Assets.BattleAvatar, adv: *const Assets.Advance, level: u32) void {
     const entries = [_]struct { Property, i64 }{
         .{ .HpMaxBase, tpl.hp_max + scaledGrowth(level, tpl.health_growth, adv.hp_max) },
         .{ .AtkBase, tpl.attack + scaledGrowth(level, tpl.attack_growth, adv.attack) },
@@ -170,33 +163,25 @@ fn loadAvatarBase(stats: *Property.Map, tpl: *const Assets.BattleAvatar, adv: *c
         .{ .EpMaxBase, tpl.ep_max },
         .{ .EpRecoverBase, tpl.ep_recover },
     };
-    for (entries) |entry| setStat(stats, entry[0], entry[1]);
+    for (entries) |entry| stats.set(entry[0], entry[1]);
 }
 
-fn applyCorePassive(stats: *Property.Map, assets: *const Assets, avatar_id: u32, core_level: u32) void {
-    const target_skill_id = avatar_id * 1000 + core_level - 1;
-    for (assets.passives) |*row| {
-        if (row.skill_id != target_skill_id) continue;
-        for (row.propertys) |prop| {
-            const key = std.enums.fromInt(Property, prop.property) orelse continue;
-            addStat(stats, key, prop.value);
-        }
-        return;
+fn applyCorePassive(stats: *StatTable, assets: *const Assets, avatar_id: u32, core_level: u32) void {
+    const row = assets.findPassive(avatar_id * 1000 + core_level - 1) orelse return;
+    for (row.propertys) |prop| {
+        const key = std.enums.fromInt(Property, prop.property) orelse continue;
+        stats.add(key, prop.value);
     }
 }
 
-fn applyEquippedWeapon(stats: *Property.Map, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) void {
+fn applyEquippedWeapon(stats: *StatTable, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) void {
     const uid = avatar.weapon_uid.get() orelse return;
     const weapon = player.weapon(uid).?;
     const wid = @backingInt(weapon.id);
     const rarity = wid / 1000 % 10;
 
-    const lvl = for (assets.weapon_levels) |*row| {
-        if (row.rarity == rarity and row.level == weapon.level) break row;
-    } else return;
-    const star = for (assets.weapon_stars) |*row| {
-        if (row.rarity == rarity and row.star == weapon.star) break row;
-    } else return;
+    const lvl = assets.findWeaponLevel(rarity, weapon.level) orelse return;
+    const star = assets.findWeaponStar(rarity, weapon.star) orelse return;
 
     const tpl = assets.findWeapon(wid).?;
     const lvl_rate: f32 = @floatFromInt(lvl.rate);
@@ -207,17 +192,17 @@ fn applyEquippedWeapon(stats: *Property.Map, assets: *const Assets, player: *con
     const lvl_add: i32 = @intFromFloat((base_val * lvl_rate) / rate_scale);
     const star_add: i32 = @intFromFloat((base_val * star_rate) / rate_scale);
     if (std.enums.fromInt(Property, tpl.base_property.property)) |key| {
-        addStat(stats, key, @as(i64, tpl.base_property.value) + lvl_add + star_add);
+        stats.add(key, @as(i64, tpl.base_property.value) + lvl_add + star_add);
     }
 
     const rand_val: f32 = @floatFromInt(tpl.rand_property.value);
     const rand_add: i32 = @intFromFloat((rand_val * rand_rate) / rate_scale);
     if (std.enums.fromInt(Property, tpl.rand_property.property)) |key| {
-        addStat(stats, key, @as(i64, tpl.rand_property.value) + rand_add);
+        stats.add(key, @as(i64, tpl.rand_property.value) + rand_add);
     }
 }
 
-fn applyEquippedDiscs(stats: *Property.Map, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) void {
+fn applyEquippedDiscs(stats: *StatTable, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) void {
     var equipped_suits: [6]u32 = undefined;
     var disc_count: usize = 0;
 
@@ -228,11 +213,9 @@ fn applyEquippedDiscs(stats: *Property.Map, assets: *const Assets, player: *cons
         disc_count += 1;
 
         const rarity = id / 10 % 10;
-        const main_rate: f32 = for (assets.disc_levels) |row| {
-            if (row.rarity == rarity and row.level == disc.level) break @floatFromInt(row.property_rate);
-        } else 1;
+        const main_rate: f32 = if (assets.findDiscLevel(rarity, disc.level)) |row| @floatFromInt(row.property_rate) else 1;
 
-        for (disc.properties.items, 0..) |prop, index| {
+        for (disc.properties.constSlice(), 0..) |prop, index| {
             if (prop.key == 0) continue;
             const key = std.enums.fromInt(Property, prop.key) orelse {
                 if (index == 0) break;
@@ -241,68 +224,94 @@ fn applyEquippedDiscs(stats: *Property.Map, assets: *const Assets, player: *cons
             const base: f32 = @floatFromInt(prop.base_value);
             const rolls: f32 = @floatFromInt(prop.add_value);
             const scaled: i64 = @intFromFloat(if (index == 0) base + base * main_rate / rate_scale else base * rolls);
-            addStat(stats, key, scaled);
+            stats.add(key, scaled);
         }
     }
 
     const active_suits = equipped_suits[0..disc_count];
     for (active_suits, 0..) |suit_id, idx| {
         if (std.mem.findScalar(u32, active_suits[0..idx], suit_id) != null) continue;
-        for (assets.suits) |suit| {
-            if (suit.id != suit_id) continue;
-            if (std.mem.countScalar(u32, active_suits, suit_id) >= suit.primary_condition) {
-                for (suit.primary_suit_propertys) |prop| {
-                    const key = std.enums.fromInt(Property, prop.property) orelse continue;
-                    addStat(stats, key, prop.value);
-                }
+        const suit = assets.findSuit(suit_id) orelse continue;
+        if (std.mem.countScalar(u32, active_suits, suit_id) >= suit.primary_condition) {
+            for (suit.primary_suit_propertys) |prop| {
+                const key = std.enums.fromInt(Property, prop.property) orelse continue;
+                stats.add(key, prop.value);
             }
-            break;
         }
     }
 }
 
-fn resolveDerivedStats(stats: *Property.Map) void {
+fn resolveDerivedStats(stats: *StatTable) void {
     for (derived_rules) |rule| {
-        const base = getStat(stats, rule.base);
-        const delta = getStat(stats, rule.delta);
-        const ratio: f32 = @floatFromInt(getStat(stats, rule.ratio));
+        const base = stats.get(rule.base);
+        const delta = stats.get(rule.delta);
+        const ratio: f32 = @floatFromInt(stats.get(rule.ratio));
         const raw_scaled = (@as(f32, @floatFromInt(base)) * ratio) / rate_scale;
         const scaled = if (rule.ceil_scaled) @ceil(raw_scaled) else raw_scaled;
-        setStat(stats, rule.target, base + @as(i64, @intFromFloat(scaled)) + delta);
+        stats.set(rule.target, base + @as(i64, @intFromFloat(scaled)) + delta);
     }
 }
 
-fn applyCoreConversions(stats: *Property.Map, avatar_id: u32, core_level: u32) void {
+fn applyCoreConversions(stats: *StatTable, avatar_id: u32, core_level: u32) void {
     for (core_conversions) |conv| {
         if (conv.avatar_id != avatar_id) continue;
-        const bonus = @divFloor(getStat(stats, conv.source) * conv.rates[core_level - 1], 100);
-        addStat(stats, conv.dest, bonus);
+        const bonus = @divFloor(stats.get(conv.source) * conv.rates[core_level - 1], 100);
+        stats.add(conv.dest, bonus);
     }
 }
 
-fn populateBattleStats(stats: *Property.Map) void {
+fn populateBattleStats(stats: *StatTable) void {
     for (direct_mirrors) |mirror| {
-        setStat(stats, mirror.dest, getStat(stats, mirror.source));
+        stats.set(mirror.dest, stats.get(mirror.source));
     }
-    addStat(stats, .PenRatioBattle, getStat(stats, .Pen));
-    addStat(stats, .PenDeltaBattle, getStat(stats, .PenValue));
-    addStat(stats, .Hp, getStat(stats, .HpMax));
+    stats.add(.PenRatioBattle, stats.get(.Pen));
+    stats.add(.PenDeltaBattle, stats.get(.PenValue));
+    stats.add(.Hp, stats.get(.HpMax));
 }
 
-fn addStat(stats: *Property.Map, key: Property, delta: i64) void {
-    setStat(stats, key, getStat(stats, key) + delta);
-}
+const StatTable = struct {
+    const property_values = @typeInfo(Property).@"enum".field_values;
+    const count = property_values.len;
+    const property_keys: [count]u32 = blk: {
+        var out: [count]u32 = undefined;
+        for (property_values, 0..) |val, i| out[i] = @intCast(val);
+        break :blk out;
+    };
 
-fn setStat(stats: *Property.Map, key: Property, value: i64) void {
-    stats.putAssumeCapacity(key, value);
-}
+    values: [count]i64 = @splat(0),
+    present: std.bit_set.Static(count) = .empty,
 
-fn getStat(stats: *const Property.Map, key: Property) i64 {
-    return stats.get(key) orelse 0;
-}
+    fn indexOf(key: Property) usize {
+        @setEvalBranchQuota(count * count * 4 + 1000);
+        return switch (key) {
+            inline else => |tag| comptime blk: {
+                const target = @backingInt(tag);
+                for (property_values, 0..) |val, idx| {
+                    if (val == target) break :blk idx;
+                }
+                unreachable;
+            },
+        };
+    }
+
+    fn get(self: *const StatTable, key: Property) i64 {
+        return self.values[indexOf(key)];
+    }
+
+    fn set(self: *StatTable, key: Property, value: i64) void {
+        const idx = indexOf(key);
+        self.values[idx] = value;
+        self.present.set(idx);
+    }
+
+    fn add(self: *StatTable, key: Property, delta: i64) void {
+        const idx = indexOf(key);
+        self.values[idx] += delta;
+        self.present.set(idx);
+    }
+};
 
 pub const Property = enum(u32) {
-    pub const Map = std.array_hash_map.Auto(Property, i64);
 
     None = 0,
     Hp = 1,

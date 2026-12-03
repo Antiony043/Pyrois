@@ -5,7 +5,9 @@ const Session = @import("session.zig");
 const Messages = @import("messages.zig");
 const Admin = @import("admin.zig");
 const Hadal = @import("hadal.zig");
+const Training = @import("training.zig");
 const ext = @import("ext_proto.zig");
+const default_training: Training.TrainingOverride = .none;
 const codec = @import("protocol").pb;
 const pb = codec.main;
 const allocator = std.testing.allocator;
@@ -41,7 +43,7 @@ const Fixture = struct {
 const Observed = struct { outgoing: std.ArrayList(Messages.Outgoing), changed: bool };
 fn handle(a: std.mem.Allocator, owner: std.mem.Allocator, assets: *const Assets, player: *Player, session: *Session, id: u16, body: []const u8, packet_id: u32, time: i64) !Observed {
     var dirty = false;
-    const result = try Messages.handle(a, assets, .{ .player = player, .allocator = owner, .needs_save = &dirty }, session, id, body, packet_id, time, &.{});
+    const result = try Messages.handle(a, assets, .{ .player = player, .allocator = owner, .needs_save = &dirty }, session, id, body, packet_id, time, &.{}, &default_training);
     return .{ .outgoing = result.outgoing, .changed = dirty };
 }
 fn decoded(comptime T: type, arena: std.mem.Allocator, message: Messages.Outgoing) !T {
@@ -100,10 +102,7 @@ fn createTwoDiscs(gpa: std.mem.Allocator, assets: *const Assets) !void {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     var player: Player = .{ .uid = @fromBackingInt(@as(u32, 7)) };
-    defer {
-        for (player.equipment.items) |*item| item.properties.deinit(gpa);
-        player.equipment.deinit(gpa);
-    }
+    defer player.equipment.deinit(gpa);
     try player.equipment.append(gpa, .{ .uid = @fromBackingInt(@as(u32, 0x20001)) });
     const specs: Admin.DiscSpec = .{ .id = 31041, .level = 1, .star = 5, .properties = &.{Player.Equipment.Property{ .key = 11103, .base_value = 550, .add_value = 1 }} };
     var dirty = false;
@@ -690,7 +689,7 @@ test "allocation failure before section output leaves persistent state unchanged
             .player = &player,
             .allocator = allocator,
             .needs_save = &dirty,
-        }, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0, &.{});
+        }, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0, &.{}, &default_training);
         break :blk counter.alloc_index;
     };
     for (0..needed) |fail_index| {
@@ -705,7 +704,7 @@ test "allocation failure before section output leaves persistent state unchanged
             .player = &reset_player,
             .allocator = allocator,
             .needs_save = &dirty,
-        }, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0, &.{}));
+        }, &session, codec.cmdId(pb.EnterSectionCsReq).?, request, 1, 0, &.{}, &default_training));
         try std.testing.expect(failing.has_induced_failure);
         try std.testing.expectEqual(1, @backingInt(reset_player.hall.section_id));
         try std.testing.expectEqualStrings("", reset_player.hall.transform_id);
@@ -763,7 +762,7 @@ test "quick teams reject an invalid batch atomically and allow unowned members u
     var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
     try start.first_room_avatar_id_list.append(a, 999999);
     const failed = try f.request(a, start);
-    try std.testing.expectEqual(1, (try decoded(pb.StartHadalZoneBattleScRsp, a, failed.outgoing.items[0])).retcode);
+    try std.testing.expectEqual(ext.Retcode.avatar_param_error.int(), (try decoded(pb.StartHadalZoneBattleScRsp, a, failed.outgoing.items[0])).retcode);
 }
 
 test "stable battle payload matches independently calculated Anby example including two piece suit" {
@@ -813,10 +812,10 @@ test "stable battle payload matches independently calculated Anby example includ
     }
     try std.testing.expectEqual(0, (try decoded(pb.StartHadalZoneBattleScRsp, a, result.outgoing.items[1])).retcode);
     // Valid 16-bit custom inputs can exceed the signed 32-bit game wire field.
-    f.player.equipment.items[0].properties.items[1] = .{ .key = 12103, .base_value = 65535, .add_value = 65535 };
+    f.player.equipment.items[0].properties.slice()[1] = .{ .key = 12103, .base_value = 65535, .add_value = 65535 };
     const overflow = try f.request(a, start);
     try std.testing.expectEqual(1, overflow.outgoing.items.len);
-    try std.testing.expectEqual(1, (try decoded(pb.StartHadalZoneBattleScRsp, a, overflow.outgoing.items[0])).retcode);
+    try std.testing.expectEqual(ext.Retcode.avatar_param_error.int(), (try decoded(pb.StartHadalZoneBattleScRsp, a, overflow.outgoing.items[0])).retcode);
 }
 
 test "battle entry preserves nonzero RP and EP limits from fixed character templates" {
@@ -862,7 +861,9 @@ test "free training takes owned agents with equipment and acknowledges unsupport
     const package = enter.dungeon.?.dungeon_package_info.?;
     try std.testing.expectEqual(1011, package.avatar_list.items[0].id);
     try std.testing.expectEqual(@backingInt(f.player.weapons.items[0].uid), package.weapon_list.items[0].uid);
-    try std.testing.expect(enter.dungeon.?.avatar_list.items.len == 0 and enter.dungeon.?.buddy_list.items.len == 0);
+    try std.testing.expectEqual(@as(usize, 1), enter.dungeon.?.avatar_list.items.len);
+    try std.testing.expect(enter.dungeon.?.avatar_list.items[0].properties.items.len > 0);
+    try std.testing.expectEqual(@as(usize, 0), enter.dungeon.?.buddy_list.items.len);
     try std.testing.expectEqual(6968, result.outgoing.items[1].command);
     var req: pb.StartTrainingQuestCsReq = .{ .quest_id = 12254000 };
     for ([_][]const u32{ &.{}, &.{1011}, &.{ 1011, 1021 }, &.{ 1011, 1021, 1031 }, &.{ 1011, 1021, 1031, 1011 }, &.{ 1011, 999999 } }, [_]bool{ false, true, true, true, false, false }) |party, ok| {
@@ -961,7 +962,7 @@ test "shared calendar queries from two players match the full online schedule no
     for ([_]*Player{ &f.player, &second }) |player| {
         var dirty = false;
         var sess: Session = .{};
-        const reply = try Messages.handle(a, &f.assets, .{ .player = player, .allocator = allocator, .needs_save = &dirty }, &sess, codec.cmdId(pb.GetHadalZoneDataCsReq).?, "", 77, unix_ms, &calendar);
+        const reply = try Messages.handle(a, &f.assets, .{ .player = player, .allocator = allocator, .needs_save = &dirty }, &sess, codec.cmdId(pb.GetHadalZoneDataCsReq).?, "", 77, unix_ms, &calendar, &default_training);
         const entries = (try decoded(pb.GetHadalZoneDataScRsp, a, reply.outgoing.items[0])).hadal_entrance_list.items;
         try std.testing.expectEqual(Hadal.defaults.len, entries.len);
         try std.testing.expectEqual(3, entries[5].cur_zone_record.?.layer_record_list.items.len);
@@ -1050,15 +1051,15 @@ test "fixed calendar and hadal battle rooms follow reference quest IDs and rejec
         try std.testing.expectEqual(50002, enter.dungeon.?.buddy_list.items[1].buddy_id);
         try std.testing.expect(enter.dungeon.?.avatar_list.items[1].properties.items.len > 0);
     }
-    for ([_]pb.StartHadalZoneBattleCsReq{
-        .{ .zone_id = 620661, .layer_index = 1, .room_index = 1 },
-        .{ .zone_id = 620661, .layer_index = 0xffffffff, .room_index = 1 },
-        .{ .zone_id = 100, .layer_index = 1 },
-        .{ .zone_id = 61002, .layer_index = 1, .second_room_buddy_id = 999999 },
+    for ([_]struct { req: pb.StartHadalZoneBattleCsReq, expected: i32 }{
+        .{ .req = .{ .zone_id = 620661, .layer_index = 1, .room_index = 1 }, .expected = ext.Retcode.quest_not_found.int() },
+        .{ .req = .{ .zone_id = 620661, .layer_index = 0xffffffff, .room_index = 1 }, .expected = ext.Retcode.quest_not_found.int() },
+        .{ .req = .{ .zone_id = 100, .layer_index = 1 }, .expected = ext.Retcode.quest_not_found.int() },
+        .{ .req = .{ .zone_id = 61002, .layer_index = 1, .second_room_buddy_id = 999999 }, .expected = ext.Retcode.avatar_param_error.int() },
     }) |bad| {
-        const result = try f.request(a, bad);
+        const result = try f.request(a, bad.req);
         try std.testing.expectEqual(1, result.outgoing.items.len);
-        try std.testing.expectEqual(1, (try decoded(pb.StartHadalZoneBattleScRsp, a, result.outgoing.items[0])).retcode);
+        try std.testing.expectEqual(bad.expected, (try decoded(pb.StartHadalZoneBattleScRsp, a, result.outgoing.items[0])).retcode);
     }
 }
 
@@ -1270,4 +1271,122 @@ test "RestartHadalZoneBattle uses protocol 8603/3836, decodes obfuscated request
     try std.testing.expectEqual(@as(usize, 1), avatar_err.outgoing.items.len);
     const avatar_rsp = try decoded(pb.RestartHadalZoneBattleScRsp, a, avatar_err.outgoing.items[0]);
     try std.testing.expectEqual(ext.Retcode.avatar_param_error.int(), avatar_rsp.retcode);
+}
+
+test "photo master mode and system keybind settings validate, sync and persist" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Master mode toggle (3750) updates player state and emits PlayerSyncScNotify.
+    const toggle = try f.request(a, pb.CameraMasterModeToggleCsReq{ .master_mode = true });
+    try std.testing.expect(toggle.changed);
+    const sync = try decoded(pb.PlayerSyncScNotify, a, toggle.outgoing.items[0]);
+    try std.testing.expect(sync.misc.?.photo_camera.?.master_mode);
+    try expectReceipt(toggle.outgoing.items[1]);
+    const misc_rsp = try decoded(pb.GetMiscDataScRsp, a, (try f.request(a, pb.GetMiscDataCsReq{})).outgoing.items[0]);
+    try std.testing.expect(misc_rsp.data.?.photo_camera.?.master_mode);
+    try std.testing.expectEqual(f.assets.photo_filters.len, misc_rsp.data.?.photo_camera.?.photo_filter.items.len);
+
+    // ModSystemSettingsCsReq (9689): skip -1 values, reject duplicate keys, persist and return via 683/8356.
+    var mod_kb: ext.ModSystemSettingsCsReq = .{ .type = 4, .input_settings = .{} };
+    try mod_kb.input_settings.?.input_key_map.appendSlice(a, &.{
+        .{ .key = 1, .value = 17 },
+        .{ .key = 2, .value = -1 },
+    });
+    const kb_res = try f.request(a, mod_kb);
+    try std.testing.expect(kb_res.changed);
+    try expectReceipt(kb_res.outgoing.items[0]);
+
+    var dup_kb: ext.ModSystemSettingsCsReq = .{ .type = 4, .input_settings = .{} };
+    try dup_kb.input_settings.?.input_key_map.appendSlice(a, &.{
+        .{ .key = 1, .value = 17 },
+        .{ .key = 2, .value = 17 },
+    });
+    const dup_res = try f.request(a, dup_kb);
+    try std.testing.expect(!dup_res.changed);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, dup_res.outgoing.items[0]));
+
+    const read_rsp = try decoded(ext.GetSystemSettingsScRsp, a, (try f.request(a, ext.GetSystemSettingsCsReq{ .type = 4 })).outgoing.items[0]);
+    try std.testing.expectEqual(@as(i32, 0), read_rsp.retcode);
+    try std.testing.expectEqual(@as(usize, 2), read_rsp.system_settings.?.input_settings_map.items.len);
+    const saved_map = read_rsp.system_settings.?.input_settings_map.items[0].value.?.input_key_map.items;
+    try std.testing.expectEqual(@as(usize, 1), saved_map.len);
+    try std.testing.expectEqual(@as(i32, 17), saved_map[0].value);
+}
+
+test "drive disc lock, discard and decompose mutate inventory, emit del IDs and reject equipped or locked" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const main_prop = [_]Player.Equipment.Property{.{ .key = 11103, .base_value = 550, .add_value = 1 }};
+    _ = try Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .discs = &.{
+        .{ .id = 31041, .level = 15, .star = 5, .properties = &main_prop },
+        .{ .id = 31041, .level = 15, .star = 5, .properties = &main_prop },
+        .{ .id = 31041, .level = 15, .star = 5, .properties = &main_prop },
+    } } });
+    const d1 = @backingInt(f.player.equipment.items[0].uid);
+    const d2 = @backingInt(f.player.equipment.items[1].uid);
+    const d3 = @backingInt(f.player.equipment.items[2].uid);
+
+    // Equip d1 on 1011 slot 1.
+    _ = try f.request(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = d1 });
+
+    // Lock d2 (clears trashed) and discard d3.
+    const lock_res = try f.request(a, ext.EquipLockCsReq{ .equip_uid = d2, .locked = true });
+    try std.testing.expect(lock_res.changed);
+    try expectReceipt(lock_res.outgoing.items[1]);
+    try std.testing.expect(f.player.equipment.items[1].locked);
+
+    const trash_res = try f.request(a, ext.EquipDiscardCsReq{ .equip_uid = d3, .trashed = true });
+    try std.testing.expect(trash_res.changed);
+    try expectReceipt(trash_res.outgoing.items[1]);
+    try std.testing.expect(f.player.equipment.items[2].trashed);
+
+    // Reject decomposing equipped (d1) or locked (d2).
+    var bad_eq: ext.EquipDecomposeCsReq = .{};
+    try bad_eq.equip_uid_list.append(a, d1);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, (try f.request(a, bad_eq)).outgoing.items[0]));
+
+    var bad_lock: ext.EquipDecomposeCsReq = .{};
+    try bad_lock.equip_uid_list.append(a, d2);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, (try f.request(a, bad_lock)).outgoing.items[0]));
+
+    // Decompose trashed/unlocked d3 and verify del_ids in ExtItemSync.
+    var decomp: ext.EquipDecomposeCsReq = .{};
+    try decomp.equip_uid_list.append(a, d3);
+    const dec_res = try f.request(a, decomp);
+    try std.testing.expect(dec_res.changed);
+    const dec_sync = try decoded(ext.PlayerSyncScNotify, a, dec_res.outgoing.items[0]);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_8.items);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_14.items);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_15.items);
+    try expectReceipt(dec_res.outgoing.items[1]);
+    try std.testing.expectEqual(@as(usize, 2), f.player.equipment.items.len);
+}
+
+test "minimalResponseType enforces descriptor cmd_id and SyncBuilder deduplicates updates" {
+    try std.testing.expectEqual(pb.RestartHadalZoneBattleScRsp, Messages.minimalResponseType(pb.RestartHadalZoneBattleCsReq).?);
+    try std.testing.expectEqual(pb.EnterSectionCompleteScRsp, Messages.minimalResponseType(pb.EnterSectionCompleteCsReq).?);
+    // StartTrainingQuestScRsp exists in wire_types without a descriptor cmd_id -> DummyScRsp fallback.
+    try std.testing.expectEqual(@as(?type, null), Messages.minimalResponseType(pb.StartTrainingQuestCsReq));
+
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var sync: Messages.SyncBuilder = .{};
+    try sync.addAvatar(a, .{ .id = 1011, .level = 10 });
+    try sync.addAvatar(a, .{ .id = 1011, .level = 60 });
+    try sync.addEquip(a, .{ .uid = 0x20001, .lock = false });
+    try sync.addEquip(a, .{ .uid = 0x20001, .lock = true });
+    try std.testing.expectEqual(@as(usize, 1), sync.sync.avatar.?.avatar_list.items.len);
+    try std.testing.expectEqual(@as(u32, 60), sync.sync.avatar.?.avatar_list.items[0].level);
+    try std.testing.expectEqual(@as(usize, 1), sync.sync.item.?.equip_list.items.len);
+    try std.testing.expect(sync.sync.item.?.equip_list.items[0].lock);
 }

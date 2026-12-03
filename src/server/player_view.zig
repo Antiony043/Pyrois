@@ -13,7 +13,7 @@ pub const Equipment = struct {
     id: Player.TemplateId,
     level: u32,
     star: u32,
-    properties: []const Player.Equipment.Property,
+    properties: Player.Equipment.Properties,
 };
 
 pub fn init(allocator: std.mem.Allocator, player: *const Player) !PlayerView {
@@ -22,26 +22,19 @@ pub fn init(allocator: std.mem.Allocator, player: *const Player) !PlayerView {
     const weapons = try allocator.dupe(Player.Weapon, player.weapons.items);
     errdefer allocator.free(weapons);
     const equipment = try allocator.alloc(Equipment, player.equipment.items.len);
-    var copied: usize = 0;
-    errdefer {
-        for (equipment[0..copied]) |item| allocator.free(item.properties);
-        allocator.free(equipment);
-    }
     for (player.equipment.items, equipment) |item, *copy| {
         copy.* = .{
             .uid = item.uid,
             .id = item.id,
             .level = item.level,
             .star = item.star,
-            .properties = try allocator.dupe(Player.Equipment.Property, item.properties.items),
+            .properties = item.properties,
         };
-        copied += 1;
     }
     return .{ .uid = @backingInt(player.uid), .avatars = avatars, .weapons = weapons, .equipment = equipment };
 }
 
 pub fn deinit(view: *PlayerView, allocator: std.mem.Allocator) void {
-    for (view.equipment) |item| allocator.free(item.properties);
     allocator.free(view.equipment);
     allocator.free(view.weapons);
     allocator.free(view.avatars);

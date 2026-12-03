@@ -171,7 +171,7 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
         });
         for (player.equipment) |disc| {
             try out.print("Drive Disc UID {d}: template {d}, level {d}, stars {d}, stats", .{ @backingInt(disc.uid), @backingInt(disc.id), disc.level, disc.star });
-            for (disc.properties) |property| try out.print(" [{d}: base {d}, multiplier {d}]", .{ property.key, property.base_value, property.add_value });
+            for (disc.properties.constSlice()) |property| try out.print(" [{d}: base {d}, multiplier {d}]", .{ property.key, property.base_value, property.add_value });
             try out.writeByte('\n');
         }
     }

@@ -16,12 +16,13 @@ pub const Response = struct {
     status: u16 = 200,
     content_type: []const u8 = "application/json",
     body: []const u8,
+    location: ?[]const u8 = null,
 };
 
 pub const bad_request: Response = .{ .status = 400, .body = "{\"error\":\"Bad Request\"}" };
 pub const not_found: Response = .{ .status = 404, .body = "{\"error\":\"Not Found\"}" };
 pub const method_not_allowed: Response = .{ .status = 405, .body = "{\"error\":\"Method Not Allowed\"}" };
-const unsupported_version: Response = .{ .body = "{\"retcode\":70}" };
+const unsupported_version: Response = .{ .body = "{\"retcode\":72,\"msg\":\"Your game version is not supported.\\nSupported version: " ++ profile.version ++ "\"}" };
 
 pub const Credentials = struct { account_id: u32, token: []const u8 };
 pub const SdkRequest = union(enum) {
@@ -160,8 +161,9 @@ pub const sdk_config: Response = .{ .body =
 /// the paired runtime keys and client secret; neither input is retained here.
 pub const Dispatch = struct {
     gateway_body: []const u8,
+    audio_overlay: bool = false,
 
-    pub fn init(allocator: Allocator, io: std.Io, keys: *const crypto.Keys, client_secret: []const u8) !Dispatch {
+    pub fn init(allocator: Allocator, io: std.Io, keys: *const crypto.Keys, client_secret: []const u8, audio_overlay: bool) !Dispatch {
         if (client_secret.len == 0) return error.MissingClientSecret;
         const plaintext = try std.json.Stringify.valueAlloc(allocator, .{
             .retcode = 0,
@@ -170,7 +172,7 @@ pub const Dispatch = struct {
             .client_secret_key = client_secret,
             .gateway = .{ .ip = "127.0.0.1", .port = 20501 },
             .region_ext = .{ .func_switch = .{ .isKcp = 1 } },
-            .cdn_conf_ext = profile.cdn,
+            .cdn_conf_ext = if (audio_overlay) profile.audio_overlay_cdn else profile.cdn,
         }, .{});
         defer allocator.free(plaintext);
         const block_count = std.math.divCeil(usize, plaintext.len, crypto.max_plaintext) catch unreachable;
@@ -186,10 +188,13 @@ pub const Dispatch = struct {
         const content = try allocator.alloc(u8, encoder.calcSize(blocks.len));
         defer allocator.free(content);
         var sign: [172]u8 = undefined;
-        return .{ .gateway_body = try std.json.Stringify.valueAlloc(allocator, .{
-            .content = encoder.encode(content, blocks),
-            .sign = encoder.encode(&sign, &signature),
-        }, .{}) };
+        return .{
+            .gateway_body = try std.json.Stringify.valueAlloc(allocator, .{
+                .content = encoder.encode(content, blocks),
+                .sign = encoder.encode(&sign, &signature),
+            }, .{}),
+            .audio_overlay = audio_overlay,
+        };
     }
 
     pub fn deinit(self: *Dispatch, allocator: Allocator) void {
@@ -197,7 +202,7 @@ pub const Dispatch = struct {
         self.* = undefined;
     }
 
-    pub fn handle(self: *const Dispatch, target: []const u8) Response {
+    pub fn handle(self: *const Dispatch, arena: Allocator, target: []const u8) Response {
         const split = std.mem.findScalar(u8, target, '?') orelse target.len;
         const path = target[0..split];
         const query = if (split < target.len) target[split + 1 ..] else "";
@@ -215,6 +220,50 @@ pub const Dispatch = struct {
             const params = parseQuery(struct { version: []const u8, rsa_ver: u32, language: u32, platform: u32, seed: []const u8, channel_id: u32, sub_channel_id: u32, token: []const u8 }, query) catch return bad_request;
             if (!std.mem.eql(u8, params.version, profile.version)) return unsupported_version;
             return .{ .body = self.gateway_body };
+        }
+        if (self.audio_overlay and std.mem.startsWith(u8, path, "/game_res")) {
+            if (path.len > 1024) return bad_request;
+            if (std.mem.endsWith(u8, path, "/audio_version")) {
+                return .{
+                    .status = 301,
+                    .content_type = "text/plain",
+                    .body = "",
+                    .location = profile.audio_overlay_version_url,
+                };
+            }
+            if (std.mem.indexOf(u8, path, "Audio/")) |audio_idx| {
+                const rev_idx = std.mem.indexOf(u8, path[0..audio_idx], "output_") orelse return bad_request;
+                const after_rev = path[rev_idx..audio_idx];
+                const rev_end = std.mem.findScalar(u8, after_rev, '/') orelse return bad_request;
+                const rev = after_rev[0..rev_end];
+                if (rev.len <= "output_".len) return bad_request;
+                var mapped_rev = rev;
+                inline for (profile.audio_overlay_revisions) |pair| {
+                    if (std.mem.eql(u8, rev, pair[0])) {
+                        mapped_rev = pair[1];
+                        break;
+                    }
+                }
+                const loc = std.fmt.allocPrint(arena, "{s}{s}/client/StandaloneWindows64/oversea/{s}", .{
+                    profile.audio_overlay_base_url,
+                    mapped_rev,
+                    path[audio_idx..],
+                }) catch return .{ .status = 500, .body = "{\"error\":\"Out of memory\"}" };
+                return .{
+                    .status = 301,
+                    .content_type = "text/plain",
+                    .body = "",
+                    .location = loc,
+                };
+            }
+            const loc = std.fmt.allocPrint(arena, "{s}{s}", .{ profile.cn_cdn_host, path }) catch
+                return .{ .status = 500, .body = "{\"error\":\"Out of memory\"}" };
+            return .{
+                .status = 301,
+                .content_type = "text/plain",
+                .body = "",
+                .location = loc,
+            };
         }
         return not_found;
     }

@@ -21,9 +21,24 @@ pub fn fromSeed(seed: u64) Xorpad {
 }
 
 pub fn apply(pad: *const Xorpad, offset: usize, bytes: []u8) void {
-    var index = offset % size;
-    for (bytes) |*byte| {
-        byte.* ^= pad.bytes[index];
-        index = (index + 1) % size;
+    var index = offset & (size - 1);
+    var pos: usize = 0;
+    while (pos < bytes.len) {
+        const until_wrap = size - index;
+        const avail = @min(until_wrap, bytes.len - pos);
+        const vec_len = 32;
+        var chunk_off: usize = 0;
+        while (chunk_off + vec_len <= avail) : (chunk_off += vec_len) {
+            const src: *const [vec_len]u8 = @ptrCast(pad.bytes[index + chunk_off ..][0..vec_len]);
+            const dst: *[vec_len]u8 = @ptrCast(bytes[pos + chunk_off ..][0..vec_len]);
+            const v_src: @Vector(vec_len, u8) = src.*;
+            const v_dst: @Vector(vec_len, u8) = dst.*;
+            dst.* = v_dst ^ v_src;
+        }
+        while (chunk_off < avail) : (chunk_off += 1) {
+            bytes[pos + chunk_off] ^= pad.bytes[index + chunk_off];
+        }
+        pos += avail;
+        index = (index + avail) & (size - 1);
     }
 }

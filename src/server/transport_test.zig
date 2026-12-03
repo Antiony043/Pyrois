@@ -20,7 +20,7 @@ fn serveSegmented(server: *std.Io.net.Server) !void {
     try std.testing.expectEqual(std.http.Method.POST, request.method);
     try std.testing.expectEqualStrings("/api/test?value=1", request.target);
     try std.testing.expectEqualStrings("{\"test\":true}", request.body);
-    try request.respond(io, .ok, "application/json", "{\"ok\":true}");
+    try request.respond(io, .ok, "application/json", "{\"ok\":true}", null);
 }
 
 test "segmented HTTP headers and body produce a complete close response" {
@@ -53,7 +53,7 @@ fn serveBody(server: *std.Io.net.Server, expected_body: []const u8, method: std.
     try std.testing.expectEqual(method, request.method);
     try std.testing.expectEqualStrings("/copy-before-body", request.target);
     try std.testing.expectEqualSlices(u8, expected_body, request.body);
-    try request.respond(io, .ok, "text/plain", "accepted");
+    try request.respond(io, .ok, "text/plain", "accepted", null);
 }
 
 test "target survives header buffer reuse and maximum length body is accepted" {
@@ -320,4 +320,139 @@ test "oversized HTTP head is rejected and HEAD response omits its body" {
         try std.testing.expect(std.mem.indexOf(u8, response, "content-length: 8\r\n") != null);
         try serving.await(io);
     }
+}
+
+fn poolEchoHandler(ctx_ptr: *const anyopaque, arena: std.mem.Allocator, method: std.http.Method, target: []const u8, body: []const u8) transport.HttpReply {
+    _ = ctx_ptr;
+    _ = body;
+    if (method != .GET) return .{ .status = .method_not_allowed, .content_type = "text/plain", .body = "" };
+    if (std.mem.startsWith(u8, target, "/redirect/")) {
+        const loc = std.fmt.allocPrint(arena, "https://cdn.example/{s}", .{target[10..]}) catch
+            return .{ .status = .internal_server_error, .content_type = "text/plain", .body = "oom" };
+        return .{ .status = .moved_permanently, .content_type = "text/plain", .body = "", .location = loc };
+    }
+    const reply_body = std.fmt.allocPrint(arena, "ok:{s}", .{target}) catch
+        return .{ .status = .internal_server_error, .content_type = "text/plain", .body = "oom" };
+    return .{ .status = .ok, .content_type = "text/plain", .body = reply_body };
+}
+
+fn runPoolClient(address: std.Io.net.IpAddress, index: usize) anyerror!void {
+    const client = try address.connect(io, .{ .mode = .stream });
+    defer client.close(io);
+    var write_buffer: [256]u8 = undefined;
+    var writer = client.writer(io, &write_buffer);
+    if (index % 2 == 0) {
+        try writer.interface.print("GET /ping/{d} HTTP/1.1\r\nHost: local\r\n\r\n", .{index});
+    } else {
+        try writer.interface.print("GET /redirect/{d} HTTP/1.1\r\nHost: local\r\n\r\n", .{index});
+    }
+    try writer.interface.flush();
+    var read_buffer: [256]u8 = undefined;
+    var reader = client.reader(io, &read_buffer);
+    const response = try reader.interface.allocRemaining(std.testing.allocator, .limited(4096));
+    defer std.testing.allocator.free(response);
+    var scratch: [64]u8 = undefined;
+    if (index % 2 == 0) {
+        try std.testing.expect(std.mem.startsWith(u8, response, "HTTP/1.1 200 OK\r\n"));
+        const expected = try std.fmt.bufPrint(&scratch, "\r\n\r\nok:/ping/{d}", .{index});
+        try std.testing.expect(std.mem.endsWith(u8, response, expected));
+    } else {
+        try std.testing.expect(std.mem.startsWith(u8, response, "HTTP/1.1 301 Moved Permanently\r\n"));
+        const expected = try std.fmt.bufPrint(&scratch, "location: https://cdn.example/{d}\r\n", .{index});
+        try std.testing.expect(std.mem.indexOf(u8, response, expected) != null);
+    }
+}
+
+test "HttpPool serves concurrent requests beyond worker limit and reuses slots" {
+    var endpoints = try transport.Endpoints.init(io, 0, 0, 0, null);
+    defer endpoints.deinit(io);
+    var dummy_ctx: u8 = 0;
+    const pool = try transport.HttpPool.init(
+        std.testing.allocator,
+        &endpoints.dispatch,
+        4,
+        .fromSeconds(2),
+        .{ .context = &dummy_ctx, .handle = poolEchoHandler },
+    );
+    defer pool.deinit(io);
+    try pool.start(io);
+
+    var clients: [8]std.Io.Future(anyerror!void) = undefined;
+    var started: usize = 0;
+    defer for (clients[0..started]) |*f| {
+        _ = f.cancel(io) catch {};
+    };
+    for (&clients, 0..) |*f, i| {
+        f.* = try io.concurrent(runPoolClient, .{ endpoints.dispatch.socket.address, i });
+        started += 1;
+    }
+    for (&clients) |*f| try f.await(io);
+}
+
+test "HttpPool times out a stalled client without blocking other workers and reclaims the slot" {
+    var endpoints = try transport.Endpoints.init(io, 0, 0, 0, null);
+    defer endpoints.deinit(io);
+    var dummy_ctx: u8 = 0;
+    const pool = try transport.HttpPool.init(
+        std.testing.allocator,
+        &endpoints.dispatch,
+        2,
+        .fromMilliseconds(80),
+        .{ .context = &dummy_ctx, .handle = poolEchoHandler },
+    );
+    defer pool.deinit(io);
+    try pool.start(io);
+
+    const stalled = try endpoints.dispatch.socket.address.connect(io, .{ .mode = .stream });
+    defer stalled.close(io);
+    var stall_buf: [128]u8 = undefined;
+    var stall_writer = stalled.writer(io, &stall_buf);
+    try stall_writer.interface.writeAll("GET /slow HTTP/1.1\r\n");
+    try stall_writer.interface.flush();
+
+    try runPoolClient(endpoints.dispatch.socket.address, 0);
+    try expectPeerClosed(stalled);
+
+    // Confirm both slots remain usable after the stalled client timed out.
+    try runPoolClient(endpoints.dispatch.socket.address, 2);
+    try runPoolClient(endpoints.dispatch.socket.address, 4);
+}
+
+fn waitAcceptedHandler(ctx_ptr: *const anyopaque, arena: std.mem.Allocator, method: std.http.Method, target: []const u8, body: []const u8) transport.HttpReply {
+    _ = arena;
+    _ = method;
+    _ = target;
+    _ = body;
+    const entered: *std.Io.Event = @ptrCast(@alignCast(@constCast(ctx_ptr)));
+    entered.set(io);
+    return .{ .status = .ok, .content_type = "text/plain", .body = "ok" };
+}
+
+test "HttpPool stop cancels and drains an in-flight stalled client cleanly" {
+    var endpoints = try transport.Endpoints.init(io, 0, 0, 0, null);
+    defer endpoints.deinit(io);
+    var entered: std.Io.Event = .unset;
+    const pool = try transport.HttpPool.init(
+        std.testing.allocator,
+        &endpoints.dispatch,
+        2,
+        .fromSeconds(10),
+        .{ .context = &entered, .handle = waitAcceptedHandler },
+    );
+    var pool_alive = true;
+    defer if (pool_alive) pool.deinit(io);
+    try pool.start(io);
+
+    const stalled = try endpoints.dispatch.socket.address.connect(io, .{ .mode = .stream });
+    defer stalled.close(io);
+    var stall_buf: [128]u8 = undefined;
+    var stall_writer = stalled.writer(io, &stall_buf);
+    try stall_writer.interface.writeAll("GET /hang HTTP/1.1\r\n");
+    try stall_writer.interface.flush();
+    // Wait briefly so acceptLoop hands the stream to serveSlot before stopping.
+    try io.sleep(.fromMilliseconds(30), .awake);
+
+    pool_alive = false;
+    pool.deinit(io);
+    try expectPeerClosed(stalled);
 }

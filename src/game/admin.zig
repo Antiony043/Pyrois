@@ -8,6 +8,7 @@ const Assets = @import("assets.zig");
 const Player = @import("player.zig");
 const Change = @import("avatar_change.zig");
 const Messages = @import("messages.zig");
+const ext = @import("ext_proto.zig");
 const pb = @import("protocol").pb.main;
 const Allocator = std.mem.Allocator;
 
@@ -49,7 +50,7 @@ pub fn apply(arena: Allocator, assets: *const Assets, target: Player.Edit, reque
     const player = target.player;
     const owner = target.allocator;
     if (request.uid != @backingInt(player.uid)) return error.TargetUidMismatch;
-    var sync: pb.PlayerSyncScNotify = .{ .item = .{} };
+    var sync: ext.PlayerSyncScNotify = .{ .item = .{} };
     var result: Messages.Result = .{};
     switch (request.operation) {
         .avatar => |edit| {
@@ -100,19 +101,18 @@ pub fn apply(arena: Allocator, assets: *const Assets, target: Player.Edit, reque
             const drafts = try arena.alloc(Player.Equipment, specs.len);
             for (drafts, specs) |*draft, spec| {
                 if (spec.properties.len == 0) return error.MissingMainProperty;
-                draft.* = .{ .id = @fromBackingInt(spec.id), .uid = @fromBackingInt(0x20000 + @as(u32, @intCast(ids.toggleFirstSet().?))), .level = spec.level, .star = spec.star };
+                draft.* = .{
+                    .id = @fromBackingInt(spec.id),
+                    .uid = @fromBackingInt(0x20000 + @as(u32, @intCast(ids.toggleFirstSet().?))),
+                    .level = spec.level,
+                    .star = spec.star,
+                };
                 try draft.validateSpec(assets, spec.properties);
+                draft.properties = Player.Equipment.Properties.fromSlice(spec.properties) catch return error.InvalidItem;
             }
             try player.equipment.ensureUnusedCapacity(owner, drafts.len);
-            var owned: usize = 0;
-            errdefer while (owned != 0) {
-                owned -= 1;
-                drafts[owned].properties.deinit(owner);
-            };
-            for (drafts, specs) |*draft, spec| {
-                draft.properties = .fromOwnedSlice(try owner.dupe(Player.Equipment.Property, spec.properties));
-                owned += 1;
-                try sync.item.?.equip_list.append(arena, try Messages.packDisc(arena, draft.*));
+            for (drafts) |*draft| {
+                try sync.item.?.equip_list.append(arena, try Messages.packExtDisc(arena, draft.*));
             }
             try result.emit(arena, 0, sync);
             player.equipment.appendSliceAssumeCapacity(drafts);

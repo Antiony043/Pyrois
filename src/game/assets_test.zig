@@ -111,3 +111,17 @@ fn parseWithFailures(allocator: std.mem.Allocator) !void {
     const entries = try Assets.parseTable(Assets.Id, allocator, arena.allocator(), ".{.{.id=1},.{.id=2}}");
     try std.testing.expectEqual(2, entries.len);
 }
+
+test "loadForSaveValidation loads lightweight tables and floors without ConfigGroup or scenes" {
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.loadForSaveValidation(a, std.testing.io, directory);
+    defer assets.deinit();
+    try std.testing.expectEqual(@as(usize, 135), assets.avatars.len);
+    try std.testing.expectEqual(@as(usize, 244), assets.world.floors.len);
+    try std.testing.expectEqual(@as(usize, 0), assets.world.groups.len);
+    try std.testing.expectEqual(@as(usize, 0), assets.objects.len);
+    try std.testing.expect(assets.findAvatar(2021) != null);
+    try std.testing.expect(assets.findEquipment(31041) != null);
+    try std.testing.expect(assets.findBuddy(54001) != null);
+}

@@ -250,7 +250,19 @@ pub const Journal = struct {
     pub fn exportDiagnostics(self: *Journal, dir: Io.Dir, path: []const u8, state: Diagnostics) !void {
         const contents = try self.diagnostics(self.allocator, state);
         defer self.allocator.free(contents);
-        var output = try dir.createFileAtomic(self.io, path, .{ .replace = true });
+        var abs_dir: ?Io.Dir = null;
+        defer if (abs_dir) |*d| d.close(self.io);
+        var target_dir = dir;
+        var target_name = path;
+        if (std.fs.path.isAbsolute(path)) {
+            const parent = std.fs.path.dirname(path) orelse return error.InvalidPath;
+            const base = std.fs.path.basename(path);
+            if (base.len == 0) return error.InvalidPath;
+            abs_dir = try Io.Dir.openDirAbsolute(self.io, parent, .{});
+            target_dir = abs_dir.?;
+            target_name = base;
+        }
+        var output = try target_dir.createFileAtomic(self.io, target_name, .{ .replace = true });
         defer output.deinit(self.io);
         try output.file.writeStreamingAll(self.io, contents);
         try output.replace(self.io);

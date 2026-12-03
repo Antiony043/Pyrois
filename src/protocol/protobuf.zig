@@ -68,20 +68,81 @@ const WireType = enum(u3) {
     }
 };
 
+fn varintLen(value: u64) u64 {
+    if (value == 0) return 1;
+    return (63 - @as(u64, @clz(value))) / 7 + 1;
+}
+
 pub fn encodingLength(comptime desc_set: Descriptors, message: anytype) u64 {
-    var buf: [128]u8 = undefined;
-    var discarding: Io.Writer.Discarding = .init(&buf);
-    encode(desc_set, &discarding.writer, message) catch unreachable;
-    return discarding.fullCount();
+    const Message = @TypeOf(message);
+    const descriptor = comptime desc_set.describe(Message) orelse @compileError("missing protobuf descriptor: " ++ @typeName(Message));
+    const fields = @typeInfo(Message).@"struct".field_names;
+    @setEvalBranchQuota(1000 + fields.len * fields.len * 8);
+
+    var total: u64 = 0;
+    inline for (fields) |name| {
+        if (comptime oneofType(@FieldType(Message, name)) != null) {
+            if (@field(message, name)) |oneof| switch (oneof) {
+                inline else => |value, tag| if (comptime fieldDescriptor(descriptor, @tagName(tag))) |field| {
+                    total += fieldEncodingLength(desc_set, field, value);
+                },
+            };
+        } else if (comptime fieldDescriptor(descriptor, name)) |field| {
+            total += fieldEncodingLength(desc_set, field, @field(message, name));
+        }
+    }
+    return total;
+}
+
+fn fieldEncodingLength(comptime desc_set: Descriptors, comptime descriptor: FieldDesc, value: anytype) u64 {
+    const Value = @TypeOf(value);
+    switch (comptime ValueKind.of(Value)) {
+        .optional => return if (value) |child| fieldEncodingLength(desc_set, descriptor, child) else 0,
+        .repeated => {
+            var total: u64 = 0;
+            for (value.items) |item| total += fieldEncodingLength(desc_set, descriptor, item);
+            return total;
+        },
+        .bounded_repeated => {
+            var total: u64 = 0;
+            for (value.constSlice()) |item| total += fieldEncodingLength(desc_set, descriptor, item);
+            return total;
+        },
+        .regular => {
+            const tag_len = varintLen((@as(u32, descriptor.number) << 3) | @backingInt(WireType.of(Value)));
+            const payload_len: u64 = switch (Value) {
+                bool => 1,
+                u32, u64 => varintLen(value ^ descriptor.xor),
+                i32 => blk: {
+                    const signed: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
+                    break :blk varintLen(@as(u64, @bitCast(@as(i64, signed))));
+                },
+                i64 => varintLen(@as(u64, @bitCast(value)) ^ descriptor.xor),
+                f32 => 4,
+                f64 => 8,
+                []const u8 => varintLen(value.len) + value.len,
+                else => switch (@typeInfo(Value)) {
+                    .@"enum" => varintLen(@as(u64, @bitCast(@as(i64, @backingInt(value))))),
+                    .@"struct" => blk: {
+                        const inner = encodingLength(desc_set, value);
+                        break :blk varintLen(inner) + inner;
+                    },
+                    else => @compileError("unsupported protobuf type: " ++ @typeName(Value)),
+                },
+            };
+            return tag_len + payload_len;
+        },
+    }
 }
 
 /// The returned slice is the complete allocation and can be freed by allocator.
 pub fn encodeAlloc(comptime desc_set: Descriptors, allocator: Allocator, message: anytype) Allocator.Error![]const u8 {
-    var allocating: Io.Writer.Allocating = .init(allocator);
-    errdefer allocating.deinit();
-    // Allocating's only write failure is allocation failure.
-    encode(desc_set, &allocating.writer, message) catch return error.OutOfMemory;
-    return allocating.toOwnedSlice();
+    const len = std.math.cast(usize, encodingLength(desc_set, message)) orelse return error.OutOfMemory;
+    const buffer = try allocator.alloc(u8, len);
+    var writer: Io.Writer = .fixed(buffer);
+    encode(desc_set, &writer, message) catch unreachable;
+    std.debug.assert(writer.end == len);
+    return buffer;
 }
 
 pub fn encode(comptime desc_set: Descriptors, writer: *Io.Writer, message: anytype) Io.Writer.Error!void {
@@ -106,6 +167,7 @@ fn encodeField(comptime desc_set: Descriptors, comptime descriptor: FieldDesc, w
     switch (comptime ValueKind.of(Value)) {
         .optional => if (value) |child| try encodeField(desc_set, descriptor, writer, child),
         .repeated => for (value.items) |item| try encodeField(desc_set, descriptor, writer, item),
+        .bounded_repeated => for (value.constSlice()) |item| try encodeField(desc_set, descriptor, writer, item),
         .regular => {
             try writeVarInt(writer, (@as(u32, descriptor.number) << 3) | @backingInt(WireType.of(Value)));
             switch (Value) {
@@ -144,11 +206,224 @@ fn writeVarInt(writer: *Io.Writer, value: u64) Io.Writer.Error!void {
 pub const DecodeError = error{Malformed} || Allocator.Error || Io.Reader.Error;
 const max_bytes_field: usize = 16 * 1024 * 1024;
 
+const StreamSource = struct {
+    reader: *Io.Reader,
+
+    fn peekByte(self: *StreamSource) DecodeError!u8 {
+        return self.reader.peekByte() catch |err| switch (err) {
+            error.EndOfStream => return error.EndOfStream,
+            else => return err,
+        };
+    }
+
+    fn takeByte(self: *StreamSource) DecodeError!u8 {
+        return try self.reader.takeByte();
+    }
+
+    fn takeInt(self: *StreamSource, comptime T: type) DecodeError!T {
+        return @bitCast(try self.reader.takeInt(if (T == f32) u32 else u64, .little));
+    }
+
+    fn discardAll(self: *StreamSource, len: usize) DecodeError!void {
+        try self.reader.discardAll(len);
+    }
+
+    fn takeBytes(self: *StreamSource, len: u32, arena: Allocator) DecodeError![]const u8 {
+        if (len == 0) return "";
+        var buf: [256]u8 = undefined;
+        var limited = self.reader.limited(.limited(len), &buf);
+        const slice = limited.interface.allocRemaining(arena, .limited(max_bytes_field)) catch |err| switch (err) {
+            error.StreamTooLong => return error.Malformed,
+            error.ReadFailed => return error.ReadFailed,
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+        if (limited.remaining != .nothing) return error.EndOfStream;
+        return slice;
+    }
+
+    fn decodeSub(self: *StreamSource, comptime Value: type, comptime desc_set: Descriptors, len: u32, arena: Allocator) DecodeError!Value {
+        var buf: [128]u8 = undefined;
+        var limited = self.reader.limited(.limited(len), &buf);
+        var sub: StreamSource = .{ .reader = &limited.interface };
+        const value = try decodeImpl(desc_set, Value, arena, &sub);
+        if (limited.remaining != .nothing) return error.EndOfStream;
+        return value;
+    }
+
+    fn decodePacked(
+        self: *StreamSource,
+        comptime Value: type,
+        comptime desc_set: Descriptors,
+        comptime field: FieldDesc,
+        len: u32,
+        arena: Allocator,
+        destination: anytype,
+    ) DecodeError!void {
+        var buf: [128]u8 = undefined;
+        var limited = self.reader.limited(.limited(len), &buf);
+        var sub: StreamSource = .{ .reader = &limited.interface };
+        while (true) {
+            _ = sub.peekByte() catch |err| switch (err) {
+                error.EndOfStream => break,
+                else => return err,
+            };
+            try appendDecoded(destination, arena, try decodeValue(Value, desc_set, field, arena, &sub));
+        }
+        if (limited.remaining != .nothing) return error.EndOfStream;
+    }
+};
+
+const SliceSource = struct {
+    bytes: []const u8,
+    pos: usize = 0,
+
+    fn peekByte(self: *const SliceSource) DecodeError!u8 {
+        if (self.pos >= self.bytes.len) return error.EndOfStream;
+        return self.bytes[self.pos];
+    }
+
+    fn takeByte(self: *SliceSource) DecodeError!u8 {
+        if (self.pos >= self.bytes.len) return error.EndOfStream;
+        const b = self.bytes[self.pos];
+        self.pos += 1;
+        return b;
+    }
+
+    fn takeInt(self: *SliceSource, comptime T: type) DecodeError!T {
+        const size = @sizeOf(T);
+        if (self.bytes.len - self.pos < size) return error.EndOfStream;
+        const raw = std.mem.readInt(if (T == f32) u32 else u64, self.bytes[self.pos..][0..size], .little);
+        self.pos += size;
+        return @bitCast(raw);
+    }
+
+    fn discardAll(self: *SliceSource, len: usize) DecodeError!void {
+        if (len > self.bytes.len - self.pos) return error.EndOfStream;
+        self.pos += len;
+    }
+
+    fn takeBytes(self: *SliceSource, len: u32, _: Allocator) DecodeError![]const u8 {
+        if (len == 0) return "";
+        if (len > self.bytes.len - self.pos) return error.EndOfStream;
+        if (len > max_bytes_field) return error.Malformed;
+        const slice = self.bytes[self.pos..][0..len];
+        self.pos += len;
+        return slice;
+    }
+
+    fn decodeSub(self: *SliceSource, comptime Value: type, comptime desc_set: Descriptors, len: u32, arena: Allocator) DecodeError!Value {
+        if (len > self.bytes.len - self.pos) return error.EndOfStream;
+        var sub: SliceSource = .{ .bytes = self.bytes[self.pos..][0..len] };
+        self.pos += len;
+        return decodeImpl(desc_set, Value, arena, &sub);
+    }
+
+    fn decodePacked(
+        self: *SliceSource,
+        comptime Value: type,
+        comptime desc_set: Descriptors,
+        comptime field: FieldDesc,
+        len: u32,
+        arena: Allocator,
+        destination: anytype,
+    ) DecodeError!void {
+        if (len > self.bytes.len - self.pos) return error.EndOfStream;
+        var sub: SliceSource = .{ .bytes = self.bytes[self.pos..][0..len] };
+        self.pos += len;
+        while (sub.pos < sub.bytes.len) {
+            try appendDecoded(destination, arena, try decodeValue(Value, desc_set, field, arena, &sub));
+        }
+    }
+};
+
+const CompiledField = struct {
+    struct_field_name: []const u8,
+    variant_name: ?[]const u8,
+    oneof_type: ?type,
+    value_type: type,
+    desc: FieldDesc,
+};
+
+fn compileFieldTable(comptime desc_set: Descriptors, comptime Message: type) []const CompiledField {
+    const descriptor = comptime desc_set.describe(Message) orelse @compileError("missing protobuf descriptor: " ++ @typeName(Message));
+    const info = @typeInfo(Message).@"struct";
+    @setEvalBranchQuota(1000 + info.field_names.len * info.field_names.len * 8);
+
+    var count: usize = 0;
+    for (info.field_names, info.field_types) |name, T| {
+        if (oneofType(T)) |Oneof| {
+            for (@typeInfo(Oneof).@"union".field_names) |variant| {
+                if (fieldDescriptor(descriptor, variant) != null) count += 1;
+            }
+        } else if (fieldDescriptor(descriptor, name) != null) {
+            count += 1;
+        }
+    }
+
+    var out: [count]CompiledField = undefined;
+    var idx: usize = 0;
+    for (info.field_names, info.field_types) |name, T| {
+        if (oneofType(T)) |Oneof| {
+            for (@typeInfo(Oneof).@"union".field_names, @typeInfo(Oneof).@"union".field_types) |variant, V| {
+                if (fieldDescriptor(descriptor, variant)) |field| {
+                    out[idx] = .{
+                        .struct_field_name = name,
+                        .variant_name = variant,
+                        .oneof_type = Oneof,
+                        .value_type = V,
+                        .desc = field,
+                    };
+                    idx += 1;
+                }
+            }
+        } else if (fieldDescriptor(descriptor, name)) |field| {
+            out[idx] = .{
+                .struct_field_name = name,
+                .variant_name = null,
+                .oneof_type = null,
+                .value_type = T,
+                .desc = field,
+            };
+            idx += 1;
+        }
+    }
+    const final = out;
+    return &final;
+}
+
+fn compileFieldTagEnum(comptime entries: []const CompiledField) type {
+    @setEvalBranchQuota(2000 + entries.len * entries.len * 4);
+    var names: [entries.len][]const u8 = undefined;
+    var values: [entries.len]u29 = undefined;
+    for (entries, 0..) |entry, i| {
+        for (entries[0..i]) |prev| {
+            if (prev.desc.number == entry.desc.number) {
+                @compileError("duplicate protobuf field number");
+            }
+        }
+        names[i] = std.fmt.comptimePrint("f{d}", .{i});
+        values[i] = entry.desc.number;
+    }
+    return @Enum(u29, .nonexhaustive, &names, &values);
+}
+
 /// The reader must contain exactly one message (a fixed or length-limited reader).
 /// All decoded strings, bytes and repeated items belong to the caller's arena;
 /// they never borrow the input. Discard the arena after an error or request end.
 pub fn decode(comptime desc_set: Descriptors, comptime Message: type, arena: Allocator, reader: *Io.Reader) DecodeError!Message {
-    const descriptor = comptime desc_set.describe(Message) orelse @compileError("missing protobuf descriptor: " ++ @typeName(Message));
+    var source: StreamSource = .{ .reader = reader };
+    return decodeImpl(desc_set, Message, arena, &source);
+}
+
+/// Zero-copy protobuf decoding from an in-memory message slice.
+/// String (`[]const u8`) fields borrow directly from `bytes`, so `bytes` must
+/// outlive the decoded message. Truncation/malformed rules match `decode`.
+pub fn decodeBorrowed(comptime desc_set: Descriptors, comptime Message: type, arena: Allocator, bytes: []const u8) DecodeError!Message {
+    var source: SliceSource = .{ .bytes = bytes };
+    return decodeImpl(desc_set, Message, arena, &source);
+}
+
+fn decodeImpl(comptime desc_set: Descriptors, comptime Message: type, arena: Allocator, source: anytype) DecodeError!Message {
     const info = @typeInfo(Message).@"struct";
     @setEvalBranchQuota(1000 + info.field_names.len * info.field_names.len * 8);
     var message: Message = undefined;
@@ -157,87 +432,80 @@ pub fn decode(comptime desc_set: Descriptors, comptime Message: type, arena: All
         @field(message, name) = if (attrs.defaultValue(T)) |value| value else if (@typeInfo(T) == .optional) null else @field(Message.init, name);
     }
 
-    fields: while (true) {
+    const entries = comptime compileFieldTable(desc_set, Message);
+    if (entries.len == 0) {
+        while (true) {
+            _ = source.peekByte() catch |err| switch (err) {
+                error.EndOfStream => return message,
+                else => return err,
+            };
+            const raw_tag = try readVarInt(source);
+            if (raw_tag > std.math.maxInt(u32) or raw_tag >> 3 == 0) return error.Malformed;
+            const wire: WireType = @fromBackingInt(@intCast(@as(u3, @truncate(raw_tag))));
+            try skipField(wire, source);
+        }
+    }
+
+    const FieldTag = comptime compileFieldTagEnum(entries);
+
+    while (true) {
         // EOF is only valid before the first tag byte, never inside a varint.
-        _ = reader.peekByte() catch |err| switch (err) {
+        _ = source.peekByte() catch |err| switch (err) {
             error.EndOfStream => return message,
             else => return err,
         };
-        const raw_tag = try readVarInt(reader);
+        const raw_tag = try readVarInt(source);
         if (raw_tag > std.math.maxInt(u32) or raw_tag >> 3 == 0) return error.Malformed;
         const number: u29 = @intCast(raw_tag >> 3);
         const wire: WireType = @fromBackingInt(@intCast(@as(u3, @truncate(raw_tag))));
 
-        inline for (info.field_names, info.field_types) |name, T| {
-            if (comptime oneofType(T)) |Oneof| {
-                inline for (@typeInfo(Oneof).@"union".field_names, @typeInfo(Oneof).@"union".field_types) |variant, V| {
-                    if (comptime fieldDescriptor(descriptor, variant)) |field| {
-                        if (number == field.number) {
-                            if (wire != WireType.of(V)) return error.Malformed;
-                            const Child = switch (ValueKind.of(V)) {
-                                .optional => |C| C,
-                                else => V,
-                            };
-                            const value = try decodeValue(Child, desc_set, field, arena, reader);
-                            @field(message, name) = @unionInit(Oneof, variant, value);
-                            continue :fields;
-                        }
-                    }
-                }
-            } else if (comptime fieldDescriptor(descriptor, name)) |field| {
-                if (number == field.number) {
-                    switch (comptime ValueKind.of(T)) {
+        switch (@as(FieldTag, @fromBackingInt(number))) {
+            inline else => |matched| {
+                const entry_idx = comptime std.fmt.parseInt(usize, @tagName(matched)[1..], 10) catch unreachable;
+                const entry = entries[entry_idx];
+                if (comptime entry.oneof_type) |Oneof| {
+                    if (wire != WireType.of(entry.value_type)) return error.Malformed;
+                    const Child = switch (ValueKind.of(entry.value_type)) {
+                        .optional => |C| C,
+                        else => entry.value_type,
+                    };
+                    const value = try decodeValue(Child, desc_set, entry.desc, arena, source);
+                    @field(message, entry.struct_field_name) = @unionInit(Oneof, entry.variant_name.?, value);
+                } else {
+                    switch (comptime ValueKind.of(entry.value_type)) {
                         .regular, .optional => |V| {
                             if (wire != WireType.of(V)) return error.Malformed;
-                            @field(message, name) = try decodeValue(V, desc_set, field, arena, reader);
+                            @field(message, entry.struct_field_name) = try decodeValue(V, desc_set, entry.desc, arena, source);
                         },
                         .repeated => |Item| {
                             if (WireType.of(Item) != .length_prefixed and wire == .length_prefixed) {
-                                try decodePackedValues(Item, desc_set, field, arena, reader, &@field(message, name));
+                                try source.decodePacked(Item, desc_set, entry.desc, try readLength(source), arena, &@field(message, entry.struct_field_name));
                             } else {
                                 if (wire != WireType.of(Item)) return error.Malformed;
-                                try @field(message, name).append(arena, try decodeValue(Item, desc_set, field, arena, reader));
+                                try @field(message, entry.struct_field_name).append(arena, try decodeValue(Item, desc_set, entry.desc, arena, source));
+                            }
+                        },
+                        .bounded_repeated => |Item| {
+                            if (WireType.of(Item) != .length_prefixed and wire == .length_prefixed) {
+                                try source.decodePacked(Item, desc_set, entry.desc, try readLength(source), arena, &@field(message, entry.struct_field_name));
+                            } else {
+                                if (wire != WireType.of(Item)) return error.Malformed;
+                                @field(message, entry.struct_field_name).append(try decodeValue(Item, desc_set, entry.desc, arena, source)) catch return error.Malformed;
                             }
                         },
                     }
-                    continue :fields;
                 }
-            }
+            },
+            _ => try skipField(wire, source),
         }
-        try skipField(wire, reader);
     }
 }
 
-fn decodePackedValues(comptime Value: type, comptime desc_set: Descriptors, comptime field: FieldDesc, arena: Allocator, reader: *Io.Reader, destination: *std.ArrayList(Value)) DecodeError!void {
-    var buf: [128]u8 = undefined;
-    var limited = reader.limited(.limited(try readLength(reader)), &buf);
-    while (true) {
-        _ = limited.interface.peekByte() catch |err| switch (err) {
-            error.EndOfStream => break,
-            else => return err,
-        };
-        try destination.append(arena, try decodeValue(Value, desc_set, field, arena, &limited.interface));
-    }
-    if (limited.remaining != .nothing) return error.EndOfStream;
-}
-
-fn decodeValue(comptime Value: type, comptime desc_set: Descriptors, comptime descriptor: FieldDesc, arena: Allocator, reader: *Io.Reader) DecodeError!Value {
+fn decodeValue(comptime Value: type, comptime desc_set: Descriptors, comptime descriptor: FieldDesc, arena: Allocator, source: anytype) DecodeError!Value {
     return switch (Value) {
-        []const u8 => bytes: {
-            const len = try readLength(reader);
-            if (len == 0) break :bytes "";
-            var buf: [256]u8 = undefined;
-            var limited = reader.limited(.limited(len), &buf);
-            const slice = limited.interface.allocRemaining(arena, .limited(max_bytes_field)) catch |err| switch (err) {
-                error.StreamTooLong => return error.Malformed,
-                error.ReadFailed => return error.ReadFailed,
-                error.OutOfMemory => return error.OutOfMemory,
-            };
-            if (limited.remaining != .nothing) return error.EndOfStream;
-            break :bytes slice;
-        },
+        []const u8 => try source.takeBytes(try readLength(source), arena),
         i32, u32, i64, u64 => int: {
-            const value = try readVarInt(reader);
+            const value = try readVarInt(source);
             break :int switch (Value) {
                 u64 => value ^ descriptor.xor,
                 i64 => @bitCast(value ^ descriptor.xor),
@@ -246,26 +514,20 @@ fn decodeValue(comptime Value: type, comptime desc_set: Descriptors, comptime de
                 else => unreachable,
             };
         },
-        bool => try readVarInt(reader) != 0,
-        f32 => @bitCast(try reader.takeInt(u32, .little)),
-        f64 => @bitCast(try reader.takeInt(u64, .little)),
+        bool => try readVarInt(source) != 0,
+        f32 => try source.takeInt(f32),
+        f64 => try source.takeInt(f64),
         else => switch (@typeInfo(Value)) {
             .@"enum" => |enumeration| enumeration: {
                 const tag = @typeInfo(enumeration.tag_type).int;
                 if (tag.bits > 32) @compileError("protobuf enum backing type must fit 32 bits");
-                const raw = try readVarInt(reader);
+                const raw = try readVarInt(source);
                 if (tag.signedness == .signed)
                     break :enumeration std.enums.fromInt(Value, try signed32(raw)) orelse return error.Malformed;
                 const value = std.math.cast(enumeration.tag_type, raw) orelse return error.Malformed;
                 break :enumeration std.enums.fromInt(Value, value) orelse return error.Malformed;
             },
-            .@"struct" => message: {
-                var buf: [128]u8 = undefined;
-                var limited = reader.limited(.limited(try readLength(reader)), &buf);
-                const value = try decode(desc_set, Value, arena, &limited.interface);
-                if (limited.remaining != .nothing) return error.EndOfStream;
-                break :message value;
-            },
+            .@"struct" => try source.decodeSub(Value, desc_set, try readLength(source), arena),
             else => @compileError("unsupported protobuf type: " ++ @typeName(Value)),
         },
     };
@@ -277,40 +539,96 @@ fn signed32(value: u64) error{Malformed}!i32 {
     return std.math.cast(i32, @as(i64, @bitCast(value))) orelse error.Malformed;
 }
 
-fn readLength(reader: *Io.Reader) DecodeError!u32 {
-    return std.math.cast(u32, try readVarInt(reader)) orelse error.Malformed;
+fn readLength(source: anytype) DecodeError!u32 {
+    return std.math.cast(u32, try readVarInt(source)) orelse error.Malformed;
 }
 
-fn readVarInt(reader: *Io.Reader) DecodeError!u64 {
+fn readVarInt(source: anytype) DecodeError!u64 {
     var result: u64 = 0;
     var shift: u6 = 0;
     while (true) : (shift += 7) {
-        const byte = try reader.takeByte();
+        const byte = try source.takeByte();
         if (shift == 63 and byte > 1) return error.Malformed;
         result |= @as(u64, byte & 0x7f) << shift;
         if (byte < 0x80) return result;
     }
 }
 
-fn skipField(wire: WireType, reader: *Io.Reader) DecodeError!void {
+fn skipField(wire: WireType, source: anytype) DecodeError!void {
     switch (wire) {
-        .var_int => _ = try readVarInt(reader),
-        .int32 => try reader.discardAll(4),
-        .int64 => try reader.discardAll(8),
-        .length_prefixed => try reader.discardAll(try readLength(reader)),
+        .var_int => _ = try readVarInt(source),
+        .int32 => try source.discardAll(4),
+        .int64 => try source.discardAll(8),
+        .length_prefixed => try source.discardAll(try readLength(source)),
         // Groups are not used by the fixed game descriptions or save schema.
         _ => return error.Malformed,
     }
 }
 
+fn appendDecoded(destination: anytype, arena: Allocator, value: anytype) DecodeError!void {
+    const Container = @TypeOf(destination.*);
+    if (comptime @hasDecl(Container, "is_bounded_list") and Container.is_bounded_list) {
+        destination.append(value) catch return error.Malformed;
+    } else {
+        try destination.append(arena, value);
+    }
+}
+
+pub fn BoundedList(comptime T: type, comptime capacity: usize) type {
+    return struct {
+        pub const is_bounded_list = true;
+        pub const Child = T;
+        pub const max_len = capacity;
+        pub const empty: @This() = .{};
+
+        buffer: [capacity]T = std.mem.zeroes([capacity]T),
+        len: std.math.IntFittingRange(0, capacity) = 0,
+
+        pub fn constSlice(self: *const @This()) []const T {
+            return self.buffer[0..self.len];
+        }
+
+        pub fn slice(self: *@This()) []T {
+            return self.buffer[0..self.len];
+        }
+
+        pub fn append(self: *@This(), item: T) error{Overflow}!void {
+            if (self.len >= capacity) return error.Overflow;
+            self.appendAssumeCapacity(item);
+        }
+
+        pub fn appendAssumeCapacity(self: *@This(), item: T) void {
+            std.debug.assert(self.len < capacity);
+            self.buffer[self.len] = item;
+            self.len += 1;
+        }
+
+        pub fn fromSlice(items: []const T) error{Overflow}!@This() {
+            if (items.len > capacity) return error.Overflow;
+            var list: @This() = .empty;
+            @memcpy(list.buffer[0..items.len], items);
+            list.len = @intCast(items.len);
+            return list;
+        }
+
+        pub fn clear(self: *@This()) void {
+            self.buffer = std.mem.zeroes([capacity]T);
+            self.len = 0;
+        }
+    };
+}
+
 const ValueKind = union(enum) {
     regular: type,
     repeated: type,
+    bounded_repeated: type,
     optional: type,
 
     fn of(comptime Value: type) ValueKind {
         return switch (@typeInfo(Value)) {
-            .@"struct" => if (@hasField(Value, "items")) switch (@typeInfo(@FieldType(Value, "items"))) {
+            .@"struct" => if (@hasDecl(Value, "is_bounded_list") and Value.is_bounded_list)
+                .{ .bounded_repeated = Value.Child }
+            else if (@hasField(Value, "items")) switch (@typeInfo(@FieldType(Value, "items"))) {
                 .pointer => |ptr| if (Value == std.ArrayList(ptr.child)) .{ .repeated = ptr.child } else .{ .regular = Value },
                 else => .{ .regular = Value },
             } else .{ .regular = Value },

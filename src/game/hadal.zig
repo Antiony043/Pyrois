@@ -51,8 +51,18 @@ pub const Calendar = struct {
         break :blk defaults_zones;
     },
 
+    const CalendarHeader = extern struct {
+        magic: [8]u8,
+        zones: [assault_nodes.len]u32,
+
+        comptime {
+            std.debug.assert(@sizeOf(@This()) == 8 + assault_nodes.len * @sizeOf(u32));
+            std.debug.assert(std.meta.hasUniqueRepresentation(@This()));
+        }
+    };
+
     pub const header = "PYROISC3";
-    const file_size = header.len + assault_nodes.len * @sizeOf(u32);
+    const file_size = @sizeOf(CalendarHeader);
     const legacy_size = header.len + defaults.len * @sizeOf(u32);
     pub const filename = "calendar.pyrois";
 
@@ -151,8 +161,7 @@ fn isRotation(assets: *const Assets, entrance_id: u32, zone_id: u32) bool {
 }
 
 fn validateZone(assets: *const Assets, zone_id: u32) !void {
-    for (assets.zone_layers) |layer| if (layer.zone_id == zone_id) return;
-    return error.UnknownZone;
+    if (assets.zoneLayersForZone(zone_id).len == 0) return error.UnknownZone;
 }
 
 fn zoneRecord(a: std.mem.Allocator, assets: *const Assets, unix_ms: i64, kind: pb.EntranceType, zone_id: u32) !pb.ZoneRecord {
@@ -162,9 +171,11 @@ fn zoneRecord(a: std.mem.Allocator, assets: *const Assets, unix_ms: i64, kind: p
         zone.begin_timestamp = seconds - std.time.s_per_day;
         zone.end_timestamp = seconds + 14 * std.time.s_per_day;
     }
-    for (assets.zone_layers) |layer| if (layer.zone_id == zone_id) {
-        try zone.layer_record_list.append(a, .{ .layer_index = layer.layer_index, .status = @fromBackingInt(@as(i32, 4)) });
-    };
+    const layers = assets.zoneLayersForZone(zone_id);
+    try zone.layer_record_list.ensureTotalCapacity(a, layers.len);
+    for (layers) |layer| {
+        zone.layer_record_list.appendAssumeCapacity(.{ .layer_index = layer.layer_index, .status = @fromBackingInt(@as(i32, 4)) });
+    }
     return zone;
 }
 
@@ -193,9 +204,7 @@ pub fn stage(assets: *const Assets, zone: u32, layer: u32, sub_layer: u32) !Stag
     const sid = std.math.cast(u32, scene_id) orelse return error.UnknownLayer;
     const event = assets.findBattleEvent(sid) orelse return error.UnknownScene;
     const mapping = assets.findPlayTypeByLocal(event.local_play_type) orelse return error.InvalidSceneType;
-    const quest = for (assets.zone_quests) |row| {
-        if (row.layer_id == sid) break row;
-    } else return error.UnknownQuest;
+    const quest = assets.findZoneQuest(sid) orelse return error.UnknownQuest;
     return .{
         .id = sid,
         .layer_id = zone_info.layer_id,

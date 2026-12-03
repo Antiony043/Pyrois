@@ -55,7 +55,7 @@ pub const Control = struct {
     }
 };
 
-pub const Header = struct {
+pub const Header = extern struct {
     pub const size = 28;
     pub const Command = enum(u8) { push = 81, ack = 82, wask = 83, wins = 84 };
     conv: u32,
@@ -67,6 +67,11 @@ pub const Header = struct {
     sequence: u32,
     unacknowledged: u32,
     length: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(Header) == size);
+        std.debug.assert(std.meta.hasUniqueRepresentation(Header));
+    }
 
     pub fn decode(bytes: []const u8) !Header {
         if (bytes.len != size) return error.InvalidLength;
@@ -104,28 +109,42 @@ pub const Header = struct {
 pub const Output = struct {
     allocator: Allocator,
     datagrams: std.ArrayList([]u8) = .empty,
+    buffers: std.ArrayList(*[mtu]u8) = .empty,
 
     pub fn init(allocator: Allocator) Output {
         return .{ .allocator = allocator };
     }
 
     pub fn clear(output: *Output) void {
-        for (output.datagrams.items) |packet| output.allocator.free(packet);
+        while (output.buffers.items.len > send_window) {
+            output.allocator.destroy(output.buffers.pop().?);
+        }
         output.datagrams.clearRetainingCapacity();
     }
 
     pub fn deinit(output: *Output) void {
-        output.clear();
+        for (output.buffers.items) |block| output.allocator.destroy(block);
+        output.buffers.deinit(output.allocator);
         output.datagrams.deinit(output.allocator);
         output.* = undefined;
     }
 
     fn append(output: *Output, header: Header, data: []const u8) !void {
+        const total = Header.size + data.len;
+        std.debug.assert(total <= mtu);
+        const index = output.datagrams.items.len;
         try output.datagrams.ensureUnusedCapacity(output.allocator, 1);
-        const bytes = try output.allocator.alloc(u8, Header.size + data.len);
-        bytes[0..Header.size].* = header.encode();
-        @memcpy(bytes[Header.size..], data);
-        output.datagrams.appendAssumeCapacity(bytes);
+        const block = if (index < output.buffers.items.len)
+            output.buffers.items[index]
+        else blk: {
+            try output.buffers.ensureUnusedCapacity(output.allocator, 1);
+            const fresh = try output.allocator.create([mtu]u8);
+            output.buffers.appendAssumeCapacity(fresh);
+            break :blk fresh;
+        };
+        block[0..Header.size].* = header.encode();
+        @memcpy(block[Header.size..total], data);
+        output.datagrams.appendAssumeCapacity(block[0..total]);
     }
 };
 
@@ -149,10 +168,10 @@ pub const Session = struct {
     allocator: Allocator,
     conv: u32,
     token: u32,
-    send_queue: std.ArrayList(Segment) = .empty,
-    send_buffer: std.ArrayList(Segment) = .empty,
-    receive_buffer: std.ArrayList(Segment) = .empty,
-    receive_queue: std.ArrayList(Segment) = .empty,
+    send_queue: std.Deque(Segment) = .empty,
+    send_buffer: std.Deque(Segment) = .empty,
+    receive_buffer: std.Deque(Segment) = .empty,
+    receive_queue: std.Deque(Segment) = .empty,
     acknowledgements: std.ArrayList(Ack) = .empty,
     send_next: u32 = 0,
     receive_next: u32 = 0,
@@ -171,7 +190,7 @@ pub const Session = struct {
     pub fn deinit(session: *Session) void {
         inline for (.{ "send_queue", "send_buffer", "receive_buffer", "receive_queue" }) |name| {
             const queue = &@field(session, name);
-            for (queue.items) |segment| session.allocator.free(segment.data);
+            while (queue.popFront()) |segment| session.allocator.free(segment.data);
             queue.deinit(session.allocator);
         }
         session.acknowledgements.deinit(session.allocator);
@@ -185,20 +204,19 @@ pub const Session = struct {
         const count = @max(1, (message.len + mss - 1) / mss);
         if (session.pendingSegments() + count > max_pending_segments) return error.SendQueueFull;
         try session.send_queue.ensureUnusedCapacity(session.allocator, count);
-        const previous = session.send_queue.items.len;
-        errdefer {
-            for (session.send_queue.items[previous..]) |segment| session.allocator.free(segment.data);
-            session.send_queue.items.len = previous;
-        }
+        const previous = session.send_queue.len;
+        errdefer while (session.send_queue.len > previous) {
+            session.allocator.free(session.send_queue.popBack().?.data);
+        };
         for (0..count) |index| {
             const start = index * mss;
             const bytes = try session.allocator.dupe(u8, message[start..@min(start + mss, message.len)]);
-            session.send_queue.appendAssumeCapacity(.{ .data = bytes, .fragment = @intCast(count - index - 1) });
+            session.send_queue.pushBackAssumeCapacity(.{ .data = bytes, .fragment = @intCast(count - index - 1) });
         }
     }
 
     pub fn pendingSegments(session: *const Session) usize {
-        return session.send_queue.items.len + session.send_buffer.items.len;
+        return session.send_queue.len + session.send_buffer.len;
     }
 
     pub fn input(session: *Session, datagram: []const u8, now_ms: u32) !void {
@@ -217,21 +235,22 @@ pub const Session = struct {
             session.remote_window = header.window;
             // UNA is cumulative, but cannot acknowledge data never assigned a SN.
             if (difference(header.unacknowledged, session.send_next) <= 0) {
-                while (session.send_buffer.items.len != 0 and
-                    difference(header.unacknowledged, session.send_buffer.items[0].sequence) > 0)
-                {
-                    session.allocator.free(session.send_buffer.orderedRemove(0).data);
+                while (session.send_buffer.front()) |front| {
+                    if (difference(header.unacknowledged, front.sequence) <= 0) break;
+                    session.allocator.free(session.send_buffer.popFront().?.data);
                 }
             }
             switch (header.command) {
                 .ack => {
                     var matched = false;
-                    for (session.send_buffer.items, 0..) |segment, index| {
-                        if (segment.sequence == header.sequence) {
-                            session.allocator.free(session.send_buffer.orderedRemove(index).data);
+                    for (0..session.send_buffer.len) |index| {
+                        const cmp = difference(session.send_buffer.at(index).sequence, header.sequence);
+                        if (cmp == 0) {
+                            session.allocator.free(dequeRemoveAt(&session.send_buffer, index).data);
                             matched = true;
                             break;
                         }
+                        if (cmp > 0) break;
                     }
                     if (matched) {
                         const elapsed = difference(now_ms, header.timestamp);
@@ -245,16 +264,15 @@ pub const Session = struct {
                     if (difference(header.sequence, session.receive_next +% receive_window) >= 0) continue;
                     if (difference(session.receive_next, header.sequence) > receive_window) continue;
                     if (difference(header.sequence, session.receive_next) >= 0) {
-                        var index: usize = 0;
-                        while (index < session.receive_buffer.items.len and
-                            difference(session.receive_buffer.items[index].sequence, header.sequence) < 0) : (index += 1)
-                        {}
-                        if (index == session.receive_buffer.items.len or
-                            session.receive_buffer.items[index].sequence != header.sequence)
-                        {
+                        var index = session.receive_buffer.len;
+                        while (index > 0) : (index -= 1) {
+                            if (difference(session.receive_buffer.at(index - 1).sequence, header.sequence) <= 0) break;
+                        }
+                        const duplicate = index > 0 and session.receive_buffer.at(index - 1).sequence == header.sequence;
+                        if (!duplicate) {
                             try session.receive_buffer.ensureUnusedCapacity(session.allocator, 1);
                             const copy = try session.allocator.dupe(u8, data);
-                            session.receive_buffer.insertAssumeCapacity(index, .{
+                            dequeInsertAtAssumeCapacity(&session.receive_buffer, index, .{
                                 .data = copy,
                                 .fragment = header.fragment,
                                 .sequence = header.sequence,
@@ -280,8 +298,10 @@ pub const Session = struct {
             }
         }
         if (latest_ack) |ack| {
-            for (session.send_buffer.items) |*segment| {
-                if (difference(ack.sequence, segment.sequence) > 0 and difference(ack.timestamp, segment.timestamp) >= 0)
+            var it = session.send_buffer.iterator();
+            while (it.nextPtr()) |segment| {
+                if (difference(ack.sequence, segment.sequence) <= 0) break;
+                if (difference(ack.timestamp, segment.timestamp) >= 0)
                     segment.fast_acks +|= 1;
             }
         }
@@ -292,30 +312,38 @@ pub const Session = struct {
     /// session.allocator. null means the next complete message is not yet ready.
     pub fn receive(session: *Session) !?[]u8 {
         try session.promoteReceived();
-        if (session.receive_queue.items.len == 0) return null;
-        const count = @as(usize, session.receive_queue.items[0].fragment) + 1;
-        if (session.receive_queue.items.len < count) return null;
+        const first = session.receive_queue.front() orelse return null;
+        const count = @as(usize, first.fragment) + 1;
+        if (session.receive_queue.len < count) return null;
+        if (count == 1) {
+            const was_full = session.receive_queue.len == receive_window;
+            const segment = session.receive_queue.popFront().?;
+            // The newly available queue space may consume buffered segments on the
+            // next input/receive. Announce space even when no further PUSH arrives.
+            if (was_full) session.tell_window = true;
+            return segment.data;
+        }
         var size: usize = 0;
-        for (session.receive_queue.items[0..count], 0..) |segment, index| {
+        for (0..count) |index| {
+            const segment = session.receive_queue.at(index);
             if (segment.fragment != count - index - 1) {
-                const was_full = session.receive_queue.items.len == receive_window;
+                const was_full = session.receive_queue.len == receive_window;
                 const drop_count = @max(1, index);
-                for (session.receive_queue.items[0..drop_count]) |broken| session.allocator.free(broken.data);
-                session.receive_queue.replaceRangeAssumeCapacity(0, drop_count, &.{});
+                for (0..drop_count) |_| session.allocator.free(session.receive_queue.popFront().?.data);
                 if (was_full) session.tell_window = true;
                 return error.InvalidFragment;
             }
             size += segment.data.len;
         }
         const message = try session.allocator.alloc(u8, size);
-        const was_full = session.receive_queue.items.len == receive_window;
+        const was_full = session.receive_queue.len == receive_window;
         var offset: usize = 0;
-        for (session.receive_queue.items[0..count]) |segment| {
+        for (0..count) |_| {
+            const segment = session.receive_queue.popFront().?;
             @memcpy(message[offset..][0..segment.data.len], segment.data);
             offset += segment.data.len;
             session.allocator.free(segment.data);
         }
-        session.receive_queue.replaceRangeAssumeCapacity(0, count, &.{});
         // The newly available queue space may consume buffered segments on the
         // next input/receive. Announce space even when no further PUSH arrives.
         if (was_full) session.tell_window = true;
@@ -328,13 +356,15 @@ pub const Session = struct {
 
     pub fn flush(session: *Session, now_ms: u32, output: *Output) !void {
         var header = session.makeHeader(.ack, now_ms);
-        while (session.acknowledgements.items.len != 0) {
-            const ack = session.acknowledgements.items[0];
+        for (session.acknowledgements.items, 0..) |ack, index| {
             header.sequence = ack.sequence;
             header.timestamp = ack.timestamp;
-            try output.append(header, "");
-            _ = session.acknowledgements.orderedRemove(0);
+            output.append(header, "") catch |err| {
+                if (index > 0) session.acknowledgements.replaceRangeAssumeCapacity(0, index, &.{});
+                return err;
+            };
         }
+        session.acknowledgements.clearRetainingCapacity();
         if (session.remote_window == 0) {
             if (session.probe_wait == 0) {
                 session.probe_wait = 7000;
@@ -350,15 +380,16 @@ pub const Session = struct {
             session.tell_window = false;
         }
         const window = @min(send_window, session.remote_window);
-        const send_una = if (session.send_buffer.items.len == 0) session.send_next else session.send_buffer.items[0].sequence;
-        while (session.send_queue.items.len != 0 and difference(session.send_next, send_una +% window) < 0) {
+        const send_una = if (session.send_buffer.front()) |front| front.sequence else session.send_next;
+        while (session.send_queue.len != 0 and difference(session.send_next, send_una +% window) < 0) {
             try session.send_buffer.ensureUnusedCapacity(session.allocator, 1);
-            var segment = session.send_queue.orderedRemove(0);
+            var segment = session.send_queue.popFront().?;
             segment.sequence = session.send_next;
             session.send_next +%= 1;
-            session.send_buffer.appendAssumeCapacity(segment);
+            session.send_buffer.pushBackAssumeCapacity(segment);
         }
-        for (session.send_buffer.items) |*segment| {
+        var it = session.send_buffer.iterator();
+        while (it.nextPtr()) |segment| {
             const timeout = segment.transmitted and difference(now_ms, segment.resend_at) >= 0;
             if (segment.transmitted and !timeout and segment.fast_acks < 2) continue;
             header = session.makeHeader(.push, now_ms);
@@ -384,7 +415,7 @@ pub const Session = struct {
             .token = session.token,
             .command = command,
             .fragment = 0,
-            .window = receive_window - @as(u16, @intCast(session.receive_queue.items.len)),
+            .window = receive_window - @as(u16, @intCast(session.receive_queue.len)),
             .timestamp = now_ms,
             .sequence = 0,
             .unacknowledged = session.receive_next,
@@ -393,11 +424,10 @@ pub const Session = struct {
     }
 
     fn promoteReceived(session: *Session) !void {
-        while (session.receive_buffer.items.len != 0 and session.receive_queue.items.len < receive_window and
-            session.receive_buffer.items[0].sequence == session.receive_next)
-        {
+        while (session.receive_buffer.front()) |front| {
+            if (session.receive_queue.len >= receive_window or front.sequence != session.receive_next) break;
             try session.receive_queue.ensureUnusedCapacity(session.allocator, 1);
-            session.receive_queue.appendAssumeCapacity(session.receive_buffer.orderedRemove(0));
+            session.receive_queue.pushBackAssumeCapacity(session.receive_buffer.popFront().?);
             session.receive_next +%= 1;
         }
     }
@@ -414,6 +444,44 @@ pub const Session = struct {
         session.rto = std.math.clamp(session.smoothed_rtt + @max(100, 4 * session.rtt_variance), 100, 60000);
     }
 };
+
+fn dequeRemoveAt(deque: *std.Deque(Segment), index: usize) Segment {
+    if (index == 0) return deque.popFront().?;
+    if (index == deque.len - 1) return deque.popBack().?;
+    const removed = deque.at(index);
+    if (index < deque.len - 1 - index) {
+        var i = index;
+        while (i > 0) : (i -= 1) deque.atPtr(i).* = deque.at(i - 1);
+        _ = deque.popFront();
+    } else {
+        var i = index;
+        while (i + 1 < deque.len) : (i += 1) deque.atPtr(i).* = deque.at(i + 1);
+        _ = deque.popBack();
+    }
+    return removed;
+}
+
+fn dequeInsertAtAssumeCapacity(deque: *std.Deque(Segment), index: usize, item: Segment) void {
+    if (index == deque.len) {
+        deque.pushBackAssumeCapacity(item);
+        return;
+    }
+    if (index == 0) {
+        deque.pushFrontAssumeCapacity(item);
+        return;
+    }
+    if (index < deque.len - index) {
+        deque.pushFrontAssumeCapacity(deque.front().?);
+        var i: usize = 1;
+        while (i < index) : (i += 1) deque.atPtr(i).* = deque.at(i + 1);
+        deque.atPtr(index).* = item;
+    } else {
+        deque.pushBackAssumeCapacity(deque.back().?);
+        var i = deque.len - 2;
+        while (i > index) : (i -= 1) deque.atPtr(i).* = deque.at(i - 1);
+        deque.atPtr(index).* = item;
+    }
+}
 
 fn difference(a: u32, b: u32) i32 {
     return @bitCast(a -% b);
