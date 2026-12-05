@@ -671,13 +671,6 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
         for ([_]u32{ 31041, 31141 }, 0..) |id, i| {
             try player.equipment.append(record.arena.allocator(), .{ .id = @fromBackingInt(id), .uid = @fromBackingInt(@as(u32, @intCast(i)) + 0x20000) });
         }
-        // CNBetaWin3.5.1 dropped AvatarUnlockAwakeCsReq, so the unlocked stage is seeded directly.
-        const seeded = for (player.avatars.items) |*entry| {
-            if (@backingInt(entry.id) == 1021) break entry;
-        } else return error.MissingAvatar;
-        seeded.awakening_id = @fromBackingInt(102100);
-        seeded.awake_available = true;
-        seeded.awake_enabled = true;
         try store.save(record);
     }
     try fixture.start();
@@ -690,6 +683,7 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1021, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1021, .is_favorite = true });
+        _ = try client.avatarChange(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
         _ = try client.avatarChange(a, pb.AvatarSkinDressCsReq{ .avatar_id = 1011, .avatar_skin_id = 3110110 });
         const mod_id = try client.send(a, pb.ModAvatarCsReq{ .control_avatar_id = 2021, .control_guise_avatar_id = 1011 });
         _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);

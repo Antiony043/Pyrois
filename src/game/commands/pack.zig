@@ -69,6 +69,8 @@ pub fn packExtDisc(arena: Allocator, equipment: Player.Equipment) !ext.ExtEquipI
         .id = @backingInt(equipment.id),
         .level = equipment.level,
         .star = equipment.star,
+        .is_trashed = equipment.trashed,
+        .is_locked_flag = equipment.locked,
         .lock = equipment.locked,
     };
     const props = equipment.properties.constSlice();

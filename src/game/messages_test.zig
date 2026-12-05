@@ -350,7 +350,7 @@ fn expectReceipt(message: Messages.Outgoing) !void {
     try std.testing.expectEqual(0, message.body.len);
 }
 
-test "favorite and awakening toggle sync the owned avatar" {
+test "favorite and awakening sync the owned avatar and consume the matching material" {
     var fixture = try Fixture.init();
     defer fixture.deinit();
     var arena: std.heap.ArenaAllocator = .init(allocator);
@@ -364,14 +364,29 @@ test "favorite and awakening toggle sync the owned avatar" {
     const avatar = for (fixture.player.avatars.items) |*entry| {
         if (@backingInt(entry.id) == 1021) break entry;
     } else return error.MissingAvatar;
-    // CNBetaWin3.5.1 dropped AvatarUnlockAwakeCsReq, so the unlocked stage is seeded directly.
-    avatar.awakening_id = @fromBackingInt(102100);
-    avatar.awake_available = true;
-    avatar.awake_enabled = true;
+    const count = avatar.awakening_materials.?;
+    const awake = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    const sync = try decoded(pb.PlayerSyncScNotify, a, awake.outgoing.items[0]);
+    try std.testing.expectEqual(@as(i32, @intCast(count - 1)), sync.item.?.material_list.items[0].count);
+    try std.testing.expectEqual(20102, sync.item.?.material_list.items[0].id);
+    try std.testing.expectEqual(102100, sync.avatar.?.avatar_list.items[0].awake_id);
+    try std.testing.expect(avatar.awake_enabled and avatar.awake_available);
     _ = try fixture.request(a, pb.AvatarSetAwakeCsReq{ .avatar_id = 1021, .is_awake_enabled = false });
     try std.testing.expect(!avatar.awake_enabled);
-    _ = try fixture.request(a, pb.AvatarSetAwakeCsReq{ .avatar_id = 1021, .is_awake_enabled = true });
-    try std.testing.expect(avatar.awake_enabled);
+    // A further unlock advances exactly one stage and preserves the toggle.
+    _ = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    try std.testing.expectEqual(102101, @backingInt(avatar.awakening_id));
+    try std.testing.expect(!avatar.awake_enabled);
+    const materials = try fixture.request(a, pb.GetItemDataCsReq{});
+    for ((try decoded(pb.GetItemDataScRsp, a, materials.outgoing.items[0])).material_list.items) |m| {
+        if (m.id == 20102) {
+            try std.testing.expectEqual(@as(i32, @intCast(count - 2)), m.count);
+            break;
+        }
+    } else return error.MissingMaterial;
+    for (2..count) |_| _ = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    try std.testing.expectEqual(0, avatar.awakening_materials.?);
+    try std.testing.expect(!(try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 })).changed);
     try fixture.player.validate(&fixture.assets);
 }
 
@@ -1299,6 +1314,59 @@ test "photo master mode and system keybind settings validate, sync and persist" 
     const saved_map = read_rsp.system_settings.?.input_settings_map.items[0].value.?.input_key_map.items;
     try std.testing.expectEqual(@as(usize, 1), saved_map.len);
     try std.testing.expectEqual(@as(i32, 17), saved_map[0].value);
+}
+
+test "drive disc lock, discard and decompose mutate inventory, emit del IDs and reject equipped or locked" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const main_prop = [_]Player.Equipment.Property{.{ .key = 11103, .base_value = 550, .add_value = 1 }};
+    _ = try Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .discs = &.{
+        .{ .id = 31041, .level = 15, .star = 5, .properties = &main_prop },
+        .{ .id = 31041, .level = 15, .star = 5, .properties = &main_prop },
+        .{ .id = 31041, .level = 15, .star = 5, .properties = &main_prop },
+    } } });
+    const d1 = @backingInt(f.player.equipment.items[0].uid);
+    const d2 = @backingInt(f.player.equipment.items[1].uid);
+    const d3 = @backingInt(f.player.equipment.items[2].uid);
+
+    // Equip d1 on 1011 slot 1.
+    _ = try f.request(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = d1 });
+
+    // Lock d2 (clears trashed) and discard d3.
+    const lock_res = try f.request(a, ext.EquipLockCsReq{ .equip_uid = d2, .locked = true });
+    try std.testing.expect(lock_res.changed);
+    try expectReceipt(lock_res.outgoing.items[1]);
+    try std.testing.expect(f.player.equipment.items[1].locked);
+
+    const trash_res = try f.request(a, ext.EquipDiscardCsReq{ .equip_uid = d3, .trashed = true });
+    try std.testing.expect(trash_res.changed);
+    try expectReceipt(trash_res.outgoing.items[1]);
+    try std.testing.expect(f.player.equipment.items[2].trashed);
+
+    // Reject decomposing equipped (d1) or locked (d2).
+    var bad_eq: ext.EquipDecomposeCsReq = .{};
+    try bad_eq.equip_uid_list.append(a, d1);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, (try f.request(a, bad_eq)).outgoing.items[0]));
+
+    var bad_lock: ext.EquipDecomposeCsReq = .{};
+    try bad_lock.equip_uid_list.append(a, d2);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, (try f.request(a, bad_lock)).outgoing.items[0]));
+
+    // Decompose trashed/unlocked d3 and verify del_ids in ExtItemSync.
+    var decomp: ext.EquipDecomposeCsReq = .{};
+    try decomp.equip_uid_list.append(a, d3);
+    const dec_res = try f.request(a, decomp);
+    try std.testing.expect(dec_res.changed);
+    const dec_sync = try decoded(ext.PlayerSyncScNotify, a, dec_res.outgoing.items[0]);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_7.items);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_14.items);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_15.items);
+    try expectReceipt(dec_res.outgoing.items[1]);
+    try std.testing.expectEqual(@as(usize, 2), f.player.equipment.items.len);
 }
 
 test "minimalResponseType enforces descriptor cmd_id and SyncBuilder deduplicates updates" {

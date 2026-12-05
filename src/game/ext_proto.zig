@@ -160,6 +160,8 @@ pub const ExtEquipInfo = struct {
     uid: u32 = 0,
     star: u32 = 0,
     level: u32 = 0,
+    is_trashed: bool = false,
+    is_locked_flag: bool = false,
     lock: bool = false,
     sub_propertys: std.ArrayList(pb.EquipProperty) = .empty,
     propertys: std.ArrayList(pb.EquipProperty) = .empty,
@@ -169,6 +171,8 @@ pub const ExtEquipInfo = struct {
     pub const uid_field_desc: FieldDesc = .{ .number = 12, .xor = 12600 };
     pub const star_field_desc: FieldDesc = .{ .number = 13, .xor = 7504 };
     pub const level_field_desc: FieldDesc = .{ .number = 7, .xor = 15909 };
+    pub const is_trashed_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+    pub const is_locked_flag_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
     pub const lock_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
     pub const sub_propertys_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
     pub const propertys_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
@@ -185,12 +189,18 @@ pub const ExtGetEquipDataScRsp = struct {
 
 pub const ExtItemSync = struct {
     weapon_list: std.ArrayList(pb.WeaponInfo) = .empty,
+    del_ids_7: std.ArrayList(u32) = .empty,
     material_list: std.ArrayList(pb.MaterialInfo) = .empty,
     equip_list: std.ArrayList(ExtEquipInfo) = .empty,
+    del_ids_14: std.ArrayList(u32) = .empty,
+    del_ids_15: std.ArrayList(u32) = .empty,
 
     pub const weapon_list_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const del_ids_7_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
     pub const material_list_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
     pub const equip_list_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
+    pub const del_ids_14_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const del_ids_15_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
 };
 
 pub const InputKeyMapEntry = struct {
@@ -491,6 +501,35 @@ pub const ModPostGirlCsReq = struct {
     pub const post_girl_random_toggle_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
 };
 
+pub const EquipLockCsReq = struct {
+    pub const cmd_id: u16 = 6424;
+    equip_uid: u32 = 0,
+    locked: bool = false,
+    equip_uid_list: std.ArrayList(u32) = .empty,
+
+    pub const equip_uid_field_desc: FieldDesc = .{ .number = 4, .xor = 7490 };
+    pub const locked_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const equip_uid_list_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+};
+
+pub const EquipDiscardCsReq = struct {
+    pub const cmd_id: u16 = 3757;
+    equip_uid: u32 = 0,
+    trashed: bool = false,
+    equip_uid_list: std.ArrayList(u32) = .empty,
+
+    pub const equip_uid_field_desc: FieldDesc = .{ .number = 2, .xor = 12638 };
+    pub const trashed_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const equip_uid_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+};
+
+pub const EquipDecomposeCsReq = struct {
+    pub const cmd_id: u16 = 8195;
+    equip_uid_list: std.ArrayList(u32) = .empty,
+
+    pub const equip_uid_list_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+};
+
 pub const BattleRecordMemberData = struct {
     avatar_id: u32 = 0,
     buddy_id: u32 = 0,
@@ -608,6 +647,9 @@ pub const cs_req_types = .{
     EndBattleCsReq,
     GetSystemSettingsCsReq,
     ModSystemSettingsCsReq,
+    EquipLockCsReq,
+    EquipDiscardCsReq,
+    EquipDecomposeCsReq,
 };
 
 pub fn requestName(command: u16) ?[]const u8 {
@@ -627,6 +669,9 @@ pub fn requestName(command: u16) ?[]const u8 {
         "EndBattleCsReq",
         "GetSystemSettingsCsReq",
         "ModSystemSettingsCsReq",
+        "EquipLockCsReq",
+        "EquipDiscardCsReq",
+        "EquipDecomposeCsReq",
     }) |T, name| {
         if (command == T.cmd_id) return name;
     }

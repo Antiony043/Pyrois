@@ -75,7 +75,7 @@ fn changeActivity(comptime Request: type) []const u8 {
 }
 
 fn changeEnabled(comptime Request: type) bool {
-    if (Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
+    if (Request == pb.AvatarUnlockAwakeCsReq or Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
     if (Request == ext.AvatarSetFormCsReq) return features.avatar_form;
     return true;
 }
@@ -131,6 +131,9 @@ const direct_routes = [_]Route{
     route(pb.GetMiscDataCsReq, misc_cmd.handleGetMiscData, null, true),
     route(pb.QuickTeamEditCsReq, misc_cmd.handleTeam(pb.QuickTeamEditCsReq), "team edit", true),
     route(pb.QuickTeamModNameCsReq, misc_cmd.handleTeam(pb.QuickTeamModNameCsReq), "team rename", true),
+    route(ext.EquipLockCsReq, item_cmd.handleEquipLock, "disc lock", true),
+    route(ext.EquipDiscardCsReq, item_cmd.handleEquipDiscard, "disc discard", true),
+    route(ext.EquipDecomposeCsReq, item_cmd.handleEquipDecompose, "disc decompose", true),
     route(ext.ModPostGirlCsReq, misc_cmd.handleModPostGirl, "post girl change", features.post_girl),
     route(pb.CameraMasterModeToggleCsReq, misc_cmd.handleCameraMasterMode, "photo master mode", features.photo_master_mode),
     route(ext.GetSystemSettingsCsReq, misc_cmd.handleGetSystemSettings, "system settings", true),
