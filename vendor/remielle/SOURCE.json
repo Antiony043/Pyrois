@@ -254,9 +254,9 @@
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "src/protobuf/generated.zig",
             "origin": "converted",
-            "bytes": 1535966,
-            "sha256": "664a5b642fa33f842e12ad6e675b4e84f205d19bf242a18e2fb5ce929f3fb019",
-            "converter": "converted from CovenantOfDayat/zinni src/protobuf/generated.zig (beta-3.5.1, 8d5790ec) plus four Pyrois-owned client command declarations restored verbatim from remielle/remielle-legacy rmpb/src/pb.main.desc.zig (2c45ce6b): AvatarUnlockAwakeCsReq, POJPDMGOPNA, FEAFFOLHOMP, DHDMNAKCINC"
+            "bytes": 1535107,
+            "sha256": "708d8ee35584ab5360b39cd976ab515a1e309009f97ae34cde8517c6e5d8af18",
+            "converter": "converted from CovenantOfDayat/zinni src/protobuf/generated.zig (beta-3.5.1, 8d5790ec) plus the Pyrois-owned AvatarUnlockAwakeCsReq declaration restored verbatim from remielle/remielle-legacy rmpb/src/pb.main.desc.zig (2c45ce6b)"
         },
         {
             "path": "vendor/remielle/rmpb/src/pb.stable.zig",

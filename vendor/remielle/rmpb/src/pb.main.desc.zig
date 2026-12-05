@@ -33568,30 +33568,13 @@ pub const MHKDAFBAKLB = struct {
 pub const AOBGCFGNBOA = struct {
 };
 
-// Pyrois-owned client commands absent from the zinni beta-3.5.1 descriptor
+// Pyrois-owned awakening-unlock command absent from the zinni beta-3.5.1 descriptor
 // conversion. Restored verbatim from remielle/remielle-legacy 2c45ce6b
-// rmpb/src/pb.main.desc.zig so the awakening-unlock and drive-disc lock,
-// discard and decompose routes keep their wire definitions.
+// rmpb/src/pb.main.desc.zig.
 pub const AvatarUnlockAwakeCsReq = struct {
     pub const cmd_id: u16 = 3080;
     pub const avatar_id_field_desc: FieldDesc = .{ .number = 14, .xor = 7497 };
 };
 
-pub const POJPDMGOPNA = struct {
-    pub const cmd_id: u16 = 6424;
-    pub const OLKCGDANKAK_field_desc: FieldDesc = .{ .number = 4, .xor = 7490 };
-    pub const HDFNMNHDKDJ_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
-    pub const FLHLIAEFALJ_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
-};
 
-pub const FEAFFOLHOMP = struct {
-    pub const cmd_id: u16 = 3757;
-    pub const equip_uid_field_desc: FieldDesc = .{ .number = 2, .xor = 12638 };
-    pub const IACFFOPHPAC_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
-    pub const FLHLIAEFALJ_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
-};
 
-pub const DHDMNAKCINC = struct {
-    pub const cmd_id: u16 = 8195;
-    pub const FLHLIAEFALJ_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
-};

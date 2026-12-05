@@ -1362,7 +1362,8 @@ test "drive disc lock, discard and decompose mutate inventory, emit del IDs and 
     const dec_res = try f.request(a, decomp);
     try std.testing.expect(dec_res.changed);
     const dec_sync = try decoded(ext.PlayerSyncScNotify, a, dec_res.outgoing.items[0]);
-    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_7.items);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_1.items);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_5.items);
     try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_14.items);
     try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_15.items);
     try expectReceipt(dec_res.outgoing.items[1]);
