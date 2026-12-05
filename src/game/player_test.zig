@@ -27,7 +27,7 @@ test "initial player defaults and ownership" {
     defer first.deinit(std.testing.allocator);
     var second = try Player.initNew(std.testing.allocator, &assets, @fromBackingInt(@intCast(1002)));
     defer second.deinit(std.testing.allocator);
-    try std.testing.expectEqual(66, first.avatars.items.len);
+    try std.testing.expectEqual(67, first.avatars.items.len);
     // Expected baseline value from the bundled template table, independent of initNew.
     const expected_avatars = [_]u32{
         1011, 1021, 1031, 1041, 1051, 1061, 1071, 1081, 1091, 1101, 1111, 1121, 1131,
@@ -35,7 +35,7 @@ test "initial player defaults and ownership" {
         1281, 1291, 1301, 1311, 1321, 1331, 1341, 1351, 1361, 1371, 1381, 1391, 1401,
         1411, 1421, 1431, 1441, 1451, 1461, 1471, 1481, 1491, 1501, 1511, 1521, 1531,
         1541, 1551, 1561, 1571, 1581, 1591, 1601, 1611, 1621, 1631, 1641, 1651, 1661,
-        1671,
+        1671, 1691,
     };
     for (first.avatars.items, expected_avatars) |avatar, id| try std.testing.expectEqual(id, @backingInt(avatar.id));
     try std.testing.expectEqual(45, first.buddies.items.len);
@@ -169,7 +169,7 @@ test "roster upgrade reserves before mutation and uses current default awakening
     try std.testing.expectEqual(1, player.avatars.items.len);
     try std.testing.expectEqualDeep(original, player.avatars.items[0]);
     try std.testing.expect(try player.addMissingDefaultAvatars(allocator, &assets));
-    try std.testing.expectEqual(66, player.avatars.items.len);
+    try std.testing.expectEqual(67, player.avatars.items.len);
     try std.testing.expectEqualDeep(original, player.avatars.items[0]);
     const awakened = player.avatar(@fromBackingInt(@as(u32, 1021))).?;
     try std.testing.expectEqual(6, awakened.awakening_materials);

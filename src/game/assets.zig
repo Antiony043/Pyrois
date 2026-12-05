@@ -57,7 +57,7 @@ pub const BattleEvent = struct { id: u32, local_play_type: u32 };
 pub const PlayType = struct { id: u32, local_play_type: u32 };
 pub const LayerInfo = struct { layer_id: u32, layer_room_ids: []const u32 };
 pub const DefaultNpc = struct { section_id: u32, tag_id: u32, interact_id: u32 };
-pub const Rotation = struct { entrance_id: u32, zone_id: u32, last_layer: u32 };
+pub const Rotation = struct { entrance_id: u32, group_id: u32, zone_id: u32, last_layer: u32 };
 pub const ZoneQuest = struct { quest_id: u32, layer_id: u32 };
 pub const Training = struct { id: u32, battle_event_id: u32 };
 pub const Weapon = struct { base_property: Stat, rand_property: Stat, item_id: u32, avatar_id: u32, star_limit: u32, refine_limit: u32 };
@@ -141,10 +141,10 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
             else => continue,
         }
         for (rotations.items) |*rotation| {
-            if (rotation.entrance_id != layer.entrance_id or rotation.zone_id != layer.zone_id) continue;
+            if (rotation.group_id != layer.group_id or rotation.zone_id != layer.zone_id) continue;
             rotation.last_layer = @max(rotation.last_layer, layer.layer_index);
             break;
-        } else try rotations.append(arena, .{ .entrance_id = layer.entrance_id, .zone_id = layer.zone_id, .last_layer = layer.layer_index });
+        } else try rotations.append(arena, .{ .entrance_id = layer.entrance_id, .group_id = layer.group_id, .zone_id = layer.zone_id, .last_layer = layer.layer_index });
     }
     assets.rotations = rotations.items;
     sortZoneLayers(zone_layers);

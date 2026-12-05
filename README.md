@@ -3,18 +3,18 @@
   <h1>Pyrois</h1>
   <p>简体中文 | <a href="README_EN.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.1-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
 
-面向 Windows x64 的本地单人服务端与原生桌面工作台，当前支持客户端版本 `CNBetaWin3.5.0`。内置 [Phaethon](https://github.com/Antiony043/Phaethon)、[Eous](https://github.com/Antiony043/Eous) 与 [Zift](https://github.com/DynamiByte/Zift)，开箱即用。
+面向 Windows x64 的本地单人服务端与原生桌面工作台，当前支持客户端版本 `CNBetaWin3.5.1`。内置 [Phaethon](https://github.com/Antiony043/Phaethon)、[Eous](https://github.com/Antiony043/Eous) 与 [Zift](https://github.com/DynamiByte/Zift)，开箱即用。
 
 ## 下载与快速开始
 
-新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.2.0-win-x64.zip`）。
+新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.2.1-win-x64.zip`）。
 
-1. 提前准备好 `CNBetaWin3.5.0` 客户端（仓库与发布包均不含游戏本体）。
+1. 提前准备好 `CNBetaWin3.5.1` 客户端（仓库与发布包均不含游戏本体）。
 2. 将压缩包**完整解压**到任意可写目录（不要直接在压缩软件内双击），运行 `Pyrois.exe`。
 3. 在「运行」页点击 **选择游戏程序…**，选中游戏目录中的 `ZenlessZoneZeroBeta.exe`。
 4. 确认游戏尚未运行，点击 **安装补丁到游戏目录**，将配套的 `Eous.exe` 与 `Corona.dll` 复制过去（程序不会静默改动游戏文件）。
@@ -26,7 +26,7 @@
 
 - 本地登录与多账号存档（含跨用户「作为新账号导入」与一键预制满配账号）
 - 主城 NPC 与大世界探索
-- 自由训练（支持 VR 拍照活动重玩热切换）、式舆防卫战与危局强袭战（含重开）
+- 自由训练（支持 VR 拍照活动重玩热切换）、式舆防卫战与危局强袭战（含重开与同难度分组选期）
 - 角色、音擎、驱动盘（支持游戏内锁定/弃置/批量拆解与批量随机固定位置）、时装、觉醒、动态壁纸与快捷配队
 - 拍照模式全解锁与大师模式、鼠键键位持久化、可选测试服语音覆盖（`audio_overlay`）与近距角色去虚化
 - 原生 Windows 桌面工作台（支持在线/离线编辑、账号备份导出恢复、双向 `.zon` 文本导出/回导与内置 `.ziff` 客户端更新）
@@ -70,8 +70,8 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 
 协议资料、游戏数据与客户端连接思路参考自 **ReversedRooms** 与 **Xeon** 的开源仓库：
 
-- **Cecilia（原 Remielle）**：[cecilia/cecilia](https://git.xeondev.com/cecilia/cecilia) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
-- **Harp（原 Thaumiel）**：[cecilia/harp](https://git.xeondev.com/cecilia/harp) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
+- **Zinni（原 Cecilia / Remielle）**：[CovenantOfDayat/zinni](https://git.xeondev.com/CovenantOfDayat/zinni) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
+- **Storyteller（原 Harp / Thaumiel）**：[CovenantOfDayat/storyteller](https://git.xeondev.com/CovenantOfDayat/storyteller) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
 - **Dear ImGui**：[ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**：[DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
 - **应用图标**：由 **won戏疯子** 绘制（[assets/branding/SOURCE.md](assets/branding/SOURCE.md)）

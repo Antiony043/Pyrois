@@ -576,6 +576,15 @@
         .audio_event_replace_param = "lindverne",
     },
     .{
+        .id = 1605,
+        .camp = 16,
+        .gender = 2,
+        .name = "Avatar_Female_Size03_Sunbringer",
+        .code_name = "Avatar_Female_Size03_Sunbringer_En",
+        .full_name = "Avatar_Female_Size03_Sunbringer_FullName",
+        .audio_event_replace_param = "sunbringer",
+    },
+    .{
         .id = 1606,
         .camp = 12,
         .gender = 2,
@@ -646,6 +655,15 @@
         .code_name = "Avatar_Female_Size03_Secilia_En",
         .full_name = "Avatar_Female_Size03_Secilia_FullName",
         .audio_event_replace_param = "secilia",
+    },
+    .{
+        .id = 1691,
+        .camp = 19,
+        .gender = 2,
+        .name = "Avatar_Female_Size01_Hugie",
+        .code_name = "Avatar_Female_Size01_Hugie_En",
+        .full_name = "Avatar_Female_Size01_Hugie_FullName",
+        .audio_event_replace_param = "hugie",
     },
     .{
         .id = 2011,

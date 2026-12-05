@@ -6,7 +6,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1011002,
@@ -15,7 +14,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1011003,
@@ -24,7 +22,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1011004,
@@ -33,7 +30,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1011005,
@@ -42,7 +38,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1011006,
@@ -51,7 +46,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1021001,
@@ -60,7 +54,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1021002,
@@ -69,7 +62,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1021003,
@@ -78,7 +70,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1021004,
@@ -87,7 +78,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1021005,
@@ -96,7 +86,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1021006,
@@ -105,7 +94,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1031001,
@@ -114,7 +102,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1031002,
@@ -123,7 +110,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1031003,
@@ -132,7 +118,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1031004,
@@ -141,7 +126,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1031005,
@@ -150,7 +134,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1031006,
@@ -159,7 +142,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1041001,
@@ -168,7 +150,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1041002,
@@ -177,7 +158,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1041003,
@@ -186,7 +166,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1041004,
@@ -195,7 +174,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1041005,
@@ -204,7 +182,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1041006,
@@ -213,7 +190,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1051001,
@@ -222,7 +198,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1051002,
@@ -231,7 +206,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1051003,
@@ -240,7 +214,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1051004,
@@ -249,7 +222,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1051005,
@@ -258,7 +230,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1051006,
@@ -267,7 +238,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1061001,
@@ -276,7 +246,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1061002,
@@ -285,7 +254,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1061003,
@@ -294,7 +262,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1061004,
@@ -303,7 +270,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1061005,
@@ -312,7 +278,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1061006,
@@ -321,7 +286,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1071001,
@@ -330,7 +294,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1071002,
@@ -339,7 +302,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1071003,
@@ -348,7 +310,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1071004,
@@ -357,7 +318,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1071005,
@@ -366,7 +326,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1071006,
@@ -375,7 +334,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1081001,
@@ -384,7 +342,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1081002,
@@ -393,7 +350,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1081003,
@@ -402,7 +358,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1081004,
@@ -411,7 +366,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1081005,
@@ -420,7 +374,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1081006,
@@ -429,7 +382,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1091001,
@@ -438,7 +390,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31201, .value = 30 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1091002,
@@ -447,7 +398,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31201, .value = 30 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1091003,
@@ -456,7 +406,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31201, .value = 60 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1091004,
@@ -465,7 +414,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31201, .value = 60 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1091005,
@@ -474,7 +422,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31201, .value = 90 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1091006,
@@ -483,7 +430,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31201, .value = 90 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1101001,
@@ -492,7 +438,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1101002,
@@ -501,7 +446,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1101003,
@@ -510,7 +454,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1101004,
@@ -519,7 +462,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1101005,
@@ -528,7 +470,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1101006,
@@ -537,7 +478,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1111001,
@@ -546,7 +486,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1111002,
@@ -555,7 +494,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1111003,
@@ -564,7 +502,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1111004,
@@ -573,7 +510,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1111005,
@@ -582,7 +518,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1111006,
@@ -591,7 +526,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1121001,
@@ -600,7 +534,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1121002,
@@ -609,7 +542,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1121003,
@@ -618,7 +550,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1121004,
@@ -627,7 +558,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1121005,
@@ -636,7 +566,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1121006,
@@ -645,7 +574,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1131001,
@@ -654,7 +582,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1131002,
@@ -663,7 +590,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1131003,
@@ -672,7 +598,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1131004,
@@ -681,7 +606,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1131005,
@@ -690,7 +614,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1131006,
@@ -699,7 +622,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1141001,
@@ -708,7 +630,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1141002,
@@ -717,7 +638,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1141003,
@@ -726,7 +646,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1141004,
@@ -735,7 +654,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1141005,
@@ -744,7 +662,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1141006,
@@ -753,7 +670,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1151001,
@@ -762,7 +678,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1151002,
@@ -771,7 +686,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1151003,
@@ -780,7 +694,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1151004,
@@ -789,7 +702,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1151005,
@@ -798,7 +710,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1151006,
@@ -807,7 +718,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1161001,
@@ -816,7 +726,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1161002,
@@ -825,7 +734,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1161003,
@@ -834,7 +742,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1161004,
@@ -843,7 +750,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1161005,
@@ -852,7 +758,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1161006,
@@ -861,7 +766,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1171001,
@@ -870,7 +774,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1171002,
@@ -879,7 +782,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1171003,
@@ -888,7 +790,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1171004,
@@ -897,7 +798,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1171005,
@@ -906,7 +806,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1171006,
@@ -915,7 +814,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1181001,
@@ -924,7 +822,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1181002,
@@ -933,7 +830,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1181003,
@@ -942,7 +838,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1181004,
@@ -951,7 +846,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1181005,
@@ -960,7 +854,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1181006,
@@ -969,7 +862,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1191001,
@@ -978,7 +870,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1191002,
@@ -987,7 +878,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1191003,
@@ -996,7 +886,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1191004,
@@ -1005,7 +894,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1191005,
@@ -1014,7 +902,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1191006,
@@ -1023,7 +910,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1201001,
@@ -1032,7 +918,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1201002,
@@ -1041,7 +926,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1201003,
@@ -1050,7 +934,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1201004,
@@ -1059,7 +942,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1201005,
@@ -1068,7 +950,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1201006,
@@ -1077,7 +958,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1211001,
@@ -1086,7 +966,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 23101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1211002,
@@ -1095,7 +974,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 23101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1211003,
@@ -1104,7 +982,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 23101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1211004,
@@ -1113,7 +990,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 23101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1211005,
@@ -1122,7 +998,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 23101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1211006,
@@ -1131,7 +1006,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 23101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1221001,
@@ -1140,7 +1014,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1221002,
@@ -1149,7 +1022,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1221003,
@@ -1158,7 +1030,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1221004,
@@ -1167,7 +1038,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1221005,
@@ -1176,7 +1046,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1221006,
@@ -1185,7 +1054,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1241001,
@@ -1194,7 +1062,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1241002,
@@ -1203,7 +1070,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1241003,
@@ -1212,7 +1078,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1241004,
@@ -1221,7 +1086,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1241005,
@@ -1230,7 +1094,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1241006,
@@ -1239,7 +1102,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1251001,
@@ -1248,7 +1110,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1251002,
@@ -1257,7 +1118,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1251003,
@@ -1266,7 +1126,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1251004,
@@ -1275,7 +1134,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1251005,
@@ -1284,7 +1142,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1251006,
@@ -1293,7 +1150,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1261001,
@@ -1302,7 +1158,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1261002,
@@ -1311,7 +1166,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1261003,
@@ -1320,7 +1174,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1261004,
@@ -1329,7 +1182,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1261005,
@@ -1338,7 +1190,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1261006,
@@ -1347,7 +1198,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1271001,
@@ -1356,7 +1206,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1271002,
@@ -1365,7 +1214,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1271003,
@@ -1374,7 +1222,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1271004,
@@ -1383,7 +1230,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1271005,
@@ -1392,7 +1238,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1271006,
@@ -1401,7 +1246,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1281001,
@@ -1410,7 +1254,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1281002,
@@ -1419,7 +1262,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1281003,
@@ -1428,7 +1270,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1281004,
@@ -1437,7 +1278,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1281005,
@@ -1446,7 +1286,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1281006,
@@ -1455,7 +1294,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1291001,
@@ -1464,7 +1302,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1291002,
@@ -1473,7 +1310,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1291003,
@@ -1482,7 +1318,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1291004,
@@ -1491,7 +1326,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1291005,
@@ -1500,7 +1334,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1291006,
@@ -1509,7 +1342,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1301001,
@@ -1518,7 +1350,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1301002,
@@ -1527,7 +1358,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1301003,
@@ -1536,7 +1366,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1301004,
@@ -1545,7 +1374,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1301005,
@@ -1554,7 +1382,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1301006,
@@ -1563,7 +1390,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1311001,
@@ -1572,7 +1398,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1311002,
@@ -1581,7 +1406,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1311003,
@@ -1590,7 +1414,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1311004,
@@ -1599,7 +1422,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1311005,
@@ -1608,7 +1430,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1311006,
@@ -1617,7 +1438,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1321001,
@@ -1626,7 +1446,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1321002,
@@ -1635,7 +1454,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1321003,
@@ -1644,7 +1462,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1321004,
@@ -1653,7 +1470,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1321005,
@@ -1662,7 +1478,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1321006,
@@ -1671,7 +1486,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1331001,
@@ -1680,7 +1494,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1331002,
@@ -1689,7 +1502,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1331003,
@@ -1698,7 +1510,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1331004,
@@ -1707,7 +1518,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1331005,
@@ -1716,7 +1526,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1331006,
@@ -1725,7 +1534,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1341001,
@@ -1734,7 +1542,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 11102, .value = 600 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1341002,
@@ -1743,7 +1550,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 11102, .value = 600 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1341003,
@@ -1752,7 +1558,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 11102, .value = 1200 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1341004,
@@ -1761,7 +1566,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 11102, .value = 1200 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1341005,
@@ -1770,7 +1574,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 11102, .value = 1800 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1341006,
@@ -1779,7 +1582,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 11102, .value = 1800 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1351001,
@@ -1788,7 +1590,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1351002,
@@ -1797,7 +1598,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1351003,
@@ -1806,7 +1606,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1351004,
@@ -1815,7 +1614,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1351005,
@@ -1824,7 +1622,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1351006,
@@ -1833,7 +1630,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1361001,
@@ -1842,7 +1638,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1361002,
@@ -1851,7 +1646,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12201, .value = 6 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1361003,
@@ -1860,7 +1654,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1361004,
@@ -1869,7 +1662,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12201, .value = 12 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1361005,
@@ -1878,7 +1670,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1361006,
@@ -1887,7 +1678,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12201, .value = 18 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1371001,
@@ -1896,7 +1686,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 11101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1371002,
@@ -1905,7 +1694,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 11101, .value = 140 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1371003,
@@ -1914,7 +1702,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 11101, .value = 140 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1371004,
@@ -1923,7 +1710,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 11101, .value = 280 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1371005,
@@ -1932,7 +1718,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 11101, .value = 280 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1371006,
@@ -1941,7 +1726,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 11101, .value = 420 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1381001,
@@ -1950,7 +1734,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1381002,
@@ -1959,7 +1742,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1381003,
@@ -1968,7 +1750,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1381004,
@@ -1977,7 +1758,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1381005,
@@ -1986,7 +1766,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1381006,
@@ -1995,7 +1774,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1391001,
@@ -2004,7 +1782,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1391002,
@@ -2013,7 +1790,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1391003,
@@ -2022,7 +1798,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1391004,
@@ -2031,7 +1806,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1391005,
@@ -2040,7 +1814,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1391006,
@@ -2049,7 +1822,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1401001,
@@ -2058,7 +1830,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1401002,
@@ -2067,7 +1838,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1401003,
@@ -2076,7 +1846,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1401004,
@@ -2085,7 +1854,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1401005,
@@ -2094,7 +1862,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1401006,
@@ -2103,7 +1870,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1411001,
@@ -2112,7 +1878,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1411002,
@@ -2121,7 +1886,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1411003,
@@ -2130,7 +1894,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1411004,
@@ -2139,7 +1902,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1411005,
@@ -2148,7 +1910,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1411006,
@@ -2157,7 +1918,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1421001,
@@ -2166,7 +1926,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1421002,
@@ -2175,7 +1934,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1421003,
@@ -2184,7 +1942,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1421004,
@@ -2193,7 +1950,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1421005,
@@ -2202,7 +1958,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1421006,
@@ -2211,7 +1966,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1431001,
@@ -2220,7 +1974,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1431002,
@@ -2229,7 +1982,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1431003,
@@ -2238,7 +1990,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1431004,
@@ -2247,7 +1998,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1431005,
@@ -2256,7 +2006,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1431006,
@@ -2265,7 +2014,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1441001,
@@ -2274,7 +2022,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 11102, .value = 600 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1441002,
@@ -2283,7 +2030,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 11102, .value = 600 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1441003,
@@ -2292,7 +2038,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 11102, .value = 1200 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1441004,
@@ -2301,7 +2046,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 11102, .value = 1200 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1441005,
@@ -2310,7 +2054,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 11102, .value = 1800 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1441006,
@@ -2319,7 +2062,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 11102, .value = 1800 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1451001,
@@ -2328,7 +2070,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1451002,
@@ -2337,7 +2078,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1451003,
@@ -2346,7 +2086,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1451004,
@@ -2355,7 +2094,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1451005,
@@ -2364,7 +2102,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1451006,
@@ -2373,7 +2110,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1461001,
@@ -2382,7 +2118,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1461002,
@@ -2391,7 +2126,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1461003,
@@ -2400,7 +2134,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1461004,
@@ -2409,7 +2142,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1461005,
@@ -2418,7 +2150,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1461006,
@@ -2427,7 +2158,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1471001,
@@ -2436,7 +2166,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1471002,
@@ -2445,7 +2174,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1471003,
@@ -2454,7 +2182,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1471004,
@@ -2463,7 +2190,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1471005,
@@ -2472,7 +2198,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1471006,
@@ -2481,7 +2206,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1481001,
@@ -2490,7 +2214,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1481002,
@@ -2499,7 +2222,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1481003,
@@ -2508,7 +2230,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1481004,
@@ -2517,7 +2238,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1481005,
@@ -2526,7 +2246,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1481006,
@@ -2535,7 +2254,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1491001,
@@ -2544,7 +2262,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 12102, .value = 700 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1491002,
@@ -2553,7 +2270,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 12102, .value = 700 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1491003,
@@ -2562,7 +2278,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 12102, .value = 1400 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1491004,
@@ -2571,7 +2286,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 12102, .value = 1400 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1491005,
@@ -2580,7 +2294,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 12102, .value = 2100 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1491006,
@@ -2589,7 +2302,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 12102, .value = 2100 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1501001,
@@ -2598,7 +2310,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1501002,
@@ -2607,7 +2318,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1501003,
@@ -2616,7 +2326,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1501004,
@@ -2625,7 +2334,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1501005,
@@ -2634,7 +2342,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1501006,
@@ -2643,7 +2350,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1511001,
@@ -2652,7 +2358,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1511002,
@@ -2661,7 +2366,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1511003,
@@ -2670,7 +2374,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1511004,
@@ -2679,7 +2382,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1511005,
@@ -2688,7 +2390,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1511006,
@@ -2697,7 +2398,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1521001,
@@ -2706,7 +2406,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1521002,
@@ -2715,7 +2414,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 30501, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1521003,
@@ -2724,7 +2422,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1521004,
@@ -2733,7 +2430,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 30501, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1521005,
@@ -2742,7 +2438,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1521006,
@@ -2751,7 +2446,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 30501, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1531001,
@@ -2760,7 +2454,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1531002,
@@ -2769,7 +2462,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1531003,
@@ -2778,7 +2470,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1531004,
@@ -2787,7 +2478,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1531005,
@@ -2796,7 +2486,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1531006,
@@ -2805,7 +2494,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1541001,
@@ -2814,7 +2502,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1541002,
@@ -2823,7 +2510,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1541003,
@@ -2832,7 +2518,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1541004,
@@ -2841,7 +2526,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1541005,
@@ -2850,7 +2534,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1541006,
@@ -2859,7 +2542,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1551001,
@@ -2868,7 +2550,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1551002,
@@ -2877,7 +2558,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1551003,
@@ -2886,7 +2566,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1551004,
@@ -2895,7 +2574,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1551005,
@@ -2904,7 +2582,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1551006,
@@ -2913,7 +2590,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1561001,
@@ -2922,7 +2598,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31201, .value = 18 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1561002,
@@ -2931,7 +2606,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31201, .value = 18 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1561003,
@@ -2940,7 +2614,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31201, .value = 36 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1561004,
@@ -2949,7 +2622,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31201, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1561005,
@@ -2958,7 +2630,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31201, .value = 54 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1561006,
@@ -2967,7 +2638,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31201, .value = 54 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1571001,
@@ -2976,7 +2646,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1571002,
@@ -2985,7 +2654,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1571003,
@@ -2994,7 +2662,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1571004,
@@ -3003,7 +2670,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1571005,
@@ -3012,7 +2678,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1571006,
@@ -3021,7 +2686,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1581001,
@@ -3030,7 +2694,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31201, .value = 18 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1581002,
@@ -3039,7 +2702,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31201, .value = 18 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1581003,
@@ -3048,7 +2710,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31201, .value = 36 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1581004,
@@ -3057,7 +2718,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31201, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1581005,
@@ -3066,7 +2726,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31201, .value = 54 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1581006,
@@ -3075,7 +2734,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31201, .value = 54 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1591001,
@@ -3084,7 +2742,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1591002,
@@ -3093,7 +2750,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1591003,
@@ -3102,7 +2758,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1591004,
@@ -3111,7 +2766,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1591005,
@@ -3120,7 +2774,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1591006,
@@ -3129,7 +2782,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1601001,
@@ -3137,8 +2789,7 @@
         .min_avatar_level = 15,
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
-        .propertys = .{.{ .property = 20101, .value = 480 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 480 } },
     },
     .{
         .skill_id = 1601002,
@@ -3146,8 +2797,7 @@
         .min_avatar_level = 25,
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
-        .propertys = .{.{ .property = 20101, .value = 960 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 960 } },
     },
     .{
         .skill_id = 1601003,
@@ -3155,8 +2805,7 @@
         .min_avatar_level = 35,
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
-        .propertys = .{.{ .property = 20101, .value = 1440 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 1440 } },
     },
     .{
         .skill_id = 1601004,
@@ -3164,8 +2813,7 @@
         .min_avatar_level = 45,
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
-        .propertys = .{.{ .property = 20101, .value = 1920 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 1920 } },
     },
     .{
         .skill_id = 1601005,
@@ -3173,8 +2821,7 @@
         .min_avatar_level = 55,
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
-        .propertys = .{.{ .property = 20101, .value = 2400 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 2400 } },
     },
     .{
         .skill_id = 1601006,
@@ -3182,8 +2829,7 @@
         .min_avatar_level = 60,
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
-        .propertys = .{.{ .property = 20101, .value = 2880 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 2880 } },
     },
     .{
         .skill_id = 1611001,
@@ -3191,8 +2837,7 @@
         .min_avatar_level = 15,
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
-        .propertys = .{.{ .property = 20101, .value = 480 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 480 } },
     },
     .{
         .skill_id = 1611002,
@@ -3200,8 +2845,7 @@
         .min_avatar_level = 25,
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
-        .propertys = .{.{ .property = 20101, .value = 960 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 960 } },
     },
     .{
         .skill_id = 1611003,
@@ -3209,8 +2853,7 @@
         .min_avatar_level = 35,
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
-        .propertys = .{.{ .property = 20101, .value = 1440 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 1440 } },
     },
     .{
         .skill_id = 1611004,
@@ -3218,8 +2861,7 @@
         .min_avatar_level = 45,
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
-        .propertys = .{.{ .property = 20101, .value = 1920 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 1920 } },
     },
     .{
         .skill_id = 1611005,
@@ -3227,8 +2869,7 @@
         .min_avatar_level = 55,
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
-        .propertys = .{.{ .property = 20101, .value = 2400 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 2400 } },
     },
     .{
         .skill_id = 1611006,
@@ -3236,8 +2877,7 @@
         .min_avatar_level = 60,
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
-        .propertys = .{.{ .property = 20101, .value = 2880 }},
-        .material_costs = .{},
+        .propertys = .{ .{ .property = 20101, .value = 2880 } },
     },
     .{
         .skill_id = 1621001,
@@ -3246,7 +2886,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1621002,
@@ -3255,7 +2894,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1621003,
@@ -3264,7 +2902,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1621004,
@@ -3273,7 +2910,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1621005,
@@ -3282,7 +2918,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1621006,
@@ -3291,7 +2926,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1631001,
@@ -3300,7 +2934,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1631002,
@@ -3309,7 +2942,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 21101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1631003,
@@ -3318,7 +2950,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1631004,
@@ -3327,7 +2958,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 21101, .value = 1920 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1631005,
@@ -3336,7 +2966,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1631006,
@@ -3345,7 +2974,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 21101, .value = 2880 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1641001,
@@ -3354,7 +2982,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1641002,
@@ -3363,7 +2990,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31401, .value = 12 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1641003,
@@ -3372,7 +2998,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1641004,
@@ -3381,7 +3006,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31401, .value = 24 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1641005,
@@ -3390,7 +3014,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1641006,
@@ -3399,7 +3022,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31401, .value = 36 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1651001,
@@ -3408,7 +3030,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 31201, .value = 18 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1651002,
@@ -3417,7 +3038,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 31201, .value = 18 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1651003,
@@ -3426,7 +3046,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 31201, .value = 36 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1651004,
@@ -3435,7 +3054,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 31201, .value = 36 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1651005,
@@ -3444,7 +3062,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 31201, .value = 54 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1651006,
@@ -3453,7 +3070,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 31201, .value = 54 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1661001,
@@ -3462,7 +3078,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 11102, .value = 600 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1661002,
@@ -3471,7 +3086,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 11102, .value = 600 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1661003,
@@ -3480,7 +3094,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 11102, .value = 1200 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1661004,
@@ -3489,7 +3102,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 11102, .value = 1200 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1661005,
@@ -3498,7 +3110,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 11102, .value = 1800 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1661006,
@@ -3507,7 +3118,6 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 11102, .value = 1800 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1671001,
@@ -3516,7 +3126,6 @@
         .min_passive_skill_level = 1,
         .unlock_passive_skill_level = 2,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1671002,
@@ -3525,7 +3134,6 @@
         .min_passive_skill_level = 2,
         .unlock_passive_skill_level = 3,
         .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1671003,
@@ -3534,7 +3142,6 @@
         .min_passive_skill_level = 3,
         .unlock_passive_skill_level = 4,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1671004,
@@ -3543,7 +3150,6 @@
         .min_passive_skill_level = 4,
         .unlock_passive_skill_level = 5,
         .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1671005,
@@ -3552,7 +3158,6 @@
         .min_passive_skill_level = 5,
         .unlock_passive_skill_level = 6,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
-        .material_costs = .{},
     },
     .{
         .skill_id = 1671006,
@@ -3561,6 +3166,53 @@
         .min_passive_skill_level = 6,
         .unlock_passive_skill_level = 7,
         .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
-        .material_costs = .{},
+    },
+    .{
+        .skill_id = 1691001,
+        .avatar_id = 1691,
+        .min_avatar_level = 15,
+        .min_passive_skill_level = 1,
+        .unlock_passive_skill_level = 2,
+        .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 0 } },
+    },
+    .{
+        .skill_id = 1691002,
+        .avatar_id = 1691,
+        .min_avatar_level = 25,
+        .min_passive_skill_level = 2,
+        .unlock_passive_skill_level = 3,
+        .propertys = .{ .{ .property = 20101, .value = 480 }, .{ .property = 12101, .value = 25 } },
+    },
+    .{
+        .skill_id = 1691003,
+        .avatar_id = 1691,
+        .min_avatar_level = 35,
+        .min_passive_skill_level = 3,
+        .unlock_passive_skill_level = 4,
+        .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 25 } },
+    },
+    .{
+        .skill_id = 1691004,
+        .avatar_id = 1691,
+        .min_avatar_level = 45,
+        .min_passive_skill_level = 4,
+        .unlock_passive_skill_level = 5,
+        .propertys = .{ .{ .property = 20101, .value = 960 }, .{ .property = 12101, .value = 50 } },
+    },
+    .{
+        .skill_id = 1691005,
+        .avatar_id = 1691,
+        .min_avatar_level = 55,
+        .min_passive_skill_level = 5,
+        .unlock_passive_skill_level = 6,
+        .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 50 } },
+    },
+    .{
+        .skill_id = 1691006,
+        .avatar_id = 1691,
+        .min_avatar_level = 60,
+        .min_passive_skill_level = 6,
+        .unlock_passive_skill_level = 7,
+        .propertys = .{ .{ .property = 20101, .value = 1440 }, .{ .property = 12101, .value = 75 } },
     },
 }

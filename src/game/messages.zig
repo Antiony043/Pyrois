@@ -75,7 +75,7 @@ fn changeActivity(comptime Request: type) []const u8 {
 }
 
 fn changeEnabled(comptime Request: type) bool {
-    if (Request == pb.AvatarUnlockAwakeCsReq or Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
+    if (Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
     if (Request == ext.AvatarSetFormCsReq) return features.avatar_form;
     return true;
 }
@@ -93,9 +93,6 @@ const direct_routes = [_]Route{
     route(pb.GetWeaponDataCsReq, item_cmd.handleGetWeaponData, null, true),
     route(pb.GetEquipDataCsReq, item_cmd.handleGetEquipData, null, true),
     route(pb.GetItemDataCsReq, item_cmd.handleGetItemData, null, true),
-    route(ext.EquipLockCsReq, item_cmd.handleEquipLock, "disc lock", true),
-    route(ext.EquipDiscardCsReq, item_cmd.handleEquipDiscard, "disc discard", true),
-    route(ext.EquipDecomposeCsReq, item_cmd.handleEquipDecompose, "disc decompose", true),
     // World & Hub
     route(pb.EnterWorldCsReq, world_cmd.handleEnterWorld(pb.EnterWorldCsReq), "world entry", true),
     route(pb.LeaveCurSceneCsReq, world_cmd.handleEnterWorld(pb.LeaveCurSceneCsReq), "scene exit", true),

@@ -3,18 +3,18 @@
   <h1>Pyrois</h1>
   <p><a href="README.md">简体中文</a> | English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.1-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
 
-A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.0`. It bundles [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift) into one package with no extra setup.
+A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.1`. It bundles [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift) into one package with no extra setup.
 
 ## Download & Quick Start
 
-Download `Pyrois-0.2.0-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
+Download `Pyrois-0.2.1-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
 
-1. Prepare a compatible `CNBetaWin3.5.0` game client separately (not included in this repository or release archives).
+1. Prepare a compatible `CNBetaWin3.5.1` game client separately (not included in this repository or release archives).
 2. Extract the archive to any writable folder (do not launch inside the ZIP viewer) and run `Pyrois.exe`.
 3. On the **Run** tab, click **Select game...** and pick `ZenlessZoneZeroBeta.exe` in your game folder.
 4. Make sure the game is closed, then click **Install patch to game folder** to copy `Eous.exe` and `Corona.dll` there (game files are never modified silently).
@@ -26,7 +26,7 @@ Download `Pyrois-0.2.0-win-x64.zip` from the **[Releases page](https://github.co
 
 - Local login & multi-account saves (including cross-user import as new UID & pre-built full-gear starter accounts)
 - Overworld with main-city NPCs and exploration zones
-- Training room (with live VR Photo Event toggle), Shiyu Defense & Deadly Assault (including retry)
+- Training room (with live VR Photo Event toggle), Shiyu Defense & Deadly Assault (including retry & group-based rotation selection)
 - Agents, W-Engines, Drive Discs (in-game lock/discard/batch dismantle & fixed-slot random roll), Skins, Awakenings, Dynamic Wallpapers & Quick Teams
 - Full Photo Mode unlocks & master mode persistence, keyboard/mouse keybind storage, optional beta `audio_overlay` & close-up camera dither removal
 - Native Win32/D3D11 workbench with live/offline editing, account backups & export, bidirectional `.zon` save export/import & built-in `.ziff` updates
@@ -70,8 +70,8 @@ The server loads [phaethon.zon](packaging/phaethon.zon) beside the executable an
 
 Built on open-source protocol research, game data schemas, and patch designs from **ReversedRooms** and **Xeon**:
 
-- **Cecilia (formerly Remielle)**: [cecilia/cecilia](https://git.xeondev.com/cecilia/cecilia) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
-- **Harp (formerly Thaumiel)**: [cecilia/harp](https://git.xeondev.com/cecilia/harp) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
+- **Zinni (formerly Cecilia / Remielle)**: [CovenantOfDayat/zinni](https://git.xeondev.com/CovenantOfDayat/zinni) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
+- **Storyteller (formerly Harp / Thaumiel)**: [CovenantOfDayat/storyteller](https://git.xeondev.com/CovenantOfDayat/storyteller) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
 - **Dear ImGui**: [ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**: [DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
 - **Application Icon**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))

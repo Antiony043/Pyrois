@@ -100,4 +100,8 @@
     .{ .quest_id = 1227090051, .layer_id = 6900601 },
     .{ .quest_id = 1227090061, .layer_id = 6900701 },
     .{ .quest_id = 1227090071, .layer_id = 6900801 },
+    .{ .quest_id = 1227090081, .layer_id = 6900901 },
+    .{ .quest_id = 1227090091, .layer_id = 6901001 },
+    .{ .quest_id = 1227090092, .layer_id = 6901002 },
+    .{ .quest_id = 1227090093, .layer_id = 6901003 },
 }

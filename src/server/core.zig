@@ -662,7 +662,7 @@ const Runtime = struct {
                         runtime.unhandled_count += 1;
                         // Acknowledge unhandled requests with an empty receipt; notifications need no reply.
                         if (head.packet_id != 0) {
-                            try runtime.sendFrame(connection, &connection.pad, pb.main_desc.LENKGLLAPBJ.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
+                            try runtime.sendFrame(connection, &connection.pad, pb.main_desc.OHAIOINBLFK.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
                             connection.next_packet +%= 1;
                             runtime.unhandled_receipts += 1;
                         }

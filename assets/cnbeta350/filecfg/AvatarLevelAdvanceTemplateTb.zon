@@ -7,7 +7,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1011,
@@ -17,7 +16,6 @@
         .hp_max = 414,
         .attack = 34,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1011,
@@ -27,7 +25,6 @@
         .hp_max = 828,
         .attack = 68,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1011,
@@ -37,7 +34,6 @@
         .hp_max = 1242,
         .attack = 102,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1011,
@@ -47,7 +43,6 @@
         .hp_max = 1656,
         .attack = 135,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1011,
@@ -57,7 +52,6 @@
         .hp_max = 2069,
         .attack = 169,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1021,
@@ -67,7 +61,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1021,
@@ -77,7 +70,6 @@
         .hp_max = 417,
         .attack = 47,
         .defence = 32,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1021,
@@ -87,7 +79,6 @@
         .hp_max = 834,
         .attack = 94,
         .defence = 65,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1021,
@@ -97,7 +88,6 @@
         .hp_max = 1251,
         .attack = 140,
         .defence = 97,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1021,
@@ -107,7 +97,6 @@
         .hp_max = 1668,
         .attack = 187,
         .defence = 130,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1021,
@@ -117,7 +106,6 @@
         .hp_max = 2086,
         .attack = 234,
         .defence = 162,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1031,
@@ -127,7 +115,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1031,
@@ -137,7 +124,6 @@
         .hp_max = 449,
         .attack = 33,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1031,
@@ -147,7 +133,6 @@
         .hp_max = 899,
         .attack = 67,
         .defence = 69,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1031,
@@ -157,7 +142,6 @@
         .hp_max = 1348,
         .attack = 100,
         .defence = 103,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1031,
@@ -167,7 +151,6 @@
         .hp_max = 1798,
         .attack = 133,
         .defence = 137,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1031,
@@ -177,7 +160,6 @@
         .hp_max = 2247,
         .attack = 167,
         .defence = 172,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1041,
@@ -187,7 +169,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1041,
@@ -197,7 +178,6 @@
         .hp_max = 423,
         .attack = 46,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1041,
@@ -207,7 +187,6 @@
         .hp_max = 847,
         .attack = 91,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1041,
@@ -217,7 +196,6 @@
         .hp_max = 1270,
         .attack = 137,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1041,
@@ -227,7 +205,6 @@
         .hp_max = 1694,
         .attack = 183,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1041,
@@ -237,7 +214,6 @@
         .hp_max = 2117,
         .attack = 228,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1051,
@@ -247,7 +223,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100216, .number = 4 } },
     },
     .{
         .avatar_id = 1051,
@@ -257,7 +232,6 @@
         .hp_max = 469,
         .attack = 44,
         .defence = 25,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100226, .number = 12 } },
     },
     .{
         .avatar_id = 1051,
@@ -267,7 +241,6 @@
         .hp_max = 938,
         .attack = 88,
         .defence = 49,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100226, .number = 20 } },
     },
     .{
         .avatar_id = 1051,
@@ -277,7 +250,6 @@
         .hp_max = 1407,
         .attack = 132,
         .defence = 74,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100236, .number = 10 } },
     },
     .{
         .avatar_id = 1051,
@@ -287,7 +259,6 @@
         .hp_max = 1875,
         .attack = 177,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100236, .number = 20 } },
     },
     .{
         .avatar_id = 1051,
@@ -297,7 +268,6 @@
         .hp_max = 2344,
         .attack = 221,
         .defence = 124,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1061,
@@ -307,7 +277,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1061,
@@ -317,7 +286,6 @@
         .hp_max = 385,
         .attack = 41,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1061,
@@ -327,7 +295,6 @@
         .hp_max = 770,
         .attack = 83,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1061,
@@ -337,7 +304,6 @@
         .hp_max = 1155,
         .attack = 124,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1061,
@@ -347,7 +313,6 @@
         .hp_max = 1540,
         .attack = 166,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1061,
@@ -357,7 +322,6 @@
         .hp_max = 1925,
         .attack = 207,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1071,
@@ -367,7 +331,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100215, .number = 4 } },
     },
     .{
         .avatar_id = 1071,
@@ -377,7 +340,6 @@
         .hp_max = 526,
         .attack = 38,
         .defence = 42,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100225, .number = 12 } },
     },
     .{
         .avatar_id = 1071,
@@ -387,7 +349,6 @@
         .hp_max = 1051,
         .attack = 76,
         .defence = 83,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100225, .number = 20 } },
     },
     .{
         .avatar_id = 1071,
@@ -397,7 +358,6 @@
         .hp_max = 1577,
         .attack = 113,
         .defence = 125,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100235, .number = 10 } },
     },
     .{
         .avatar_id = 1071,
@@ -407,7 +367,6 @@
         .hp_max = 2102,
         .attack = 151,
         .defence = 166,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100235, .number = 20 } },
     },
     .{
         .avatar_id = 1071,
@@ -417,7 +376,6 @@
         .hp_max = 2628,
         .attack = 189,
         .defence = 208,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1081,
@@ -427,7 +385,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1081,
@@ -437,7 +394,6 @@
         .hp_max = 381,
         .attack = 40,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1081,
@@ -447,7 +403,6 @@
         .hp_max = 762,
         .attack = 81,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1081,
@@ -457,7 +412,6 @@
         .hp_max = 1143,
         .attack = 121,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1081,
@@ -467,7 +421,6 @@
         .hp_max = 1524,
         .attack = 162,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1081,
@@ -477,7 +430,6 @@
         .hp_max = 1906,
         .attack = 202,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1091,
@@ -487,7 +439,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1091,
@@ -497,7 +448,6 @@
         .hp_max = 423,
         .attack = 45,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1091,
@@ -507,7 +457,6 @@
         .hp_max = 847,
         .attack = 90,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1091,
@@ -517,7 +466,6 @@
         .hp_max = 1270,
         .attack = 136,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1091,
@@ -527,7 +475,6 @@
         .hp_max = 1694,
         .attack = 181,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1091,
@@ -537,7 +484,6 @@
         .hp_max = 2117,
         .attack = 226,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1101,
@@ -547,7 +493,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1101,
@@ -557,7 +502,6 @@
         .hp_max = 448,
         .attack = 38,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1101,
@@ -567,7 +511,6 @@
         .hp_max = 897,
         .attack = 76,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1101,
@@ -577,7 +520,6 @@
         .hp_max = 1345,
         .attack = 113,
         .defence = 98,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1101,
@@ -587,7 +529,6 @@
         .hp_max = 1794,
         .attack = 151,
         .defence = 131,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1101,
@@ -597,7 +538,6 @@
         .hp_max = 2242,
         .attack = 189,
         .defence = 164,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1111,
@@ -607,7 +547,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1111,
@@ -617,7 +556,6 @@
         .hp_max = 398,
         .attack = 41,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1111,
@@ -627,7 +565,6 @@
         .hp_max = 797,
         .attack = 81,
         .defence = 69,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1111,
@@ -637,7 +574,6 @@
         .hp_max = 1195,
         .attack = 122,
         .defence = 103,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1111,
@@ -647,7 +583,6 @@
         .hp_max = 1593,
         .attack = 163,
         .defence = 137,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1111,
@@ -657,7 +592,6 @@
         .hp_max = 1992,
         .attack = 203,
         .defence = 172,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1121,
@@ -667,7 +601,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100215, .number = 4 } },
     },
     .{
         .avatar_id = 1121,
@@ -677,7 +610,6 @@
         .hp_max = 473,
         .attack = 34,
         .defence = 40,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100225, .number = 12 } },
     },
     .{
         .avatar_id = 1121,
@@ -687,7 +619,6 @@
         .hp_max = 947,
         .attack = 67,
         .defence = 80,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100225, .number = 20 } },
     },
     .{
         .avatar_id = 1121,
@@ -697,7 +628,6 @@
         .hp_max = 1420,
         .attack = 101,
         .defence = 120,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100235, .number = 10 } },
     },
     .{
         .avatar_id = 1121,
@@ -707,7 +637,6 @@
         .hp_max = 1893,
         .attack = 134,
         .defence = 160,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100235, .number = 20 } },
     },
     .{
         .avatar_id = 1121,
@@ -717,7 +646,6 @@
         .hp_max = 2366,
         .attack = 168,
         .defence = 200,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1131,
@@ -727,7 +655,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1131,
@@ -737,7 +664,6 @@
         .hp_max = 443,
         .attack = 34,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1131,
@@ -747,7 +673,6 @@
         .hp_max = 886,
         .attack = 68,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1131,
@@ -757,7 +682,6 @@
         .hp_max = 1329,
         .attack = 103,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1131,
@@ -767,7 +691,6 @@
         .hp_max = 1772,
         .attack = 137,
         .defence = 132,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1131,
@@ -777,7 +700,6 @@
         .hp_max = 2214,
         .attack = 171,
         .defence = 165,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1141,
@@ -787,7 +709,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1141,
@@ -797,7 +718,6 @@
         .hp_max = 464,
         .attack = 37,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1141,
@@ -807,7 +727,6 @@
         .hp_max = 929,
         .attack = 75,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1141,
@@ -817,7 +736,6 @@
         .hp_max = 1393,
         .attack = 112,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1141,
@@ -827,7 +745,6 @@
         .hp_max = 1857,
         .attack = 150,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1141,
@@ -837,7 +754,6 @@
         .hp_max = 2322,
         .attack = 187,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1151,
@@ -847,7 +763,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1151,
@@ -857,7 +772,6 @@
         .hp_max = 443,
         .attack = 34,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1151,
@@ -867,7 +781,6 @@
         .hp_max = 886,
         .attack = 68,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1151,
@@ -877,7 +790,6 @@
         .hp_max = 1329,
         .attack = 102,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1151,
@@ -887,7 +799,6 @@
         .hp_max = 1772,
         .attack = 135,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1151,
@@ -897,7 +808,6 @@
         .hp_max = 2214,
         .attack = 169,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1161,
@@ -907,7 +817,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1161,
@@ -917,7 +826,6 @@
         .hp_max = 432,
         .attack = 47,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1161,
@@ -927,7 +835,6 @@
         .hp_max = 864,
         .attack = 95,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1161,
@@ -937,7 +844,6 @@
         .hp_max = 1296,
         .attack = 142,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1161,
@@ -947,7 +853,6 @@
         .hp_max = 1727,
         .attack = 190,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1161,
@@ -957,7 +862,6 @@
         .hp_max = 2159,
         .attack = 237,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1171,
@@ -967,7 +871,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1171,
@@ -977,7 +880,6 @@
         .hp_max = 407,
         .attack = 44,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1171,
@@ -987,7 +889,6 @@
         .hp_max = 813,
         .attack = 89,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1171,
@@ -997,7 +898,6 @@
         .hp_max = 1220,
         .attack = 133,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1171,
@@ -1007,7 +907,6 @@
         .hp_max = 1626,
         .attack = 177,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1171,
@@ -1017,7 +916,6 @@
         .hp_max = 2033,
         .attack = 222,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1181,
@@ -1027,7 +925,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1181,
@@ -1037,7 +934,6 @@
         .hp_max = 413,
         .attack = 42,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1181,
@@ -1047,7 +943,6 @@
         .hp_max = 826,
         .attack = 85,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1181,
@@ -1057,7 +952,6 @@
         .hp_max = 1239,
         .attack = 127,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1181,
@@ -1067,7 +961,6 @@
         .hp_max = 1651,
         .attack = 170,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1181,
@@ -1077,7 +970,6 @@
         .hp_max = 2064,
         .attack = 212,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1191,
@@ -1087,7 +979,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1191,
@@ -1097,7 +988,6 @@
         .hp_max = 423,
         .attack = 48,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1191,
@@ -1107,7 +997,6 @@
         .hp_max = 847,
         .attack = 96,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1191,
@@ -1117,7 +1006,6 @@
         .hp_max = 1270,
         .attack = 145,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1191,
@@ -1127,7 +1015,6 @@
         .hp_max = 1694,
         .attack = 193,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1191,
@@ -1137,7 +1024,6 @@
         .hp_max = 2117,
         .attack = 241,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1201,
@@ -1147,7 +1033,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1201,
@@ -1157,7 +1042,6 @@
         .hp_max = 409,
         .attack = 47,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1201,
@@ -1167,7 +1051,6 @@
         .hp_max = 817,
         .attack = 94,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1201,
@@ -1177,7 +1060,6 @@
         .hp_max = 1226,
         .attack = 141,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1201,
@@ -1187,7 +1069,6 @@
         .hp_max = 1635,
         .attack = 188,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1201,
@@ -1197,7 +1078,6 @@
         .hp_max = 2043,
         .attack = 235,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1211,
@@ -1207,7 +1087,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1211,
@@ -1217,7 +1096,6 @@
         .hp_max = 475,
         .attack = 37,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1211,
@@ -1227,7 +1105,6 @@
         .hp_max = 950,
         .attack = 74,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1211,
@@ -1237,7 +1114,6 @@
         .hp_max = 1425,
         .attack = 111,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1211,
@@ -1247,7 +1123,6 @@
         .hp_max = 1900,
         .attack = 147,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1211,
@@ -1257,7 +1132,6 @@
         .hp_max = 2375,
         .attack = 184,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1221,
@@ -1267,7 +1141,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1221,
@@ -1277,7 +1150,6 @@
         .hp_max = 430,
         .attack = 45,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1221,
@@ -1287,7 +1159,6 @@
         .hp_max = 859,
         .attack = 90,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1221,
@@ -1297,7 +1168,6 @@
         .hp_max = 1289,
         .attack = 134,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1221,
@@ -1307,7 +1177,6 @@
         .hp_max = 1719,
         .attack = 179,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1221,
@@ -1317,7 +1186,6 @@
         .hp_max = 2149,
         .attack = 224,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1241,
@@ -1327,7 +1195,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1241,
@@ -1337,7 +1204,6 @@
         .hp_max = 413,
         .attack = 47,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1241,
@@ -1347,7 +1213,6 @@
         .hp_max = 826,
         .attack = 95,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1241,
@@ -1357,7 +1222,6 @@
         .hp_max = 1239,
         .attack = 142,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1241,
@@ -1367,7 +1231,6 @@
         .hp_max = 1651,
         .attack = 189,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1241,
@@ -1377,7 +1240,6 @@
         .hp_max = 2064,
         .attack = 236,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1251,
@@ -1387,7 +1249,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1251,
@@ -1397,7 +1258,6 @@
         .hp_max = 455,
         .attack = 39,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1251,
@@ -1407,7 +1267,6 @@
         .hp_max = 911,
         .attack = 78,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1251,
@@ -1417,7 +1276,6 @@
         .hp_max = 1366,
         .attack = 117,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1251,
@@ -1427,7 +1285,6 @@
         .hp_max = 1821,
         .attack = 156,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1251,
@@ -1437,7 +1294,6 @@
         .hp_max = 2276,
         .attack = 195,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1261,
@@ -1447,7 +1303,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1261,
@@ -1457,7 +1312,6 @@
         .hp_max = 430,
         .attack = 45,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1261,
@@ -1467,7 +1321,6 @@
         .hp_max = 859,
         .attack = 90,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1261,
@@ -1477,7 +1330,6 @@
         .hp_max = 1289,
         .attack = 136,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1261,
@@ -1487,7 +1339,6 @@
         .hp_max = 1719,
         .attack = 181,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1261,
@@ -1497,7 +1348,6 @@
         .hp_max = 2149,
         .attack = 226,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1271,
@@ -1507,7 +1357,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100215, .number = 4 } },
     },
     .{
         .avatar_id = 1271,
@@ -1517,7 +1366,6 @@
         .hp_max = 480,
         .attack = 33,
         .defence = 41,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100225, .number = 12 } },
     },
     .{
         .avatar_id = 1271,
@@ -1527,7 +1375,6 @@
         .hp_max = 960,
         .attack = 66,
         .defence = 82,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100225, .number = 20 } },
     },
     .{
         .avatar_id = 1271,
@@ -1537,7 +1384,6 @@
         .hp_max = 1440,
         .attack = 99,
         .defence = 123,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100235, .number = 10 } },
     },
     .{
         .avatar_id = 1271,
@@ -1547,7 +1393,6 @@
         .hp_max = 1920,
         .attack = 132,
         .defence = 165,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100235, .number = 20 } },
     },
     .{
         .avatar_id = 1271,
@@ -1557,7 +1402,6 @@
         .hp_max = 2401,
         .attack = 165,
         .defence = 206,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1281,
@@ -1567,7 +1411,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1281,
@@ -1577,7 +1420,6 @@
         .hp_max = 385,
         .attack = 39,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1281,
@@ -1587,7 +1429,6 @@
         .hp_max = 770,
         .attack = 78,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1281,
@@ -1597,7 +1438,6 @@
         .hp_max = 1155,
         .attack = 117,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1281,
@@ -1607,7 +1447,6 @@
         .hp_max = 1540,
         .attack = 156,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1281,
@@ -1617,7 +1456,6 @@
         .hp_max = 1925,
         .attack = 195,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1291,
@@ -1627,7 +1465,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1291,
@@ -1637,7 +1474,6 @@
         .hp_max = 438,
         .attack = 47,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1291,
@@ -1647,7 +1483,6 @@
         .hp_max = 876,
         .attack = 95,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1291,
@@ -1657,7 +1492,6 @@
         .hp_max = 1314,
         .attack = 142,
         .defence = 102,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1291,
@@ -1667,7 +1501,6 @@
         .hp_max = 1753,
         .attack = 189,
         .defence = 136,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1291,
@@ -1677,7 +1510,6 @@
         .hp_max = 2191,
         .attack = 236,
         .defence = 170,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1301,
@@ -1687,7 +1519,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1301,
@@ -1697,7 +1528,6 @@
         .hp_max = 430,
         .attack = 48,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1301,
@@ -1707,7 +1537,6 @@
         .hp_max = 859,
         .attack = 95,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1301,
@@ -1717,7 +1546,6 @@
         .hp_max = 1289,
         .attack = 143,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1301,
@@ -1727,7 +1555,6 @@
         .hp_max = 1719,
         .attack = 191,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1301,
@@ -1737,7 +1564,6 @@
         .hp_max = 2149,
         .attack = 239,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1311,
@@ -1747,7 +1573,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1311,
@@ -1757,7 +1582,6 @@
         .hp_max = 475,
         .attack = 37,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1311,
@@ -1767,7 +1591,6 @@
         .hp_max = 950,
         .attack = 74,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1311,
@@ -1777,7 +1600,6 @@
         .hp_max = 1425,
         .attack = 110,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1311,
@@ -1787,7 +1609,6 @@
         .hp_max = 1900,
         .attack = 147,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1311,
@@ -1797,7 +1618,6 @@
         .hp_max = 2375,
         .attack = 184,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1321,
@@ -1807,7 +1627,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1321,
@@ -1817,7 +1636,6 @@
         .hp_max = 430,
         .attack = 48,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1321,
@@ -1827,7 +1645,6 @@
         .hp_max = 859,
         .attack = 95,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1321,
@@ -1837,7 +1654,6 @@
         .hp_max = 1289,
         .attack = 143,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1321,
@@ -1847,7 +1663,6 @@
         .hp_max = 1719,
         .attack = 191,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1321,
@@ -1857,7 +1672,6 @@
         .hp_max = 2149,
         .attack = 239,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1331,
@@ -1867,7 +1681,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1331,
@@ -1877,7 +1690,6 @@
         .hp_max = 423,
         .attack = 45,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1331,
@@ -1887,7 +1699,6 @@
         .hp_max = 847,
         .attack = 90,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1331,
@@ -1897,7 +1708,6 @@
         .hp_max = 1270,
         .attack = 136,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1331,
@@ -1907,7 +1717,6 @@
         .hp_max = 1694,
         .attack = 181,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1331,
@@ -1917,7 +1726,6 @@
         .hp_max = 2117,
         .attack = 226,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1341,
@@ -1927,7 +1735,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100215, .number = 4 } },
     },
     .{
         .avatar_id = 1341,
@@ -1937,7 +1744,6 @@
         .hp_max = 503,
         .attack = 39,
         .defence = 39,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100225, .number = 12 } },
     },
     .{
         .avatar_id = 1341,
@@ -1947,7 +1753,6 @@
         .hp_max = 1006,
         .attack = 79,
         .defence = 77,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100225, .number = 20 } },
     },
     .{
         .avatar_id = 1341,
@@ -1957,7 +1762,6 @@
         .hp_max = 1509,
         .attack = 118,
         .defence = 116,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100235, .number = 10 } },
     },
     .{
         .avatar_id = 1341,
@@ -1967,7 +1771,6 @@
         .hp_max = 2012,
         .attack = 157,
         .defence = 155,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100235, .number = 20 } },
     },
     .{
         .avatar_id = 1341,
@@ -1977,7 +1780,6 @@
         .hp_max = 2515,
         .attack = 197,
         .defence = 194,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1351,
@@ -1987,7 +1789,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1351,
@@ -1997,7 +1798,6 @@
         .hp_max = 420,
         .attack = 34,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1351,
@@ -2007,7 +1807,6 @@
         .hp_max = 840,
         .attack = 68,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1351,
@@ -2017,7 +1816,6 @@
         .hp_max = 1260,
         .attack = 103,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1351,
@@ -2027,7 +1825,6 @@
         .hp_max = 1680,
         .attack = 137,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1351,
@@ -2037,7 +1834,6 @@
         .hp_max = 2100,
         .attack = 171,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1361,
@@ -2047,7 +1843,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1361,
@@ -2057,7 +1852,6 @@
         .hp_max = 437,
         .attack = 39,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1361,
@@ -2067,7 +1861,6 @@
         .hp_max = 874,
         .attack = 77,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1361,
@@ -2077,7 +1870,6 @@
         .hp_max = 1311,
         .attack = 116,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1361,
@@ -2087,7 +1879,6 @@
         .hp_max = 1749,
         .attack = 154,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1361,
@@ -2097,7 +1888,6 @@
         .hp_max = 2186,
         .attack = 193,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1371,
@@ -2107,7 +1897,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100216, .number = 4 } },
     },
     .{
         .avatar_id = 1371,
@@ -2117,7 +1906,6 @@
         .hp_max = 462,
         .attack = 45,
         .defence = 24,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100226, .number = 12 } },
     },
     .{
         .avatar_id = 1371,
@@ -2127,7 +1915,6 @@
         .hp_max = 924,
         .attack = 90,
         .defence = 49,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100226, .number = 20 } },
     },
     .{
         .avatar_id = 1371,
@@ -2137,7 +1924,6 @@
         .hp_max = 1386,
         .attack = 134,
         .defence = 73,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100236, .number = 10 } },
     },
     .{
         .avatar_id = 1371,
@@ -2147,7 +1933,6 @@
         .hp_max = 1848,
         .attack = 179,
         .defence = 97,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100236, .number = 20 } },
     },
     .{
         .avatar_id = 1371,
@@ -2157,7 +1942,6 @@
         .hp_max = 2310,
         .attack = 224,
         .defence = 122,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1381,
@@ -2167,7 +1951,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1381,
@@ -2177,7 +1960,6 @@
         .hp_max = 423,
         .attack = 48,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1381,
@@ -2187,7 +1969,6 @@
         .hp_max = 847,
         .attack = 95,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1381,
@@ -2197,7 +1978,6 @@
         .hp_max = 1270,
         .attack = 143,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1381,
@@ -2207,7 +1987,6 @@
         .hp_max = 1694,
         .attack = 191,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1381,
@@ -2217,7 +1996,6 @@
         .hp_max = 2117,
         .attack = 239,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1391,
@@ -2227,7 +2005,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1391,
@@ -2237,7 +2014,6 @@
         .hp_max = 455,
         .attack = 39,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1391,
@@ -2247,7 +2023,6 @@
         .hp_max = 911,
         .attack = 79,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1391,
@@ -2257,7 +2032,6 @@
         .hp_max = 1366,
         .attack = 118,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1391,
@@ -2267,7 +2041,6 @@
         .hp_max = 1821,
         .attack = 157,
         .defence = 132,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1391,
@@ -2277,7 +2050,6 @@
         .hp_max = 2276,
         .attack = 197,
         .defence = 165,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1401,
@@ -2287,7 +2059,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1401,
@@ -2297,7 +2068,6 @@
         .hp_max = 423,
         .attack = 45,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1401,
@@ -2307,7 +2077,6 @@
         .hp_max = 847,
         .attack = 90,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1401,
@@ -2317,7 +2086,6 @@
         .hp_max = 1270,
         .attack = 136,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1401,
@@ -2327,7 +2095,6 @@
         .hp_max = 1694,
         .attack = 181,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1401,
@@ -2337,7 +2104,6 @@
         .hp_max = 2117,
         .attack = 226,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1411,
@@ -2347,7 +2113,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1411,
@@ -2357,7 +2122,6 @@
         .hp_max = 487,
         .attack = 39,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1411,
@@ -2367,7 +2131,6 @@
         .hp_max = 974,
         .attack = 78,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1411,
@@ -2377,7 +2140,6 @@
         .hp_max = 1461,
         .attack = 117,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1411,
@@ -2387,7 +2149,6 @@
         .hp_max = 1949,
         .attack = 156,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1411,
@@ -2397,7 +2158,6 @@
         .hp_max = 2436,
         .attack = 195,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1421,
@@ -2407,7 +2167,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100215, .number = 4 } },
     },
     .{
         .avatar_id = 1421,
@@ -2417,7 +2176,6 @@
         .hp_max = 466,
         .attack = 34,
         .defence = 39,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100225, .number = 12 } },
     },
     .{
         .avatar_id = 1421,
@@ -2427,7 +2185,6 @@
         .hp_max = 933,
         .attack = 68,
         .defence = 79,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100225, .number = 20 } },
     },
     .{
         .avatar_id = 1421,
@@ -2437,7 +2194,6 @@
         .hp_max = 1399,
         .attack = 102,
         .defence = 118,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100235, .number = 10 } },
     },
     .{
         .avatar_id = 1421,
@@ -2447,7 +2203,6 @@
         .hp_max = 1866,
         .attack = 136,
         .defence = 157,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100235, .number = 20 } },
     },
     .{
         .avatar_id = 1421,
@@ -2457,7 +2212,6 @@
         .hp_max = 2332,
         .attack = 170,
         .defence = 197,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1431,
@@ -2467,7 +2221,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1431,
@@ -2477,7 +2230,6 @@
         .hp_max = 423,
         .attack = 48,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1431,
@@ -2487,7 +2239,6 @@
         .hp_max = 847,
         .attack = 96,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1431,
@@ -2497,7 +2248,6 @@
         .hp_max = 1270,
         .attack = 145,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1431,
@@ -2507,7 +2257,6 @@
         .hp_max = 1694,
         .attack = 193,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1431,
@@ -2517,7 +2266,6 @@
         .hp_max = 2117,
         .attack = 241,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1441,
@@ -2527,7 +2275,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100216, .number = 4 } },
     },
     .{
         .avatar_id = 1441,
@@ -2537,7 +2284,6 @@
         .hp_max = 426,
         .attack = 39,
         .defence = 24,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100226, .number = 12 } },
     },
     .{
         .avatar_id = 1441,
@@ -2547,7 +2293,6 @@
         .hp_max = 852,
         .attack = 78,
         .defence = 49,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100226, .number = 20 } },
     },
     .{
         .avatar_id = 1441,
@@ -2557,7 +2302,6 @@
         .hp_max = 1279,
         .attack = 116,
         .defence = 73,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100236, .number = 10 } },
     },
     .{
         .avatar_id = 1441,
@@ -2567,7 +2311,6 @@
         .hp_max = 1705,
         .attack = 155,
         .defence = 98,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100236, .number = 20 } },
     },
     .{
         .avatar_id = 1441,
@@ -2577,7 +2320,6 @@
         .hp_max = 2131,
         .attack = 194,
         .defence = 122,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1451,
@@ -2587,7 +2329,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1451,
@@ -2597,7 +2338,6 @@
         .hp_max = 468,
         .attack = 39,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1451,
@@ -2607,7 +2347,6 @@
         .hp_max = 936,
         .attack = 78,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1451,
@@ -2617,7 +2356,6 @@
         .hp_max = 1403,
         .attack = 117,
         .defence = 98,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1451,
@@ -2627,7 +2365,6 @@
         .hp_max = 1871,
         .attack = 156,
         .defence = 131,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1451,
@@ -2637,7 +2374,6 @@
         .hp_max = 2339,
         .attack = 195,
         .defence = 164,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1461,
@@ -2647,7 +2383,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1461,
@@ -2657,7 +2392,6 @@
         .hp_max = 423,
         .attack = 48,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1461,
@@ -2667,7 +2401,6 @@
         .hp_max = 847,
         .attack = 95,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1461,
@@ -2677,7 +2410,6 @@
         .hp_max = 1270,
         .attack = 143,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1461,
@@ -2687,7 +2419,6 @@
         .hp_max = 1694,
         .attack = 191,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1461,
@@ -2697,7 +2428,6 @@
         .hp_max = 2117,
         .attack = 239,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1471,
@@ -2707,7 +2437,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100216, .number = 4 } },
     },
     .{
         .avatar_id = 1471,
@@ -2717,7 +2446,6 @@
         .hp_max = 469,
         .attack = 44,
         .defence = 25,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100226, .number = 12 } },
     },
     .{
         .avatar_id = 1471,
@@ -2727,7 +2455,6 @@
         .hp_max = 938,
         .attack = 88,
         .defence = 49,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100226, .number = 20 } },
     },
     .{
         .avatar_id = 1471,
@@ -2737,7 +2464,6 @@
         .hp_max = 1407,
         .attack = 132,
         .defence = 74,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100236, .number = 10 } },
     },
     .{
         .avatar_id = 1471,
@@ -2747,7 +2473,6 @@
         .hp_max = 1875,
         .attack = 177,
         .defence = 98,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100236, .number = 20 } },
     },
     .{
         .avatar_id = 1471,
@@ -2757,7 +2482,6 @@
         .hp_max = 2344,
         .attack = 221,
         .defence = 123,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1481,
@@ -2767,7 +2491,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1481,
@@ -2777,7 +2500,6 @@
         .hp_max = 455,
         .attack = 39,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1481,
@@ -2787,7 +2509,6 @@
         .hp_max = 911,
         .attack = 78,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1481,
@@ -2797,7 +2518,6 @@
         .hp_max = 1366,
         .attack = 117,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1481,
@@ -2807,7 +2527,6 @@
         .hp_max = 1821,
         .attack = 156,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1481,
@@ -2817,7 +2536,6 @@
         .hp_max = 2276,
         .attack = 195,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1491,
@@ -2827,7 +2545,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1491,
@@ -2837,7 +2554,6 @@
         .hp_max = 468,
         .attack = 39,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1491,
@@ -2847,7 +2563,6 @@
         .hp_max = 936,
         .attack = 77,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1491,
@@ -2857,7 +2572,6 @@
         .hp_max = 1403,
         .attack = 116,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1491,
@@ -2867,7 +2581,6 @@
         .hp_max = 1871,
         .attack = 154,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1491,
@@ -2877,7 +2590,6 @@
         .hp_max = 2339,
         .attack = 193,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1501,
@@ -2887,7 +2599,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1501,
@@ -2897,7 +2608,6 @@
         .hp_max = 428,
         .attack = 44,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1501,
@@ -2907,7 +2617,6 @@
         .hp_max = 855,
         .attack = 89,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1501,
@@ -2917,7 +2626,6 @@
         .hp_max = 1283,
         .attack = 133,
         .defence = 103,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1501,
@@ -2927,7 +2635,6 @@
         .hp_max = 1710,
         .attack = 177,
         .defence = 137,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1501,
@@ -2937,7 +2644,6 @@
         .hp_max = 2138,
         .attack = 222,
         .defence = 171,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1511,
@@ -2947,7 +2653,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1511,
@@ -2957,7 +2662,6 @@
         .hp_max = 462,
         .attack = 38,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1511,
@@ -2967,7 +2671,6 @@
         .hp_max = 924,
         .attack = 77,
         .defence = 69,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1511,
@@ -2977,7 +2680,6 @@
         .hp_max = 1386,
         .attack = 115,
         .defence = 103,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1511,
@@ -2987,7 +2689,6 @@
         .hp_max = 1848,
         .attack = 153,
         .defence = 137,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1511,
@@ -2997,7 +2698,6 @@
         .hp_max = 2310,
         .attack = 192,
         .defence = 172,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1521,
@@ -3007,7 +2707,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1521,
@@ -3017,7 +2716,6 @@
         .hp_max = 423,
         .attack = 48,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1521,
@@ -3027,7 +2725,6 @@
         .hp_max = 847,
         .attack = 96,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1521,
@@ -3037,7 +2734,6 @@
         .hp_max = 1270,
         .attack = 145,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1521,
@@ -3047,7 +2743,6 @@
         .hp_max = 1694,
         .attack = 193,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1521,
@@ -3057,7 +2752,6 @@
         .hp_max = 2117,
         .attack = 241,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1531,
@@ -3067,7 +2761,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100216, .number = 4 } },
     },
     .{
         .avatar_id = 1531,
@@ -3077,7 +2770,6 @@
         .hp_max = 469,
         .attack = 44,
         .defence = 25,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100226, .number = 12 } },
     },
     .{
         .avatar_id = 1531,
@@ -3087,7 +2779,6 @@
         .hp_max = 938,
         .attack = 88,
         .defence = 49,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100226, .number = 20 } },
     },
     .{
         .avatar_id = 1531,
@@ -3097,7 +2788,6 @@
         .hp_max = 1407,
         .attack = 132,
         .defence = 74,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100236, .number = 10 } },
     },
     .{
         .avatar_id = 1531,
@@ -3107,7 +2797,6 @@
         .hp_max = 1875,
         .attack = 177,
         .defence = 98,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100236, .number = 20 } },
     },
     .{
         .avatar_id = 1531,
@@ -3117,7 +2806,6 @@
         .hp_max = 2344,
         .attack = 221,
         .defence = 123,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1541,
@@ -3127,7 +2815,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1541,
@@ -3137,7 +2824,6 @@
         .hp_max = 430,
         .attack = 45,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1541,
@@ -3147,7 +2833,6 @@
         .hp_max = 859,
         .attack = 90,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1541,
@@ -3157,7 +2842,6 @@
         .hp_max = 1289,
         .attack = 134,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1541,
@@ -3167,7 +2851,6 @@
         .hp_max = 1719,
         .attack = 179,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1541,
@@ -3177,7 +2860,6 @@
         .hp_max = 2149,
         .attack = 224,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1551,
@@ -3187,7 +2869,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1551,
@@ -3197,7 +2878,6 @@
         .hp_max = 423,
         .attack = 47,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1551,
@@ -3207,7 +2887,6 @@
         .hp_max = 847,
         .attack = 95,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1551,
@@ -3217,7 +2896,6 @@
         .hp_max = 1270,
         .attack = 142,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1551,
@@ -3227,7 +2905,6 @@
         .hp_max = 1694,
         .attack = 190,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1551,
@@ -3237,7 +2914,6 @@
         .hp_max = 2117,
         .attack = 237,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1561,
@@ -3247,7 +2923,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1561,
@@ -3257,7 +2932,6 @@
         .hp_max = 430,
         .attack = 45,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1561,
@@ -3267,7 +2941,6 @@
         .hp_max = 859,
         .attack = 90,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1561,
@@ -3277,7 +2950,6 @@
         .hp_max = 1289,
         .attack = 134,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1561,
@@ -3287,7 +2959,6 @@
         .hp_max = 1719,
         .attack = 179,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1561,
@@ -3297,7 +2968,6 @@
         .hp_max = 2149,
         .attack = 224,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1571,
@@ -3307,7 +2977,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1571,
@@ -3317,7 +2986,6 @@
         .hp_max = 430,
         .attack = 39,
         .defence = 32,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1571,
@@ -3327,7 +2995,6 @@
         .hp_max = 861,
         .attack = 78,
         .defence = 64,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1571,
@@ -3337,7 +3004,6 @@
         .hp_max = 1291,
         .attack = 117,
         .defence = 96,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1571,
@@ -3347,7 +3013,6 @@
         .hp_max = 1721,
         .attack = 156,
         .defence = 128,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1571,
@@ -3357,7 +3022,6 @@
         .hp_max = 2152,
         .attack = 196,
         .defence = 161,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1581,
@@ -3367,7 +3031,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1581,
@@ -3377,7 +3040,6 @@
         .hp_max = 413,
         .attack = 44,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1581,
@@ -3387,7 +3049,6 @@
         .hp_max = 826,
         .attack = 89,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1581,
@@ -3397,7 +3058,6 @@
         .hp_max = 1239,
         .attack = 133,
         .defence = 99,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1581,
@@ -3407,7 +3067,6 @@
         .hp_max = 1651,
         .attack = 177,
         .defence = 133,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1581,
@@ -3417,7 +3076,6 @@
         .hp_max = 2064,
         .attack = 222,
         .defence = 166,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1591,
@@ -3427,7 +3085,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1591,
@@ -3437,7 +3094,6 @@
         .hp_max = 430,
         .attack = 48,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1591,
@@ -3447,7 +3103,6 @@
         .hp_max = 859,
         .attack = 96,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1591,
@@ -3457,7 +3112,6 @@
         .hp_max = 1289,
         .attack = 145,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1591,
@@ -3467,7 +3121,6 @@
         .hp_max = 1719,
         .attack = 193,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1591,
@@ -3477,7 +3130,6 @@
         .hp_max = 2149,
         .attack = 241,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1601,
@@ -3487,7 +3139,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100217, .number = 4 } },
     },
     .{
         .avatar_id = 1601,
@@ -3497,7 +3148,6 @@
         .hp_max = 317,
         .attack = 36,
         .defence = 24,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100227, .number = 12 } },
     },
     .{
         .avatar_id = 1601,
@@ -3507,7 +3157,6 @@
         .hp_max = 633,
         .attack = 72,
         .defence = 49,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100227, .number = 20 } },
     },
     .{
         .avatar_id = 1601,
@@ -3517,7 +3166,6 @@
         .hp_max = 950,
         .attack = 108,
         .defence = 73,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100237, .number = 10 } },
     },
     .{
         .avatar_id = 1601,
@@ -3527,7 +3175,6 @@
         .hp_max = 1266,
         .attack = 144,
         .defence = 97,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100237, .number = 20 } },
     },
     .{
         .avatar_id = 1601,
@@ -3537,7 +3184,60 @@
         .hp_max = 1583,
         .attack = 180,
         .defence = 122,
-        .promotion_costs = .{},
+    },
+    .{
+        .avatar_id = 1605,
+        .id = 1,
+        .min_level = 0,
+        .max_level = 10,
+        .hp_max = 0,
+        .attack = 0,
+        .defence = 0,
+    },
+    .{
+        .avatar_id = 1605,
+        .id = 2,
+        .min_level = 10,
+        .max_level = 20,
+        .hp_max = 317,
+        .attack = 36,
+        .defence = 24,
+    },
+    .{
+        .avatar_id = 1605,
+        .id = 3,
+        .min_level = 20,
+        .max_level = 30,
+        .hp_max = 633,
+        .attack = 72,
+        .defence = 49,
+    },
+    .{
+        .avatar_id = 1605,
+        .id = 4,
+        .min_level = 30,
+        .max_level = 40,
+        .hp_max = 950,
+        .attack = 108,
+        .defence = 73,
+    },
+    .{
+        .avatar_id = 1605,
+        .id = 5,
+        .min_level = 40,
+        .max_level = 50,
+        .hp_max = 1266,
+        .attack = 144,
+        .defence = 97,
+    },
+    .{
+        .avatar_id = 1605,
+        .id = 6,
+        .min_level = 50,
+        .max_level = 60,
+        .hp_max = 1583,
+        .attack = 180,
+        .defence = 122,
     },
     .{
         .avatar_id = 1611,
@@ -3547,7 +3247,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100217, .number = 4 } },
     },
     .{
         .avatar_id = 1611,
@@ -3557,7 +3256,6 @@
         .hp_max = 312,
         .attack = 36,
         .defence = 24,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100227, .number = 12 } },
     },
     .{
         .avatar_id = 1611,
@@ -3567,7 +3265,6 @@
         .hp_max = 624,
         .attack = 72,
         .defence = 49,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100227, .number = 20 } },
     },
     .{
         .avatar_id = 1611,
@@ -3577,7 +3274,6 @@
         .hp_max = 936,
         .attack = 108,
         .defence = 73,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100237, .number = 10 } },
     },
     .{
         .avatar_id = 1611,
@@ -3587,7 +3283,6 @@
         .hp_max = 1248,
         .attack = 144,
         .defence = 97,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100237, .number = 20 } },
     },
     .{
         .avatar_id = 1611,
@@ -3597,7 +3292,6 @@
         .hp_max = 1559,
         .attack = 180,
         .defence = 122,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1621,
@@ -3607,7 +3301,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100212, .number = 4 } },
     },
     .{
         .avatar_id = 1621,
@@ -3617,7 +3310,6 @@
         .hp_max = 453,
         .attack = 38,
         .defence = 36,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100222, .number = 12 } },
     },
     .{
         .avatar_id = 1621,
@@ -3627,7 +3319,6 @@
         .hp_max = 906,
         .attack = 76,
         .defence = 73,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100222, .number = 20 } },
     },
     .{
         .avatar_id = 1621,
@@ -3637,7 +3328,6 @@
         .hp_max = 1359,
         .attack = 113,
         .defence = 109,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100232, .number = 10 } },
     },
     .{
         .avatar_id = 1621,
@@ -3647,7 +3337,6 @@
         .hp_max = 1812,
         .attack = 151,
         .defence = 146,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100232, .number = 20 } },
     },
     .{
         .avatar_id = 1621,
@@ -3657,7 +3346,6 @@
         .hp_max = 2265,
         .attack = 189,
         .defence = 182,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1631,
@@ -3667,7 +3355,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100211, .number = 4 } },
     },
     .{
         .avatar_id = 1631,
@@ -3677,7 +3364,6 @@
         .hp_max = 432,
         .attack = 48,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100221, .number = 12 } },
     },
     .{
         .avatar_id = 1631,
@@ -3687,7 +3373,6 @@
         .hp_max = 864,
         .attack = 96,
         .defence = 67,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100221, .number = 20 } },
     },
     .{
         .avatar_id = 1631,
@@ -3697,7 +3382,6 @@
         .hp_max = 1296,
         .attack = 144,
         .defence = 100,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100231, .number = 10 } },
     },
     .{
         .avatar_id = 1631,
@@ -3707,7 +3391,6 @@
         .hp_max = 1727,
         .attack = 192,
         .defence = 134,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100231, .number = 20 } },
     },
     .{
         .avatar_id = 1631,
@@ -3717,7 +3400,6 @@
         .hp_max = 2159,
         .attack = 240,
         .defence = 167,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1641,
@@ -3727,7 +3409,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1641,
@@ -3737,7 +3418,6 @@
         .hp_max = 423,
         .attack = 45,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1641,
@@ -3747,7 +3427,6 @@
         .hp_max = 847,
         .attack = 90,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1641,
@@ -3757,7 +3436,6 @@
         .hp_max = 1270,
         .attack = 134,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1641,
@@ -3767,7 +3445,6 @@
         .hp_max = 1694,
         .attack = 179,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1641,
@@ -3777,7 +3454,6 @@
         .hp_max = 2117,
         .attack = 224,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1651,
@@ -3787,7 +3463,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100213, .number = 4 } },
     },
     .{
         .avatar_id = 1651,
@@ -3797,7 +3472,6 @@
         .hp_max = 430,
         .attack = 45,
         .defence = 34,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100223, .number = 12 } },
     },
     .{
         .avatar_id = 1651,
@@ -3807,7 +3481,6 @@
         .hp_max = 859,
         .attack = 90,
         .defence = 68,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100223, .number = 20 } },
     },
     .{
         .avatar_id = 1651,
@@ -3817,7 +3490,6 @@
         .hp_max = 1289,
         .attack = 134,
         .defence = 101,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100233, .number = 10 } },
     },
     .{
         .avatar_id = 1651,
@@ -3827,7 +3499,6 @@
         .hp_max = 1719,
         .attack = 179,
         .defence = 135,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100233, .number = 20 } },
     },
     .{
         .avatar_id = 1651,
@@ -3837,7 +3508,6 @@
         .hp_max = 2149,
         .attack = 224,
         .defence = 169,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1661,
@@ -3847,7 +3517,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100215, .number = 4 } },
     },
     .{
         .avatar_id = 1661,
@@ -3857,7 +3526,6 @@
         .hp_max = 483,
         .attack = 39,
         .defence = 39,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100225, .number = 12 } },
     },
     .{
         .avatar_id = 1661,
@@ -3867,7 +3535,6 @@
         .hp_max = 966,
         .attack = 77,
         .defence = 78,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100225, .number = 20 } },
     },
     .{
         .avatar_id = 1661,
@@ -3877,7 +3544,6 @@
         .hp_max = 1449,
         .attack = 116,
         .defence = 117,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100235, .number = 10 } },
     },
     .{
         .avatar_id = 1661,
@@ -3887,7 +3553,6 @@
         .hp_max = 1932,
         .attack = 154,
         .defence = 156,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100235, .number = 20 } },
     },
     .{
         .avatar_id = 1661,
@@ -3897,7 +3562,6 @@
         .hp_max = 2415,
         .attack = 193,
         .defence = 195,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 1671,
@@ -3907,7 +3571,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 24000 }, .{ .item_id = 100214, .number = 4 } },
     },
     .{
         .avatar_id = 1671,
@@ -3917,7 +3580,6 @@
         .hp_max = 475,
         .attack = 39,
         .defence = 33,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 56000 }, .{ .item_id = 100224, .number = 12 } },
     },
     .{
         .avatar_id = 1671,
@@ -3927,7 +3589,6 @@
         .hp_max = 950,
         .attack = 78,
         .defence = 66,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 120000 }, .{ .item_id = 100224, .number = 20 } },
     },
     .{
         .avatar_id = 1671,
@@ -3937,7 +3598,6 @@
         .hp_max = 1425,
         .attack = 117,
         .defence = 98,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 200000 }, .{ .item_id = 100234, .number = 10 } },
     },
     .{
         .avatar_id = 1671,
@@ -3947,7 +3607,6 @@
         .hp_max = 1900,
         .attack = 156,
         .defence = 131,
-        .promotion_costs = .{ .{ .item_id = 10, .number = 400000 }, .{ .item_id = 100234, .number = 20 } },
     },
     .{
         .avatar_id = 1671,
@@ -3957,7 +3616,60 @@
         .hp_max = 2375,
         .attack = 195,
         .defence = 164,
-        .promotion_costs = .{},
+    },
+    .{
+        .avatar_id = 1691,
+        .id = 1,
+        .min_level = 0,
+        .max_level = 10,
+        .hp_max = 0,
+        .attack = 0,
+        .defence = 0,
+    },
+    .{
+        .avatar_id = 1691,
+        .id = 2,
+        .min_level = 10,
+        .max_level = 20,
+        .hp_max = 455,
+        .attack = 45,
+        .defence = 24,
+    },
+    .{
+        .avatar_id = 1691,
+        .id = 3,
+        .min_level = 20,
+        .max_level = 30,
+        .hp_max = 911,
+        .attack = 90,
+        .defence = 48,
+    },
+    .{
+        .avatar_id = 1691,
+        .id = 4,
+        .min_level = 30,
+        .max_level = 40,
+        .hp_max = 1366,
+        .attack = 136,
+        .defence = 72,
+    },
+    .{
+        .avatar_id = 1691,
+        .id = 5,
+        .min_level = 40,
+        .max_level = 50,
+        .hp_max = 1821,
+        .attack = 181,
+        .defence = 96,
+    },
+    .{
+        .avatar_id = 1691,
+        .id = 6,
+        .min_level = 50,
+        .max_level = 60,
+        .hp_max = 2276,
+        .attack = 226,
+        .defence = 121,
     },
     .{
         .avatar_id = 2151,
@@ -3967,7 +3679,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 2151,
@@ -3977,7 +3688,6 @@
         .hp_max = 0,
         .attack = 0,
         .defence = 0,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 2151,
@@ -3987,7 +3697,6 @@
         .hp_max = 687,
         .attack = 2240,
         .defence = 23,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 2151,
@@ -3997,7 +3706,6 @@
         .hp_max = 2502,
         .attack = 5654,
         .defence = 83,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 2151,
@@ -4007,7 +3715,6 @@
         .hp_max = 9445,
         .attack = 18163,
         .defence = 247,
-        .promotion_costs = .{},
     },
     .{
         .avatar_id = 2151,
@@ -4017,6 +3724,5 @@
         .hp_max = 15172,
         .attack = 37910,
         .defence = 463,
-        .promotion_costs = .{},
     },
 }

@@ -1,32 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Connection offsets updated against remielle/thaumiel (f61aab00);
+// Connection offsets updated against CovenantOfDayat/storyteller (ec3cc9af, beta-3.5.1);
 // see ../THIRD_PARTY.md.
-// Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
+// Copyright (c) 2026 ReversedRooms. Modified 2026-12 by Antiony043 (Pyrois).
 const std = @import("std");
-pub const version = "CNBetaWin3.5.0";
-pub const client_version: u32 = 0x00030500;
-pub const client_sha256 = "7ff1191616e562ebf899908b3f390ada476ea22deafd4d21bc89c39929a2b898";
-pub const assembly_sha256 = "315ba69330ebc3566391558c77926c9a90873788d2a9ce0e2521f0aa8f758742";
-pub const pe_timestamp: u32 = 0x6b088ad3;
-pub const image_size: u32 = 0x23c3c000;
-pub const startup_gate: usize = 0xD96250;
-pub const string_from_ansi: usize = 0x1EE08C50;
-pub const set_login_json: usize = 0x849C840;
-pub const load_sdk_file: usize = 0x1EA94230;
-pub const sdk_keys = [_]usize{ 0x57B1508, 0x57B1510, 0x57B1520 };
-pub const crypto_string: usize = 0x57DEA98;
-pub const dither_alpha_strings = [_]usize{ 0x57BE6C0, 0x57BE6C8 };
-pub const device_fp: usize = 0x1E671D40;
+pub const version = "CNBetaWin3.5.1";
+pub const client_version: u32 = 0x00030501;
+pub const client_sha256 = "299f42565a4c5f8d940c7a215c9a49126dba01a4751e5c7a528b07ec22d46f49";
+pub const assembly_sha256 = "448b490c94bb84e4fdfb8740233a8bd0855fc7f5a7fa24c91d5f570bc24d1233";
+pub const pe_timestamp: u32 = 0x6b11ca99;
+pub const image_size: u32 = 0x23f44000;
+pub const startup_gate: usize = 0xDA4250;
+pub const string_from_ansi: usize = 0x1F0C8A00;
+pub const set_login_json: usize = 0x8519550;
+pub const load_sdk_file: usize = 0x1ED54590;
+pub const sdk_keys = [_]usize{ 0x5827FF8, 0x5828000, 0x5828010 };
+pub const crypto_string: usize = 0x5856878;
+pub const dither_alpha_strings = [_]usize{ 0x58351A8, 0x58351B0 };
+pub const device_fp: usize = 0x1E932270;
 // Seven complete position-independent instructions. The 14-byte detour
 // falls inside the last instruction, so resume after its full 21 bytes.
 pub const device_fp_prefix = [_]u8{
     0x55, 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x48, 0x48, 0x8d, 0x6c,
     0x24, 0x40, 0x48, 0xc7, 0x45, 0xf8, 0xfe, 0xff, 0xff, 0xff,
 };
-pub const rsa_create: usize = 0x1ED5D740;
-pub const rsa_from_xml: usize = 0x1ED5DA30;
-pub const statics: usize = 0x53BF518;
-pub const server_rsa_field: usize = 0x37008;
+pub const rsa_create: usize = 0x1F01D550;
+pub const rsa_from_xml: usize = 0x1F01D840;
+pub const statics: usize = 0x542FAF8;
+pub const server_rsa_field: usize = 0x36CD8;
 pub const login_json: [:0]const u8 =
     \\{"$Type":"Foundation.LoginSetting","login_type":1,"resource_type":2,"dispatch_urls":["http://127.0.0.1:12401/query_dispatch"]}
 ;
@@ -56,18 +56,18 @@ test "loaded image identity rejects the prior release and truncated PE headers" 
     std.mem.writeInt(u32, header[0x3c..0x40], 0x80, .little);
     @memcpy(header[0x80..0x84], "PE\x00\x00");
     std.mem.writeInt(u16, header[0x84..0x86], 0x8664, .little);
-    std.mem.writeInt(u32, header[0x88..0x8c], 0x6b088ad3, .little);
+    std.mem.writeInt(u32, header[0x88..0x8c], 0x6b11ca99, .little);
     std.mem.writeInt(u16, header[0x98..0x9a], 0x20b, .little);
-    std.mem.writeInt(u32, header[0xd0..0xd4], 0x23c3c000, .little);
+    std.mem.writeInt(u32, header[0xd0..0xd4], 0x23f44000, .little);
     try verifyImage(&header);
-    std.mem.writeInt(u32, header[0x88..0x8c], 0x6aff549b, .little);
+    std.mem.writeInt(u32, header[0x88..0x8c], 0x6b088ad3, .little);
     try std.testing.expectError(error.GameAssemblyVersionMismatch, verifyImage(&header));
     std.mem.writeInt(u32, header[0x3c..0x40], 512 - 83, .little);
     try std.testing.expectError(error.InvalidGameAssembly, verifyImage(&header));
     try std.testing.expectError(error.InvalidGameAssembly, verifyImage(header[0..32]));
 }
 
-test "all 3.5.0 RVAs are non-zero, distinct, and within image_size" {
+test "all 3.5.1 RVAs are non-zero, distinct, and within image_size" {
     const all_rvas = [_]usize{
         startup_gate,
         string_from_ansi,

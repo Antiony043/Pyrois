@@ -1,5 +1,6 @@
 const std = @import("std");
 const core = @import("phaethon");
+const game = @import("game");
 const windows = std.os.windows;
 
 extern "kernel32" fn GetConsoleCP() callconv(.winapi) u32;
@@ -130,9 +131,10 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
             const rotations = try host.rotationOptions(host.allocator);
             defer host.allocator.free(rotations);
             for (core.schedule_nodes) |node| {
+                const group_id = game.Hadal.entranceGroup(node.entrance.id) orelse continue;
                 try out.print("Entrance {d} available zones:", .{node.entrance.id});
                 for (rotations) |rotation| {
-                    if (rotation.entrance_id == node.entrance.id) try out.print(" {d}", .{rotation.zone_id});
+                    if (rotation.group_id == group_id) try out.print(" {d}", .{rotation.zone_id});
                 }
                 try out.writeByte('\n');
             }

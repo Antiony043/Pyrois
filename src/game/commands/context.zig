@@ -238,13 +238,6 @@ pub const SyncBuilder = struct {
         self.dirty = true;
     }
 
-    pub fn setDelEquips(self: *SyncBuilder, arena: Allocator, uids: []const u32) !void {
-        if (self.sync.item == null) self.sync.item = .{};
-        try self.sync.item.?.del_ids_8.appendSlice(arena, uids);
-        try self.sync.item.?.del_ids_14.appendSlice(arena, uids);
-        try self.sync.item.?.del_ids_15.appendSlice(arena, uids);
-        self.dirty = true;
-    }
 
     pub fn emit(self: *const SyncBuilder, arena: Allocator, result: *Result) !void {
         if (!self.dirty) return;

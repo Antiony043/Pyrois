@@ -97,6 +97,7 @@ const avatars = [_]Entry{
     .{ .id = 1651, .name = "卡芙卡" },
     .{ .id = 1661, .name = "知更鸟" },
     .{ .id = 1671, .name = "Secilia" },
+    .{ .id = 1691, .name = "休琪" },
 };
 
 const weapons = [_]Entry{
@@ -208,6 +209,7 @@ const weapons = [_]Entry{
     .{ .id = 14165, .name = "卡夫卡专属音擎" },
     .{ .id = 14166, .name = "星韵流彩" },
     .{ .id = 14167, .name = "沧心遗珠" },
+    .{ .id = 14169, .name = "休琪专属音擎" },
 };
 
 const discs = [_]Entry{

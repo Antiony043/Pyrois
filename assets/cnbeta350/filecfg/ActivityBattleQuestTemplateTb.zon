@@ -57,6 +57,7 @@
     .{ .id = 12540019, .battle_event_id = 70407068 },
     .{ .id = 12540020, .battle_event_id = 70407067 },
     .{ .id = 12540023, .battle_event_id = 70407064 },
+    .{ .id = 12550020, .battle_event_id = 70405181 },
     .{ .id = 12560001, .battle_event_id = 70405035 },
     .{ .id = 12560002, .battle_event_id = 70405036 },
     .{ .id = 12560003, .battle_event_id = 70405037 },

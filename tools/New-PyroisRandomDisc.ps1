@@ -13,7 +13,7 @@ $suitPath = Join-Path $PSScriptRoot '../assets/cnbeta350/filecfg/EquipmentSuitTe
 $suits = @(foreach ($match in (Select-String -LiteralPath $suitPath -Pattern '^\s*\.id = (\d+),$')) {
     [int]$match.Matches[0].Groups[1].Value
 })
-if ($suits.Count -eq 0) { throw '未找到 CNBetaWin3.5.0 驱动盘套装。' }
+if ($suits.Count -eq 0) { throw '未找到 CNBetaWin3.5.1 驱动盘套装。' }
 
 $stats = @(
     @(11103, '1', 550, 112),  @(11102, '456', 750, 300),

@@ -19,28 +19,28 @@ test "fixed inputs load consumed tables and main city graphs" {
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();
-    try std.testing.expectEqual(135, assets.avatars.len);
-    try std.testing.expectEqual(108, assets.weapons.len);
+    try std.testing.expectEqual(137, assets.avatars.len);
+    try std.testing.expectEqual(109, assets.weapons.len);
     try std.testing.expectEqual(23667, assets.objects.len);
     try std.testing.expectEqual(4, assets.main_city.events.len);
     try std.testing.expectEqual(15, assets.interacts.events.len);
     try std.testing.expectEqual(75, assets.rotations.len);
-    var counts: [7]usize = @splat(0);
+    var counts: [2]usize = @splat(0);
     for (assets.rotations) |rotation| {
-        const index: usize = switch (rotation.entrance_id) {
-            9 => 0,
-            10 => 1,
-            11 => 2,
-            16 => 3,
-            17 => 4,
-            18 => 5,
-            19 => 6,
+        const index: usize = switch (rotation.group_id) {
+            1001 => 0,
+            1002 => 1,
             else => return error.UnexpectedRotation,
         };
+        switch (rotation.entrance_id) {
+            9, 10, 11 => try std.testing.expectEqual(@as(u32, 1001), rotation.group_id),
+            16, 17, 18, 19 => try std.testing.expectEqual(@as(u32, 1002), rotation.group_id),
+            else => return error.UnexpectedRotation,
+        }
         counts[index] += 1;
-        try std.testing.expectEqual(@as(u32, if (index < 3) 3 else 1), rotation.last_layer);
+        try std.testing.expectEqual(@as(u32, if (index == 0) 3 else 1), rotation.last_layer);
     }
-    try std.testing.expectEqual([7]usize{ 56, 2, 2, 12, 1, 1, 1 }, counts);
+    try std.testing.expectEqual([2]usize{ 60, 15 }, counts);
     try std.testing.expectEqualStrings("Street_PlayerPos_Default", assets.findSection(1).?.default_transform);
     for (assets.main_city.find(1).?.actions) |action| switch (action) {
         .create_npc => |id| try std.testing.expect(assets.findObject(id) != null),
@@ -117,8 +117,8 @@ test "loadForSaveValidation loads lightweight tables and floors without ConfigGr
     defer directory.close(std.testing.io);
     var assets = try Assets.loadForSaveValidation(a, std.testing.io, directory);
     defer assets.deinit();
-    try std.testing.expectEqual(@as(usize, 135), assets.avatars.len);
-    try std.testing.expectEqual(@as(usize, 244), assets.world.floors.len);
+    try std.testing.expectEqual(@as(usize, 137), assets.avatars.len);
+    try std.testing.expectEqual(@as(usize, 251), assets.world.floors.len);
     try std.testing.expectEqual(@as(usize, 0), assets.world.groups.len);
     try std.testing.expectEqual(@as(usize, 0), assets.objects.len);
     try std.testing.expect(assets.findAvatar(2021) != null);

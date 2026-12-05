@@ -9,7 +9,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12002,
@@ -21,7 +20,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12003,
@@ -33,7 +31,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12004,
@@ -45,7 +42,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12005,
@@ -57,7 +53,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12006,
@@ -69,7 +64,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12007,
@@ -81,7 +75,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12008,
@@ -93,7 +86,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12009,
@@ -105,7 +97,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12010,
@@ -117,7 +108,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12011,
@@ -129,7 +119,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12012,
@@ -141,7 +130,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12013,
@@ -153,7 +141,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12014,
@@ -165,7 +152,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12015,
@@ -177,7 +163,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 12016,
@@ -189,7 +174,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1000 }},
     },
     .{
         .item_id = 13001,
@@ -201,7 +185,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13002,
@@ -213,7 +196,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13003,
@@ -225,7 +207,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13004,
@@ -237,7 +218,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13005,
@@ -249,7 +229,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13006,
@@ -261,7 +240,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13007,
@@ -273,7 +251,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13008,
@@ -285,7 +262,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13009,
@@ -297,7 +273,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13010,
@@ -309,7 +284,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13011,
@@ -321,7 +295,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13012,
@@ -333,7 +306,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13013,
@@ -345,7 +317,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13014,
@@ -357,7 +328,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13015,
@@ -369,7 +339,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13016,
@@ -381,7 +350,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13017,
@@ -393,7 +361,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13018,
@@ -405,7 +372,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13019,
@@ -417,7 +383,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13020,
@@ -429,7 +394,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13021,
@@ -441,7 +405,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13022,
@@ -453,7 +416,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13024,
@@ -465,7 +427,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13101,
@@ -477,7 +438,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1011,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13103,
@@ -489,7 +449,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1031,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13106,
@@ -501,7 +460,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1061,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13108,
@@ -513,7 +471,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1081,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13111,
@@ -525,7 +482,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1111,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13112,
@@ -537,7 +493,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1121,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13113,
@@ -549,7 +504,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1131,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13115,
@@ -561,7 +515,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1151,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13127,
@@ -573,7 +526,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1271,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13128,
@@ -585,7 +537,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1281,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13135,
@@ -597,7 +548,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1351,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13142,
@@ -609,7 +559,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1421,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 13144,
@@ -621,7 +570,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1441,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 14001,
@@ -633,7 +581,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 14002,
@@ -645,7 +592,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 14003,
@@ -657,7 +603,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 0,
-        .refine_costs = .{.{ .item_id = 10, .number = 1500 }},
     },
     .{
         .item_id = 14102,
@@ -669,7 +614,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1021,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14104,
@@ -681,7 +625,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1041,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14105,
@@ -693,7 +636,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1051,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14107,
@@ -705,7 +647,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1071,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14109,
@@ -717,7 +658,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1091,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14110,
@@ -729,7 +669,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1101,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14114,
@@ -741,7 +680,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1141,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14116,
@@ -753,7 +691,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1161,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14117,
@@ -765,7 +702,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1171,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14118,
@@ -777,7 +713,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1181,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14119,
@@ -789,7 +724,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1191,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14120,
@@ -801,7 +735,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1201,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14121,
@@ -813,7 +746,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1211,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14122,
@@ -825,7 +757,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1221,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14124,
@@ -837,7 +768,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1241,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14125,
@@ -849,7 +779,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1251,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14126,
@@ -861,7 +790,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1261,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14129,
@@ -873,7 +801,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1291,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14130,
@@ -885,7 +812,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1301,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14131,
@@ -897,7 +823,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1311,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14132,
@@ -909,7 +834,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1321,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14133,
@@ -921,7 +845,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1331,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14134,
@@ -933,7 +856,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1341,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14136,
@@ -945,7 +867,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1361,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14137,
@@ -957,7 +878,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1371,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14138,
@@ -969,7 +889,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1381,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14139,
@@ -981,7 +900,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1391,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14140,
@@ -993,7 +911,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1401,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14141,
@@ -1005,7 +922,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1411,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14143,
@@ -1017,7 +933,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1431,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14145,
@@ -1029,7 +944,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1451,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14146,
@@ -1041,7 +955,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1461,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14147,
@@ -1053,7 +966,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1471,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14148,
@@ -1065,7 +977,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1481,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14149,
@@ -1077,7 +988,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1491,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14150,
@@ -1089,7 +999,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1501,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14151,
@@ -1101,7 +1010,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1511,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14152,
@@ -1113,7 +1021,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1521,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14153,
@@ -1125,7 +1032,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1531,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14154,
@@ -1137,7 +1043,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1541,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14155,
@@ -1149,7 +1054,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1551,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14156,
@@ -1161,7 +1065,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1561,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14157,
@@ -1173,7 +1076,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1571,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14158,
@@ -1185,7 +1087,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1581,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14159,
@@ -1197,7 +1098,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1591,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14160,
@@ -1209,7 +1109,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1601,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14161,
@@ -1221,7 +1120,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1611,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14162,
@@ -1233,7 +1131,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1621,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14163,
@@ -1245,7 +1142,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1631,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14164,
@@ -1257,7 +1153,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1641,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14165,
@@ -1269,7 +1164,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1651,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14166,
@@ -1281,7 +1175,6 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1661,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
     },
     .{
         .item_id = 14167,
@@ -1293,6 +1186,16 @@
         .refine_initial = 1,
         .refine_limit = 5,
         .avatar_id = 1671,
-        .refine_costs = .{.{ .item_id = 10, .number = 2000 }},
+    },
+    .{
+        .item_id = 14169,
+        .weapon_name = "Weapon_S_1691",
+        .base_property = .{ .property = 12101, .value = 48 },
+        .rand_property = .{ .property = 11102, .value = 1200 },
+        .star_limit = 4,
+        .exp_recycle = 30000,
+        .refine_initial = 1,
+        .refine_limit = 5,
+        .avatar_id = 1691,
     },
 }

@@ -14,7 +14,7 @@ pub const requests = .{
     pb.WeaponDressCsReq,        pb.WeaponUnDressCsReq,       pb.EquipmentDressCsReq,
     pb.EquipmentSuitDressCsReq, pb.EquipmentUnDressCsReq,    pb.AvatarFavoriteCsReq,
     pb.AvatarSkinDressCsReq,    pb.AvatarSkinUnDressCsReq,   pb.AvatarShowWeaponToggleCsReq,
-    pb.AvatarUnlockAwakeCsReq,  pb.AvatarSetAwakeCsReq,      pb.MindscapeChangeTabStateCsReq,
+    pb.AvatarSetAwakeCsReq,      pb.MindscapeChangeTabStateCsReq,
     pb.ModAvatarCsReq,          pb.SavePlayerAccessoryCsReq, ext.AvatarSetFormCsReq,
 };
 
@@ -147,19 +147,6 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
             }
             if ((mask & (mask >> 3) & 7) != 0 or mask >> @intCast(next.talents) != 0) return error.InvalidMindscape;
             next.mindscape_tabs = mask;
-        } else if (T == pb.AvatarUnlockAwakeCsReq) {
-            const materials = next.awakening_materials orelse return error.NoAwakeningMaterial;
-            if (materials == 0) return error.NoAwakeningMaterial;
-            for (assets.awakenings) |entry| {
-                if (entry.avatar_id != request.avatar_id or entry.id <= @backingInt(next.awakening_id)) continue;
-                if (next.awakening_id == .none) {
-                    next.awake_available = true;
-                    next.awake_enabled = true;
-                }
-                next.awakening_id = @fromBackingInt(entry.id);
-                next.awakening_materials = materials - 1;
-                break;
-            } else return error.NoNextAwakening;
         } else if (T == pb.AvatarSetAwakeCsReq) {
             if (next.awakening_id == .none) return error.AwakeningLocked;
             next.awake_enabled = request.is_awake_enabled;

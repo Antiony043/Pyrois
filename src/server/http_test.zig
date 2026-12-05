@@ -5,7 +5,7 @@ const crypto = @import("protocol").crypto;
 // Protocol shapes below are derived from Remielle 749186529dacfdc543cec6af3485802cf9229852,
 // sdksv/src/routes/{account,combo,mdk}.zig and dpsv/{config.zon,src/Data.zig,src/routes.zig}.
 // Test fixtures only; derived from protocol wire contracts, not live client captures.
-const dispatch_query = "version=CNBetaWin3.5.0&language=2&channel_id=1&sub_channel_id=1&platform=3";
+const dispatch_query = "version=CNBetaWin3.5.1&language=2&channel_id=1&sub_channel_id=1&platform=3";
 const gateway_query = dispatch_query ++ "&rsa_ver=1&seed=testseed&token=testtoken";
 
 // Exponent 1 deliberately exposes encoded blocks for these HTTP tests (test fixture only).
@@ -103,9 +103,9 @@ test "dispatch uses fixed version and reports malformed or unsupported input" {
     const bad_dispatch = dispatch.handle(allocator, "/query_dispatch?version=bad&language=2&channel_id=1&sub_channel_id=1&platform=3");
     const bad_dispatch_json = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bad_dispatch.body, .{});
     try std.testing.expectEqual(72, bad_dispatch_json.object.get("retcode").?.integer);
-    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?version=CNBetaWin3.5.0").status);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?version=CNBetaWin3.5.1").status);
     try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?" ++ dispatch_query ++ "&language=2").status);
-    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?version=CNBetaWin3.5.0&language=bad&channel_id=1&sub_channel_id=1&platform=3").status);
+    try std.testing.expectEqual(400, dispatch.handle(allocator, "/query_dispatch?version=CNBetaWin3.5.1&language=bad&channel_id=1&sub_channel_id=1&platform=3").status);
     try std.testing.expectEqual(404, dispatch.handle(allocator, "/unknown").status);
     try std.testing.expectEqual(404, dispatch.handle(allocator, "/query_gateway/unknown?" ++ gateway_query).status);
     const bad_gw = dispatch.handle(allocator, "/query_gateway/pyrois?version=CNBetaWin3.4.3&language=2&channel_id=1&sub_channel_id=1&platform=3&rsa_ver=1&seed=testseed&token=testtoken");
@@ -143,22 +143,22 @@ test "gateway RSA blocks contain fixed resource metadata and signature covers pl
     try std.testing.expectEqualStrings("test-client-secret", obj.get("client_secret_key").?.string);
     try std.testing.expectEqual(20501, obj.get("gateway").?.object.get("port").?.integer);
     const cdn = obj.get("cdn_conf_ext").?.object;
-    try std.testing.expectEqualStrings("20904810", cdn.get("design_data").?.object.get("data_revision").?.string);
-    try std.testing.expectEqualStrings("20911196", cdn.get("game_res").?.object.get("res_revision").?.string);
-    try std.testing.expectEqualStrings("20863416", cdn.get("game_res").?.object.get("audio_revision").?.string);
-    try std.testing.expectEqualStrings("20893147", cdn.get("silence_data").?.object.get("silence_revision").?.string);
-    try std.testing.expectEqualStrings("https://autopatchcn.juequling.com/design_data/beta_live/output_20911196_4297396931/client_silence/", cdn.get("silence_data").?.object.get("base_url").?.string);
+    try std.testing.expectEqualStrings("21067791", cdn.get("design_data").?.object.get("data_revision").?.string);
+    try std.testing.expectEqualStrings("21067791", cdn.get("game_res").?.object.get("res_revision").?.string);
+    try std.testing.expectEqualStrings("21038323", cdn.get("game_res").?.object.get("audio_revision").?.string);
+    try std.testing.expectEqualStrings("21067791", cdn.get("silence_data").?.object.get("silence_revision").?.string);
+    try std.testing.expectEqualStrings("https://autopatchcn.juequling.com/design_data/beta_live/output_21067791_7f23522d7c/client_silence/", cdn.get("silence_data").?.object.get("base_url").?.string);
     const FileVersion = struct { fileName: []const u8, fileSize: u32, fileMD5: []const u8 };
     const data_files = try std.json.parseFromSliceLeaky([]FileVersion, allocator, cdn.get("design_data").?.object.get("md5_files").?.string, .{});
     const res_files = try std.json.parseFromSliceLeaky([]FileVersion, allocator, cdn.get("game_res").?.object.get("md5_files").?.string, .{});
     try std.testing.expectEqual(1, data_files.len);
     try std.testing.expectEqualStrings("data_version", data_files[0].fileName);
-    try std.testing.expectEqual(6668, data_files[0].fileSize);
-    try std.testing.expectEqualStrings("14100536520629080028", data_files[0].fileMD5);
+    try std.testing.expectEqual(6672, data_files[0].fileSize);
+    try std.testing.expectEqualStrings("14017520719389796223", data_files[0].fileMD5);
     try std.testing.expectEqual(3, res_files.len);
     try std.testing.expectEqualStrings("res_version", res_files[0].fileName);
-    try std.testing.expectEqual(3244990, res_files[0].fileSize);
-    try std.testing.expectEqualStrings("9234785359024025806", res_files[0].fileMD5);
+    try std.testing.expectEqual(3275084, res_files[0].fileSize);
+    try std.testing.expectEqualStrings("5616887468535674473", res_files[0].fileMD5);
     var signature: [128]u8 = undefined;
     try decoder.decode(&signature, envelope.sign);
     var hash: [32]u8 = undefined;
@@ -177,21 +177,21 @@ test "audio overlay rewrites game_res manifest and redirects /game_res requests 
     var dispatch = try http.Dispatch.init(allocator, std.testing.io, &keys, "test-client-secret", true);
     defer dispatch.deinit(allocator);
 
-    const ver_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/audio_version");
+    const ver_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_21067791_7f23522d7c/client/StandaloneWindows64/audio_version");
     try std.testing.expectEqual(@as(u16, 301), ver_rsp.status);
     try std.testing.expect(std.mem.endsWith(u8, ver_rsp.location.?, "/oversea/audio_version"));
 
-    const audio_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/Audio/English(US)/voice.pck");
+    const audio_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_21067791_7f23522d7c/client/StandaloneWindows64/Audio/English(US)/voice.pck");
     try std.testing.expectEqual(@as(u16, 301), audio_rsp.status);
     try std.testing.expectEqualStrings(
-        "https://autopatchos.zenlesszonezero.com/game_res/3.3_live/output_19815450_204c0cf87e/client/StandaloneWindows64/oversea/Audio/English(US)/voice.pck",
+        "https://autopatchos.zenlesszonezero.com/game_res/3.4_live/output_21075048_00ca3a58cf/client/StandaloneWindows64/oversea/Audio/English(US)/voice.pck",
         audio_rsp.location.?,
     );
 
-    const cn_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/res_version");
+    const cn_rsp = dispatch.handle(allocator, "/game_res/beta_live/output_21067791_7f23522d7c/client/StandaloneWindows64/res_version");
     try std.testing.expectEqual(@as(u16, 301), cn_rsp.status);
     try std.testing.expectEqualStrings(
-        "https://autopatchcn.juequling.com/game_res/beta_live/output_20911196_4297396931/client/StandaloneWindows64/res_version",
+        "https://autopatchcn.juequling.com/game_res/beta_live/output_21067791_7f23522d7c/client/StandaloneWindows64/res_version",
         cn_rsp.location.?,
     );
 

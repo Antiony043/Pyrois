@@ -363,8 +363,8 @@ test "world loader indexes all floors, groups, and portals in ConfigFloor and Co
     defer arena.deinit();
 
     const world = try World.load(std.testing.allocator, arena.allocator(), io, dir);
-    try std.testing.expectEqual(244, world.floors.len);
-    try std.testing.expectEqual(6553, world.groups.len);
+    try std.testing.expectEqual(251, world.floors.len);
+    try std.testing.expectEqual(6583, world.groups.len);
     const first_floor = world.findFloor(world.floors[0].id).?;
     try std.testing.expect(first_floor.scene_config_id != 0);
     var portal_count: usize = 0;
@@ -374,6 +374,6 @@ test "world loader indexes all floors, groups, and portals in ConfigFloor and Co
     try std.testing.expect(portal_count > 0);
 
     const floors_only = try World.loadFloorsOnly(std.testing.allocator, arena.allocator(), io, dir);
-    try std.testing.expectEqual(244, floors_only.floors.len);
+    try std.testing.expectEqual(251, floors_only.floors.len);
     try std.testing.expectEqual(@as(usize, 0), floors_only.groups.len);
 }

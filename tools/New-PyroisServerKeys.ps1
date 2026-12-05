@@ -14,7 +14,7 @@ $digest = [Security.Cryptography.SHA256]::Create()
 try { $hash = [BitConverter]::ToString($digest.ComputeHash($clientPublic)).Replace('-', '') }
 finally { $digest.Dispose() }
 if ($clientPublic.Length -ne 256 -or $hash -ne '5BA34BA37F6FAE972D6DB471DD6970BEC00227DFDCA6D27E00799EC027AEEFF5') {
-    throw 'The bundled CNBetaWin3.5.0 client public key does not match.'
+    throw 'The bundled CNBetaWin3.5.1 client public key does not match.'
 }
 
 $parent = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)).FullName

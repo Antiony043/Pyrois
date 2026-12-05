@@ -11,7 +11,7 @@ const codec = protocol.pb;
 const pb = codec.main;
 const kcp = protocol.kcp;
 const game_address: Io.net.IpAddress = .{ .ip4 = .loopback(20501) };
-const dispatch_query = "version=CNBetaWin3.5.0&language=2&channel_id=1&sub_channel_id=1&platform=3";
+const dispatch_query = "version=CNBetaWin3.5.1&language=2&channel_id=1&sub_channel_id=1&platform=3";
 
 fn nowMs() i64 {
     return @intCast(@divTrunc(Io.Timestamp.now(io, .awake).nanoseconds, std.time.ns_per_ms));
@@ -349,7 +349,7 @@ const Client = struct {
 
     fn ack(client: *Client, a: std.mem.Allocator, request_id: u32) !void {
         const reply = try client.receive(a);
-        try std.testing.expectEqual(6968, reply.command);
+        try std.testing.expectEqual(2132, reply.command);
         try std.testing.expectEqual(0, reply.body.len);
         try std.testing.expectEqual(request_id, reply.head.ack_packet_id);
     }
@@ -389,7 +389,7 @@ test "online submitted operations notify the authenticated client and restore th
         _ = try manage(&f, .{ .edit = .{ .uid = account.id, .source = ".{ .uid = 1, .operation = .{ .weapons = .{ .{ .id = 14001, .level = 2, .star = 1, .refine = 1 } } } }" } }, true);
         const weapons = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
         weapon_uid = weapons.item.?.weapon_list.items[0].uid;
-        try std.testing.expectEqual(0x10000 + 108, weapon_uid);
+        try std.testing.expectEqual(0x10000 + 109, weapon_uid);
         const view = try manage(&f, .{ .edit = .{ .uid = account.id, .source = disc_source } }, true);
         try std.testing.expect(!view.dirty);
         const discs = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
@@ -408,9 +408,9 @@ test "online submitted operations notify the authenticated client and restore th
     try std.testing.expectEqual(2, roster.avatar_list.items[0].unlocked_talent_num);
     _ = try client.send(a, pb.GetWeaponDataCsReq{});
     const weapons = (try (try client.receive(a)).decode(pb.GetWeaponDataScRsp, a)).weapon_list.items;
-    try std.testing.expectEqual(109, weapons.len);
-    try std.testing.expectEqual(weapon_uid, weapons[108].uid);
-    try std.testing.expectEqual(2, weapons[108].level);
+    try std.testing.expectEqual(110, weapons.len);
+    try std.testing.expectEqual(weapon_uid, weapons[109].uid);
+    try std.testing.expectEqual(2, weapons[109].level);
     _ = try client.send(a, pb.GetEquipDataCsReq{});
     const discs = (try (try client.receive(a)).decode(pb.GetEquipDataScRsp, a)).equip_list.items;
     try std.testing.expectEqual(1, discs.len);
@@ -539,7 +539,7 @@ test "management targets online and offline players, retries only the save and s
             defer player.deinit(gpa);
             try std.testing.expectEqual(account.id, player.uid);
             try std.testing.expectEqual(expected_talents, player.avatars[0].talents);
-            try std.testing.expectEqual(108, player.weapons.len);
+            try std.testing.expectEqual(109, player.weapons.len);
             try std.testing.expect(f.host.takePlayerView() == null);
             try std.testing.expectEqual(before_read.dirty, read.dirty);
             try std.testing.expectEqual(before_read.online, read.online);
@@ -586,10 +586,10 @@ test "management targets online and offline players, retries only the save and s
         _ = try manage(&f, .{ .kick = second.id }, false);
         _ = try client.send(a, pb.GetWeaponDataCsReq{});
         const unchanged = try (try client.receive(a)).decode(pb.GetWeaponDataScRsp, a);
-        try std.testing.expectEqual(108, unchanged.weapon_list.items.len);
+        try std.testing.expectEqual(109, unchanged.weapon_list.items.len);
         _ = try manage(&f, .{ .kick = first.id }, true);
         const kick = try client.receive(a);
-        try std.testing.expectEqual(8429, kick.command);
+        try std.testing.expectEqual(3296, kick.command);
         try std.testing.expectEqual(0, kick.head.ack_packet_id);
         const notice = try kick.decode(pb.PlayerKickScNotify, a);
         try std.testing.expectEqual(pb.PlayerKickReason.PlayerKickReason_ServerClose, notice.reason.?);
@@ -644,9 +644,9 @@ test "management targets online and offline players, retries only the save and s
         if (account.id == second.id) {
             _ = try client.send(a, pb.GetWeaponDataCsReq{});
             const weapons = (try (try client.receive(a)).decode(pb.GetWeaponDataScRsp, a)).weapon_list.items;
-            try std.testing.expectEqual(109, weapons.len);
-            try std.testing.expectEqual(0x10000 + 108, weapons[108].uid);
-            try std.testing.expectEqual(4, weapons[108].level);
+            try std.testing.expectEqual(110, weapons.len);
+            try std.testing.expectEqual(0x10000 + 109, weapons[109].uid);
+            try std.testing.expectEqual(4, weapons[109].level);
         }
     }
     try stopHost(&f.host);
@@ -671,6 +671,13 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
         for ([_]u32{ 31041, 31141 }, 0..) |id, i| {
             try player.equipment.append(record.arena.allocator(), .{ .id = @fromBackingInt(id), .uid = @fromBackingInt(@as(u32, @intCast(i)) + 0x20000) });
         }
+        // CNBetaWin3.5.1 dropped AvatarUnlockAwakeCsReq, so the unlocked stage is seeded directly.
+        const seeded = for (player.avatars.items) |*entry| {
+            if (@backingInt(entry.id) == 1021) break entry;
+        } else return error.MissingAvatar;
+        seeded.awakening_id = @fromBackingInt(102100);
+        seeded.awake_available = true;
+        seeded.awake_enabled = true;
         try store.save(record);
     }
     try fixture.start();
@@ -683,7 +690,6 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1021, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1021, .is_favorite = true });
-        _ = try client.avatarChange(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
         _ = try client.avatarChange(a, pb.AvatarSkinDressCsReq{ .avatar_id = 1011, .avatar_skin_id = 3110110 });
         const mod_id = try client.send(a, pb.ModAvatarCsReq{ .control_avatar_id = 2021, .control_guise_avatar_id = 1011 });
         _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
@@ -894,14 +900,14 @@ test "unsupported game requests get receipt only and do not stall following logi
     _ = try login_reply.decode(pb.PlayerLoginScRsp, a);
     try std.testing.expectEqual(login_id, login_reply.head.ack_packet_id);
     try std.testing.expectEqual(2, login_reply.head.packet_id);
-    // Two IDs corresponding to VideoGetInfo and AbyssGetData in 3.5.0 have different contracts.
-    const video_id = try client.sendBody(a, 3602, "");
+    // Two IDs corresponding to VideoGetInfo and AbyssGetData in 3.5.1 have different contracts.
+    const video_id = try client.sendBody(a, 6612, "");
     const video_reply = try client.receive(a);
     try std.testing.expectEqual(video_id, video_reply.head.ack_packet_id);
     const video = try video_reply.decode(pb.VideoGetInfoScRsp, a);
     try std.testing.expectEqual(0, video.video_key_map.items.len);
     try std.testing.expectEqual(7, video.video_key_v2_map.items.len);
-    try client.ack(a, try client.sendBody(a, 4004, ""));
+    try client.ack(a, try client.sendBody(a, 829, ""));
     _ = try client.enterWorld(a);
     try stopHost(&fixture.host);
 
@@ -912,7 +918,7 @@ test "unsupported game requests get receipt only and do not stall following logi
         .{ .kind = .auth, .cmd = codec.cmdId(pb.PlayerGetTokenCsReq).? },
         .{ .kind = .queued, .cmd = codec.cmdId(pb.PlayerGetTokenScRsp).? },
         .{ .kind = .rx, .cmd = 65535, .packet = unknown_id },
-        .{ .kind = .queued, .cmd = codec.main_desc.LENKGLLAPBJ.cmd_id, .packet = 1, .ack = unknown_id },
+        .{ .kind = .queued, .cmd = codec.main_desc.OHAIOINBLFK.cmd_id, .packet = 1, .ack = unknown_id },
         .{ .kind = .rx, .cmd = 65535 },
         .{ .kind = .rx, .cmd = codec.cmdId(pb.PlayerLoginCsReq).?, .packet = login_id },
         .{ .kind = .queued, .cmd = codec.cmdId(pb.PlayerLoginScRsp).?, .packet = 2, .ack = login_id },
@@ -1053,7 +1059,7 @@ test "Host TCP dispatch and KCP persistence" {
         try std.testing.expect(avatars.body.len > kcp.mss);
         try std.testing.expectEqual(avatar_id, avatars.head.ack_packet_id);
         const roster = (try avatars.decode(pb.GetAvatarDataScRsp, a)).avatar_list.items;
-        try std.testing.expectEqual(66, roster.len);
+        try std.testing.expectEqual(67, roster.len);
         _ = try client.avatarChange(a, pb.WeaponDressCsReq{ .avatar_id = roster[0].id, .weapon_uid = 0x10000 });
         _ = try client.avatarChange(a, pb.WeaponDressCsReq{ .avatar_id = roster[1].id, .weapon_uid = 0x10001 });
         const swap = try client.avatarChange(a, pb.WeaponDressCsReq{ .avatar_id = roster[0].id, .weapon_uid = 0x10001 });
@@ -1455,7 +1461,7 @@ test "server starts with built-in default keys and client secret when omitted fr
     try std.testing.expectEqual(0, dispatch_rsp.object.get("retcode").?.integer);
     try std.testing.expect(dispatch_rsp.object.get("region_list").?.array.items.len > 0);
 
-    const gateway_rsp = try http(a, 12401, "GET", "/query_gateway/pyrois?version=CNBetaWin3.5.0&rsa_ver=1&language=2&platform=3&seed=test&channel_id=1&sub_channel_id=1&token=test", "");
+    const gateway_rsp = try http(a, 12401, "GET", "/query_gateway/pyrois?version=CNBetaWin3.5.1&rsa_ver=1&language=2&platform=3&seed=test&channel_id=1&sub_channel_id=1&token=test", "");
     try std.testing.expect(gateway_rsp.object.get("content").?.string.len > 0);
     try std.testing.expect(gateway_rsp.object.get("sign").?.string.len > 0);
 

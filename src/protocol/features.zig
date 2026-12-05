@@ -93,7 +93,7 @@ pub const hadal_restart_rsp: bool =
     @hasDecl(pb, "RestartHadalZoneBattleScRsp") and
     hasCmd("RestartHadalZoneBattleScRsp");
 
-pub const dummy_rsp_desc: bool = hasCmd("LENKGLLAPBJ");
+pub const dummy_rsp_desc: bool = hasCmd("OHAIOINBLFK");
 
 pub const native_big_scene_avatars: bool = @hasDecl(pb, "BigSceneAvatarInfo");
 pub const native_big_scene_floor: bool = @hasDecl(pb, "EnterFloorScNotify");

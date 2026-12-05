@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Public CNBetaWin3.5.0 profile from remielle/remielle-legacy dpsv/config.zon at
-// 2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b.
+// Public CNBetaWin3.5.1 profile from CovenantOfDayat/zinni defaults/cecilia.zon at
+// 8d5790ec7f6b4da6d1774ec730e882529ac59de9 (beta-3.5.1).
 // License: ../../vendor/remielle/LICENSE. No private key or client secret here.
-// Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
-pub const version = "CNBetaWin3.5.0";
+// Copyright (c) 2026 ReversedRooms. Modified 2026-12 by Antiony043 (Pyrois).
+pub const version = "CNBetaWin3.5.1";
 pub const region = "pyrois";
 pub const unsupported_version_msg = "Your game version is not supported.\nSupported version: " ++ version;
 
@@ -29,21 +29,21 @@ pub const CdnConfig = struct {
 
 pub const cdn: CdnConfig = .{
     .design_data = .{
-        .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_20911196_4297396931/client/",
-        .data_revision = "20904810",
-        .md5_files = "[{\"fileName\":\"data_version\",\"fileSize\":6668,\"fileMD5\":\"14100536520629080028\"}]",
+        .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21067791_7f23522d7c/client/",
+        .data_revision = "21067791",
+        .md5_files = "[{\"fileName\":\"data_version\",\"fileSize\":6672,\"fileMD5\":\"14017520719389796223\"}]",
     },
     .game_res = .{
-        .audio_revision = "20863416",
-        .base_url = "https://autopatchcn.juequling.com/game_res/beta_live/output_20911196_4297396931/client/",
+        .audio_revision = "21038323",
+        .base_url = "https://autopatchcn.juequling.com/game_res/beta_live/output_21067791_7f23522d7c/client/",
         .branch = "beta_live",
-        .md5_files = "[{\"fileName\":\"res_version\",\"fileSize\":3244990,\"fileMD5\":\"9234785359024025806\"},{\"fileName\":\"audio_version\",\"fileSize\":75208,\"fileMD5\":\"10405453099362290339\"},{\"fileName\":\"base_revision\",\"fileSize\":19,\"fileMD5\":\"8502724189784340285\"}]",
-        .res_revision = "20911196",
+        .md5_files = "[{\"fileName\":\"res_version\",\"fileSize\":3275084,\"fileMD5\":\"5616887468535674473\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"},{\"fileName\":\"base_revision\",\"fileSize\":19,\"fileMD5\":\"11618904765240407973\"}]",
+        .res_revision = "21067791",
     },
     .silence_data = .{
-        .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_20911196_4297396931/client_silence/",
-        .md5_files = "[{\"fileName\":\"silence_version\",\"fileSize\":648,\"fileMD5\":\"14608327526133916900\"}]",
-        .silence_revision = "20893147",
+        .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21067791_7f23522d7c/client_silence/",
+        .md5_files = "[{\"fileName\":\"silence_version\",\"fileSize\":648,\"fileMD5\":\"18330350323553683173\"}]",
+        .silence_revision = "21067791",
     },
 };
 
@@ -51,19 +51,19 @@ pub const audio_overlay_cdn: CdnConfig = .{
     .design_data = cdn.design_data,
     .game_res = .{
         .audio_revision = cdn.game_res.audio_revision,
-        .base_url = "http://127.0.0.1:12401/game_res/beta_live/output_20911196_4297396931/client/",
+        .base_url = "http://127.0.0.1:12401/game_res/beta_live/output_21067791_7f23522d7c/client/",
         .branch = cdn.game_res.branch,
-        .md5_files = "[{\"fileName\":\"res_version\",\"fileSize\":3244990,\"fileMD5\":\"9234785359024025806\"},{\"fileName\":\"audio_version\",\"fileSize\":96537,\"fileMD5\":\"13653176947588411745\"},{\"fileName\":\"base_revision\",\"fileSize\":19,\"fileMD5\":\"8502724189784340285\"}]",
+        .md5_files = "[{\"fileName\":\"res_version\",\"fileSize\":3275084,\"fileMD5\":\"5616887468535674473\"},{\"fileName\":\"audio_version\",\"fileSize\":110279,\"fileMD5\":\"6833618617740022306\"},{\"fileName\":\"base_revision\",\"fileSize\":19,\"fileMD5\":\"11618904765240407973\"}]",
         .res_revision = cdn.game_res.res_revision,
     },
     .silence_data = cdn.silence_data,
 };
 
 pub const audio_overlay_version_url =
-    "https://autopatchos.zenlesszonezero.com/game_res/3.3_live/output_19815450_204c0cf87e/client/StandaloneWindows64/oversea/audio_version";
-pub const audio_overlay_base_url = "https://autopatchos.zenlesszonezero.com/game_res/3.3_live/";
+    "https://autopatchos.zenlesszonezero.com/game_res/3.4_live/output_21075048_00ca3a58cf/client/StandaloneWindows64/oversea/audio_version";
+pub const audio_overlay_base_url = "https://autopatchos.zenlesszonezero.com/game_res/3.4_live/";
 pub const cn_cdn_host = "https://autopatchcn.juequling.com";
 pub const audio_overlay_revisions = .{
-    .{ "output_20863416_c0ed4475cf", "output_19316624_6fdf21fa4c" },
-    .{ "output_20911196_4297396931", "output_19815450_204c0cf87e" },
+    .{ "output_21038323_0046feaab4", "output_20542020_ad7e38a145" },
+    .{ "output_21067791_7f23522d7c", "output_21075048_00ca3a58cf" },
 };

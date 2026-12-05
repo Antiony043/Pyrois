@@ -5,6 +5,7 @@ test {
     _ = @import("world.zig");
     _ = @import("load_diagnostics.zig");
     _ = @import("assets_test.zig");
+    _ = @import("hadal.zig");
     _ = @import("player_test.zig");
     _ = @import("messages_test.zig");
 }

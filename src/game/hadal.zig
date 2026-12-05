@@ -155,8 +155,19 @@ pub const Calendar = struct {
     }
 };
 
+pub fn entranceGroup(entrance_id: u32) ?u32 {
+    return switch (entrance_id) {
+        9, 10, 11 => 1001,
+        16, 17, 18, 19 => 1002,
+        else => null,
+    };
+}
+
 fn isRotation(assets: *const Assets, entrance_id: u32, zone_id: u32) bool {
-    for (assets.rotations) |rotation| if (rotation.entrance_id == entrance_id and rotation.zone_id == zone_id) return true;
+    const group_id = entranceGroup(entrance_id) orelse return false;
+    for (assets.rotations) |rotation| {
+        if (rotation.group_id == group_id and rotation.zone_id == zone_id) return true;
+    }
     return false;
 }
 
@@ -217,4 +228,42 @@ pub fn stage(assets: *const Assets, zone: u32, layer: u32, sub_layer: u32) !Stag
             else => mapping.id,
         },
     };
+}
+
+test "entrance groups map the Deadly Assault trial and desperation entrances" {
+    try std.testing.expectEqual(@as(?u32, 1001), entranceGroup(9));
+    try std.testing.expectEqual(@as(?u32, 1001), entranceGroup(10));
+    try std.testing.expectEqual(@as(?u32, 1001), entranceGroup(11));
+    try std.testing.expectEqual(@as(?u32, 1002), entranceGroup(16));
+    try std.testing.expectEqual(@as(?u32, 1002), entranceGroup(17));
+    try std.testing.expectEqual(@as(?u32, 1002), entranceGroup(18));
+    try std.testing.expectEqual(@as(?u32, 1002), entranceGroup(19));
+    try std.testing.expectEqual(@as(?u32, null), entranceGroup(1));
+    try std.testing.expectEqual(@as(?u32, null), entranceGroup(13));
+}
+
+test "same-group entrances share rotations while cross-group zones stay rejected" {
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
+    defer assets.deinit();
+    const calendar: Calendar = .{};
+
+    // 危局绝境 1-4 may each take any desperation rotation.
+    for ([_]u32{ 16, 17, 18, 19 }) |entrance_id| {
+        for ([_]u32{ 690432, 6905421, 6905521, 6905621 }) |zone_id| {
+            const next = try calendar.updated(&assets, &.{.{ .entrance_id = entrance_id, .zone_id = zone_id }});
+            try std.testing.expectEqual(zone_id, next.zones[assaultNodeIndex(entrance_id).?]);
+        }
+    }
+    // 危局试炼 1-3 may each take any trial rotation.
+    for ([_]u32{ 9, 10, 11 }) |entrance_id| {
+        for ([_]u32{ 690431, 6905411 }) |zone_id| {
+            const next = try calendar.updated(&assets, &.{.{ .entrance_id = entrance_id, .zone_id = zone_id }});
+            try std.testing.expectEqual(zone_id, next.zones[assaultNodeIndex(entrance_id).?]);
+        }
+    }
+    // Cross-group submissions stay rejected.
+    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updated(&assets, &.{.{ .entrance_id = 17, .zone_id = 690431 }}));
+    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updated(&assets, &.{.{ .entrance_id = 9, .zone_id = 6905421 }}));
 }

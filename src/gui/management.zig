@@ -147,12 +147,17 @@ notification: ?Entry = null,
 page: Page = .avatar,
 node_index: usize = 0,
 rotation_ids: [nodes.len][32:0]u8 = @splat(@splat(0)),
+rotations: []game.Assets.Rotation = &.{},
+rotations_loaded: bool = false,
 local_error: [256:0]u8 = @splat(0),
 local_error_en: [256:0]u8 = @splat(0),
 
 pub fn deinit(panel: *Panel, allocator: std.mem.Allocator) void {
     panel.data.clearView(allocator);
     allocator.free(panel.ids);
+    if (panel.rotations_loaded) allocator.free(panel.rotations);
+    panel.rotations = &.{};
+    panel.rotations_loaded = false;
 }
 
 fn format(buffer: []u8, comptime chinese: []const u8, comptime english: []const u8, args: anytype) ![:0]u8 {
@@ -1200,6 +1205,32 @@ fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready:
     gui.pyrois_gui_begin_disabled(!ready);
     gui.pyrois_gui_control_decimal_text(label, &panel.rotation_ids[i], panel.rotation_ids[i].len + 1, 160, true);
     gui.pyrois_gui_end_disabled();
+    if (!ready) {
+        if (panel.rotations_loaded) {
+            host.allocator.free(panel.rotations);
+            panel.rotations = &.{};
+            panel.rotations_loaded = false;
+        }
+    } else if (!panel.rotations_loaded) {
+        panel.rotations = try host.rotationOptions(host.allocator);
+        panel.rotations_loaded = true;
+    }
+    if (panel.rotations_loaded) {
+        var pick_buf: [64]u8 = undefined;
+        var item_buf: [64]u8 = undefined;
+        const group_id = game.Hadal.entranceGroup(entrance.id) orelse 0;
+        const pick_label = format(&pick_buf, "可用期号###rotation_pick{d}", "Available rotations###rotation_pick{d}", .{entrance.id}) catch unreachable;
+        if (gui.pyrois_gui_control_combo(pick_label, tr("选择期号…", "Pick a rotation…"), 182, false)) {
+            defer gui.pyrois_gui_end_control_combo();
+            for (panel.rotations) |rotation| {
+                if (rotation.group_id != group_id) continue;
+                const item = std.fmt.bufPrintSentinel(&item_buf, "{d}###zone{d}", .{ rotation.zone_id, rotation.zone_id }, 0) catch unreachable;
+                if (gui.pyrois_gui_selectable(item, false)) {
+                    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[i], "{d}", .{rotation.zone_id}, 0);
+                }
+            }
+        }
+    }
     const current = if (snapshot.state == .running and snapshot.schedule_zones[i] != 0)
         std.fmt.bufPrintSentinel(&buf, "{d}", .{snapshot.schedule_zones[i]}, 0) catch unreachable
     else
@@ -1275,8 +1306,8 @@ test "manual rotation request survives rejection and clears only after confirmed
     defer panel.deinit(a);
     const calendar: game.Hadal.Calendar = .{};
     var assets: game.Assets = .{ .arena = .init(a), .rotations = &.{
-        .{ .entrance_id = 9, .zone_id = 690431, .last_layer = 1 },
-        .{ .entrance_id = 16, .zone_id = 690432, .last_layer = 1 },
+        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 690431, .last_layer = 1 },
+        .{ .entrance_id = 16, .group_id = 1002, .zone_id = 690432, .last_layer = 1 },
     } };
     defer assets.deinit();
     for ([_]u32{ 690432, 690431 }) |id| {

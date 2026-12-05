@@ -394,7 +394,7 @@ test "GameAssembly computes typed offsets and SDK key slots" {
 
 test "GameAssembly computes dither alpha string slots and default replacement" {
     const sample: GameAssembly = .{ .base = 0x1000_0000 };
-    const expected = [_]usize{ 0x57BE6C0, 0x57BE6C8 };
+    const expected = [_]usize{ 0x58351A8, 0x58351B0 };
     try std.testing.expectEqualSlices(usize, &expected, &profile.dither_alpha_strings);
     const slots = sample.ditherAlphaAddresses();
     try std.testing.expectEqual(expected.len, slots.len);
