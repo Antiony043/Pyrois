@@ -86,6 +86,19 @@ pub fn verifyCoronaVersion(a: std.mem.Allocator, bundle_dir: []const u8) !void {
     if (try inspectCoronaExportVersion(a, corona_path) != .matched) return error.CoronaVersionMismatch;
 }
 
+pub fn matchesBundledPatch(a: std.mem.Allocator, io: Io, target_dir: []const u8, source_dir: []const u8) !bool {
+    for ([_][]const u8{ "Eous.exe", "Corona.dll" }) |name| {
+        const target_file = try std.fs.path.join(a, &.{ target_dir, name });
+        defer a.free(target_file);
+        const source_file = try std.fs.path.join(a, &.{ source_dir, name });
+        defer a.free(source_file);
+        const target_hash = try files.hash(io, Io.Dir.cwd(), target_file);
+        const source_hash = try files.hash(io, Io.Dir.cwd(), source_file);
+        if (!std.mem.eql(u8, &target_hash, &source_hash)) return false;
+    }
+    return true;
+}
+
 test "known previous launcher hashes reject mismatched server versions" {
     const hash_342 = sha256Hex("29c546265f6bead4eeba2c86ceecf41cf7af8094293cd4f84d1a9bccd133ae70");
     const hash_343 = sha256Hex("3f8e70f786fbde44f7e967612a1878df91e738b13098516ec74146c7924be42a");

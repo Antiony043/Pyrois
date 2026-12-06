@@ -98,7 +98,7 @@ pub const dummy_rsp_desc: bool = hasCmd("OHAIOINBLFK");
 pub const native_big_scene_avatars: bool = @hasDecl(pb, "BigSceneAvatarInfo");
 pub const native_big_scene_floor: bool = @hasDecl(pb, "EnterFloorScNotify");
 
-test "3.5.0 baseline protocol capabilities match expected descriptors" {
+test "3.5.1 baseline protocol capabilities match expected descriptors" {
     try std.testing.expect(hall_npcs);
     try std.testing.expect(hall_time);
     try std.testing.expect(hall_refresh);

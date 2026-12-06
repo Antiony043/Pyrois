@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! 3.5.0 protobuf extensions and additional message descriptors consumed alongside `protocol.pb.main`.
-// Descriptors derived from CNBetaWin3.5.0 protobuf definitions. Modified 2026-11 by Antiony043 (Pyrois).
+//! 3.5.1 protobuf extensions and additional message descriptors consumed alongside `protocol.pb.main`.
+// Descriptors derived from CNBetaWin3.5.1 protobuf definitions. Modified 2026-12 by Antiony043 (Pyrois).
 
 const std = @import("std");
 const codec = @import("protocol").pb;
@@ -140,8 +140,8 @@ pub const BigSceneTeamData = struct {
     cur_scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
     scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
 
-    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
-    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
 };
 
 pub const BigSceneSync = struct {
@@ -149,9 +149,9 @@ pub const BigSceneSync = struct {
     cur_scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
     is_team_replaced: bool = false,
 
-    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
-    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
-    pub const is_team_replaced_field_desc: FieldDesc = .{ .number = 1575, .xor = 0 };
+    pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const is_team_replaced_field_desc: FieldDesc = .{ .number = 387, .xor = 0 };
 };
 
 pub const ExtEquipInfo = struct {
@@ -222,7 +222,7 @@ pub const InputKeyMapEntry = struct {
 pub const InputSettings = struct {
     input_key_map: std.ArrayList(InputKeyMapEntry) = .empty,
 
-    pub const input_key_map_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const input_key_map_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
 };
 
 pub const InputSettingsMapEntry = struct {
@@ -236,7 +236,7 @@ pub const InputSettingsMapEntry = struct {
 pub const SystemSettings = struct {
     input_settings_map: std.ArrayList(InputSettingsMapEntry) = .empty,
 
-    pub const input_settings_map_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const input_settings_map_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
 pub const GetSystemSettingsCsReq = struct {
@@ -437,9 +437,9 @@ pub const EntityMotionInfo = struct {
     rotation: ?Vector3 = null,
     position: ?Vector3 = null,
 
-    pub const entity_id_field_desc: FieldDesc = .{ .number = 6, .xor = 1219 };
-    pub const rotation_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
-    pub const position_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+    pub const entity_id_field_desc: FieldDesc = .{ .number = 2, .xor = 11780 };
+    pub const rotation_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
+    pub const position_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
 };
 
 pub const SceneEntityMoveCsReq = struct {
@@ -498,6 +498,13 @@ pub const AvatarSetFormCsReq = struct {
 
     pub const form_id_field_desc: FieldDesc = .{ .number = 1, .xor = 1657 };
     pub const avatar_id_field_desc: FieldDesc = .{ .number = 6, .xor = 8425 };
+};
+
+pub const AvatarUnlockAwakeCsReq = struct {
+    pub const cmd_id: u16 = 1443;
+    avatar_id: u32 = 0,
+
+    pub const avatar_id_field_desc: FieldDesc = .{ .number = 14, .xor = 10607 };
 };
 
 pub const ModPostGirlCsReq = struct {
@@ -611,7 +618,7 @@ pub const HadalDungeonSummary = struct {
 
 pub const DungeonSummary = struct {
     hadal_summary: ?HadalDungeonSummary = null,
-    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
 pub const DungeonQuestFinishedScNotify = struct {
@@ -650,6 +657,7 @@ pub const cs_req_types = .{
     ActiveRollbackPointCsReq,
     SceneEntityMoveCsReq,
     AvatarSetFormCsReq,
+    AvatarUnlockAwakeCsReq,
     ModPostGirlCsReq,
     HadalStatEndRoomCsReq,
     EndBattleCsReq,
@@ -672,6 +680,7 @@ pub fn requestName(command: u16) ?[]const u8 {
         "ActiveRollbackPointCsReq",
         "SceneEntityMoveCsReq",
         "AvatarSetFormCsReq",
+        "AvatarUnlockAwakeCsReq",
         "ModPostGirlCsReq",
         "HadalStatEndRoomCsReq",
         "EndBattleCsReq",
@@ -811,11 +820,13 @@ test "ext_proto cmd_ids and field descriptors stay consistent with pb.main_desc"
                 if (!alias_ok) @compileError(decl_name ++ " points to unexpected pb.main_desc struct: " ++ desc_name);
 
                 verifyStructFields(val, @field(main_desc, desc_name), decl_name);
+            } else if (@hasDecl(main_desc, decl_name)) {
+                verifyStructFields(val, @field(main_desc, decl_name), decl_name);
             }
         }
 
-        verifyStructFields(SelfBasicInfo, main_desc.SelfBasicInfo, "SelfBasicInfo");
         verifyStructFields(ExtEquipInfo, main_desc.EquipInfo, "ExtEquipInfo");
         verifyStructFields(ExtItemSync, main_desc.ItemSync, "ExtItemSync");
+        verifyStructFields(HadalDungeonSummary, main_desc.HadalSummary, "HadalDungeonSummary");
     }
 }

@@ -292,7 +292,11 @@ fn drawGameCard(self: *Settings, host: *core.Host, launcher: *Launcher) void {
                 if (self.client_check.canInstallPatch()) {
                     if (locked) gui.pyrois_gui_begin_disabled(true);
                     defer if (locked) gui.pyrois_gui_end_disabled();
-                    if (gui.pyrois_gui_form_button(tr("安装补丁到游戏目录", "Install patch to game folder"), 148, .primary, false)) {
+                    const patch_btn_label = if (self.client_check.patch_outdated and self.client_check.eous_exe and self.client_check.corona_dll and !self.client_check.patch_mismatch)
+                        tr("更新补丁到游戏目录", "Update patch in game folder")
+                    else
+                        tr("安装补丁到游戏目录", "Install patch to game folder");
+                    if (gui.pyrois_gui_form_button(patch_btn_label, 148, .primary, false)) {
                         self.installPatchToDraft(host, current_path);
                     }
                 }

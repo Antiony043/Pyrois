@@ -365,7 +365,7 @@ test "favorite and awakening sync the owned avatar and consume the matching mate
         if (@backingInt(entry.id) == 1021) break entry;
     } else return error.MissingAvatar;
     const count = avatar.awakening_materials.?;
-    const awake = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    const awake = try fixture.request(a, ext.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
     const sync = try decoded(pb.PlayerSyncScNotify, a, awake.outgoing.items[0]);
     try std.testing.expectEqual(@as(i32, @intCast(count - 1)), sync.item.?.material_list.items[0].count);
     try std.testing.expectEqual(20102, sync.item.?.material_list.items[0].id);
@@ -374,7 +374,7 @@ test "favorite and awakening sync the owned avatar and consume the matching mate
     _ = try fixture.request(a, pb.AvatarSetAwakeCsReq{ .avatar_id = 1021, .is_awake_enabled = false });
     try std.testing.expect(!avatar.awake_enabled);
     // A further unlock advances exactly one stage and preserves the toggle.
-    _ = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    _ = try fixture.request(a, ext.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
     try std.testing.expectEqual(102101, @backingInt(avatar.awakening_id));
     try std.testing.expect(!avatar.awake_enabled);
     const materials = try fixture.request(a, pb.GetItemDataCsReq{});
@@ -384,9 +384,9 @@ test "favorite and awakening sync the owned avatar and consume the matching mate
             break;
         }
     } else return error.MissingMaterial;
-    for (2..count) |_| _ = try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+    for (2..count) |_| _ = try fixture.request(a, ext.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
     try std.testing.expectEqual(0, avatar.awakening_materials.?);
-    try std.testing.expect(!(try fixture.request(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 })).changed);
+    try std.testing.expect(!(try fixture.request(a, ext.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 })).changed);
     try fixture.player.validate(&fixture.assets);
 }
 
@@ -1364,6 +1364,7 @@ test "drive disc lock, discard and decompose mutate inventory, emit del IDs and 
     const dec_sync = try decoded(ext.PlayerSyncScNotify, a, dec_res.outgoing.items[0]);
     try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_1.items);
     try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_5.items);
+    try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_7.items);
     try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_14.items);
     try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_15.items);
     try expectReceipt(dec_res.outgoing.items[1]);

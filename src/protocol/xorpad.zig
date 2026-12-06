@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Message-body XOR for CNBetaWin3.5.0. Field-level XOR belongs to protobuf.
+//! Message-body XOR for CNBetaWin3.5.1. Field-level XOR belongs to protobuf.
 //! Seed expansion follows Remielle 7491865 gamesv/src/messaging/Xorpad.zig.
 //! Adapted under AGPL-3.0; see vendor/remielle/LICENSE and SOURCE.json.
 //! Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).

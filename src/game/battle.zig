@@ -96,6 +96,7 @@ const core_conversions = [_]CoreConversion{
     .{ .avatar_id = 1531, .dest = .SkipDefAtk, .source = .HpMax, .rates = @splat(10) },
     .{ .avatar_id = 1601, .dest = .Crit, .source = .CritDmg, .rates = @splat(35) },
     .{ .avatar_id = 1611, .dest = .Crit, .source = .CritDmg, .rates = @splat(35) },
+    .{ .avatar_id = 1691, .dest = .SkipDefAtk, .source = .HpMax, .rates = @splat(10) },
 };
 
 pub fn packUnit(arena: std.mem.Allocator, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) !pb.AvatarUnitInfo {
@@ -430,3 +431,35 @@ pub const Property = enum(u32) {
     AddedDamageRatioWind1 = 32301,
     AddedDamageRatioWind3 = 32303,
 };
+
+test "packUnit applies Hugie core HP conversion and Rupture attack conversion to SheerForce" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var directory = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    defer directory.close(io);
+    var assets = try Assets.load(a, io, directory);
+    defer assets.deinit();
+
+    var player: Player = .{};
+    defer player.deinit(a);
+    const avatar: Player.Avatar = .{
+        .id = @fromBackingInt(1691),
+        .level = 60,
+        .rank = 6,
+        .skills = .{ .core = 7 },
+    };
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const unit = try packUnit(arena.allocator(), &assets, &player, &avatar);
+
+    var hp_max: ?i32 = null;
+    var atk: ?i32 = null;
+    var sheer_force: ?i32 = null;
+    for (unit.properties.items) |prop| {
+        if (prop.key == @backingInt(Property.HpMax)) hp_max = prop.value;
+        if (prop.key == @backingInt(Property.Atk)) atk = prop.value;
+        if (prop.key == @backingInt(Property.SkipDefAtk)) sheer_force = prop.value;
+    }
+    const expected = @divFloor(hp_max.? * 10, 100) + @divFloor(atk.? * 30, 100);
+    try std.testing.expectEqual(expected, sheer_force.?);
+}

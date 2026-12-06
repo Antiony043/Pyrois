@@ -3,7 +3,7 @@
   <h1>Pyrois</h1>
   <p><a href="README.md">简体中文</a> | English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.1-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.2-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
@@ -12,7 +12,7 @@ A local single-player server emulator and native Windows x64 desktop workbench t
 
 ## Download & Quick Start
 
-Download `Pyrois-0.2.1-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
+Download `Pyrois-0.2.2-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
 
 1. Prepare a compatible `CNBetaWin3.5.1` game client separately (not included in this repository or release archives).
 2. Extract the archive to any writable folder (do not launch inside the ZIP viewer) and run `Pyrois.exe`.

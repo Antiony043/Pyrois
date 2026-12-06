@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! CNBetaWin3.5.0 authentication, from Remielle 7491865 messaging/Xorpad.zig
+//! CNBetaWin3.5.1 authentication, from Remielle 7491865 messaging/Xorpad.zig
 //! and Server.onAuthSucceeded (AGPL-3.0; vendor/remielle/LICENSE).
 //! Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 const std = @import("std");

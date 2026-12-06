@@ -55,15 +55,16 @@ pub const ClientStatus = struct {
     eous_exe: bool = false,
     corona_dll: bool = false,
     patch_mismatch: bool = false,
+    patch_outdated: bool = false,
 
     pub fn ready(self: ClientStatus) bool {
         return !self.configured or (self.dir_exists and self.game_exe and self.game_assembly and
-            self.eous_exe and self.corona_dll and !self.patch_mismatch);
+            self.eous_exe and self.corona_dll and !self.patch_mismatch and !self.patch_outdated);
     }
 
     pub fn canInstallPatch(self: ClientStatus) bool {
         return self.configured and self.dir_exists and self.game_exe and self.game_assembly and
-            (!self.eous_exe or !self.corona_dll or self.patch_mismatch);
+            (!self.eous_exe or !self.corona_dll or self.patch_mismatch or self.patch_outdated);
     }
 
     pub fn formatIssue(self: ClientStatus, buf: []u8, english: bool) [:0]const u8 {
@@ -78,6 +79,11 @@ pub const ClientStatus = struct {
             } else {
                 writer.print("Eous / Corona 版本与当前服务器（{s}）不匹配", .{core.client_version}) catch {};
             }
+        } else if (self.patch_outdated) {
+            writer.writeAll(if (english)
+                "Bundled Eous / Corona patch has an update; click below to update"
+            else
+                "检测到新版内置补丁（Eous / Corona），可点击下方更新") catch {};
         } else {
             const sep = if (english) ", " else "、";
             var first = true;
@@ -121,6 +127,12 @@ feedback_seq: u32 = 0,
 flushed_seq: u32 = 0,
 
 pub fn inspectClientDir(allocator: std.mem.Allocator, io: Io, launcher_path: []const u8) ClientStatus {
+    const source_dir = findPatchSourceDir(allocator, io) catch null;
+    defer if (source_dir) |dir_path| allocator.free(dir_path);
+    return inspectClientDirWithSource(allocator, io, launcher_path, source_dir);
+}
+
+pub fn inspectClientDirWithSource(allocator: std.mem.Allocator, io: Io, launcher_path: []const u8, source_dir_path: ?[]const u8) ClientStatus {
     if (launcher_path.len == 0) return .{};
     var status: ClientStatus = .{ .configured = true };
     const dir_path = std.fs.path.dirname(launcher_path) orelse return status;
@@ -135,6 +147,12 @@ pub fn inspectClientDir(allocator: std.mem.Allocator, io: Io, launcher_path: []c
         patch.checkLauncherVersion(allocator, io, launcher_path, core.client_version) catch |err| {
             if (err == error.PreviousLauncherVersion) status.patch_mismatch = true;
         };
+        if (!status.patch_mismatch) {
+            if (source_dir_path) |source_dir| {
+                const matched = patch.matchesBundledPatch(allocator, io, dir_path, source_dir) catch true;
+                if (!matched) status.patch_outdated = true;
+            }
+        }
     }
     return status;
 }
@@ -552,7 +570,11 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
         const install_blocked = !files_busy and launcher.modificationBlocked();
         if (install_blocked) gui.pyrois_gui_begin_disabled(true);
         defer if (install_blocked) gui.pyrois_gui_end_disabled();
-        if (gui.pyrois_gui_form_button(tr("安装补丁到游戏目录", "Install patch to game folder"), 148, .primary, inline_btn)) {
+        const patch_btn_label = if (self.client.patch_outdated and self.client.eous_exe and self.client.corona_dll and !self.client.patch_mismatch)
+            tr("更新补丁到游戏目录", "Update patch in game folder")
+        else
+            tr("安装补丁到游戏目录", "Install patch to game folder");
+        if (gui.pyrois_gui_form_button(patch_btn_label, 148, .primary, inline_btn)) {
             self.installPatch(host, settings, lp) catch |err| {
                 if (patchInstallErrorText(err)) |pair| {
                     self.feedback_ok = false;
@@ -640,8 +662,44 @@ test "inspectClientDir reports missing files and accepts a complete directory" {
     for ([_][]const u8{ "Eous.exe", "Corona.dll" }) |rel| {
         try tmp.dir.writeFile(io, .{ .sub_path = rel, .data = "stub" });
     }
-    const complete = inspectClientDir(a, io, launcher);
+    const complete = inspectClientDirWithSource(a, io, launcher, null);
     try std.testing.expect(complete.configured and complete.ready() and !complete.canInstallPatch());
+}
+
+test "inspectClientDirWithSource detects same-version bundled patch SHA-256 differences" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    const test_paths = @import("patch_test_paths");
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    try tmp.dir.createDirPath(io, "client-patch");
+    try tmp.dir.createDirPath(io, "game");
+    const src_dir = try std.fs.path.join(a, &.{ root, "client-patch" });
+    defer a.free(src_dir);
+    const launcher = try std.fs.path.join(a, &.{ root, "game", "Eous.exe" });
+    defer a.free(launcher);
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "game/ZenlessZoneZeroBeta.exe", .data = "game" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "game/GameAssembly.dll", .data = "assembly" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "client-patch/Eous.exe", .data = "new eous" });
+    try Io.Dir.cwd().copyFile(test_paths.current_corona, tmp.dir, "client-patch/Corona.dll", io, .{});
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "game/Eous.exe", .data = "old eous" });
+    try Io.Dir.cwd().copyFile(test_paths.current_corona, tmp.dir, "game/Corona.dll", io, .{});
+
+    const outdated = inspectClientDirWithSource(a, io, launcher, src_dir);
+    try std.testing.expect(!outdated.patch_mismatch);
+    try std.testing.expect(outdated.patch_outdated);
+    try std.testing.expect(!outdated.ready() and outdated.canInstallPatch());
+
+    try installPatchFromDir(a, io, src_dir, launcher, TestPatchProcesses.requireStopped);
+    const updated = inspectClientDirWithSource(a, io, launcher, src_dir);
+    try std.testing.expect(!updated.patch_mismatch);
+    try std.testing.expect(!updated.patch_outdated);
+    try std.testing.expect(updated.ready() and !updated.canInstallPatch());
 }
 
 test "refresh treats omitted keys_path and client_secret_path as ready" {

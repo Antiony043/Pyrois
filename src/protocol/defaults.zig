@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Built-in CNBetaWin3.5.0 default runtime parameters for out-of-the-box local testing.
+// Built-in CNBetaWin3.5.1 default runtime parameters for out-of-the-box local testing.
 // RSA key material adapted from CovenantOfDayat/remielle (d89f54a9) src/rsa.zig,
 // client_secret_key from defaults/remielle.zon (AGPL-3.0).
 // Copyright (c) 2026 ReversedRooms. Packaged 2026-11 by Antiony043 (Pyrois).

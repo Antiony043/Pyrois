@@ -14,7 +14,7 @@ pub const requests = .{
     pb.WeaponDressCsReq,        pb.WeaponUnDressCsReq,       pb.EquipmentDressCsReq,
     pb.EquipmentSuitDressCsReq, pb.EquipmentUnDressCsReq,    pb.AvatarFavoriteCsReq,
     pb.AvatarSkinDressCsReq,    pb.AvatarSkinUnDressCsReq,   pb.AvatarShowWeaponToggleCsReq,
-    pb.AvatarUnlockAwakeCsReq,  pb.AvatarSetAwakeCsReq,      pb.MindscapeChangeTabStateCsReq,
+    ext.AvatarUnlockAwakeCsReq, pb.AvatarSetAwakeCsReq,      pb.MindscapeChangeTabStateCsReq,
     pb.ModAvatarCsReq,          pb.SavePlayerAccessoryCsReq, ext.AvatarSetFormCsReq,
 };
 
@@ -147,7 +147,7 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
             }
             if ((mask & (mask >> 3) & 7) != 0 or mask >> @intCast(next.talents) != 0) return error.InvalidMindscape;
             next.mindscape_tabs = mask;
-        } else if (T == pb.AvatarUnlockAwakeCsReq) {
+        } else if (T == ext.AvatarUnlockAwakeCsReq) {
             const materials = next.awakening_materials orelse return error.NoAwakeningMaterial;
             if (materials == 0) return error.NoAwakeningMaterial;
             for (assets.awakenings) |entry| {

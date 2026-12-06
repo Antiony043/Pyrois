@@ -33567,14 +33567,3 @@ pub const MHKDAFBAKLB = struct {
 
 pub const AOBGCFGNBOA = struct {
 };
-
-// Pyrois-owned awakening-unlock command absent from the zinni beta-3.5.1 descriptor
-// conversion. Restored verbatim from remielle/remielle-legacy 2c45ce6b
-// rmpb/src/pb.main.desc.zig.
-pub const AvatarUnlockAwakeCsReq = struct {
-    pub const cmd_id: u16 = 3080;
-    pub const avatar_id_field_desc: FieldDesc = .{ .number = 14, .xor = 7497 };
-};
-
-
-

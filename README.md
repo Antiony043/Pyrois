@@ -3,7 +3,7 @@
   <h1>Pyrois</h1>
   <p>简体中文 | <a href="README_EN.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.1-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.2-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
@@ -12,7 +12,7 @@
 
 ## 下载与快速开始
 
-新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.2.1-win-x64.zip`）。
+新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.2.2-win-x64.zip`）。
 
 1. 提前准备好 `CNBetaWin3.5.1` 客户端（仓库与发布包均不含游戏本体）。
 2. 将压缩包**完整解压**到任意可写目录（不要直接在压缩软件内双击），运行 `Pyrois.exe`。

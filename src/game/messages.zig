@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Comptime command registry, O(1) router, and public game messaging entry points.
-// Message handlers adapted from Remielle 7491865 gamesv/src/messaging/handlers/ and 3.5.0 protocol flows.
+// Message handlers adapted from Remielle 7491865 gamesv/src/messaging/handlers/ and 3.5.1 protocol flows.
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois). See ../../vendor/remielle/LICENSE.
 
 const std = @import("std");
@@ -54,6 +54,14 @@ fn route(
     comptime act: ?[]const u8,
     comptime enabled: bool,
 ) Route {
+    if (!enabled) {
+        return .{
+            .id = 0,
+            .handler = null,
+            .activity = null,
+            .enabled = false,
+        };
+    }
     const Wrapper = struct {
         fn dispatch(env: *context.DispatchEnv, body: []const u8) anyerror!Result {
             const req = try context.decode(Request, env.arena, body);
@@ -64,18 +72,21 @@ fn route(
     };
     return .{
         .id = context.cmd(Request),
-        .handler = if (enabled) &Wrapper.dispatch else null,
-        .activity = if (enabled) act else null,
-        .enabled = enabled,
+        .handler = &Wrapper.dispatch,
+        .activity = act,
+        .enabled = true,
     };
 }
 
 fn changeActivity(comptime Request: type) []const u8 {
-    return if (@hasDecl(Request, "pb_desc_name")) Request.pb_desc_name else "AvatarSetFormCsReq";
+    return if (@hasDecl(Request, "pb_desc_name"))
+        Request.pb_desc_name
+    else
+        ext.requestName(Request.cmd_id) orelse @compileError("missing ext_proto requestName entry");
 }
 
 fn changeEnabled(comptime Request: type) bool {
-    if (Request == pb.AvatarUnlockAwakeCsReq or Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
+    if (Request == ext.AvatarUnlockAwakeCsReq or Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
     if (Request == ext.AvatarSetFormCsReq) return features.avatar_form;
     return true;
 }
@@ -159,10 +170,11 @@ const dispatch_table: [table_len]?HandlerFn = blk: {
     var table: [table_len]?HandlerFn = @splat(null);
     var seen: [table_len]bool = @splat(false);
     for (all_routes) |entry| {
+        if (!entry.enabled) continue;
         if (entry.id >= table_len) @compileError(std.fmt.comptimePrint("command ID {d} exceeds router table_len", .{entry.id}));
         if (seen[entry.id]) @compileError(std.fmt.comptimePrint("duplicate command ID {d} in command router", .{entry.id}));
         seen[entry.id] = true;
-        if (entry.enabled) table[entry.id] = entry.handler;
+        table[entry.id] = entry.handler;
     }
     break :blk table;
 };

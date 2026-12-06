@@ -683,7 +683,7 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1021, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1021, .is_favorite = true });
-        _ = try client.avatarChange(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+        _ = try client.avatarChange(a, game.ext_proto.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
         _ = try client.avatarChange(a, pb.AvatarSkinDressCsReq{ .avatar_id = 1011, .avatar_skin_id = 3110110 });
         const mod_id = try client.send(a, pb.ModAvatarCsReq{ .control_avatar_id = 2021, .control_guise_avatar_id = 1011 });
         _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Input setting types, keyboard/mouse key bounds, and LogicButtonInputType
-// IDs derived from CNBetaWin3.5.0 client enums.
+// IDs derived from CNBetaWin3.5.1 client enums.
 const std = @import("std");
 
 pub const SettingsType = enum(u32) {

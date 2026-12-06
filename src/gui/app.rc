@@ -2,8 +2,8 @@
 101 ICON "Pyrois.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,2,1,0
-PRODUCTVERSION 0,2,1,0
+FILEVERSION 0,2,2,0
+PRODUCTVERSION 0,2,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x00040004L
@@ -16,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Antiony\0"
             VALUE "FileDescription", "Pyrois\0"
-            VALUE "FileVersion", "0.2.1.0\0"
+            VALUE "FileVersion", "0.2.2.0\0"
             VALUE "InternalName", "Pyrois\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Antiony\0"
             VALUE "OriginalFilename", "Pyrois.exe\0"
             VALUE "ProductName", "Pyrois\0"
-            VALUE "ProductVersion", "0.2.1\0"
+            VALUE "ProductVersion", "0.2.2\0"
         END
     END
     BLOCK "VarFileInfo"

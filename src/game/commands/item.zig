@@ -179,6 +179,3 @@ fn isDiscEquipped(player: *const Player, uid: Player.DiscUid) bool {
     }
     return false;
 }
-
-
-
