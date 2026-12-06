@@ -316,3 +316,49 @@ test "exportDiagnostics writes cleanly to an absolute file path" {
     defer a.free(content);
     try std.testing.expect(std.mem.indexOf(u8, content, "abs export probe") != null);
 }
+
+test "sanitized preserves URLs while still redacting Windows drive paths" {
+    try std.testing.expectEqualStrings(
+        "http://127.0.0.1:12401/query_dispatch",
+        logging.sanitized("http://127.0.0.1:12401/query_dispatch"),
+    );
+    try std.testing.expectEqualStrings(
+        "https://example.com/status",
+        logging.sanitized("https://example.com/status"),
+    );
+    for ([_][]const u8{
+        "C:\\Users\\TestUser\\private-config.zon",
+        "D:/local/path",
+        "path=D:/local/path",
+        "file:///C:/secret.txt",
+    }) |path_msg| {
+        try std.testing.expectEqualStrings("[sensitive details omitted]", logging.sanitized(path_msg));
+    }
+}
+
+test "near-limit ASCII logs stay untruncated and scoped truncated CJK logs avoid double suffix" {
+    var journal = try logging.Journal.initMemory(a, io, .{});
+    defer journal.deinit();
+    logging.attach(&journal);
+    defer logging.detach();
+
+    const long_ascii: [1530]u8 = @splat('a');
+    journal.record(.info, &long_ascii);
+
+    var long_cjk: [6 * 300]u8 = undefined;
+    for (0..300) |i| @memcpy(long_cjk[i * 6 ..][0..6], "中文");
+    logging.logFn(.info, .game, "{s}", .{&long_cjk});
+
+    const entries = try journal.snapshot(a, .all, 0);
+    defer a.free(entries);
+    try std.testing.expectEqual(2, entries.len);
+
+    try std.testing.expectEqualStrings(&long_ascii, entries[0].text());
+    try std.testing.expect(!std.mem.endsWith(u8, entries[0].text(), " [truncated]"));
+
+    const cjk_text = entries[1].text();
+    try std.testing.expect(std.mem.endsWith(u8, cjk_text, " [truncated]"));
+    try std.testing.expect(std.mem.indexOf(u8, cjk_text, " [ [truncated]") == null);
+    try std.testing.expectEqual(1, std.mem.count(u8, cjk_text, " [truncated]"));
+    try std.testing.expect(std.unicode.utf8ValidateSlice(cjk_text));
+}

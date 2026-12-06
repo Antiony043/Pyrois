@@ -46,10 +46,26 @@ pub const Diagnostics = struct {
 };
 pub const Status = struct { failure: ?anyerror, dropped: u64 };
 
+fn isSchemePrefixChar(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '+' or c == '-' or c == '.';
+}
+
+fn hasWindowsDrivePath(message: []const u8) bool {
+    for (1..message.len) |i| {
+        if (message[i] == ':' and i + 1 < message.len and (message[i + 1] == '\\' or message[i + 1] == '/')) {
+            if (std.ascii.isAlphabetic(message[i - 1]) and (i == 1 or !isSchemePrefixChar(message[i - 2]))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// Redact lines that appear to carry credentials, payloads, or local paths.
 pub fn sanitized(message: []const u8) []const u8 {
-    const sensitive = [_][]const u8{ "password", "token", "secret", "private key", "privatekey", "bearer ", "authorization", "密码", "密钥", "凭据", "body=", "body:", "payload=", ":\\", ":/", "\\\\", "/home/" };
+    const sensitive = [_][]const u8{ "password", "token", "secret", "private key", "privatekey", "bearer ", "authorization", "密码", "密钥", "凭据", "body=", "body:", "payload=", "\\\\", "/home/" };
     for (sensitive) |word| if (std.ascii.findIgnoreCase(message, word) != null) return "[sensitive details omitted]";
+    if (hasWindowsDrivePath(message)) return "[sensitive details omitted]";
     return message;
 }
 
@@ -125,7 +141,7 @@ pub const Journal = struct {
         const index = (self.next - 1) % self.entries.len;
         var entry = &self.entries[index];
         const suffix = " [truncated]";
-        var length = @min(safe.len, entry.buffer.len - suffix.len);
+        var length = if (safe.len <= entry.buffer.len) safe.len else entry.buffer.len - suffix.len;
         while (length < safe.len and length > 0 and safe[length] & 0xc0 == 0x80) length -= 1;
         @memcpy(entry.buffer[0..length], safe[0..length]);
         for (entry.buffer[0..length]) |*char| if (char.* == '\n' or char.* == '\r' or char.* == 0) {

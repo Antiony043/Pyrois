@@ -1,5 +1,9 @@
 test {
+    _ = @import("disc.zig");
     _ = @import("disc_test.zig");
+    _ = @import("i18n.zig");
+    _ = @import("management_state.zig");
+    _ = @import("notifications.zig");
     _ = @import("management.zig");
     _ = @import("logs.zig");
     _ = @import("preferences.zig");

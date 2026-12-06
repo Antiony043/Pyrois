@@ -10,10 +10,3 @@ pub const Preset = @import("preset.zig");
 pub const LoadDiagnostics = @import("load_diagnostics.zig");
 pub const input_keys = @import("input_keys.zig");
 pub const ext_proto = @import("ext_proto.zig");
-
-test {
-    _ = ext_proto;
-    _ = Training;
-    _ = Preset;
-    _ = LoadDiagnostics;
-}

@@ -5,7 +5,6 @@
 // Copyright (c) 2026 ReversedRooms. Modified 2026-12 by Antiony043 (Pyrois).
 pub const version = "CNBetaWin3.5.1";
 pub const region = "pyrois";
-pub const unsupported_version_msg = "Your game version is not supported.\nSupported version: " ++ version;
 
 pub const CdnConfig = struct {
     design_data: struct {

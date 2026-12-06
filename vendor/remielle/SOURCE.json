@@ -3,15 +3,17 @@
     "commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
     "client_version": "CNBetaWin3.5.1",
     "license": "AGPL-3.0",
-    "acquired": "2026-11-28",
-    "method": "git clone; 35 verbatim upstream files + 10 converted/derived templates",
+    "acquired": "2026-12-06",
+    "method": "git clone; 22 verbatim upstream files + 23 converted/derived templates (LF normalized)",
     "source_repository": "https://git.xeondev.com/remielle/remielle-legacy",
     "supplementary_source": {
         "project": "Zinni (CovenantOfDayat/zinni)",
         "repository": "https://git.xeondev.com/CovenantOfDayat/zinni",
         "branch": "beta-3.5.1",
         "commit": "cfc875dc050c1d53ab90edd3878f00e46c9853a2",
-        "license": "AGPL-3.0"
+        "assets_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
+        "license": "AGPL-3.0",
+        "notes": "3.5.1 assets and protocol descriptors extracted from 8d5790ec; hotfix metadata aligned to cfc875dc"
     },
     "files": [
         {
@@ -27,8 +29,8 @@
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/AvatarBaseTemplateTb.bin",
             "origin": "converted",
-            "bytes": 35175,
-            "sha256": "356def4adb5ea28b0b652a29f33ac17120eb98da6537e5fa16f0058e3460f6f5",
+            "bytes": 33940,
+            "sha256": "bae37598d9a4fd99528d1f6f2c714ce14f2c3717cf975a652be2130b731ba1ab",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -36,8 +38,8 @@
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/AvatarBattleTemplateTb.bin",
             "origin": "converted",
-            "bytes": 142973,
-            "sha256": "90fafaec01a7ee5b87be975ecce9b41d58561d72c5db4303f6b44fc5e9d6cc1e",
+            "bytes": 137537,
+            "sha256": "b2c13d57d73523c8e8db8d5361f763214ef3f2ce0ad699e5301218d496a41cf1",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -45,8 +47,8 @@
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/AvatarLevelAdvanceTemplateTb.bin",
             "origin": "converted",
-            "bytes": 76840,
-            "sha256": "a004165350b78b4dd620e016d8db933b4463aed14187c4cb32199166863b74dc",
+            "bytes": 73112,
+            "sha256": "242305aa590d3b9394e6ddd8cb4bb23bd24e1a5fca406ad376f9ee1f3d3556ce",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -54,8 +56,8 @@
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/AvatarPassiveSkillTemplateTb.bin",
             "origin": "converted",
-            "bytes": 115949,
-            "sha256": "95707ab4eeb6bf7242ab2244a0770612528f2729b0a56fd9260fce8ffa776b5d",
+            "bytes": 112731,
+            "sha256": "1c28944747db189fd8bb74caef928a32a6875445e0957b6702eec581f9b96bb7",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -63,8 +65,8 @@
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/AvatarSkinBaseTemplateTb.bin",
             "origin": "converted",
-            "bytes": 5331,
-            "sha256": "4acf22740dbfc666135e2c85b652cfb6d3fbd547df76e288d63b9d467acb5e47",
+            "bytes": 5208,
+            "sha256": "0bc2d1eb92d7cbb0656102da39acff70c4a8975ceba8475aa06ff87be4ad0bcf",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -72,48 +74,48 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/AvatarSpecialAwakenTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 8273,
-            "sha256": "6873ba028ad250eab3e9d356785cb3a3df047bf6a4fd770369d2aa7f8fd16c3f"
+            "bytes": 7882,
+            "sha256": "66f0ab5655c12a331dd2dd928edfc1fc096ea034ea92d1b451dbf9337c94fddd"
         },
         {
             "path": "assets/cnbeta350/filecfg/BuddyBaseTemplateTb.zon",
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/BuddyBaseTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 1270,
-            "sha256": "3080ad16c2ee0d0b58e57272ac0b50cda9b4f381a8008fb45d113582c9b4cef7"
+            "bytes": 1214,
+            "sha256": "03c09a806663fc9b426d8137ce0b6c7317d1c88273caa2198451cfa39e2640bb"
         },
         {
             "path": "assets/cnbeta350/filecfg/EquipmentLevelTemplateTb.zon",
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/EquipmentLevelTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 3581,
-            "sha256": "20b16800d58a31e12f23e6516e9c3b6318fc69579331e98046bac99151715f7a"
+            "bytes": 3385,
+            "sha256": "ca4e89ce1cf172cc8bbcf5f5c9bc79d5807971a414a5542c2c5f808ca8eb934d"
         },
         {
             "path": "assets/cnbeta350/filecfg/EquipmentSuitTemplateTb.zon",
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/EquipmentSuitTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 8143,
-            "sha256": "e9709d995c8c7ad8971dfe17a8c9d0d0437f6b4698ffabf1b22400b28d5bca14"
+            "bytes": 7886,
+            "sha256": "ef1bbf9446e3a8b55a6fd18e2f7c32792c77223b89e9e92f2eeeca2dab27183c"
         },
         {
             "path": "assets/cnbeta350/filecfg/EquipmentTemplateTb.zon",
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/EquipmentTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 16133,
-            "sha256": "979c99b43d5e6706adc9259196782c0622eecf4d4f268f6a69671689e59749eb"
+            "bytes": 15556,
+            "sha256": "d6b1ba6dc0889db270303ad58a723485945f819b90cf2c36ab4fc186dc78bd6c"
         },
         {
             "path": "assets/cnbeta350/filecfg/HadalZoneQuestTemplateTb.zon",
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/HadalZoneQuestTemplateTb.bin",
             "origin": "converted",
-            "bytes": 5782,
-            "sha256": "a821881b4f25d7e0989b9e0104e5d6cb751aa43a9a1b963c1af8a4f7ca02ca54",
+            "bytes": 5675,
+            "sha256": "28568c84a9ca87e86d3a68b24cf16bc404d72c12dda736bd558d2058ec2ef09a",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -121,32 +123,32 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/PostGirlConfigTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 8380,
-            "sha256": "7d19d793ae0f67ce411fec3cd4d9af473fd4ab74ccc35c31867659721ac3a5fa"
+            "bytes": 8044,
+            "sha256": "e6057ac91103599e62fc0f1b2b3dffbb472ac91db1bef04051f0d4d86c71c792"
         },
         {
             "path": "assets/cnbeta350/filecfg/QuestConfigTemplateTb.zon",
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/QuestConfigTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 2611182,
-            "sha256": "767f8c8ce76492b506ebcf172618ef3cbfb4e52a7a753c8e27e8c77ceaa7f9eb"
+            "bytes": 2502856,
+            "sha256": "3cd08fa143b23a6396f9300cc112708214100be013164a1af0d23a615df51ec1"
         },
         {
             "path": "assets/cnbeta350/filecfg/SectionConfigTemplateTb.zon",
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/SectionConfigTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 7095,
-            "sha256": "f0e35d1b73204ebaf0eec7e7b8a755cb33e42f9ca4ff47ca4053ded0ee10259d"
+            "bytes": 6891,
+            "sha256": "7f86d7b78458761520dfd22c91db594489e53ce7d98345218b7a4e60f2dc92ff"
         },
         {
             "path": "assets/cnbeta350/filecfg/TeleportConfigTemplateTb.zon",
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/TeleportConfigTemplateTb.bin",
             "origin": "converted",
-            "bytes": 208577,
-            "sha256": "286aa30a043e41fa9d3591da2b5b14414a0ecaa4298be0c86b8c050562c89280",
+            "bytes": 200679,
+            "sha256": "eee7b7f3659543b5f6ccb48a20cbc12cd88545a4db909a3c6ee340910e8e5c12",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -154,16 +156,16 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/TrainingQuestTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 34016,
-            "sha256": "d0a09d54db87d045141a4a18b042eeb0c2eb59a4414f3fcac4690b366540d01b"
+            "bytes": 33175,
+            "sha256": "7d2d2dd0525a0638ba6d33db90384bc73fdccf00aadb5c5248530a555638d1cb"
         },
         {
             "path": "assets/cnbeta350/filecfg/UnlockConfigTemplateTb.zon",
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/UnlockConfigTemplateTb.bin",
             "origin": "converted",
-            "bytes": 10795,
-            "sha256": "0e715af715e891bef4efef93319f2ba79890fd1f42beb4adf61c9296234010a8",
+            "bytes": 10321,
+            "sha256": "1bcbbd0ff9497b772ec229d36c59614d6d71e1c2d068c40d857e7cb1162da5ef",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -171,16 +173,16 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/UrbanAreaMapGroupTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 2113,
-            "sha256": "cf02908c7ba64a638f5eaecec1661ffa8864bf556726d0c8c2c56dc3327564c4"
+            "bytes": 2037,
+            "sha256": "2119372d8e2e116e36734d9a1e56cfb0154c118d73b4390012c96699a4d1a373"
         },
         {
             "path": "assets/cnbeta350/filecfg/UrbanAreaMapTemplateTb.zon",
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/UrbanAreaMapTemplateTb.bin",
             "origin": "converted",
-            "bytes": 935,
-            "sha256": "a5b50c293372cc57fdff72dd141b6404b11ff56d785ec8e0a3d227c1190a7bd0",
+            "bytes": 901,
+            "sha256": "ccba24e9fe57057eb3af77b9c922f215033ba339cad8f84511b9ab26ad8c7085",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -188,24 +190,24 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/WeaponLevelTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 19345,
-            "sha256": "254fd656a1539ff3fad7079cd0d8029c44764644090741494f15375a029ea4c7"
+            "bytes": 18246,
+            "sha256": "15bf16949f34e05b7342f64fd8580ec71a4396785933c6a41a16cfa64c01c9df"
         },
         {
             "path": "assets/cnbeta350/filecfg/WeaponStarTemplateTb.zon",
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/WeaponStarTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 2990,
-            "sha256": "be3cbe8a8f3d0e7a22b0e9f36ed1ddfe22c6a7991d29d518b3436aee005fefc1"
+            "bytes": 2845,
+            "sha256": "5a4d6ad6f9cb523ca3bfc2e81fe223199d9b1008911739daea3dbd6f0ad8c2c9"
         },
         {
             "path": "assets/cnbeta350/filecfg/WeaponTemplateTb.zon",
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/WeaponTemplateTb.bin",
             "origin": "converted",
-            "bytes": 38669,
-            "sha256": "30399086b0210489b817691a798d7b4d1693aba2b8a4bec6c8c509b2a51d3b33",
+            "bytes": 37468,
+            "sha256": "e5f71f66b2c04aa799566b737d5c940cb2867964c739ca2f94c773e728a45d55",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -213,16 +215,16 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "assets/filecfg/YorozuyaLevelTemplateTb.zon",
             "origin": "verbatim",
-            "bytes": 5995,
-            "sha256": "0faacd9d0958b6c955fa1177064dd9c5497406ae5083d9aebcc60ddaf671a95e"
+            "bytes": 5694,
+            "sha256": "eb9be8e8c471e776edb3643fa1f468fa2ce27c188db0ba1f1cb9f05867ab9b61"
         },
         {
             "path": "assets/cnbeta350/filecfg/ZoneInfoTemplateTb.zon",
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/ZoneInfoTemplateTb.bin",
             "origin": "converted",
-            "bytes": 178486,
-            "sha256": "f6d8b04964a45e0eb17b6a9c1f89e800df3d94200e4a1f40c7ed585036c35e13",
+            "bytes": 171895,
+            "sha256": "8173f2b389b8472935e3f6470c481dcd5ba4c6c3fbec29e408c6b78dde64a1b9",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -246,8 +248,8 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "rmpb/src/pb.main.zig",
             "origin": "verbatim",
-            "bytes": 1144227,
-            "sha256": "791f5ce95a0d44d22d324d622f9d47dafeda9d2fd45e2eeb9b5b4d021899d445"
+            "bytes": 1104160,
+            "sha256": "1ef04987d2c93ef6814f80750d263404e7bff5fff62ca913d240efee213ec2bd"
         },
         {
             "path": "vendor/remielle/rmpb/src/pb.main.desc.zig",
@@ -263,8 +265,8 @@
             "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
             "source_path": "rmpb/src/pb.stable.zig",
             "origin": "verbatim",
-            "bytes": 11833,
-            "sha256": "17c83968bc6485e9d4581fda9f1ab6637a35ad7e27c884863321b0da166f5019"
+            "bytes": 11543,
+            "sha256": "98232f42282f42e7fe80b47ef58593ea9016cfb481109f01a59a526906f70f56"
         },
         {
             "path": "assets/cnbeta350/initial_xorpad.bytes",
@@ -289,8 +291,8 @@
             "source_path": "assets/TemplateTb/BattleEventConfigTemplateTb.bin",
             "origin": "converted",
             "converter": "extracted template fields for CNBetaWin3.5.1",
-            "bytes": 117145,
-            "sha256": "d06708ea9695912b0bb088ce796a1e764d8a5aac4c2d817490f1053d03292380"
+            "bytes": 114798,
+            "sha256": "634400feecde057e9b7ec39a0596b854db5db86434d6c9ec6e6cd530e4067ed7"
         },
         {
             "path": "assets/cnbeta350/filecfg/BigScenePortalTemplateTb.zon",
@@ -298,16 +300,16 @@
             "source_path": "assets/TemplateTb/BigScenePortalTemplateTb.bin",
             "origin": "converted",
             "converter": "extracted template fields for CNBetaWin3.5.1",
-            "bytes": 8128,
-            "sha256": "3a6c9044be262fb5f7ee18b7f62b47aab545d7f3fea79cda2cb1bc747548254f"
+            "bytes": 7941,
+            "sha256": "2ef04d034325007213db396cf6868bb5dbc7e7012dadf61653fa3edab3ebe540"
         },
         {
             "path": "assets/cnbeta350/filecfg/LayerInfoTemplateTb.zon",
             "source_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
             "source_path": "assets/TemplateTb/LayerInfoTemplateTb.bin",
             "origin": "converted",
-            "bytes": 73296,
-            "sha256": "9558bf0c36467282da0aa00a66a969350204b10cdf47d672e4db73ca2a81e1a7",
+            "bytes": 70106,
+            "sha256": "a9f696af115f0d45c427b3a74469b44e486f50507b59d5b0faae4d5d04c11302",
             "converter": "extracted template fields for CNBetaWin3.5.1"
         },
         {
@@ -316,8 +318,8 @@
             "source_path": "assets/TemplateTb/{MainCityObjectTemplateTb,MainCityDefaultObjectTemplateTb,NPCTransformSplitTb}.bin",
             "origin": "derived",
             "converter": "extracted template fields for CNBetaWin3.5.1",
-            "bytes": 14524,
-            "sha256": "ad3f02a93ad2acd159daec168d5e65143f14a7bb3b7a5d528a04b9d577707122"
+            "bytes": 14312,
+            "sha256": "b74af1329f0545941909f8d83d58c6510d022cef4dcc0f556e4ad6d0d645d538"
         },
         {
             "path": "assets/cnbeta350/filecfg/PlayTypeMappingTemplateTb.zon",
@@ -358,8 +360,8 @@
             "source_path": "assets/TemplateTb/ActivityBattleQuestTemplateTb.bin",
             "origin": "converted",
             "converter": "extracted template fields for CNBetaWin3.5.1",
-            "bytes": 12272,
-            "sha256": "69a5b772f766823b6b14fe1f7b69345397940e73f1a7d92fe08dd63e99511bf7"
+            "bytes": 12047,
+            "sha256": "0579bad5556869aa67ff0c002bad05743504cfdc0f171f8497151c7912aebf45"
         },
         {
             "path": "assets/cnbeta350/filecfg/CameraStickersTemplateTb.zon",
@@ -367,8 +369,8 @@
             "source_path": "assets/TemplateTb/CameraStickersTemplateTb.bin",
             "origin": "converted",
             "converter": "extracted template fields for CNBetaWin3.5.1",
-            "bytes": 889,
-            "sha256": "2b176f4d0df5d877623ddae942aa438be3332f949aa8aec921e70369471e0287"
+            "bytes": 845,
+            "sha256": "cafb8890eb098c963f2901b8f32fe969c64ca2fd6d59d90cdbbcff3c37e8e3d9"
         },
         {
             "path": "assets/cnbeta350/filecfg/PhotoAvatarSpecialGestureTemplateTb.zon",
@@ -394,8 +396,8 @@
             "source_path": "assets/TemplateTb/PhotoFrameTemplateTb.bin",
             "origin": "converted",
             "converter": "extracted template fields for CNBetaWin3.5.1",
-            "bytes": 739,
-            "sha256": "a6b39bcbbdf8fef6da7b0953ab1847f305239153c965f8c095dcf241701f585e"
+            "bytes": 702,
+            "sha256": "26674008896db471ed34a0e441b27e4526cabee0bb90f8adb1abce8fd99e3824"
         }
     ]
 }

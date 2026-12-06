@@ -93,10 +93,6 @@ pub fn openWithDiagnostics(gpa: Allocator, io: Io, dir: Io.Dir, assets: *const A
 
 /// Restore validates/snapshots exactly this target separately. All other files
 /// still use the normal strict startup checks; never use this for service start.
-pub fn openForRestore(gpa: Allocator, io: Io, dir: Io.Dir, assets: *const Assets, target_id: u32) !Store {
-    return openExcept(gpa, io, dir, assets, target_id, null);
-}
-
 pub fn openForRestoreWithDiagnostics(gpa: Allocator, io: Io, dir: Io.Dir, assets: *const Assets, target_id: u32, diag: ?*LoadDiagnostics) !Store {
     return openExcept(gpa, io, dir, assets, target_id, diag);
 }

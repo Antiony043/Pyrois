@@ -7,703 +7,703 @@
   "files": [
     {
       "path": "vendor/zift/LICENSE.txt",
-      "size": 35184,
-      "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+      "size": 34523,
+      "sha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef"
     },
     {
       "path": "vendor/zift/source/build.zig",
-      "size": 5749,
-      "sha256": "ac2a7faf7bac956ea65799d794a58b28783adcf4051810fb13b82f74d3cb4f61"
+      "size": 5607,
+      "sha256": "881d4590af165cbafd7cd6a748f3b3027d7a9e1119599cd5560916abf0aaff9a"
     },
     {
       "path": "vendor/zift/source/build.zig.zon",
-      "size": 157,
-      "sha256": "f8c9b3ec64281c3c7d3f4604f5a7b188a4d03655e9da695a7d87142a174c4ebc"
+      "size": 150,
+      "sha256": "3c16df0d56c9c28272e87cebbc8b0936173f0842b748198fd90e3aa5fdf6fe09"
     },
     {
       "path": "vendor/zift/source/LICENSE.txt",
-      "size": 35184,
-      "sha256": "6f1e622c82a380075843bb084a7ec3b1f1d12a4a02526d75e78b0924a860aa75"
+      "size": 34523,
+      "sha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef"
     },
     {
       "path": "vendor/zift/source/README.md",
-      "size": 11117,
-      "sha256": "e907e48b7e359d256809c51d33b2833d9ce8ea981f1769b42016fb921a148f71"
+      "size": 10996,
+      "sha256": "c7098a07e8cddd12e9f0f651db4a40abb8fb962ba6c909bc5d7fa2d542a0bce5"
     },
     {
       "path": "vendor/zift/source/src/activity.zig",
-      "size": 3581,
-      "sha256": "4a6312d58ad076cfb9437ac750f6c312ee203c3b8bf560b959c19426f4605a2c"
+      "size": 3479,
+      "sha256": "4b714c6a038fa621229c40d880248231d411497272c5d29caf9ea14b13b1a582"
     },
     {
       "path": "vendor/zift/source/src/apply/archive.zig",
-      "size": 152758,
-      "sha256": "f1812737f6c7628f87ef58ca4d2b623d332b9413e85c5fc46d444c69f2a3bc99"
+      "size": 149286,
+      "sha256": "f604f73e976b06f11f9b28fd4668e0878cb806c99a2afb8714d77f47a582fe90"
     },
     {
       "path": "vendor/zift/source/src/apply/inplace.zig",
-      "size": 100668,
-      "sha256": "8fba852a51465da50f4aadabcd5161f0b06d0c658a2edd9e5658477d8c35042d"
+      "size": 98597,
+      "sha256": "2b064d6748e64335bb5a18bd1083cb83239e8703007c43ecc4cee79f54d189bd"
     },
     {
       "path": "vendor/zift/source/src/apply/inplace_plan.zig",
-      "size": 9971,
-      "sha256": "325630913e1daf0bba900ecfb098af1a985e1de78bd56a45b729cefc8a62b36b"
+      "size": 9764,
+      "sha256": "f6c8df6d80a9aa7c1c7daac7807b70c0db7423d3a88d3904f10b2269a5ce4585"
     },
     {
       "path": "vendor/zift/source/src/apply/integrity_run.zig",
-      "size": 2787,
-      "sha256": "5fd13482d344efceadae985c6caee8d1b82829501152428b4704bce00dd0748f"
+      "size": 2693,
+      "sha256": "1e55bad307e68a27f7fe94f9ae5a897394b7076d4575c4591b26c497b0697720"
     },
     {
       "path": "vendor/zift/source/src/apply/stream_buffers.zig",
-      "size": 7473,
-      "sha256": "3e6c4981594b58b02a23486a8db4516b5c29a583156d88cdad43c8781abd0a4e"
+      "size": 7294,
+      "sha256": "3d207290ad6fa056ea5073c91173f882d197d01da4d462b7aad1baa6c1c78833"
     },
     {
       "path": "vendor/zift/source/src/apply/transaction.zig",
-      "size": 151262,
-      "sha256": "1075dab339dfe4e12dff85b93ff841650b67d81017cee7a2491056b42283ab6a"
+      "size": 147682,
+      "sha256": "8c1393f6c7edc54c433f0a122e1cbeb5c58d73fa679d57cf7a07717bf9982e1b"
     },
     {
       "path": "vendor/zift/source/src/apply.zig",
-      "size": 21049,
-      "sha256": "207ca4873ab519e2ee77c050daa5f7327714b07e8a2ab164d21d4fc34275e8e1"
+      "size": 20590,
+      "sha256": "362f8c49a2bf1a1967d16f14287dc921ac379f1ee2142ed9384d7239a1476619"
     },
     {
       "path": "vendor/zift/source/src/archive/tar.zig",
-      "size": 42584,
-      "sha256": "e352fb304bd3f7fd7a3602e973fad190b7c6b67bf6319d95d012d0c1c1a5fb79"
+      "size": 41621,
+      "sha256": "1503522b2e08a981c29e950afbe4a749ff7109bf7b77254fffb3e8bad4401966"
     },
     {
       "path": "vendor/zift/source/src/archive/writer.zig",
-      "size": 2469,
-      "sha256": "72f68fb200b9c51e1030ee5efcbac0012fc9e5054a85cd3967f51019eaff4aaf"
+      "size": 2399,
+      "sha256": "55c35517ca9f21baab894ae322cf3823913028e71255afe91218e0f6689c15f8"
     },
     {
       "path": "vendor/zift/source/src/archive/zip.zig",
-      "size": 57543,
-      "sha256": "7f5eb0f3edfc2f2ae72a0f4d4fa139c226dbdf65d4aead7a9bafdd01ea9619e7"
+      "size": 56144,
+      "sha256": "4183875e2b72535ddd1772d63735a8cb303cde939850c911c2dfa261832c915f"
     },
     {
       "path": "vendor/zift/source/src/archive.zig",
-      "size": 1145,
-      "sha256": "41414c453f57511a568ef63e7fab348d14fc7d870ed02e2f39d26e5fcc9c5426"
+      "size": 1103,
+      "sha256": "0cee9b779fd01d465e5daf1281051c5b7d983d57899e8aab496e322f6a4931af"
     },
     {
       "path": "vendor/zift/source/src/clean.zig",
-      "size": 54918,
-      "sha256": "9419ac34c2929f843f1f4b0e105d15bcb77f47b3d2b4c39ba66d5f351c4340ad"
+      "size": 53767,
+      "sha256": "c1e8fbbe4fbb9d79ce08484f0d5738e00c59281b7b2601a649d9ca304e73adec"
     },
     {
       "path": "vendor/zift/source/src/clean_policy.zig",
-      "size": 5231,
-      "sha256": "3eaf7d53eb2e11445e2c06d0b2297feef25f780a8299641d462eb6ae44ea0fda"
+      "size": 5069,
+      "sha256": "c2e35c51497818920130dcfc9e6df97351b2f2049f52ba643bf7df9d3b3bd42d"
     },
     {
       "path": "vendor/zift/source/src/cli.zig",
-      "size": 36224,
-      "sha256": "d3bb9694c9327d2bfa2698ef2cf2b9fc3dfc1f155a12e7b356ceef8700ddb1db"
+      "size": 35418,
+      "sha256": "b4d92e375381ea065113078c8470a8dfa02eeacc91bab592b85e8f8e37b8151a"
     },
     {
       "path": "vendor/zift/source/src/compression/decoder.zig",
-      "size": 27848,
-      "sha256": "dafbbd99d53ee665d746b8d540d65b22d6dd4b36d66dbb7b394bc942c20e5739"
+      "size": 27097,
+      "sha256": "53843390adf07e210293dd84eb273dc3e96472bab6075489a73ab3471a7412ea"
     },
     {
       "path": "vendor/zift/source/src/compression/frame.zig",
-      "size": 6604,
-      "sha256": "739a39faf6dfd5f83517ddd4dcb3849881b6f2c1a299f07310224fe33a32725f"
+      "size": 6438,
+      "sha256": "1be809cbcce928d8ffd8bf97944815b1eab5d58de7f91a5878a1e67e01108184"
     },
     {
       "path": "vendor/zift/source/src/compression/zstd.zig",
-      "size": 2619,
-      "sha256": "11b3d5f745f6a3f07b28ba007daeabae3fa694541365ea85dbe273bfdb8adc6c"
+      "size": 2563,
+      "sha256": "7fe52ea167d25000eda70fe051f15fa7577e2f6566f96a884865cb04e26e528a"
     },
     {
       "path": "vendor/zift/source/src/compression/zstd_c.zig",
-      "size": 1985,
-      "sha256": "074c8c70db2ff0d97cf075df17950fdec6ba107d0c7462a98d63f4e6f483279c"
+      "size": 1946,
+      "sha256": "735025ae1b26c5133b935a48c874421eb33d5e3f8cc85ee694b4026658dc3f7c"
     },
     {
       "path": "vendor/zift/source/src/console.zig",
-      "size": 2180,
-      "sha256": "77c2794930056c8efb890a76e32033e354ed4bc75729aeeb51e890544bab93b9"
+      "size": 2128,
+      "sha256": "bfbae8280233637c18a1c9125de55e6dfde9cdae7057fbce27edb52aaa3945dd"
     },
     {
       "path": "vendor/zift/source/src/core/content.zig",
-      "size": 4782,
-      "sha256": "1190994b0f30509d21ad342ac7014c8c7120a6d0e9c2dbfdbab63ec139d2ff39"
+      "size": 4673,
+      "sha256": "e821311a378131e0e77fbe3fa6222f93cd4c6fcbcf0e4fff3a0f889238c03973"
     },
     {
       "path": "vendor/zift/source/src/core/dirscan.zig",
-      "size": 15762,
-      "sha256": "ca1202346a5821f7fba89e3f82c0eabbae3d5a25a53a05c025591ebc22de5c6a"
+      "size": 15384,
+      "sha256": "e44521e589379a4954c2dc6ca6ae2f9d00243c5a5fc31839698876eef9a166a7"
     },
     {
       "path": "vendor/zift/source/src/core/fs.zig",
-      "size": 82136,
-      "sha256": "d838d071d690413127b6089cd180d0e73caf78a861cf5e3374d9bb89f367601e"
+      "size": 80040,
+      "sha256": "a5dc998ec2d17c197e9161d5e71f9ef0a70b49ebed333f868e6f238a20c14218"
     },
     {
       "path": "vendor/zift/source/src/core/ids.zig",
-      "size": 6056,
-      "sha256": "7d90cb4c7d8b1a23c3b47b2ab637f7cc29d99077629278fcc858091e637312c9"
+      "size": 5859,
+      "sha256": "2b797647f3358eaf949335bb9c9a92052f3357d6f5831cbfae8f2424e638291a"
     },
     {
       "path": "vendor/zift/source/src/core/manifest.zig",
-      "size": 844,
-      "sha256": "1b2ad52ed1c8fb360aa7c532940a0e453511fc4695303f65b260f24da4297d80"
+      "size": 808,
+      "sha256": "7182c460cb285ce4d2c125d0e1fe7c148a53876975c368290385549e9b02ec51"
     },
     {
       "path": "vendor/zift/source/src/core/ranges.zig",
-      "size": 2736,
-      "sha256": "65e35d7218bc214fc8e5f7f767ea5ed9bb950c7673ceeea5521c0438975bbf9a"
+      "size": 2673,
+      "sha256": "619c7f9f4692b12589097c6f759698c27706f766e2d9e072ea4e226241d8866c"
     },
     {
       "path": "vendor/zift/source/src/core/scan.zig",
-      "size": 15470,
-      "sha256": "0fea43bbdc12bb554fa6c743632104248f9c1e1bdedccfb4587ffdecfb26b71d"
+      "size": 15074,
+      "sha256": "5c4bad12c74f56b2b2382ca39241e423c56d59888c028d67dc01ace20836d575"
     },
     {
       "path": "vendor/zift/source/src/core/varint.zig",
-      "size": 4340,
-      "sha256": "2f8c2c39daddbd457708aff7a8d192f236daf8263a6d66bb3457c9ddf987fead"
+      "size": 4231,
+      "sha256": "fd65cbc3a47ec41aab509d442a4943ee2eb057d5e2402850ee63bc9fc0f2aa2f"
     },
     {
       "path": "vendor/zift/source/src/core/xxh128.zig",
-      "size": 9260,
-      "sha256": "803935811aa011452dbe37c13097b54d3680a6ccc8d77280d917c35452d2c880"
+      "size": 9047,
+      "sha256": "9883d2cdcf39377cb21b6137b7f6c342e0af9709b85935725ec3b394a76b89a9"
     },
     {
       "path": "vendor/zift/source/src/create/file.zig",
-      "size": 10537,
-      "sha256": "e12bc1771ca2af5d67d52535e84d67cef0211ee49c3a604ac51427dec7549795"
+      "size": 10298,
+      "sha256": "991bc57dddd513fed74041c6082a93f1095daf24703b49f57a07c86326dc6649"
     },
     {
       "path": "vendor/zift/source/src/create/hdiff.zig",
-      "size": 19795,
-      "sha256": "eaced5d961ae8ff2654666b3a5a3bb71f6b72faf38b53614f79dc8b1e6ad2e19"
+      "size": 19376,
+      "sha256": "eb7c5e83f1135089e80435786520f0da0c1712281d9cacbb432acd22e21b57da"
     },
     {
       "path": "vendor/zift/source/src/create/ziff.zig",
-      "size": 131973,
-      "sha256": "24b4a152fa708d478118da066776a399a33bc7a2499ec9ae5d4f292694ff51d9"
+      "size": 128840,
+      "sha256": "ac49fb752385ed96f5fa2f15bc4a22b20223372419324cf3a4ab7b8d74d1c72b"
     },
     {
       "path": "vendor/zift/source/src/create/ziff_plan.zig",
-      "size": 21193,
-      "sha256": "de64df79d81a4a290b6c5cc0e6bcd4795d5be087b4b0f8d8f739bef865d01d87"
+      "size": 20737,
+      "sha256": "bddd30f33514ecab1b36ef8ea1a9f7f8aea362a386f437f5db5ac34e1dd758b8"
     },
     {
       "path": "vendor/zift/source/src/create.zig",
-      "size": 64723,
-      "sha256": "cf6c0ff50b1c306f622f2ac31a0d361f8879feebb293b9419410acab1634d3f9"
+      "size": 63456,
+      "sha256": "54951a30ed5c867bb6284f4fdaf0e89c62810cf735698aabe6f931653223dfa1"
     },
     {
       "path": "vendor/zift/source/src/delta.zig",
-      "size": 2112,
-      "sha256": "9252212d2cd9e70ca2dcf7f609aedc3173bf5d54c33129b45ed24f375d87b46c"
+      "size": 2055,
+      "sha256": "4cb4a436bc88a815aa42d17f70d5bd7fefc11aff96fd369bb24e4319ab958074"
     },
     {
       "path": "vendor/zift/source/src/format/detect.zig",
-      "size": 1796,
-      "sha256": "8f566432513ae0be0224bb06cd0ad24207b0df1f0c6da822979d67caac187150"
+      "size": 1749,
+      "sha256": "979f03de92361c6c746f96d5fc3a37ba1796e868b9a2cb3722a4ef93ca05e3e9"
     },
     {
       "path": "vendor/zift/source/src/format/zar26.zig",
-      "size": 36667,
-      "sha256": "153c61ff86508afb3108b6a5ee14f526cffb9d279512874cbb5db41c30f83a4e"
+      "size": 35840,
+      "sha256": "15f54273413c0765ee7d199bb9d84acf0f8863b0d4538dd3a58dddb040056693"
     },
     {
       "path": "vendor/zift/source/src/format/ziff.zig",
-      "size": 63788,
-      "sha256": "d7e9a1be47653708e21282b57b74b91e87875cfbca1ae1e9add0e8366ab9cf5a"
+      "size": 62316,
+      "sha256": "1443865bcc75c6f4552cbfcc5490642b83b07575ee1af407b3807dc312298c0c"
     },
     {
       "path": "vendor/zift/source/src/format/ziff_file.zig",
-      "size": 22943,
-      "sha256": "cbab40369de88fdd7524bd86b41a696fac3d3d0af964610c0198cfb583fe5059"
+      "size": 22384,
+      "sha256": "a88bd429706c6d787e8179c75bb131debbf971837c362084f9521a2a4ccf16be"
     },
     {
       "path": "vendor/zift/source/src/hdiff/encoding.zig",
-      "size": 14884,
-      "sha256": "4421ce7678566c0d2879de950d7678e15a82daace6d07d783d0e33f52c4a2bba"
+      "size": 14503,
+      "sha256": "283bd025297340e47efbfa35fdaf7ddb278a7b56be3134e63ac659a4e1f5eb9d"
     },
     {
       "path": "vendor/zift/source/src/hdiff/h13/apply.zig",
-      "size": 52280,
-      "sha256": "796100e70a3139ef5499e53f09bcbf6b5e5ff347ac89e874f3b2727a3188b15b"
+      "size": 50786,
+      "sha256": "17cdfb9291674a7e286025865ecad881b4e7224a9903ab3198fc3afc93569435"
     },
     {
       "path": "vendor/zift/source/src/hdiff/h13/create.zig",
-      "size": 6926,
-      "sha256": "9177420ee16bdd2e934a8184929c77f73559e34ff3c0ecaf5e8ceececbde2133"
+      "size": 6789,
+      "sha256": "b08620e4fde1cb9fb4f9503ac77383aecaf8b317d20e54a9956ca51100223152"
     },
     {
       "path": "vendor/zift/source/src/hdiff/h13.zig",
-      "size": 15292,
-      "sha256": "a89220b5996f5c0f002514214e8c293e6380368d69d51d5b45963a0f7d8a76a9"
+      "size": 14894,
+      "sha256": "9b9a8de63ca3fd6df5ec7ad0714b76b58e8076e8407cc41670eb0fd2215688a2"
     },
     {
       "path": "vendor/zift/source/src/hdiff/hooks.zig",
-      "size": 639,
-      "sha256": "aba938033395c44fda78d4ebd8d365b4f7e2e9a77f14eed56eb84007b7b6f049"
+      "size": 620,
+      "sha256": "71b60df68ef1a362e4ba54de37b5d23531b35fc7dbb0f1f16073a672b90ea203"
     },
     {
       "path": "vendor/zift/source/src/hdiff/sf20.zig",
-      "size": 20064,
-      "sha256": "034a7976bc6f0874d6cfe7fbb8a2d1c6debef6e8e4ca3c94e22284554e43af71"
+      "size": 19681,
+      "sha256": "c6a3f444e4e771953f03b0967f1f2486a9eec45dcebc428666cbb5eaf63c6446"
     },
     {
       "path": "vendor/zift/source/src/hdiff/streams.zig",
-      "size": 7846,
-      "sha256": "249e0cf9868277775a752d2de1390ef0f0c2171e2cbfdb90d681a52bf5854f59"
+      "size": 7657,
+      "sha256": "3e86549aafecd3300d2688c7178b62c502ba959d02fed8bf275e8ece1a49984b"
     },
     {
       "path": "vendor/zift/source/src/hdiff/w26/apply.zig",
-      "size": 78800,
-      "sha256": "8bc6ed9d23d8a78850da6224bc5947b21c40366930793fc0481cf148f2936a33"
+      "size": 76704,
+      "sha256": "c526f58cdeab75c677fd0a0bc76d6d6f2b1d0651b6fd6a582001ba4513fe32f9"
     },
     {
       "path": "vendor/zift/source/src/hdiff/w26/create.zig",
-      "size": 101407,
-      "sha256": "503504fd3ef9ca2a8fd48df88f30009fb503c597bc8011e93ecd1d01ce699cd3"
+      "size": 98691,
+      "sha256": "a8087a2963082762a8b3fab393ffbc03ed9668e223ef53a3451a2e181530c415"
     },
     {
       "path": "vendor/zift/source/src/hdiff/w26/match.zig",
-      "size": 33623,
-      "sha256": "1e8eafffd890ab41efafb7fc9627fd0348104456233d114ea94f4789a4c1bc6a"
+      "size": 32748,
+      "sha256": "0f4677f59dadd492f1eaf2387fee54bc9cb9b3a0eaa32e526777084b80e2ab54"
     },
     {
       "path": "vendor/zift/source/src/hdiff/w26/windows.zig",
-      "size": 13688,
-      "sha256": "06213deef3defd406b824cc3771f2839e790bb284f8fef9a141524fa22d45d07"
+      "size": 13342,
+      "sha256": "68e95621e28cae1609962641f9fff644468132c4fa84aeedf45fa458927c0152"
     },
     {
       "path": "vendor/zift/source/src/hdiff/w26.zig",
-      "size": 22042,
-      "sha256": "7d31b998f8eaa677b1ba1c9819f8c414dfd046ffe3262c77fc129b7d51cec22b"
+      "size": 21539,
+      "sha256": "44bc51708cd20a6e3a7858e6ccc594205bc05e14afd798501483dc9dafeac814"
     },
     {
       "path": "vendor/zift/source/src/hdiff.zig",
-      "size": 67730,
-      "sha256": "7ef9ae86b73fbc54eb4b33554226a818d753bb4053db14b67075c04bc133036f"
+      "size": 66075,
+      "sha256": "e20ee7ede5df4637428a0dc5ed0cd8c0209c78e453aff0e4db5b3d2544635860"
     },
     {
       "path": "vendor/zift/source/src/integrations/manifests.zig",
-      "size": 10753,
-      "sha256": "33dc1494e7563149ef1e874771aeb3ebc287c347cf78739886882f5e4c3a45c9"
+      "size": 10539,
+      "sha256": "e880865754698d62728f4b3f6375aa000184c425dd0b843da1037b4700c4ea24"
     },
     {
       "path": "vendor/zift/source/src/integrations/pkg_version.zig",
-      "size": 12872,
-      "sha256": "65b049e4143328a68915dd2e4f19b831e02f6fc6bb1f992634aed8c19902ebff"
+      "size": 12585,
+      "sha256": "9ac682312f4befbb032eb6ab299d102b84f3df8a631734f5ac14bdfdfe1f9267"
     },
     {
       "path": "vendor/zift/source/src/integrations/versions.zig",
-      "size": 11895,
-      "sha256": "67992b0ab08e59d120378e872d9a5f624627a267d9dfbc8af5638df244452dbb"
+      "size": 11599,
+      "sha256": "e88c0fce55611014eb37b5fb7099a60a234bb81143b532d6391b7f3b6809a97f"
     },
     {
       "path": "vendor/zift/source/src/integrations.zig",
-      "size": 36835,
-      "sha256": "cff0ed90a75d1a0f475c5db6c0a66609c4f274fd15719a262e6a98a6fb3a7278"
+      "size": 36004,
+      "sha256": "6bd77449632ad1b0abba411e824f0e6f6f8cd156e9fe75a83a89b7135203c867"
     },
     {
       "path": "vendor/zift/source/src/interrupt.zig",
-      "size": 1519,
-      "sha256": "67fdd8b8dd0e8dce12c05a76e616f64f3d4d049313dd1e2ea5561e49f10b6b2b"
+      "size": 1470,
+      "sha256": "a0a32f18d18dbf041a61dee1918f6a58bc13f7a5cccdb34bec24c9942171e276"
     },
     {
       "path": "vendor/zift/source/src/main.zig",
-      "size": 6855,
-      "sha256": "2d4adda68164c7ce5b1b573a6e514b46255515ee00ee59f3b52766a9b1e9ce72"
+      "size": 6681,
+      "sha256": "768b9dd1afb33d9bf5a50b27deaaa70c35439b55b6ffc83d3f5d9031b324af4a"
     },
     {
       "path": "vendor/zift/source/src/match/equality.zig",
-      "size": 13345,
-      "sha256": "324f877c086b23f44033a27523f9d1e154f89467f03ae6adb15137c550e57649"
+      "size": 13029,
+      "sha256": "8c2584766307216105b1e4d6b78ca409604cffc5fc78439e5c9c949d25c27dd2"
     },
     {
       "path": "vendor/zift/source/src/match/index.zig",
-      "size": 27785,
-      "sha256": "b290f1c8aac9f49375f828d35501873f7faf7e0b8897243be55c7225fbfb4a4d"
+      "size": 27221,
+      "sha256": "ea9b4f44a51a6f59d072a7bd9b5604437df360ca5749aac529cdda8a9a7b337e"
     },
     {
       "path": "vendor/zift/source/src/match/merge.zig",
-      "size": 11633,
-      "sha256": "44318d5e3f69d6748638731d000c4e7a8da14f5a313b28fab1952dbefbdc5c8c"
+      "size": 11346,
+      "sha256": "db91d85596e4b4e122be495323980606feb880c916ca52380aadfac647a6850c"
     },
     {
       "path": "vendor/zift/source/src/match/rolling.zig",
-      "size": 4203,
-      "sha256": "9cd29d0ecb8c2670403e37e5830a8a71c09828c85a9bcc749ed42d445904eaf3"
+      "size": 4174,
+      "sha256": "590fb52a9ea130e084bd35e33aab91786be7972af6b4e80d71e50d6168ced60e"
     },
     {
       "path": "vendor/zift/source/src/path.zig",
-      "size": 6101,
-      "sha256": "0b8155228901e8c0b2a1f07776a370e8fd8b36646237c3b02b2b7f7167a7ed2d"
+      "size": 5954,
+      "sha256": "c3352ca937b1ec10dcd456acc4501d3f65ff8e2d05443af00be6dd0ab4fe3391"
     },
     {
       "path": "vendor/zift/source/src/plan/generic.zig",
-      "size": 15548,
-      "sha256": "d01d2119e40ad0aa4ac5249eb630cf3b5cb0ea3a289060b0d78166575296695a"
+      "size": 15271,
+      "sha256": "bf29a1ed5911296ace375fd0a71b7bea7f912a4c0835df4029135c72f29c8fab"
     },
     {
       "path": "vendor/zift/source/src/plan.zig",
-      "size": 18337,
-      "sha256": "2a7b60a0268b8ac367f1172f1c142997a1c287f5ac6030237d6ca08977fd7338"
+      "size": 17915,
+      "sha256": "d5080a619208ee5f9d98ddc98c5173dde8b1ba0b82d7b5cdd69dccfe6a3ef64e"
     },
     {
       "path": "vendor/zift/source/src/production_options.zig",
-      "size": 572,
-      "sha256": "347637989bfdbceb8f145ae90422f3b052c7b38b07f4e0a5c2918409db1cc645"
+      "size": 554,
+      "sha256": "1bb9e32b1f66debdf98391f9e6e49b731f8145405b8644eb5e73b22474ae8102"
     },
     {
       "path": "vendor/zift/source/src/profile.zig",
-      "size": 6037,
-      "sha256": "9c6e1e68a489c14c298cf296f2a64886ead0d43a108cb2a0e8531444b6584b1f"
+      "size": 5854,
+      "sha256": "fbe70a250c6c46ad000490b831071557a07a8aa7987c537fc475ba4d443864ff"
     },
     {
       "path": "vendor/zift/source/src/storage.zig",
-      "size": 2191,
-      "sha256": "ffc104ff8c5e119c80ca92ec9bc8d3995a420db0824ecd274e86daaf348276fc"
+      "size": 2128,
+      "sha256": "fb0376525c20742502fc8080750a185e982a55535ef8904ba0c63b429bfc97e2"
     },
     {
       "path": "vendor/zift/source/src/tools_flow.zig",
-      "size": 7081,
-      "sha256": "1c67afd98da4bec55e628935601738d0c2f96cfcefe4aa8baa1470644b160963"
+      "size": 6966,
+      "sha256": "210e5d7dedfda2ad000af6133053c188ea5d17ebf597bce0683d1ff4a56e8336"
     },
     {
       "path": "vendor/zift/source/src/tracker.zig",
-      "size": 741,
-      "sha256": "22a8794551179e1670a15ff280e7819002c4eebdb2dad466a5ee4403b1085174"
+      "size": 715,
+      "sha256": "55e70348a73a030d581960c73d3a030e8597f0a5e23602a95cf45cc5a9e5a5da"
     },
     {
       "path": "vendor/zift/source/src/tree.zig",
-      "size": 43984,
-      "sha256": "e98569d32ba3b168289f0fa72e4ec27f2d8bfbd89f8d3723121144d9bc81bfb3"
+      "size": 42866,
+      "sha256": "684e4f1afc51d017addfddd460cf31a4065662a3e8f54446422c1dc18ea389e6"
     },
     {
       "path": "vendor/zift/source/src/ui.zig",
-      "size": 60993,
-      "sha256": "4477bd13856dde981201f19f46d0f7ea64a15f83acc2d0a6e4d325248592eaf0"
+      "size": 59576,
+      "sha256": "1bef74adc0b428593f74e75c8845a9e5a3032523ad8ae7f53e1b0a2d6124ea4d"
     },
     {
       "path": "vendor/zift/source/src/verify.zig",
-      "size": 9509,
-      "sha256": "19c2f859954469a644b48506d056b508d0aabcba05cb62f11b7eef430985f3cd"
+      "size": 9272,
+      "sha256": "776b6a7d97b30cbc35aaad41e2784026db81165aa46cfb82fc30b8129701c81c"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/allocations.h",
-      "size": 1692,
-      "sha256": "0763ba646fd8b7d7445389809dde8d55515734a2cdcb535b90c43ac1c190b491"
+      "size": 1637,
+      "sha256": "6a718e8edaca112abdc0bdfa7de67edefaa44c8d9e514b79672ab58ab3a9118a"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/bits.h",
-      "size": 6161,
-      "sha256": "2705808e2d1c7649c27131d9303d9b62f9fb1968a1d8bab84baad044f6022ff3"
+      "size": 5956,
+      "sha256": "5bb7693a35d7ce03f8715c0b1e237062285e052250fdd34f72f38e7e92365090"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/bitstream.h",
-      "size": 19181,
-      "sha256": "a381591bcbfa951f752bdb6145226a1e7cb1219cb60c675f8771c5148552e0bc"
+      "size": 18727,
+      "sha256": "a9461685c9add6f609078acc950a08db4c02e6e6a849d550f45182ba2ae38556"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/compiler.h",
-      "size": 17108,
-      "sha256": "7b44a3d154c6cb5db10caf2c43fdf63bed6cc28045fb3db8cc9258fb52b37c5e"
+      "size": 16644,
+      "sha256": "d19829705d8039437ffba873df2b58d20d7b876d58da479121d2e515df55cbf7"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/cpu.h",
-      "size": 5687,
-      "sha256": "4dd7678c01400f73a4e915bb8b96631edd3ced8c5990ef892226c1ec529e3ef2"
+      "size": 5438,
+      "sha256": "23d520b536a6f23114e66549d03a967b1f24b15560c5b1ebd47ee392ccee4a1c"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/debug.h",
-      "size": 4032,
-      "sha256": "c34e9d5ce7d990d56d87dc363ea1ded7ab6dfa56e64ad61cc2af628ab9761be2"
+      "size": 3925,
+      "sha256": "8260cd5087b8309679c61b772b535688993c61a675a30481b8ae55b45740ba15"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/entropy_common.c",
-      "size": 13648,
-      "sha256": "ff72e57f64a8c8c34b031e61f0ff843c63ac0b0a2a6e42d58829d4332e713e1d"
+      "size": 13308,
+      "sha256": "7dfce29c6bc807645b1f0c373dad94bbb49603b175a84e72d1739bf9df65feb8"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/error_private.c",
-      "size": 3969,
-      "sha256": "632bb0b6517066c6c55e890f220356a2871f7ccfe5876ecd6afd6d9100122f2c"
+      "size": 3905,
+      "sha256": "3f5873b2626ca1cdf554b7ec7b04ea0ef296fd0f6882d7fad42448b7e2dbb41c"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/error_private.h",
-      "size": 6596,
-      "sha256": "e5240ab865730692faa60c6f941ad7190e364383165ea226fee63097c5d05e2b"
+      "size": 6438,
+      "sha256": "ae077bb433eb150ee247410a0357f910b9c07be839c6a9abe0b2e6b18ceb716d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/fse.h",
-      "size": 30658,
-      "sha256": "ed7d8b795709713f5e661228ae14b3cd2af0c093593531356603b017a35403ee"
+      "size": 30033,
+      "sha256": "5235ce1e512bf80204d013b1f4cecd776fdaa9effddb48308bce08f6d0b84499"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/fse_decompress.c",
-      "size": 12793,
-      "sha256": "91f505ad2f6e7200880c96c57fabd7f45998c240abcda24c6ef1bc7b8598d799"
+      "size": 12478,
+      "sha256": "84eba7030a036b36363a5108e760428ce549f1a833bec6464dc755f6ed51a6fb"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/huf.h",
-      "size": 14396,
-      "sha256": "f3afbd0c691c1c1553797b4676899818f9c40ef226e9b93cbccf54bd97820a1f"
+      "size": 14119,
+      "sha256": "9a83d899c8c9bf03389d482562090ec2443bc0f87f27864a2b891b180333f2d4"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/mem.h",
-      "size": 13361,
-      "sha256": "49372cef6ccb1da72be4e797e722ebe5dc406d90c0668eddae1057e7c1db48d1"
+      "size": 12939,
+      "sha256": "4dd5fe76fa30a020cd4b3af3134ae143920300a1fe54baac1a5da73297e66783"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/pool.c",
-      "size": 12153,
-      "sha256": "279e43b676c6ee2ca658ef59cba92bbd0e1c725c6787e41343270101627952d7"
+      "size": 11782,
+      "sha256": "9431e26cf7ca46ffb878f17df31198046664d592ae208dfbe3715e82b87af79d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/pool.h",
-      "size": 2650,
-      "sha256": "abf6d010143fec1c710cc95f67b800e7e046179ff069f6126e42fa9f74a690c8"
+      "size": 2569,
+      "sha256": "bca19a2408e85f31bad3a13f205de92ac26ecda0c5af96fdd7f213ce03d9fc78"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/portability_macros.h",
-      "size": 5087,
-      "sha256": "57b91eac7d0bf48ad5422406d01e3cc4fc7d1e57efd6615b6b44fc6c218d5f0b"
+      "size": 4916,
+      "sha256": "75e2b43968b70decc6bd17876833be04894035594ddc1e745cd6b70be8265637"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/threading.c",
-      "size": 5068,
-      "sha256": "ab1f3f37ff9ae41e731debd47f303d97e5d57e792d2411b641f002e91ff50c68"
+      "size": 4886,
+      "sha256": "50448323b46a8e1bde042ee88ec44fcfc646f3d4aeba8a06be54d26a710ed78d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/threading.h",
-      "size": 5254,
-      "sha256": "44bf54a904804ccb35b3bb2119d37591cb87f3895802bfffeb3a8b41d9171f22"
+      "size": 5112,
+      "sha256": "9ca63027ea64046acacccbe056a414d37ea7ea428ce299fe08abe53c204c5c65"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/xxhash.c",
-      "size": 625,
-      "sha256": "41a1e136bec3bcfb99ea039d0f371adda5d5667cabf18c8c24f1c99bb7534ce3"
+      "size": 607,
+      "sha256": "8444d064922f434b67b708a987981aa21dfeece735b48c82d31f7027d0ccef03"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/xxhash.h",
-      "size": 269618,
-      "sha256": "c051eaeba73763d7a4085184489d86feae344d8f18866da0fac411ddbe816f61"
+      "size": 262524,
+      "sha256": "e5c813b2401fd83bc160f13ff0e9feb5bd081f68ce8da0e78c1dd99f94026fcc"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/zstd_common.c",
-      "size": 1731,
-      "sha256": "70ddb5a67e94b2f36526589bbdfb43501d3946107872205f4236ff6fe63e5219"
+      "size": 1683,
+      "sha256": "f49eb8023a90d3de925373bd9ee0d36ed46b26c529840b64220397446cd73795"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/zstd_deps.h",
-      "size": 3133,
-      "sha256": "1cc693624b83367c154296f846462ea4291be861524d5e3e699be3ccd260f6c9"
+      "size": 3010,
+      "sha256": "9c77ea7d0afa8d5c868a7839e178a446a82d88eb75fd56f2fd7d9d96c5ab7c11"
     },
     {
       "path": "vendor/zift/source/zstd/lib/common/zstd_internal.h",
-      "size": 11235,
-      "sha256": "513c1c4628f11f6db06421bfa9fcf75a7a1ecf03795cd128b923ef87ad25c054"
+      "size": 10911,
+      "sha256": "ad3d95ce2b81a8c5c6b00cfe6323d8e80cacb690d3b5883725cd0d939f4f576f"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/clevels.h",
-      "size": 6994,
-      "sha256": "ca6529d2c9a56135ac72b7c69d91f2e58e0f11501877c0b1fa6d432043c846d7"
+      "size": 6860,
+      "sha256": "d764daa89b7a636d26fe96ff3536c5075e9867fb5dddbf8c9d57023a8ff4a155"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/fse_compress.c",
-      "size": 24728,
-      "sha256": "961c01d38019dcb0245f934cd21710b787e487086a5e5ad89983c26a982d1032"
+      "size": 24103,
+      "sha256": "5070807a489757b87c1e1f50332b099e8ffe22971228218111eef64d3321ae82"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/hist.c",
-      "size": 7841,
-      "sha256": "bb520381030db49380f3e8e9a5436abf19def39833d4459e419e8c0047003c2d"
+      "size": 7650,
+      "sha256": "1a613082642b9cabdeecd3b5929f7230cbb2f8344a28f5010f3aec12cb647ab8"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/hist.h",
-      "size": 3836,
-      "sha256": "16be33b182778a6c6913d619b52953fd8aa24c71e19622a4a5f405d9b2825efa"
+      "size": 3754,
+      "sha256": "9e3363e69d5fa35c1f6e8d2970c6c2453c06fd8a8ab3cc516a14c77d07cdea35"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/huf_compress.c",
-      "size": 60010,
-      "sha256": "30695c242401dfa98645dcfa0dd064dc7b9c97780cb95daf9ffed7618e59648c"
+      "size": 58546,
+      "sha256": "0be78471f5175e49bbacb898d8b107bb8f7e13adc84780e0625be5861f016086"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress.c",
-      "size": 353384,
-      "sha256": "3e3726f1acbdabe762d6fec93873f0d2b2f6b8d86912c3e164cd8130356c77e6"
+      "size": 345541,
+      "sha256": "10c315ae609d49b2fc431521aa95908086e69fd917991c5ed9a875af3d1208e8"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_internal.h",
-      "size": 70141,
-      "sha256": "648de6aad203f460cef83aa60fa2b517506c82a7d71738c6e065aff6ecc91042"
+      "size": 68505,
+      "sha256": "ab7754413cef565da559bda7eb738bc2b3708c48877cb9ec37aff767d32c57d1"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_literals.c",
-      "size": 9390,
-      "sha256": "ddeae63e003cb728799190d73d91c02f377e1ff71501d2a5abf82c5bf23b2ee1"
+      "size": 9155,
+      "sha256": "a8f25f1bd4c0d2d9dda3355d2103c9dfbd0b7056bfd373e29e923662bfea5596"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_literals.h",
-      "size": 1652,
-      "sha256": "f2f34583c03b8ab7bbcaa112d2fd7d7865586ebc6775e3a78d59949f3b7560ee"
+      "size": 1613,
+      "sha256": "02270cd6bc060279217861776a53adb67f8d7e54f47f59d2a4ddcef2e705fe2d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_sequences.c",
-      "size": 20446,
-      "sha256": "9cf7db6349ec45ee55bf7e38a9bf1a617e593f949bdb82cfb6eed86519037652"
+      "size": 20004,
+      "sha256": "3f4334c19ed770c4007bc12df4098026d4eb1a6fbebfbf36df58054e7babc3e9"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_sequences.h",
-      "size": 2279,
-      "sha256": "7e3812aa15ff70e2c615edfa41495f330051bf01f6a0dd51ca29968c2f69e5dd"
+      "size": 2224,
+      "sha256": "361d108d7d452ed26f0ae4b39964f8e62166ed91d03347a5229e5d228734efc8"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_superblock.c",
-      "size": 34773,
-      "sha256": "833b7dc18820d56a46bc52dc13e2ecb5d6db97ed0914e69783c6ed907245b18f"
+      "size": 34085,
+      "sha256": "dd62ed79ee1feec78b2e5bfc63417ccbdcda426f4220d112b0fcd8a9d0c7e667"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_compress_superblock.h",
-      "size": 1200,
-      "sha256": "d9a587d8866d98d5918183dae6de76840a44abf709f3ebb2a1e981f98ba910e8"
+      "size": 1168,
+      "sha256": "6b097999ea1d91776ca5a12e5ee02c1ed15edfcd31ba07b9ada94b0955195677"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_cwksp.h",
-      "size": 29657,
-      "sha256": "f27af4895150456045530bb008bcda6b8f2de75572ce67c1418beaa625f6920b"
+      "size": 28892,
+      "sha256": "ed77c2739b18b9800b97785262526a1dd4f385311ca5c2caa20b6f2a35f3735d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_double_fast.c",
-      "size": 36081,
-      "sha256": "337d58ff75c0f6e989945fc5c44832cfc14ca143a7677d0c535251701293a690"
+      "size": 35303,
+      "sha256": "9f6d003c2fe1208737bec685910324220424ba47d0323fa30d9d5f53c50e91da"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_double_fast.h",
-      "size": 1809,
-      "sha256": "f23c5fcfc6c2b7852fa5b0c24ff37a049983ff834ca6ae5f60103770be69fc15"
+      "size": 1767,
+      "sha256": "d9c29c9c004f572532265e12af78d5949c0908f4ef0bb0158977bcf80e1cf92b"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_fast.c",
-      "size": 39089,
-      "sha256": "67a6a4565c1de3eed8a42493c61c4e7e643a789f34675347331f674dc993585b"
+      "size": 38104,
+      "sha256": "8037320f321836652e73ab6cbf7b8f1f4c97cef38835ac6b4aaf0af716aa398d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_fast.h",
-      "size": 1208,
-      "sha256": "bde6c4cbcb69472c267f1f1ce50a1b48398ef04e273f34943833d5f52afbdefa"
+      "size": 1178,
+      "sha256": "dffdf43fae7ee10a2acc04e6a5eaaf03f7d3572898117a06c330d647eed5591d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_lazy.c",
-      "size": 105020,
-      "sha256": "821aa270d6e4205556c9417843a0258f8dd7d4d70ea83942547c4cf6f6745991"
+      "size": 102821,
+      "sha256": "dd6ccf357165dc8cb574ea56a34ff1db57b7b31728b32103d0c6b72319fd45b1"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_lazy.h",
-      "size": 9877,
-      "sha256": "f8e5a6c0a2b6ef357738714911b7c47ecd9bcfc319cf91f92663be827910cb46"
+      "size": 9684,
+      "sha256": "6f13007fbd6824058a73b097960446defe265e33b22c7c6dc2304dcf53998bbf"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_ldm.c",
-      "size": 30058,
-      "sha256": "c4e24af77dd66a6caac3ab45fa642e6c9f9db3ff21f85357c981eb297e92147e"
+      "size": 29313,
+      "sha256": "4a2bef3612ae4a9e15a78a55541a152091fa8ba160410db24d495bd6dd57249e"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_ldm.h",
-      "size": 4474,
-      "sha256": "1178be2619f832176f6f66f3da68baa74834f43770a2a395bcf6e4b73bae4cab"
+      "size": 4365,
+      "sha256": "bd0cb86041d3a72fd7846e141a41aadae229c8e331a2117df7f6b70a1b4cb08c"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_ldm_geartab.h",
-      "size": 6183,
-      "sha256": "0e8d9e4bbff0dbc6de73a24ff11e9d8c4d6c5acbb76aa79f05fd97da97994558"
+      "size": 6077,
+      "sha256": "7285ac8ba1f0fa57a8cd8158bd427ded4e70e32a58e73b57c420b83a76e5e6e3"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_opt.c",
-      "size": 73586,
-      "sha256": "7de7b409829f82e3990123b3385b318becce7bc8e773b7eb3bcca41969dd6a86"
+      "size": 72006,
+      "sha256": "625936ee3fb02d789abb894c1fbc2918ee47582434094c963b630da13532c876"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_opt.h",
-      "size": 3118,
-      "sha256": "d0ff7561d262e2f29ccae575482fb6bf904577fb4e19f76fed36175ecfb7af40"
+      "size": 3046,
+      "sha256": "9b677efbae28909034d3c24f37dc5c4295d267cf477bf04e14653579f90d8b6e"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_preSplit.c",
-      "size": 8967,
-      "sha256": "330c47f1d18b8263025f282a718da4713f5d1bc58f699be80c9f23100d3ccfd3"
+      "size": 8729,
+      "sha256": "8d7da15de31318ebb7dfe2f2e2c79f05b0d0563dcb92d4525814d05a279d0d64"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstd_preSplit.h",
-      "size": 1208,
-      "sha256": "f91f1d179ff380d8bd1468a6620229d8cfc3a7aea1355173f918954caea5da4b"
+      "size": 1175,
+      "sha256": "910facb2e3442e42a6952c514223c4502d95ed957bf7dc73982b3b03785b361b"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstdmt_compress.c",
-      "size": 86021,
-      "sha256": "ecf38841fa4da1b1b50460286f875010d413b1178ebfb1b0c65e867e27e94638"
+      "size": 84098,
+      "sha256": "c83db699b4041bf4db89c5558db490dd295635f1eeefd60b643fbc862bbac7b5"
     },
     {
       "path": "vendor/zift/source/zstd/lib/compress/zstdmt_compress.h",
-      "size": 4676,
-      "sha256": "aa5585fbafd053f7b456aea60e823fd8027d4c6d2eabf10b81af55815b2337f4"
+      "size": 4574,
+      "sha256": "033fb25d96b4295c3d0158edf4d1bd4067f42aac39427706754e6c034b20f80f"
     },
     {
       "path": "vendor/zift/source/zstd/lib/decompress/huf_decompress.c",
-      "size": 78854,
-      "sha256": "05f8bffb15172b86e1ccc767124e79896e1d35a3fab3b06e109463376e725429"
+      "size": 76910,
+      "sha256": "710a88d877d5dc5c83a4f839392996f337ec81cf38006c4a5be6042de5b54828"
     },
     {
       "path": "vendor/zift/source/zstd/lib/decompress/zstd_ddict.c",
-      "size": 9426,
-      "sha256": "803acc8e0d64b901b58d67af92c825a2636e615906e21f87dfa9eb1f7b964fbc"
+      "size": 9182,
+      "sha256": "38bf812283d61f4cd1f6aea30f84b43317418257c4e6fc198b09b436bd484397"
     },
     {
       "path": "vendor/zift/source/zstd/lib/decompress/zstd_ddict.h",
-      "size": 1363,
-      "sha256": "9b277a5ce5d6939bbb5f1a382c82319909f8a7768e70070ece0f62dddc618411"
+      "size": 1319,
+      "sha256": "a97a250fd2f956e3ae419ddde68ae1f9fe4025bc0373254058d31bbd352fa71c"
     },
     {
       "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress.c",
-      "size": 104810,
-      "sha256": "00b843421d076df56bc0770d611a0245a50a06122e8813cf86c3cfb3d53c391a"
+      "size": 102400,
+      "sha256": "029580818b7e9cd38d9d07c63516b00ceaa943ffcfbd099fc5ccbe3628fa362f"
     },
     {
       "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress_block.c",
-      "size": 103676,
-      "sha256": "175798069637e638a036f72c8bdf1407d56157e2d4ec6daac2a2bad9cf21ab2c"
+      "size": 101467,
+      "sha256": "9cb8bcb07aeb87e4717a9c8a86d20832dc525dde2c1b72efdaaab7c937f43b87"
     },
     {
       "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress_block.h",
-      "size": 2755,
-      "sha256": "eb10ff4d8e69e3da1c5d51874a2a302c3da4837e39f1783ec73914e5fc523807"
+      "size": 2682,
+      "sha256": "62ee0c6ae3f7353020538397f436b59743da8acb922068841b346f480f7078ac"
     },
     {
       "path": "vendor/zift/source/zstd/lib/decompress/zstd_decompress_internal.h",
-      "size": 9923,
-      "sha256": "106b047f1d8fb82157381ca6b6ef418a7a13cc16d0856f685fb59c9d65f69e06"
+      "size": 9683,
+      "sha256": "73217b49a644c0fcf567b70677cae31449ba9f50a235ef3b681001c3f36dc56d"
     },
     {
       "path": "vendor/zift/source/zstd/lib/zstd.h",
-      "size": 184946,
-      "sha256": "2e5ad86ad07ef621ca29055bce0efa0d5464887665b3655cad2c1fd19812e8e0"
+      "size": 181748,
+      "sha256": "9b4bc8245565c98ccfc61c07749928b57e7c0f6fddb0530c4f6aa1971893d88b"
     },
     {
       "path": "vendor/zift/source/zstd/lib/zstd_errors.h",
-      "size": 4385,
-      "sha256": "508e5bf63b3af84741c8ed811fae2fa522bf51f105e1271a64a0fb95217bc807"
+      "size": 4278,
+      "sha256": "66a8c3f71d12ea6e797e4f622f31f3f8f81c41b36f48cad4f5de7d8bfb6aac0a"
     },
     {
       "path": "vendor/zift/source/zstd/LICENSE",
-      "size": 1579,
-      "sha256": "d3baadc2e1dd7a7e0b483633e6b39743c16a16f28d696baff507fcd451f3d4ad"
+      "size": 1549,
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
     },
     {
       "path": "vendor/zift/SOURCE.md",
@@ -712,8 +712,8 @@
     },
     {
       "path": "vendor/zift/zstd-LICENSE.txt",
-      "size": 1579,
-      "sha256": "d3baadc2e1dd7a7e0b483633e6b39743c16a16f28d696baff507fcd451f3d4ad"
+      "size": 1549,
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
     }
   ]
 }

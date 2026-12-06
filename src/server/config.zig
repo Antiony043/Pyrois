@@ -84,7 +84,7 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
             .combat_pause => |cp| .{ .combat_pause = cp },
         },
     };
-    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to 3.5.0.
+    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to the compatibility assets/cnbeta350 path (CNBetaWin3.5.1).
     if (std.mem.eql(u8, paths.assets_dir, "assets/cnbeta342") or
         std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta342") or
         std.mem.eql(u8, paths.assets_dir, "assets/cnbeta343") or

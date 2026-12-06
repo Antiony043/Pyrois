@@ -243,7 +243,7 @@ pub fn update(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing:
     panel.finishRequest(host, snapshot, closing);
     if (snapshot.state != .running) {
         if (panel.pending != null) return;
-        if (panel.listed_player != null or panel.hasScheduleDraft() or panel.data.uid != 0) {
+        if (panel.listed_player != null or panel.hasScheduleDraft() or panel.data.uid != 0 or panel.rotations_loaded) {
             panel.deinit(host.allocator);
             panel.* = .{
                 .page = panel.page,
@@ -1688,4 +1688,23 @@ test "random disc fixed slot selection toggles cleanly and resets on target chan
     toggleRandomSlot(&panel.player.random_slot, 3);
     panel.selectUid(&host, 0);
     try std.testing.expectEqual(@as(?u8, null), panel.player.random_slot);
+}
+
+test "stopping service clears cached rotations even when no player or draft is active" {
+    const allocator = std.testing.allocator;
+    var host: core.Host = .{ .io = std.testing.io, .allocator = allocator, .config_path = "unused", .view = .{ .state = .running } };
+    var panel: Panel = .{};
+    defer panel.deinit(allocator);
+
+    panel.rotations = try allocator.dupe(game.Assets.Rotation, &.{
+        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 690431, .last_layer = 1 },
+    });
+    panel.rotations_loaded = true;
+    try std.testing.expect(panel.listed_player == null);
+    try std.testing.expectEqual(0, panel.data.uid);
+    try std.testing.expect(!panel.hasScheduleDraft());
+
+    panel.update(&host, .{ .state = .stopped }, false);
+    try std.testing.expect(!panel.rotations_loaded);
+    try std.testing.expectEqual(@as(usize, 0), panel.rotations.len);
 }
