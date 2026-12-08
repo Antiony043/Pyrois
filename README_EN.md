@@ -8,7 +8,7 @@
   </p>
 </div>
 
-A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.1`. Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** ([Zinni](https://git.xeondev.com/CovenantOfDayat/zinni) and [Storyteller](https://git.xeondev.com/CovenantOfDayat/storyteller)); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
+A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.1`. Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** ([Zigie](https://git.xeondev.com/RiduTimes/zigie) and [Glider](https://git.xeondev.com/RiduTimes/glider)); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
 
 ## Download & Quick Start
 
@@ -41,7 +41,7 @@ Download `Pyrois-0.2.2-win-x64.zip` from the **[Releases page](https://github.co
 
 ## Building from Source
 
-Requires Zig `0.17.0` (`.zigversion`): [Windows x86_64](https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip) · [All builds](https://ziglang.org/download/).
+Requires Zig `0.17.1` (`.zigversion`): [Windows x86_64](https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip) · [All builds](https://ziglang.org/download/).
 
 ```powershell
 zig version
@@ -71,15 +71,15 @@ The server loads [phaethon.zon](packaging/phaethon.zon) (and an optional externa
 
 Built on open-source protocol research, game data schemas, and patch designs from **ReversedRooms** and **Xeon**:
 
-- **Zinni**: [CovenantOfDayat/zinni](https://git.xeondev.com/CovenantOfDayat/zinni) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
-- **Storyteller**: [CovenantOfDayat/storyteller](https://git.xeondev.com/CovenantOfDayat/storyteller) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
+- **Zigie**: [RiduTimes/zigie](https://git.xeondev.com/RiduTimes/zigie) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
+- **Glider**: [RiduTimes/glider](https://git.xeondev.com/RiduTimes/glider) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
 - **Dear ImGui**: [ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**: [DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
 - **Application Icon**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
 
 ReversedRooms channels (please report Pyrois issues in this repository):
 
-- [Zinni Discord](https://cecilia.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
+- [Zigie Discord](https://cecilia.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
 
 ## License
 

@@ -8,7 +8,7 @@
   </p>
 </div>
 
-面向 Windows x64 的本地单人服务端与原生桌面工作台，当前支持客户端版本 `CNBetaWin3.5.1`。协议定义、游戏数据与客户端连接偏移基于 **ReversedRooms** 开源项目 [Zinni](https://git.xeondev.com/CovenantOfDayat/zinni) 与 [Storyteller](https://git.xeondev.com/CovenantOfDayat/storyteller) 的研究成果；Pyrois 专注于原生中文桌面管理端、本地存档备份与开箱体验，内置 [Phaethon](https://github.com/Antiony043/Phaethon)、[Eous](https://github.com/Antiony043/Eous) 与 [Zift](https://github.com/DynamiByte/Zift)。
+面向 Windows x64 的本地单人服务端与原生桌面工作台，当前支持客户端版本 `CNBetaWin3.5.1`。协议定义、游戏数据与客户端连接偏移基于 **ReversedRooms** 开源项目 [Zigie](https://git.xeondev.com/RiduTimes/zigie) 与 [Glider](https://git.xeondev.com/RiduTimes/glider) 的研究成果；Pyrois 专注于原生中文桌面管理端、本地存档备份与开箱体验，内置 [Phaethon](https://github.com/Antiony043/Phaethon)、[Eous](https://github.com/Antiony043/Eous) 与 [Zift](https://github.com/DynamiByte/Zift)。
 
 ## 下载与快速开始
 
@@ -41,7 +41,7 @@
 
 ## 从源码构建
 
-需要 Zig `0.17.0`（见 `.zigversion`）：[Windows x86_64](https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip) · [其他平台](https://ziglang.org/download/)。
+需要 Zig `0.17.1`（见 `.zigversion`）：[Windows x86_64](https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip) · [其他平台](https://ziglang.org/download/)。
 
 ```powershell
 zig version
@@ -71,15 +71,15 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 
 协议资料、游戏数据与客户端连接思路参考自 **ReversedRooms** 与 **Xeon** 的开源仓库：
 
-- **Zinni**：[CovenantOfDayat/zinni](https://git.xeondev.com/CovenantOfDayat/zinni) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
-- **Storyteller**：[CovenantOfDayat/storyteller](https://git.xeondev.com/CovenantOfDayat/storyteller) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
+- **Zigie**：[RiduTimes/zigie](https://git.xeondev.com/RiduTimes/zigie) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
+- **Glider**：[RiduTimes/glider](https://git.xeondev.com/RiduTimes/glider) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
 - **Dear ImGui**：[ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**：[DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
 - **应用图标**：由 **won戏疯子** 绘制（[assets/branding/SOURCE.md](assets/branding/SOURCE.md)）
 
 ReversedRooms 社区（Pyrois 使用问题请直接在本仓库提交 Issue）：
 
-- [Zinni Discord](https://cecilia.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
+- [Zigie Discord](https://cecilia.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
 
 ## 开源许可
 

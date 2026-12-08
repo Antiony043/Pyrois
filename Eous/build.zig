@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 
-const expected_zig_version: std.SemanticVersion = .{ .major = 0, .minor = 17, .patch = 0 };
+const expected_zig_version: std.SemanticVersion = .{ .major = 0, .minor = 17, .patch = 1 };
 
 comptime {
     if (builtin.zig_version.major != expected_zig_version.major or

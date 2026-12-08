@@ -2,7 +2,7 @@
     .name = .pyrois,
     .version = "0.2.2",
     .fingerprint = 0xb1ac3abee4e08bbe,
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
     .dependencies = .{},
     .paths = .{
         "build.zig",      "build.zig.zon",      ".zigversion",  ".gitattributes", "src",            "vendor",              "assets",

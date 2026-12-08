@@ -59,7 +59,7 @@ pub const Endpoints = struct {
     }
 };
 
-// Zig 0.17.0 Threaded binds Windows listeners with AFD Passive mode, allowing a
+// Zig 0.17.0/0.17.1 Threaded binds Windows listeners with AFD Passive mode, allowing a
 // second listener at the same address even when reuse_address=false. Keep only
 // creation/binding in Winsock; accepted streams and all I/O still use std.Io.net.
 // ABI and constants: Windows SDK 10.0.26100.0 um/WinSock2.h, Windows x64.
