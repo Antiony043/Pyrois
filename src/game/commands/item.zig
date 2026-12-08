@@ -11,77 +11,72 @@ const Context = ctx_mod.Context;
 const pb = @import("protocol").pb.main;
 const Allocator = std.mem.Allocator;
 
-pub fn handleEquipLock(ctx: *Context(ext.EquipLockCsReq), request: ext.EquipLockCsReq) !void {
+const DiscFlagAction = union(enum) {
+    lock: bool,
+    discard: bool,
+};
+
+fn handleDiscFlagChange(ctx: anytype, single_uid: u32, list: []const u32, action: DiscFlagAction) !void {
     const player = ctx.player();
     const arena = ctx.arena();
-    const uids = collectDiscUids(arena, request.equip_uid, request.equip_uid_list.items, 300) catch {
+    const uids = collectDiscUids(arena, single_uid, list, 300) catch {
         try ctx.fail(.invalid_request_data);
         return;
     };
 
+    const targets = try arena.alloc(*Player.Equipment, uids.len);
     var sync: ctx_mod.SyncBuilder = .{};
-    for (uids) |uid_raw| {
-        const disc = player.equip(@fromBackingInt(uid_raw)) orelse {
+    for (uids, targets) |uid_raw, *target_slot| {
+        const disc = findEquipMut(player, uid_raw) orelse {
             try ctx.fail(.item_not_found);
             return;
         };
         var draft = disc.*;
-        draft.locked = request.locked;
-        if (request.locked) draft.trashed = false;
+        switch (action) {
+            .lock => |locked| {
+                draft.locked = locked;
+                if (locked) draft.trashed = false;
+            },
+            .discard => |trashed| {
+                if (trashed and disc.locked) {
+                    try ctx.fail(.invalid_request_data);
+                    return;
+                }
+                draft.trashed = trashed;
+            },
+        }
+        target_slot.* = disc;
         try sync.addEquip(arena, try pack.packExtDisc(arena, draft));
     }
     try sync.emit(arena, &ctx.result);
     try ctx.respondMinimal();
 
-    for (uids) |uid_raw| {
-        for (player.equipment.items) |*disc| {
-            if (@backingInt(disc.uid) != uid_raw) continue;
-            const next_trashed = if (request.locked) false else disc.trashed;
-            if (disc.locked != request.locked or disc.trashed != next_trashed) {
-                disc.locked = request.locked;
-                disc.trashed = next_trashed;
-                ctx.edit().needs_save.* = true;
-            }
-            break;
+    for (targets) |disc| {
+        switch (action) {
+            .lock => |locked| {
+                const next_trashed = if (locked) false else disc.trashed;
+                if (disc.locked != locked or disc.trashed != next_trashed) {
+                    disc.locked = locked;
+                    disc.trashed = next_trashed;
+                    ctx.edit().needs_save.* = true;
+                }
+            },
+            .discard => |trashed| {
+                if (disc.trashed != trashed) {
+                    disc.trashed = trashed;
+                    ctx.edit().needs_save.* = true;
+                }
+            },
         }
     }
 }
 
+pub fn handleEquipLock(ctx: *Context(ext.EquipLockCsReq), request: ext.EquipLockCsReq) !void {
+    return handleDiscFlagChange(ctx, request.equip_uid, request.equip_uid_list.items, .{ .lock = request.locked });
+}
+
 pub fn handleEquipDiscard(ctx: *Context(ext.EquipDiscardCsReq), request: ext.EquipDiscardCsReq) !void {
-    const player = ctx.player();
-    const arena = ctx.arena();
-    const uids = collectDiscUids(arena, request.equip_uid, request.equip_uid_list.items, 300) catch {
-        try ctx.fail(.invalid_request_data);
-        return;
-    };
-
-    var sync: ctx_mod.SyncBuilder = .{};
-    for (uids) |uid_raw| {
-        const disc = player.equip(@fromBackingInt(uid_raw)) orelse {
-            try ctx.fail(.item_not_found);
-            return;
-        };
-        if (request.trashed and disc.locked) {
-            try ctx.fail(.invalid_request_data);
-            return;
-        }
-        var draft = disc.*;
-        draft.trashed = request.trashed;
-        try sync.addEquip(arena, try pack.packExtDisc(arena, draft));
-    }
-    try sync.emit(arena, &ctx.result);
-    try ctx.respondMinimal();
-
-    for (uids) |uid_raw| {
-        for (player.equipment.items) |*disc| {
-            if (@backingInt(disc.uid) != uid_raw) continue;
-            if (disc.trashed != request.trashed) {
-                disc.trashed = request.trashed;
-                ctx.edit().needs_save.* = true;
-            }
-            break;
-        }
-    }
+    return handleDiscFlagChange(ctx, request.equip_uid, request.equip_uid_list.items, .{ .discard = request.trashed });
 }
 
 pub fn handleEquipDecompose(ctx: *Context(ext.EquipDecomposeCsReq), request: ext.EquipDecomposeCsReq) !void {
@@ -98,8 +93,9 @@ pub fn handleEquipDecompose(ctx: *Context(ext.EquipDecomposeCsReq), request: ext
             try ctx.fail(.item_not_found);
             return;
         };
-        if (disc.locked or isDiscEquipped(player, uid)) {
-            std.log.warn("Disc decompose rejected: uid={d}, locked={}, equipped={}", .{ uid_raw, disc.locked, isDiscEquipped(player, uid) });
+        const equipped = isDiscEquipped(player, uid);
+        if (disc.locked or equipped) {
+            std.log.warn("Disc decompose rejected: uid={d}, locked={}, equipped={}", .{ uid_raw, disc.locked, equipped });
             try ctx.fail(.invalid_request_data);
             return;
         }
@@ -169,6 +165,13 @@ fn collectDiscUids(arena: Allocator, single_uid: u32, list: []const u32, max_cou
     }
     if (uids.items.len == 0 or uids.items.len > max_count) return error.InvalidRequestData;
     return uids.items;
+}
+
+fn findEquipMut(player: *Player, uid_raw: u32) ?*Player.Equipment {
+    for (player.equipment.items) |*disc| {
+        if (@backingInt(disc.uid) == uid_raw) return disc;
+    }
+    return null;
 }
 
 fn isDiscEquipped(player: *const Player, uid: Player.DiscUid) bool {

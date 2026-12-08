@@ -212,7 +212,7 @@ pub fn createOrLogin(store: *Store, name: []const u8, password: []const u8) !*Re
 
 pub fn createPresetAccount(store: *Store, name: []const u8, password: []const u8, entries: []const game.Preset.Entry) !*Record {
     try validateName(name);
-    if (password.len == 0 or !std.unicode.utf8ValidateSlice(password)) return error.InvalidPassword;
+    if (password.len == 0 or std.mem.indexOfScalar(u8, password, 0) != null or !std.unicode.utf8ValidateSlice(password)) return error.InvalidPassword;
     for (store.records.items) |existing| {
         if (std.mem.eql(u8, existing.data.name, name)) return error.AccountNameConflict;
     }
@@ -380,31 +380,35 @@ pub fn decodeRecordWithDiagnostics(gpa: Allocator, bytes: []const u8, expected_i
             return error.InvalidSavePayload;
         },
     };
-    const id = record.data.id;
+    try validateAccountData(&record.data, expected_id, assets, diag);
+    return record;
+}
+
+pub fn validateAccountData(data: *const Account, expected_id: ?u32, assets: *const Assets, diag: ?*LoadDiagnostics) !void {
+    const id = data.id;
     if (id == 0 or (expected_id != null and id != expected_id.?)) {
         LoadDiagnostics.record(diag, .save_payload, id, null, null, "account_id mismatch", .{});
         return error.InvalidAccountIdentity;
     }
-    validateName(record.data.name) catch |err| {
+    validateName(data.name) catch |err| {
         LoadDiagnostics.record(diag, .save_payload, id, null, null, "account_name invalid: {t}", .{err});
         return err;
     };
-    if (record.data.salt.len != 16 or record.data.password_hash.len != 32 or record.data.token.len != 64) {
+    if (data.salt.len != 16 or data.password_hash.len != 32 or data.token.len != 64) {
         LoadDiagnostics.record(diag, .save_payload, id, null, null, "auth_fields length invalid", .{});
         return error.InvalidSavedCredentials;
     }
-    for (record.data.token) |byte| if (!std.ascii.isHex(byte)) {
+    for (data.token) |byte| if (!std.ascii.isHex(byte)) {
         LoadDiagnostics.record(diag, .save_payload, id, null, null, "auth_fields hex invalid", .{});
         return error.InvalidSavedCredentials;
     };
-    if (record.data.player) |*player| {
+    if (data.player) |*player| {
         if (@backingInt(player.uid) != id) {
             LoadDiagnostics.record(diag, .player_validate, id, null, null, "player_uid={d} differs from account_id={d}", .{ @backingInt(player.uid), id });
             return error.InvalidPlayerIdentity;
         }
         try player.validateWithDiagnostics(assets, diag);
     }
-    return record;
 }
 
 const ZonExport = struct {

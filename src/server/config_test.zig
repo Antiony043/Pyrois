@@ -285,7 +285,21 @@ test "legacy audio_overlay bool and older mode names migrate cleanly to 3-option
     try std.testing.expect(!legacy_cfg.hotfix_path_explicit);
     try std.testing.expect(std.mem.endsWith(u8, legacy_cfg.hotfix_path, "hotfix.zon"));
 
-    // Earlier alias .legacy_3_3 migrates cleanly to .keep_current.
+    // Fresh default phaethon.zon has audio_overlay_explicit = false so GUI can safely auto-align to local cache.
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "fresh.zon",
+        .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/cnbeta350\" }\n",
+    });
+    const fresh_path = try tmp.dir.realPathFileAlloc(io, "fresh.zon", allocator);
+    defer allocator.free(fresh_path);
+    var fresh_doc = try Config.readDocument(allocator, io, fresh_path);
+    defer fresh_doc.deinit();
+    try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.off, fresh_doc.paths.audio_overlay_mode);
+    try std.testing.expect(!fresh_doc.audio_overlay_explicit);
+    try std.testing.expect(!fresh_doc.legacy_audio_3_3_fallback);
+
+    // Older .legacy_3_3 configs migrate into the 3-option .keep_current mode while preserving
+    // legacy_audio_3_3_fallback so headless Phaethon and upgraded 0.2.1 installs keep serving 3.3_live.
     try tmp.dir.writeFile(io, .{
         .sub_path = "legacy.zon",
         .data = ".{ .audio_overlay = true, .audio_overlay_mode = .legacy_3_3 }\n",
@@ -293,6 +307,13 @@ test "legacy audio_overlay bool and older mode names migrate cleanly to 3-option
     var alias_doc = try Config.readDocument(allocator, io, path);
     defer alias_doc.deinit();
     try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.keep_current, alias_doc.paths.audio_overlay_mode);
+    try std.testing.expect(alias_doc.audio_overlay_explicit);
+    try std.testing.expect(alias_doc.legacy_audio_3_3_fallback);
+    const eff_builtin: @import("hotfix.zig").Effective = .{};
+    try std.testing.expectEqual(
+        @import("profile.zig").audio_overlay_legacy_3_3.audio_version_size,
+        eff_builtin.resolvedOverlay(alias_doc.paths.audio_overlay_mode, alias_doc.legacy_audio_3_3_fallback).?.audio_version_size,
+    );
 
     try Config.savePaths(allocator, io, path, .{
         .audio_overlay_mode = .keep_current,

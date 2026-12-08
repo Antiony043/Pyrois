@@ -1391,3 +1391,35 @@ test "minimalResponseType enforces descriptor cmd_id and SyncBuilder deduplicate
     try std.testing.expectEqual(@as(usize, 1), sync.sync.item.?.equip_list.items.len);
     try std.testing.expect(sync.sync.item.?.equip_list.items[0].lock);
 }
+
+test "ModSystemSettings replaces over-provisioned key list cleanly and QuickTeamEdit deduplicates sync" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Ensure capacity > items.len before replacement to exercise ArrayList.deinit(owner).
+    try f.player.system_settings.keyboard.ensureTotalCapacity(allocator, 32);
+    f.player.system_settings.keyboard.appendAssumeCapacity(.{ .input = 1, .key = 10 });
+    var mod_kb: ext.ModSystemSettingsCsReq = .{ .type = 4, .input_settings = .{} };
+    try mod_kb.input_settings.?.input_key_map.append(a, .{ .key = 1, .value = 22 });
+    const kb_res = try f.request(a, mod_kb);
+    try std.testing.expect(kb_res.changed);
+    try std.testing.expectEqual(@as(usize, 1), f.player.system_settings.keyboard.items.len);
+    try std.testing.expectEqual(@as(i32, 22), f.player.system_settings.keyboard.items[0].key);
+
+    // Duplicate slot entries in one QuickTeamEditCsReq must emit one deduplicated sync entry.
+    var qt: pb.QuickTeamData = .{};
+    var first_slot: pb.QuickTeam = .{ .slot = 1, .name = "一队" };
+    try first_slot.avatar_list.append(a, .{ .avatar_id = 1011 });
+    var second_slot: pb.QuickTeam = .{ .slot = 1, .name = "二队" };
+    try second_slot.avatar_list.append(a, .{ .avatar_id = 1021 });
+    try qt.quick_team_list.appendSlice(a, &.{ first_slot, second_slot });
+    const edit = try f.request(a, pb.QuickTeamEditCsReq{ .quick_team = qt });
+    const notify = try decoded(pb.PlayerSyncScNotify, a, edit.outgoing.items[0]);
+    const synced = notify.misc.?.quick_team.?.quick_team_list.items;
+    try std.testing.expectEqual(@as(usize, 1), synced.len);
+    try std.testing.expectEqualStrings("二队", synced[0].name);
+    try std.testing.expectEqual(@as(u32, 1021), synced[0].avatar_list.items[0].avatar_id);
+}

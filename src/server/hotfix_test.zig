@@ -264,6 +264,23 @@ test "checkUrlList falls back past HTTP errors and untrusted CDN hosts" {
     try std.testing.expect(!profile.isTrustedCdnUrl("http://autopatchcn.juequling.com/game_res/beta_live/output_1_a/client/"));
     try std.testing.expect(!profile.isTrustedCdnUrl("https://autopatchcn.juequling.com.evil.com/game_res/"));
     try std.testing.expect(!profile.isTrustedCdnUrl("https://evil.example.com/game_res/"));
+    try std.testing.expect(!profile.isTrustedCdnUrl("https://user:pass@autopatchcn.juequling.com/game_res/"));
+    try std.testing.expect(!profile.isTrustedCdnUrl("https://autopatchcn.juequling.com:8443/game_res/"));
+    try std.testing.expect(profile.isTrustedCdnUrl("https://autopatchcn.juequling.com:443/game_res/"));
+    try std.testing.expect(!profile.isValidHttpUrl("https://autopatchcn.juequling.com/中文"));
+
+    var diff_data: Hotfix.Data = .{
+        .client_version = profile.version,
+        .design_data = profile.cdn.design_data,
+        .game_res = profile.cdn.game_res,
+        .silence_data = profile.cdn.silence_data,
+    };
+    try std.testing.expect(!Hotfix.dataChangesCdn(diff_data, profile.cdn));
+    diff_data.design_data.base_url = "https://autopatchcn.juequling.com/design_data/other/";
+    try std.testing.expect(Hotfix.dataChangesCdn(diff_data, profile.cdn));
+    diff_data.design_data.base_url = profile.cdn.design_data.base_url;
+    diff_data.silence_data.md5_files = "[]";
+    try std.testing.expect(Hotfix.dataChangesCdn(diff_data, profile.cdn));
 
     const hijacked_json =
         \\{
@@ -313,4 +330,43 @@ test "checkUrlList falls back past HTTP errors and untrusted CDN hosts" {
     try std.testing.expect(res.manifest != null);
     try std.testing.expectEqualStrings(url3, res.source_url.?);
     try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
+}
+
+test "resolveAudioOverlay never silently downgrades keep_current and cache mismatch guard flags destructive switches" {
+    const custom_3_5: profile.AudioOverlayProfile = .{
+        .upstream_url_overlay = "https://autopatchos.zenlesszonezero.com/game_res/3.5_live",
+        .base_revision_overlayed = "output_21100000_aaaaaaaaaa",
+        .last_revision_overlayed = "output_21111111_bbbbbbbbbb",
+        .audio_version_size = 115000,
+        .audio_version_md5 = "444",
+    };
+    try std.testing.expect(std.mem.indexOf(u8, profile.cdn.game_res.md5_files, "\"fileSize\":75213") != null);
+    try std.testing.expectEqual(@as(u64, 75213), profile.native_audio_version_size);
+
+    // keep_current with no hotfix.zon MUST keep built-in 3.4_live, never legacy 3.3_live.
+    const keep_default = profile.resolveAudioOverlay(.keep_current, null).?;
+    try std.testing.expectEqual(profile.audio_overlay_default.audio_version_size, keep_default.audio_version_size);
+    try std.testing.expectEqualStrings("3.4_live", profile.extractOverlayLabel(keep_default.upstream_url_overlay));
+
+    // keep_current honors any pinned overlay (including legacy 3.3_live or future 3.5_live); off returns null.
+    try std.testing.expectEqual(@as(u64, 115000), profile.resolveAudioOverlay(.keep_current, custom_3_5).?.audio_version_size);
+    try std.testing.expectEqual(profile.audio_overlay_legacy_3_3.audio_version_size, profile.resolveAudioOverlay(.keep_current, profile.audio_overlay_legacy_3_3).?.audio_version_size);
+    try std.testing.expect(profile.resolveAudioOverlay(.off, custom_3_5) == null);
+
+    // Destructive cache mismatch detection.
+    try std.testing.expectEqual(profile.CachedAudioKind.none, profile.classifyCachedAudioVersionSize(null));
+    try std.testing.expectEqual(profile.CachedAudioKind.native_beta, profile.classifyCachedAudioVersionSize(75213));
+    try std.testing.expectEqual(profile.CachedAudioKind.overlay_3_4, profile.classifyCachedAudioVersionSize(110279));
+    try std.testing.expectEqual(profile.CachedAudioKind.overlay_3_3, profile.classifyCachedAudioVersionSize(96537));
+    try std.testing.expectEqual(profile.CachedAudioKind.other, profile.classifyCachedAudioVersionSize(115000));
+
+    try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(null, 110279));
+    try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(75213, 110279));
+    try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(110279, 110279));
+    try std.testing.expect(profile.isAudioCacheDestructiveMismatch(110279, 96537));
+    try std.testing.expect(profile.isAudioCacheDestructiveMismatch(110279, 0));
+    try std.testing.expect(profile.isAudioCacheDestructiveMismatch(110279, 115000));
+    try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(96537, 96537));
+    try std.testing.expect(profile.isAudioCacheDestructiveMismatch(96537, 110279));
+    try std.testing.expect(profile.isAudioCacheDestructiveMismatch(96537, 0));
 }

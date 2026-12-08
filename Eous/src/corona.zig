@@ -108,12 +108,12 @@ fn readParameter(
     out_allocator: std.mem.Allocator,
     scratch: std.mem.Allocator,
     directory: []const u16,
+    path_buffer: []u16,
     comptime name: []const u8,
     fallback: [:0]const u8,
     diag: *Diagnostics,
 ) !ParameterResult {
     diag.at(name);
-    const path_buffer = try scratch.alloc(u16, 32768);
     const path = try pathAt(directory, "eous\\" ++ name, path_buffer);
     const file = win32.kernel32.CreateFileW(
         path,
@@ -179,19 +179,19 @@ fn initialize(diag: *Diagnostics) !void {
     logInfo("Corona " ++ profile.version ++ " initialize pid={d}", .{win32.kernel32.GetCurrentProcessId()});
 
     var overrides: usize = 0;
-    const sdk_res = try readParameter(arena.allocator(), scratch, directory, "server_pc.json", defaults.server_pc_json, diag);
+    const sdk_res = try readParameter(arena.allocator(), scratch, directory, path_buffer, "server_pc.json", defaults.server_pc_json, diag);
     sdk_config = sdk_res.value;
     if (sdk_res.from_disk) overrides += 1;
     try parameters.validateSdk(scratch, sdk_config);
-    const sdk_key_res = try readParameter(arena.allocator(), scratch, directory, "sdk_public_key.xml", defaults.sdk_public_key_xml, diag);
+    const sdk_key_res = try readParameter(arena.allocator(), scratch, directory, path_buffer, "sdk_public_key.xml", defaults.sdk_public_key_xml, diag);
     sdk_public_key = sdk_key_res.value;
     if (sdk_key_res.from_disk) overrides += 1;
     try parameters.validatePublicKey(scratch, sdk_public_key);
-    const server_key_res = try readParameter(arena.allocator(), scratch, directory, "server_public_key.xml", defaults.server_public_key_xml, diag);
+    const server_key_res = try readParameter(arena.allocator(), scratch, directory, path_buffer, "server_public_key.xml", defaults.server_public_key_xml, diag);
     server_public_key = server_key_res.value;
     if (server_key_res.from_disk) overrides += 1;
     try parameters.validatePublicKey(scratch, server_public_key);
-    const crypto_res = try readParameter(arena.allocator(), scratch, directory, "crypto-string.txt", defaults.crypto_string, diag);
+    const crypto_res = try readParameter(arena.allocator(), scratch, directory, path_buffer, "crypto-string.txt", defaults.crypto_string, diag);
     crypto_string = crypto_res.value;
     if (crypto_res.from_disk) overrides += 1;
     try parameters.validateCryptoString(crypto_string);
@@ -321,9 +321,11 @@ fn installConnectionPatches(diag: *Diagnostics) !void {
     diag.at("disable camera character dither");
     game_assembly.disableCameraDither();
     logInfo("camera character dither disabled ({d} shader property slots)", .{profile.dither_alpha_strings.len});
+    diag.at("set server rsa key");
     try game_assembly.setServerRsaKey(server_public_key);
     // Future calls keep the fixed false result without reinstalling hooks over
     // their own bytes. Only this known startup gate is replaced (`xor eax, eax; ret`).
+    diag.at("patch startup gate");
     try patch.write(game_assembly.address(.startup_gate), &.{ 0x31, 0xc0, 0xc3 }, &diag.win32);
     logInfo("connection hooks installed; waiting for login settings", .{});
 }
@@ -446,8 +448,9 @@ test "readParameter falls back to built-in defaults when eous/ is absent, prefer
 
     var scratch = std.heap.ArenaAllocator.init(a);
     defer scratch.deinit();
+    const path_buffer = try scratch.allocator().alloc(u16, 32768);
     var diag: Diagnostics = .{};
-    const fallback = try readParameter(a, scratch.allocator(), dir_w, "crypto-string.txt", defaults.crypto_string, &diag);
+    const fallback = try readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag);
     defer a.free(fallback.value);
     try std.testing.expect(!fallback.from_disk);
     try std.testing.expectEqualStrings(defaults.crypto_string, fallback.value);
@@ -455,11 +458,11 @@ test "readParameter falls back to built-in defaults when eous/ is absent, prefer
     try tmp.dir.createDirPath(io, "eous");
     const custom_crypto: [76]u8 = @splat('Z');
     try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = &custom_crypto });
-    const override = try readParameter(a, scratch.allocator(), dir_w, "crypto-string.txt", defaults.crypto_string, &diag);
+    const override = try readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag);
     defer a.free(override.value);
     try std.testing.expect(override.from_disk);
     try std.testing.expectEqualStrings(&custom_crypto, override.value);
 
     try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "" });
-    try std.testing.expectError(error.InvalidParameterSize, readParameter(a, scratch.allocator(), dir_w, "crypto-string.txt", defaults.crypto_string, &diag));
+    try std.testing.expectError(error.InvalidParameterSize, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
 }

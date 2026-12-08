@@ -20,7 +20,7 @@ message_seq: u32 = 0,
 progress: [16384]u8 = undefined,
 progress_len: usize = 0,
 preview: ?update.Preview = null,
-confirmation: ?Job = null,
+confirmation_ready: bool = false,
 show_confirmation: bool = false,
 ok: bool = false,
 english: bool = false,
@@ -39,7 +39,7 @@ pub fn poll(self: *Panel, host: *core.Host) void {
         self.future.?.await(host.io);
         self.future = null;
         if (self.ok and self.job == .review_update) {
-            self.confirmation = .update;
+            self.confirmation_ready = true;
             self.show_confirmation = true;
         }
     }
@@ -78,7 +78,7 @@ fn pick(self: *Panel, a: std.mem.Allocator) !void {
     const path = try std.unicode.utf16LeToUtf8Alloc(a, std.mem.sliceTo(wide, 0));
     defer a.free(path);
     try copy(&self.package, path);
-    self.confirmation = null;
+    self.confirmation_ready = false;
     self.message[0] = 0;
     self.progress_len = 0;
 }
@@ -95,7 +95,7 @@ fn begin(self: *Panel, host: *core.Host, launcher: *Launcher, job: Job) !void {
     launcher.refreshState(host.allocator);
     if (launcher.modificationBlocked()) return error.ClientNotConfirmedStopped;
     if (job == .update) {
-        if (self.confirmation != .update or !std.mem.eql(u8, target, std.mem.sliceTo(&self.target, 0))) return error.ReviewRequired;
+        if (!self.confirmation_ready or !std.mem.eql(u8, target, std.mem.sliceTo(&self.target, 0))) return error.ReviewRequired;
     } else {
         try copy(&self.target, target);
         const selected = std.mem.sliceTo(&self.package, 0);
@@ -104,7 +104,7 @@ fn begin(self: *Panel, host: *core.Host, launcher: *Launcher, job: Job) !void {
     }
     try host.beginStoppedOperation();
     errdefer host.endStoppedOperation();
-    self.confirmation = null;
+    self.confirmation_ready = false;
     self.job = job;
     self.io = host.io;
     self.ok = false;
@@ -305,7 +305,7 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
         }
     }
 
-    if (self.confirmation != null) {
+    if (self.confirmation_ready) {
         const popup = tr("确认客户端更新###confirm-ziff", "Confirm client update###confirm-ziff");
         if (self.show_confirmation) {
             self.show_confirmation = false;
@@ -341,9 +341,9 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
             }
             gui.pyrois_gui_end_disabled();
         } else if (open) {
-            self.confirmation = null;
+            self.confirmation_ready = false;
         }
-        if (!open) self.confirmation = null;
+        if (!open) self.confirmation_ready = false;
     }
 
     return open_settings;

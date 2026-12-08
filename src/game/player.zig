@@ -642,7 +642,35 @@ pub fn validateWithDiagnostics(player: *const Player, assets: *const Assets, dia
     }
 
     // 0 = absent, 1..6 = present with id % 10, 7 = present with invalid slot digit, 8 = equipped.
-    var disc_state: [65536]u8 = @splat(0);
+    // 4-bit packed table halves stack footprint from 64 KiB to 32 KiB.
+    const DiscStateTable = struct {
+        bytes: [32768]u8 = undefined,
+        cleared: bool = false,
+
+        fn ensureCleared(self: *@This()) void {
+            if (!self.cleared) {
+                @memset(&self.bytes, 0);
+                self.cleared = true;
+            }
+        }
+
+        fn get(self: *const @This(), offset: u32) u4 {
+            if (!self.cleared) return 0;
+            const byte = self.bytes[offset >> 1];
+            return if ((offset & 1) == 0) @truncate(byte & 0x0f) else @truncate(byte >> 4);
+        }
+
+        fn set(self: *@This(), offset: u32, value: u4) void {
+            self.ensureCleared();
+            const slot_byte = &self.bytes[offset >> 1];
+            if ((offset & 1) == 0) {
+                slot_byte.* = (slot_byte.* & 0xf0) | value;
+            } else {
+                slot_byte.* = (slot_byte.* & 0x0f) | (@as(u8, value) << 4);
+            }
+        }
+    };
+    var disc_state: DiscStateTable = .{};
     for (player.equipment.items) |item| {
         const uid = @backingInt(item.uid);
         if (uid < 0x20000 or uid > 0x2ffff) {
@@ -654,12 +682,12 @@ pub fn validateWithDiagnostics(player: *const Player, assets: *const Assets, dia
             return err;
         };
         const offset = uid - 0x20000;
-        if (disc_state[offset] != 0) {
+        if (disc_state.get(offset) != 0) {
             LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(item.id), uid, "duplicate equipment uid", .{});
             return error.DuplicateIdentity;
         }
         const digit = @backingInt(item.id) % 10;
-        disc_state[offset] = if (digit >= 1 and digit <= 6) @intCast(digit) else 7;
+        disc_state.set(offset, if (digit >= 1 and digit <= 6) @intCast(digit) else 7);
     }
 
     for (player.avatars.items, 0..) |item, index| {
@@ -689,7 +717,7 @@ pub fn validateWithDiagnostics(player: *const Player, assets: *const Assets, dia
                 LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(item.id), raw, "avatar equipped disc uid invalid", .{});
                 return error.InvalidReference;
             }
-            const state = disc_state[raw - 0x20000];
+            const state = disc_state.get(raw - 0x20000);
             if (state == 0 or (state != 8 and state != slot + 1)) {
                 LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(item.id), raw, "avatar equipped disc missing or wrong slot", .{});
                 return error.InvalidReference;
@@ -712,11 +740,12 @@ pub fn validateWithDiagnostics(player: *const Player, assets: *const Assets, dia
         for (item.equipment.values(), 0..) |ref, slot| {
             const uid = ref.get() orelse continue;
             const offset = @backingInt(uid) - 0x20000;
-            if (disc_state[offset] == 8 or disc_state[offset] != slot + 1) {
+            const cur_state = disc_state.get(offset);
+            if (cur_state == 8 or cur_state != slot + 1) {
                 LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(item.id), @backingInt(uid), "disc double-equipped or slot mismatch", .{});
                 return error.InvalidReference;
             }
-            disc_state[offset] = 8;
+            disc_state.set(offset, 8);
         }
     }
     for (player.buddies.items, 0..) |item, index| {

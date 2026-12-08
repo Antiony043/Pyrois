@@ -103,12 +103,24 @@ pub fn flushNotification(self: *Launcher, notifications: *Notifications, now_ms:
 }
 
 pub fn start(self: *Launcher, allocator: std.mem.Allocator) !void {
-    return self.startChecked(allocator, tracking.inspect);
+    return self.startWithPair(allocator, tracking.inspectPair);
 }
 
 fn startChecked(self: *Launcher, allocator: std.mem.Allocator, comptime inspect: anytype) !void {
+    const Adapter = struct {
+        fn pair(a: std.mem.Allocator, first: []const u8, second: []const u8) ![2]ClientState {
+            return .{
+                inspect(a, first) catch .unknown,
+                inspect(a, second) catch .unknown,
+            };
+        }
+    };
+    return self.startWithPair(allocator, Adapter.pair);
+}
+
+fn startWithPair(self: *Launcher, allocator: std.mem.Allocator, comptime inspect_pair: anytype) !void {
     if (self.process != null or self.stop != .idle) return error.LaunchInProgress;
-    self.refreshStateChecked(allocator, inspect);
+    self.refreshStateWithPair(allocator, inspect_pair);
     if (self.launcher_state == .running) return error.LaunchInProgress;
     if (self.launcher_state == .unknown) return error.LauncherStateUnknown;
     if (self.client_state == .running) return error.ClientRunning;
@@ -339,10 +351,10 @@ fn startCloseHelper(self: *Launcher, a: std.mem.Allocator, io: std.Io, path: []c
 }
 
 pub fn refreshState(self: *Launcher, allocator: std.mem.Allocator) void {
-    self.refreshStateChecked(allocator, tracking.inspect);
+    self.refreshStateWithPair(allocator, tracking.inspectPair);
 }
 
-fn refreshStateChecked(self: *Launcher, allocator: std.mem.Allocator, comptime inspect: anytype) void {
+fn refreshStateWithPair(self: *Launcher, allocator: std.mem.Allocator, comptime inspect_pair: anytype) void {
     const path = self.path orelse {
         self.client_state = .not_configured;
         self.launcher_state = .not_configured;
@@ -353,15 +365,17 @@ fn refreshStateChecked(self: *Launcher, allocator: std.mem.Allocator, comptime i
         self.launcher_state = .unknown;
         return;
     };
-    // Eous can spend time validating files or waiting for elevation before any
-    // game process exists. Keep its state separate from the actual game.
-    self.launcher_state = inspect(allocator, path) catch .unknown;
     const game = std.fs.path.join(allocator, &.{ directory, "ZenlessZoneZeroBeta.exe" }) catch {
         self.client_state = .unknown;
+        self.launcher_state = .unknown;
         return;
     };
     defer allocator.free(game);
-    self.client_state = inspect(allocator, game) catch .unknown;
+    // Eous can spend time validating files or waiting for elevation before any
+    // game process exists. Keep its state separate from the actual game.
+    const states = inspect_pair(allocator, path, game) catch [2]ClientState{ .unknown, .unknown };
+    self.launcher_state = states[0];
+    self.client_state = states[1];
 }
 
 pub fn modificationBlocked(self: *const Launcher) bool {

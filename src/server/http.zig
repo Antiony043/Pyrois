@@ -192,16 +192,22 @@ pub const Dispatch = struct {
 
         var effective_cdn = cdn_config;
         var resolved_overlay: ?ResolvedOverlay = null;
+        var temp_base_url: ?[]u8 = null;
+        defer if (temp_base_url) |s| allocator.free(s);
+        var temp_md5_files: ?[]u8 = null;
+        defer if (temp_md5_files) |s| allocator.free(s);
         if (audio_overlay) |ov| {
             try profile.validateAudioOverlay(ov);
             const current_res_output = profile.extractOutputRevision(cdn_config.game_res.base_url) orelse return error.InvalidHotfixMetadata;
-            effective_cdn.game_res.base_url = try profile.buildOverlayGameResBaseUrl(a, cdn_config.game_res.base_url);
-            effective_cdn.game_res.md5_files = try profile.rewriteAudioVersionMd5Files(
-                a,
+            temp_base_url = try profile.buildOverlayGameResBaseUrl(allocator, cdn_config.game_res.base_url);
+            temp_md5_files = try profile.rewriteAudioVersionMd5Files(
+                allocator,
                 cdn_config.game_res.md5_files,
                 ov.audio_version_size,
                 ov.audio_version_md5,
             );
+            effective_cdn.game_res.base_url = temp_base_url.?;
+            effective_cdn.game_res.md5_files = temp_md5_files.?;
             resolved_overlay = .{
                 .upstream_url_prefix_original = try a.dupe(u8, std.mem.trimEnd(u8, ov.upstream_url_prefix_original, "/")),
                 .upstream_url_overlay = try a.dupe(u8, std.mem.trimEnd(u8, ov.upstream_url_overlay, "/")),
@@ -273,8 +279,9 @@ pub const Dispatch = struct {
             if (!std.mem.eql(u8, params.version, profile.version)) return unsupported_version;
             return .{ .body = self.gateway_body };
         }
-        if (self.overlay) |ov| if (std.mem.startsWith(u8, path, "/game_res")) {
-            if (path.len > 1024) return bad_request;
+        if (self.overlay) |ov| if (std.mem.startsWith(u8, path, "/game_res/")) {
+            if (path.len > 1024 or std.mem.indexOf(u8, path, "..") != null) return bad_request;
+            for (path) |ch| if (ch <= 0x20 or ch == 0x7f) return bad_request;
             if (std.mem.endsWith(u8, path, "/audio_version")) {
                 return .{
                     .status = 301,
@@ -283,7 +290,8 @@ pub const Dispatch = struct {
                     .location = ov.version_url,
                 };
             }
-            if (std.mem.indexOf(u8, path, "Audio/")) |audio_idx| {
+            if (std.mem.indexOf(u8, path, "/Audio/")) |audio_slash| {
+                const audio_idx = audio_slash + 1;
                 const rev_idx = std.mem.indexOf(u8, path[0..audio_idx], "output_") orelse return bad_request;
                 const after_rev = path[rev_idx..audio_idx];
                 const rev_end = std.mem.findScalar(u8, after_rev, '/') orelse return bad_request;

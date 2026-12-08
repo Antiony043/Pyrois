@@ -64,7 +64,23 @@ pub const Effective = struct {
         self.* = undefined;
     }
 
+    pub fn resolvedOverlay(
+        self: *const Effective,
+        mode: profile.AudioOverlayMode,
+        legacy_3_3_fallback: bool,
+    ) ?profile.AudioOverlayProfile {
+        const fallback: ?profile.AudioOverlayProfile = if (mode == .keep_current and legacy_3_3_fallback)
+            profile.audio_overlay_legacy_3_3
+        else
+            null;
+        return profile.resolveAudioOverlay(mode, self.custom_overlay orelse fallback);
+    }
+
     pub fn toSummary(self: *const Effective, mode: profile.AudioOverlayMode) Summary {
+        return self.toSummaryWithFallback(mode, false);
+    }
+
+    pub fn toSummaryWithFallback(self: *const Effective, mode: profile.AudioOverlayMode, legacy_3_3_fallback: bool) Summary {
         var summary: Summary = .{
             .source = self.source,
             .overlay_mode = mode,
@@ -76,18 +92,13 @@ pub const Effective = struct {
         copyText(&summary.silence_revision, self.cdn.silence_data.silence_revision);
         if (self.external_version) |ver| copyText(&summary.external_version, ver);
         if (self.custom_overlay) |ov| copyText(&summary.custom_overlay_label, profile.extractOverlayLabel(ov.upstream_url_overlay));
-        const active_label: []const u8 = switch (mode) {
-            .off => "off",
-            .keep_current => if (self.custom_overlay) |ov|
-                profile.extractOverlayLabel(ov.upstream_url_overlay)
-            else
-                profile.extractOverlayLabel(profile.audio_overlay_legacy_3_3.upstream_url_overlay),
-            .latest => if (self.custom_overlay) |ov|
-                profile.extractOverlayLabel(ov.upstream_url_overlay)
-            else
-                profile.extractOverlayLabel(profile.audio_overlay_default.upstream_url_overlay),
-        };
-        copyText(&summary.overlay_label, active_label);
+        if (self.resolvedOverlay(mode, legacy_3_3_fallback)) |ov| {
+            copyText(&summary.overlay_label, profile.extractOverlayLabel(ov.upstream_url_overlay));
+            summary.overlay_audio_version_size = ov.audio_version_size;
+        } else {
+            copyText(&summary.overlay_label, "off");
+            summary.overlay_audio_version_size = 0;
+        }
         return summary;
     }
 };
@@ -100,6 +111,7 @@ pub const Summary = struct {
     silence_revision: [32:0]u8 = initText(32, profile.cdn.silence_data.silence_revision),
     overlay_mode: profile.AudioOverlayMode = .off,
     overlay_label: [48:0]u8 = initText(48, "off"),
+    overlay_audio_version_size: u64 = 0,
     has_custom_overlay: bool = false,
     custom_overlay_label: [48:0]u8 = @splat(0),
     external_version: [48:0]u8 = @splat(0),
@@ -137,18 +149,33 @@ pub const UpdateCheckResult = struct {
 
 pub fn dataChangesCdn(candidate: Data, current_cdn: profile.CdnConfig) bool {
     return !std.mem.eql(u8, candidate.design_data.data_revision, current_cdn.design_data.data_revision) or
+        !std.mem.eql(u8, candidate.design_data.base_url, current_cdn.design_data.base_url) or
+        !std.mem.eql(u8, candidate.design_data.md5_files, current_cdn.design_data.md5_files) or
         !std.mem.eql(u8, candidate.game_res.res_revision, current_cdn.game_res.res_revision) or
         !std.mem.eql(u8, candidate.game_res.audio_revision, current_cdn.game_res.audio_revision) or
-        !std.mem.eql(u8, candidate.silence_data.silence_revision, current_cdn.silence_data.silence_revision) or
+        !std.mem.eql(u8, candidate.game_res.branch, current_cdn.game_res.branch) or
         !std.mem.eql(u8, candidate.game_res.base_url, current_cdn.game_res.base_url) or
-        !std.mem.eql(u8, candidate.game_res.md5_files, current_cdn.game_res.md5_files);
+        !std.mem.eql(u8, candidate.game_res.md5_files, current_cdn.game_res.md5_files) or
+        !std.mem.eql(u8, candidate.silence_data.silence_revision, current_cdn.silence_data.silence_revision) or
+        !std.mem.eql(u8, candidate.silence_data.base_url, current_cdn.silence_data.base_url) or
+        !std.mem.eql(u8, candidate.silence_data.md5_files, current_cdn.silence_data.md5_files);
+}
+
+fn optStrEql(a: ?[]const u8, b: ?[]const u8) bool {
+    if (a == null and b == null) return true;
+    if (a == null or b == null) return false;
+    return std.mem.eql(u8, a.?, b.?);
 }
 
 pub fn overlayChanges(candidate: ?profile.AudioOverlayProfile, current: ?profile.AudioOverlayProfile) bool {
     const a = candidate orelse return false;
     const b = current orelse return true;
-    return !std.mem.eql(u8, a.upstream_url_overlay, b.upstream_url_overlay) or
+    return !std.mem.eql(u8, a.upstream_url_prefix_original, b.upstream_url_prefix_original) or
+        !std.mem.eql(u8, a.upstream_url_overlay, b.upstream_url_overlay) or
+        !std.mem.eql(u8, a.directory_overlayed, b.directory_overlayed) or
+        !std.mem.eql(u8, a.base_revision_original, b.base_revision_original) or
         !std.mem.eql(u8, a.base_revision_overlayed, b.base_revision_overlayed) or
+        !optStrEql(a.last_revision_original, b.last_revision_original) or
         !std.mem.eql(u8, a.last_revision_overlayed, b.last_revision_overlayed) or
         a.audio_version_size != b.audio_version_size or
         !std.mem.eql(u8, a.audio_version_md5, b.audio_version_md5);
@@ -176,43 +203,19 @@ pub fn validateData(gpa: Allocator, data: Data) error{ InvalidHotfixMetadata, Ou
     if (data.audio_overlay) |ov| try profile.validateAudioOverlay(ov);
 }
 
-const UpstreamAudioOverlayZon = struct {
-    upstream_url_prefix_original: []const u8 = profile.cn_cdn_host,
-    upstream_url_overlay: []const u8,
-    directory_overlayed: []const u8 = "client/StandaloneWindows64/oversea",
-    base_revision_original: []const u8 = profile.beta_base_revision_output,
-    base_revision_overlayed: []const u8,
-    last_revision_original: ?[]const u8 = null,
-    last_revision_overlayed: []const u8,
-    audio_version_size: u64,
-    audio_version_md5: []const u8,
-};
-
 const UpstreamZon = struct {
     version: struct {
         tag: []const u8,
         hotfix: profile.CdnConfig,
-        audio_overlay: ?UpstreamAudioOverlayZon = null,
+        audio_overlay: ?profile.AudioOverlayProfile = null,
     },
-};
-
-const JsonAudioOverlay = struct {
-    upstream_url_prefix_original: []const u8 = profile.cn_cdn_host,
-    upstream_url_overlay: []const u8,
-    directory_overlayed: []const u8 = "client/StandaloneWindows64/oversea",
-    base_revision_original: []const u8 = profile.beta_base_revision_output,
-    base_revision_overlayed: []const u8,
-    last_revision_original: ?[]const u8 = null,
-    last_revision_overlayed: []const u8,
-    audio_version_size: u64,
-    audio_version_md5: []const u8,
 };
 
 const GatewayJson = struct {
     client_version: ?[]const u8 = null,
     version: ?[]const u8 = null,
     cdn_conf_ext: profile.CdnConfig,
-    audio_overlay: ?JsonAudioOverlay = null,
+    audio_overlay: ?profile.AudioOverlayProfile = null,
 };
 
 const FlatJson = struct {
@@ -221,22 +224,8 @@ const FlatJson = struct {
     design_data: profile.DesignData,
     game_res: profile.GameRes,
     silence_data: profile.SilenceData,
-    audio_overlay: ?JsonAudioOverlay = null,
+    audio_overlay: ?profile.AudioOverlayProfile = null,
 };
-
-fn convertOverlay(raw: anytype) profile.AudioOverlayProfile {
-    return .{
-        .upstream_url_prefix_original = raw.upstream_url_prefix_original,
-        .upstream_url_overlay = raw.upstream_url_overlay,
-        .directory_overlayed = raw.directory_overlayed,
-        .base_revision_original = raw.base_revision_original,
-        .base_revision_overlayed = raw.base_revision_overlayed,
-        .last_revision_original = raw.last_revision_original,
-        .last_revision_overlayed = raw.last_revision_overlayed,
-        .audio_version_size = raw.audio_version_size,
-        .audio_version_md5 = raw.audio_version_md5,
-    };
-}
 
 /// Parses Pyrois `hotfix.zon`, upstream `zigie.zon`/`cecilia.zon`, or plaintext JSON
 /// (`cdn_conf_ext` gateway JSON or flat JSON) and validates every field once at entry.
@@ -259,7 +248,7 @@ pub fn parseSource(gpa: Allocator, raw_bytes: []const u8) error{ InvalidHotfixFo
                 .design_data = gw.cdn_conf_ext.design_data,
                 .game_res = gw.cdn_conf_ext.game_res,
                 .silence_data = gw.cdn_conf_ext.silence_data,
-                .audio_overlay = if (gw.audio_overlay) |ov| convertOverlay(ov) else null,
+                .audio_overlay = gw.audio_overlay,
             };
             try validateData(gpa, data);
             return .{
@@ -279,7 +268,7 @@ pub fn parseSource(gpa: Allocator, raw_bytes: []const u8) error{ InvalidHotfixFo
                 .design_data = flat.design_data,
                 .game_res = flat.game_res,
                 .silence_data = flat.silence_data,
-                .audio_overlay = if (flat.audio_overlay) |ov| convertOverlay(ov) else null,
+                .audio_overlay = flat.audio_overlay,
             };
             try validateData(gpa, data);
             return .{
@@ -322,7 +311,7 @@ pub fn parseSource(gpa: Allocator, raw_bytes: []const u8) error{ InvalidHotfixFo
             .design_data = up.version.hotfix.design_data,
             .game_res = up.version.hotfix.game_res,
             .silence_data = up.version.hotfix.silence_data,
-            .audio_overlay = if (up.version.audio_overlay) |ov| convertOverlay(ov) else null,
+            .audio_overlay = up.version.audio_overlay,
         };
         try validateData(gpa, data);
         return .{ .arena = arena, .data = data, .format = .upstream_zon };
@@ -358,14 +347,10 @@ pub fn saveFile(gpa: Allocator, io: std.Io, path: []const u8, data: Data) !void 
     defer gpa.free(cwd);
     const absolute = try std.fs.path.resolve(gpa, &.{ cwd, path });
     defer gpa.free(absolute);
-    const exists = if (std.Io.Dir.cwd().statFile(io, absolute, .{})) |_| true else |err| switch (err) {
-        error.FileNotFound => false,
-        else => return err,
-    };
-    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, absolute, .{ .replace = exists });
+    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, absolute, .{ .replace = true });
     defer atomic.deinit(io);
     try atomic.file.writePositionalAll(io, out.written(), 0);
-    if (exists) try atomic.replace(io) else try atomic.link(io);
+    try atomic.replace(io);
 }
 
 pub fn removeFile(io: std.Io, path: []const u8) !bool {
@@ -574,30 +559,52 @@ const winhttp = struct {
     extern "winhttp" fn WinHttpCloseHandle(hInternet: HINTERNET) callconv(.winapi) i32;
 };
 
+extern "kernel32" fn GetEnvironmentVariableW(
+    lpName: [*:0]const u16,
+    lpBuffer: ?[*]u16,
+    nSize: u32,
+) callconv(.winapi) u32;
+
 fn mapWinHttpError() anyerror {
     return switch (@backingInt(std.os.windows.GetLastError())) {
         12002 => error.HttpTimeout,
         12007 => error.UnknownHostName,
         12029 => error.ConnectionRefused,
-        12175 => error.TlsFailure,
+        12030, 12031 => error.ConnectionResetByPeer,
+        12037, 12038, 12044, 12045, 12157, 12175 => error.TlsFailure,
+        12152 => error.InvalidHttpResponse,
         else => error.HttpRequestFailed,
     };
 }
 
 fn resolveEnvProxyForWinHttp(gpa: Allocator, is_https: bool) ?[]u8 {
     if (builtin.os.tag != .windows) return null;
-    const env: std.process.Environ = .{ .block = .global };
-    var env_map = env.createMap(gpa) catch return null;
-    defer env_map.deinit();
-    const keys: []const []const u8 = if (is_https)
-        &.{ "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy" }
+    const keys: []const [*:0]const u16 = if (is_https)
+        &.{
+            std.unicode.utf8ToUtf16LeStringLiteral("HTTPS_PROXY"),
+            std.unicode.utf8ToUtf16LeStringLiteral("ALL_PROXY"),
+        }
     else
-        &.{ "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy" };
+        &.{
+            std.unicode.utf8ToUtf16LeStringLiteral("HTTP_PROXY"),
+            std.unicode.utf8ToUtf16LeStringLiteral("ALL_PROXY"),
+        };
+    var wide_buf: [512]u16 = undefined;
+    var utf8_buf: [1024]u8 = undefined;
     for (keys) |key| {
-        const val = env_map.get(key) orelse continue;
-        if (normalizeEnvProxyForWinHttp(gpa, val)) |normalized| return normalized;
+        const len = GetEnvironmentVariableW(key, &wide_buf, wide_buf.len);
+        if (len == 0 or len >= wide_buf.len) continue;
+        const utf8_len = std.unicode.utf16LeToUtf8(&utf8_buf, wide_buf[0..len]) catch continue;
+        if (normalizeEnvProxyForWinHttp(gpa, utf8_buf[0..utf8_len])) |normalized| return normalized;
     }
     return null;
+}
+
+fn isLoopbackHost(host_slice: []const u8) bool {
+    return std.ascii.eqlIgnoreCase(host_slice, "localhost") or
+        std.mem.eql(u8, host_slice, "127.0.0.1") or
+        std.mem.eql(u8, host_slice, "::1") or
+        std.mem.eql(u8, host_slice, "[::1]");
 }
 
 fn httpGetBytes(
@@ -650,12 +657,13 @@ fn httpGetBytes(
     const object_w = try std.unicode.utf8ToUtf16LeAllocZ(gpa, object_utf8);
     defer gpa.free(object_w);
 
-    const env_proxy = if (isLoopbackUrl(trimmed_url)) null else resolveEnvProxyForWinHttp(gpa, is_https);
+    const loopback = isLoopbackHost(host_slice);
+    const env_proxy = if (loopback) null else resolveEnvProxyForWinHttp(gpa, is_https);
     defer if (env_proxy) |p| gpa.free(p);
     const proxy_w: ?[:0]u16 = if (env_proxy) |p| try std.unicode.utf8ToUtf16LeAllocZ(gpa, p) else null;
     defer if (proxy_w) |pw| gpa.free(pw);
 
-    const session = if (isLoopbackUrl(trimmed_url))
+    const session = if (loopback)
         winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_NO_PROXY, null, null, 0)
     else if (proxy_w) |pw|
         winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_NAMED_PROXY, pw.ptr, bypass_w, 0)

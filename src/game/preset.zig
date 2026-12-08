@@ -137,7 +137,7 @@ pub fn applyGraduation(allocator: Allocator, player: *Player, assets: *const Ass
                     .properties = try Player.Equipment.Properties.fromSlice(&props),
                     .locked = true,
                 });
-                av.equipment.at(@enumFromInt(@as(u32, @intCast(slot)))).* = .fromUid(disc_uid);
+                av.equipment.at(@fromBackingInt(@intCast(@as(u32, @intCast(slot))))).* = .fromUid(disc_uid);
             }
         }
     }

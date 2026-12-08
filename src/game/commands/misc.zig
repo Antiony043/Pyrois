@@ -184,7 +184,7 @@ pub fn handleModSystemSettings(ctx: *Context(ext.ModSystemSettingsCsReq), reques
 
     try ctx.respondMinimal();
     if (owned) |buf| {
-        owner.free(target.items);
+        target.deinit(owner);
         target.* = .fromOwnedSlice(buf);
         ctx.edit().needs_save.* = true;
     }
@@ -226,9 +226,11 @@ fn editTeams(ctx: anytype, request: anytype) !void {
         }
         next.name = entry.name;
         drafts[index] = next;
-        try qt_sync.quick_team_list.append(a, try packTeam(a, index, next));
     }
     if (slots.len != 0) {
+        for (drafts, 0..) |maybe_team, i| if (maybe_team) |team| {
+            try qt_sync.quick_team_list.append(a, try packTeam(a, i, team));
+        };
         var sync: ctx_mod.SyncBuilder = .{};
         sync.setQuickTeam(qt_sync);
         sync.setAccessory(.{

@@ -229,8 +229,14 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     host.auto_backup.store(settings.saved.auto_backup, .release);
     var setup: Setup = .{};
     setup.refresh(host, launcher.path);
+    if (!setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
+        if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
+            setup.refresh(host, launcher.path);
+        }
+    }
     var previous_launcher_hash = std.hash.Wyhash.hash(0, launcher.path orelse "");
     var previous_client_check_seq = settings.client_check_seq;
+    var previous_client_state = launcher.client_state;
     var backups: Backups = .{};
     defer backups.deinit(host);
     var clients: ClientPanel = .{};
@@ -240,6 +246,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     var notifications: Notifications = .{};
     var pending: ?LeaveAction = null;
     var service_request: ?ServiceRequest = null;
+    var audio_guard_action: ?AudioGuardAction = null;
     var workspace: Workspace = .{
         .host = host,
         .navigation = &navigation,
@@ -253,6 +260,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         .notifications = &notifications,
         .pending = &pending,
         .service_request = &service_request,
+        .audio_guard_action = &audio_guard_action,
     };
     var exit_prompt = false;
     var previous_state: phaethon.State = .stopped;
@@ -317,9 +325,19 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         setup.flushNotification(&notifications, now_ms);
         pollServiceFeedback(&notifications, &service_request, previous_state, previous_save_pending, snapshot, now_ms);
         if (snapshot.state != previous_state) std.log.info("Service state: {t}", .{snapshot.state});
+        if (launcher.client_state == .stopped and previous_client_state == .running) {
+            if (launcher.path) |p| settings.refreshClientCheck(host.allocator, host.io, p);
+            settings.client_check_seq +%= 1;
+        }
+        previous_client_state = launcher.client_state;
         const launcher_hash = std.hash.Wyhash.hash(0, launcher.path orelse "");
         if (launcher_hash != previous_launcher_hash or settings.client_check_seq != previous_client_check_seq or (snapshot.state == .failed and previous_state != .failed)) {
             setup.refresh(host, launcher.path);
+            if (done and !setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
+                if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
+                    setup.refresh(host, launcher.path);
+                }
+            }
             previous_launcher_hash = launcher_hash;
             previous_client_check_seq = settings.client_check_seq;
         }
@@ -355,6 +373,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
 
 pub const LeaveAction = union(enum) { page: Navigation.Page, child: Management.Page, close };
 pub const ServiceRequest = enum { start, retry_save };
+pub const AudioGuardAction = enum { start_server, launch_game };
 
 pub const Workspace = struct {
     host: *phaethon.Host,
@@ -369,6 +388,7 @@ pub const Workspace = struct {
     notifications: *Notifications,
     pending: *?LeaveAction,
     service_request: *?ServiceRequest,
+    audio_guard_action: *?AudioGuardAction,
 
     pub fn drawService(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool, now_ms: i64) void {
         const about_id = tr("关于 Pyrois###about_pyrois", "About Pyrois###about_pyrois");
@@ -511,7 +531,7 @@ pub const Workspace = struct {
                 w.pending.* = null;
                 gui.pyrois_gui_close_popup();
             }
-            if (w.settings.message[0] != 0) gui.pyrois_gui_text(w.settings.messageText());
+            if (!w.settings.result_ok and w.settings.message[0] != 0) gui.pyrois_gui_text(w.settings.messageText());
         }
         if (exit_prompt.*) {
             gui.pyrois_gui_open_popup(tr("关闭 Pyrois###ClosePyrois", "Close Pyrois###ClosePyrois"));
@@ -546,8 +566,93 @@ pub const Workspace = struct {
                 }
             }
             if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, true)) gui.pyrois_gui_close_popup();
-            if (w.settings.message[0] != 0) gui.pyrois_gui_text(w.settings.messageText());
+            if (!w.settings.result_ok and w.settings.message[0] != 0) gui.pyrois_gui_text(w.settings.messageText());
         }
+        w.drawAudioCacheGuardPopup();
+    }
+
+    fn drawAudioCacheGuardPopup(w: *Workspace) void {
+        const guard_id = tr("语音包缓存不一致警告###AudioCacheGuard", "Voice pack cache mismatch###AudioCacheGuard");
+        if (!gui.pyrois_gui_begin_popup(guard_id)) return;
+        defer gui.pyrois_gui_end_popup();
+
+        const action = w.audio_guard_action.* orelse {
+            gui.pyrois_gui_close_popup();
+            return;
+        };
+        const cached_kind = phaethon.Profile.classifyCachedAudioVersionSize(w.setup.client.cached_audio_version_size);
+        const active_name: []const u8 = if (w.setup.active_overlay_size == 0)
+            tr("不启用语音包覆盖", "Disabled (native audio)")
+        else
+            std.mem.sliceTo(&w.setup.active_overlay_label, 0);
+        const cached_name: []const u8 = switch (cached_kind) {
+            .overlay_3_4 => "3.4_live",
+            .overlay_3_3 => "3.3_live",
+            else => tr("另一版本语音包", "another voice pack"),
+        };
+        var msg_buf: [512]u8 = undefined;
+        const msg = i18n.format(
+            &msg_buf,
+            "当前生效语音包为「{s}」，但游戏目录已缓存「{s}」。\n直接启动将会清除本地约 7 GB 语音缓存并重新下载。",
+            "Active voice pack is {s}, while the game folder already caches {s}.\nLaunching directly will wipe ~7 GB of local voice cache and redownload.",
+            .{ active_name, cached_name },
+        ) catch tr("语音包设置与游戏本地缓存不一致，直接启动将清除本地缓存并重新下载约 7 GB。", "Voice pack config mismatches local game cache (~7 GB redownload).");
+        gui.pyrois_gui_status_text(msg.ptr, msg.len, .failure);
+
+        var inline_btn = false;
+        const can_align = cached_kind == .overlay_3_4 or cached_kind == .overlay_3_3;
+        if (action == .start_server and can_align and w.host.done.load(.acquire) and !w.settings.busy()) {
+            const align_label = if (cached_kind == .overlay_3_4)
+                tr("一键对齐本地 3.4_live 并启动", "Align to 3.4_live and start")
+            else
+                tr("一键对齐本地 3.3_live 并启动", "Align to 3.3_live and start");
+            if (gui.pyrois_gui_form_button(align_label, 196, .primary, false)) {
+                w.settings.alignAudioOverlayToCached(w.host, cached_kind);
+                w.setup.refresh(w.host, w.launcher.path);
+                w.audio_guard_action.* = null;
+                gui.pyrois_gui_close_popup();
+                if (!w.setup.hasAudioCacheMismatch()) w.beginServerStart();
+                return;
+            }
+            inline_btn = true;
+        } else if (action == .launch_game and can_align) {
+            gui.pyrois_gui_muted(tr("建议先停止服务器，在「运行」或「设置」页一键对齐本地语音包后再启动游戏。", "Stop the server first, then align to the local voice pack in Run or Settings before launching."));
+        }
+        if (gui.pyrois_gui_form_button(tr("仍然直接启动", "Launch anyway"), 112, .danger_ghost, inline_btn)) {
+            w.audio_guard_action.* = null;
+            gui.pyrois_gui_close_popup();
+            switch (action) {
+                .start_server => w.beginServerStart(),
+                .launch_game => w.beginGameLaunch(),
+            }
+            return;
+        }
+        if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, true)) {
+            w.audio_guard_action.* = null;
+            gui.pyrois_gui_close_popup();
+        }
+    }
+
+    fn beginServerStart(w: *Workspace) void {
+        if (w.settings.saved.launch_with_service and w.launcher.path == null) {
+            w.settings.setMessage(.{ "请先在设置里配置游戏路径。", "Choose your game path in Settings first." }, .{});
+            w.pending.* = .{ .page = .settings };
+        } else {
+            w.service_request.* = .start;
+            w.host.start() catch |err| std.log.err("Could not start the Phaethon worker ({t})", .{err});
+        }
+    }
+
+    fn beginGameLaunch(w: *Workspace) void {
+        if (startClient(w.host, w.launcher, w.clients)) |_| {
+            if (!w.settings.saved.launch_with_service) {
+                w.settings.setLaunchWithService(w.host, true) catch |err| {
+                    w.settings.saved.launch_with_service = true;
+                    w.settings.draft.launch_with_service = true;
+                    w.settings.setMessage(.{ "已启用本次随服务启停客户端，但未能保存设置（{t}）。", "Linked client shutdown for this session, but could not save preferences ({t})." }, .{err});
+                };
+            }
+        } else |err| w.launcher.reportStartError(err);
     }
 
     // Keeps server lifecycle and the client-start option together.
@@ -617,12 +722,11 @@ pub const Workspace = struct {
         }
         if (clicked) switch (snapshot.state) {
             .stopped, .failed => {
-                if (w.settings.saved.launch_with_service and w.launcher.path == null) {
-                    w.settings.setMessage(.{ "请先在设置里配置游戏路径。", "Choose your game path in Settings first." }, .{});
-                    w.pending.* = .{ .page = .settings };
+                if (w.setup.hasAudioCacheMismatch()) {
+                    w.audio_guard_action.* = .start_server;
+                    gui.pyrois_gui_open_popup(tr("语音包缓存不一致警告###AudioCacheGuard", "Voice pack cache mismatch###AudioCacheGuard"));
                 } else {
-                    w.service_request.* = .start;
-                    w.host.start() catch |err| std.log.err("Could not start the Phaethon worker ({t})", .{err});
+                    w.beginServerStart();
                 }
             },
             .running, .starting => stopServiceAndClient(w.host, w.launcher, w.settings.saved.launch_with_service),
@@ -633,15 +737,12 @@ pub const Workspace = struct {
             .stopping => {},
         };
         if (launch_clicked) {
-            if (startClient(w.host, w.launcher, w.clients)) |_| {
-                if (!w.settings.saved.launch_with_service) {
-                    w.settings.setLaunchWithService(w.host, true) catch |err| {
-                        w.settings.saved.launch_with_service = true;
-                        w.settings.draft.launch_with_service = true;
-                        w.settings.setMessage(.{ "已启用本次随服务启停客户端，但未能保存设置（{t}）。", "Linked client shutdown for this session, but could not save preferences ({t})." }, .{err});
-                    };
-                }
-            } else |err| w.launcher.reportStartError(err);
+            if (w.setup.hasAudioCacheMismatch()) {
+                w.audio_guard_action.* = .launch_game;
+                gui.pyrois_gui_open_popup(tr("语音包缓存不一致警告###AudioCacheGuard", "Voice pack cache mismatch###AudioCacheGuard"));
+            } else {
+                w.beginGameLaunch();
+            }
         }
         if (!done and snapshot.player_uid != 0) {
             var info: [160]u8 = undefined;

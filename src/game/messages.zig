@@ -33,8 +33,6 @@ pub const Result = context.Result;
 pub const minimalResponseType = context.minimalResponseType;
 pub const SyncBuilder = context.SyncBuilder;
 pub const packWeapon = pack.packWeapon;
-pub const packBuddy = pack.packBuddy;
-pub const packDisc = pack.packDisc;
 pub const packExtDisc = pack.packExtDisc;
 pub const finishChange = pack.finishChange;
 
@@ -213,7 +211,7 @@ const request_name_table: [table_len]?[]const u8 = blk: {
 /// Resolves a client request command ID to its protocol name when known.
 pub fn requestName(command: u16) ?[]const u8 {
     if (command < table_len) return request_name_table[command];
-    return ext.requestName(command);
+    return null;
 }
 
 /// Human-readable timeline marker for handled client actions.

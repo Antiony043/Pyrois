@@ -16,9 +16,12 @@ errors: bool = true,
 debug_logs: bool = false,
 follow: bool = true,
 jump: bool = true,
-after: u64 = 0,
 seen: u64 = 0,
-entries: []logging.Entry = &.{},
+entries: std.ArrayList(logging.Entry) = .empty,
+filtered: std.ArrayList(usize) = .empty,
+widest_filtered: ?usize = null,
+widest_cols: usize = 0,
+live_has_error: bool = false,
 segments: []logging.Segment = &.{},
 loaded_name: [80:0]u8 = @splat(0),
 history: []u8 = &.{},
@@ -42,7 +45,8 @@ result_pages: []usize = &.{},
 
 pub fn deinit(self: *Self) void {
     if (self.task) |*task| task.await(self.io);
-    self.allocator.free(self.entries);
+    self.entries.deinit(self.allocator);
+    self.filtered.deinit(self.allocator);
     self.allocator.free(self.segments);
     self.allocator.free(self.history);
     self.allocator.free(self.pages);
@@ -154,12 +158,7 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
     gui.pyrois_gui_checkbox(tr("调试", "Debug"), &self.debug_logs);
     gui.pyrois_gui_control_inline(12);
     if (gui.pyrois_gui_action_button(tr("清空视图", "Clear view"), .ghost, 0, 26)) {
-        self.after = self.journal.latestSequence();
-        self.allocator.free(self.entries);
-        self.entries = &.{};
-        self.seen = self.after;
-        self.follow = true;
-        self.jump = true;
+        self.clearLiveView();
     }
     gui.pyrois_gui_item_hint(tr("隐藏此刻以前的记录。仍可在历史日志中查看已保存的会话。", "Hide entries shown so far. Saved sessions remain available in log history."));
     gui.pyrois_gui_same_line();
@@ -169,24 +168,17 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
     gui.pyrois_gui_same_line();
     self.drawExport(state, false);
     gui.pyrois_gui_end_console_toolbar();
-    const sequence = self.journal.latestSequence();
+    const filters_changed = !std.meta.eql(previous_filters, .{ self.info, self.warnings, self.errors, self.debug_logs });
+    if (filters_changed) self.rebuildFilteredAssumeCapacity();
     // Keep the visible entries stable while reading, even if the journal wraps.
-    const new_entries = self.follow and sequence != self.seen;
-    if (new_entries) {
-        const entries = self.journal.snapshot(self.allocator, .all, self.after) catch |err| {
-            self.fail(err);
-            gui.pyrois_gui_text(&self.feedback);
-            return;
-        };
-        self.allocator.free(self.entries);
-        self.entries = entries;
-        self.seen = sequence;
-    }
-    if (!self.errors) for (self.entries) |*entry| {
-        if (entry.level != .err) continue;
-        gui.pyrois_gui_muted(tr("错误日志已隐藏，请勾选“错误”查看。", "Error entries are hidden. Enable Error to view them."));
-        break;
+    const new_entries = self.syncLiveEntries() catch |err| {
+        self.fail(err);
+        gui.pyrois_gui_text(&self.feedback);
+        return;
     };
+    if (!self.errors and self.live_has_error) {
+        gui.pyrois_gui_muted(tr("错误日志已隐藏，请勾选“错误”查看。", "Error entries are hidden. Enable Error to view them."));
+    }
     const health = self.journal.status();
     if (health.failure) |err| {
         var buffer: [256]u8 = undefined;
@@ -204,16 +196,18 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
         if (visible) {
             const bottom = gui.pyrois_gui_at_bottom();
             self.observeScroll(gui.pyrois_gui_console_scroll_y(), bottom);
-            var rows: usize = 0;
-            for (self.entries) |*entry| {
-                if (!self.includes(entry.level)) continue;
-                var buffer: [1700]u8 = undefined;
-                const line = formatLiveLine(&buffer, entry);
-                gui.pyrois_gui_console_line(line.ptr, line.len, logTone(entry.level));
-                rows += 1;
+            if (self.filtered.items.len == 0) {
+                gui.pyrois_gui_muted(if (self.entries.items.len == 0) tr("暂无日志。", "No logs yet.") else tr("当前筛选下无日志。", "No logs match current filters."));
+            } else {
+                gui.pyrois_gui_begin_console_lines();
+                defer gui.pyrois_gui_end_console_lines();
+                if (self.widest_filtered) |widest_idx| {
+                    var width_buf: [1700]u8 = undefined;
+                    const widest = formatLiveLine(&width_buf, &self.entries.items[widest_idx]);
+                    gui.pyrois_gui_console_reserve_width(widest.ptr, widest.len);
+                }
+                gui.pyrois_gui_console_clipped_lines(self.filtered.items.len, renderLiveLine, self);
             }
-            if (rows == 0) gui.pyrois_gui_muted(if (self.entries.len == 0) tr("暂无日志。", "No logs yet.") else tr("当前筛选下无日志。", "No logs match current filters."));
-            const filters_changed = !std.meta.eql(previous_filters, .{ self.info, self.warnings, self.errors, self.debug_logs });
             if (self.follow and (self.jump or new_entries or filters_changed or !bottom)) gui.pyrois_gui_scroll_bottom();
             self.jump = false;
         }
@@ -235,6 +229,103 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
         self.jump = true;
     }
     gui.pyrois_gui_end_disabled();
+}
+
+fn clearLiveView(self: *Self) void {
+    self.seen = self.journal.latestSequence();
+    self.entries.clearRetainingCapacity();
+    self.filtered.clearRetainingCapacity();
+    self.widest_filtered = null;
+    self.widest_cols = 0;
+    self.live_has_error = false;
+    self.follow = true;
+    self.jump = true;
+}
+
+fn estimatedColumns(text: []const u8) usize {
+    var cols: usize = 0;
+    for (text) |byte| {
+        if (byte < 0x80) {
+            cols += 1;
+        } else if (byte >= 0xc0) {
+            cols += 2;
+        }
+    }
+    return cols;
+}
+
+fn rebuildFilteredAssumeCapacity(self: *Self) void {
+    self.filtered.clearRetainingCapacity();
+    self.widest_filtered = null;
+    self.widest_cols = 0;
+    self.live_has_error = false;
+    for (self.entries.items, 0..) |*entry, idx| {
+        if (entry.level == .err) self.live_has_error = true;
+        if (!self.includes(entry.level)) continue;
+        self.filtered.appendAssumeCapacity(idx);
+        const cols = estimatedColumns(entry.text());
+        if (self.widest_filtered == null or cols > self.widest_cols) {
+            self.widest_cols = cols;
+            self.widest_filtered = idx;
+        }
+    }
+}
+
+fn syncLiveEntries(self: *Self) !bool {
+    const sequence = self.journal.latestSequence();
+    if (!self.follow or sequence == self.seen) return false;
+    const delta = try self.journal.snapshot(self.allocator, .all, self.seen);
+    defer self.allocator.free(delta);
+    if (delta.len == 0) {
+        self.seen = sequence;
+        return false;
+    }
+    const cap = self.journal.entries.len;
+    const wrapped = self.entries.items.len != 0 and
+        delta[0].sequence > self.entries.items[self.entries.items.len - 1].sequence + 1;
+    if (wrapped or delta.len >= cap) {
+        const keep_delta = delta[delta.len - @min(delta.len, cap) ..];
+        try self.entries.ensureTotalCapacity(self.allocator, keep_delta.len);
+        try self.filtered.ensureTotalCapacity(self.allocator, keep_delta.len);
+        self.entries.clearRetainingCapacity();
+        self.entries.appendSliceAssumeCapacity(keep_delta);
+        self.rebuildFilteredAssumeCapacity();
+    } else if (self.entries.items.len + delta.len > cap) {
+        try self.entries.ensureTotalCapacity(self.allocator, cap);
+        try self.filtered.ensureTotalCapacity(self.allocator, cap);
+        const overflow = self.entries.items.len + delta.len - cap;
+        const keep = self.entries.items.len - overflow;
+        std.mem.copyForwards(logging.Entry, self.entries.items[0..keep], self.entries.items[overflow..]);
+        self.entries.items.len = keep;
+        self.entries.appendSliceAssumeCapacity(delta);
+        self.rebuildFilteredAssumeCapacity();
+    } else {
+        const next_len = self.entries.items.len + delta.len;
+        try self.entries.ensureTotalCapacity(self.allocator, next_len);
+        try self.filtered.ensureTotalCapacity(self.allocator, next_len);
+        const base = self.entries.items.len;
+        self.entries.appendSliceAssumeCapacity(delta);
+        for (self.entries.items[base..], base..) |*entry, idx| {
+            if (entry.level == .err) self.live_has_error = true;
+            if (!self.includes(entry.level)) continue;
+            self.filtered.appendAssumeCapacity(idx);
+            const cols = estimatedColumns(entry.text());
+            if (self.widest_filtered == null or cols > self.widest_cols) {
+                self.widest_cols = cols;
+                self.widest_filtered = idx;
+            }
+        }
+    }
+    self.seen = sequence;
+    return true;
+}
+
+fn renderLiveLine(ctx: *anyopaque, row: usize) callconv(.c) void {
+    const self: *const Self = @ptrCast(@alignCast(ctx));
+    const entry = &self.entries.items[self.filtered.items[row]];
+    var buffer: [1700]u8 = undefined;
+    const line = formatLiveLine(&buffer, entry);
+    gui.pyrois_gui_console_line(line.ptr, line.len, logTone(entry.level));
 }
 
 fn observeScroll(self: *Self, y: f32, at_bottom: bool) void {
@@ -289,8 +380,8 @@ fn copyLiveLogs(self: *Self) void {
     var out = std.Io.Writer.Allocating.init(self.allocator);
     defer out.deinit();
     var count: usize = 0;
-    for (self.entries) |*entry| {
-        if (!self.includes(entry.level)) continue;
+    for (self.filtered.items) |idx| {
+        const entry = &self.entries.items[idx];
         var buffer: [1700]u8 = undefined;
         const line = formatLiveLine(&buffer, entry);
         if (count != 0) out.writer.writeByte('\n') catch |err| return self.fail(err);
@@ -407,6 +498,8 @@ fn drawHistory(self: *Self) void {
             }
         }
     } else if (self.pages.len != 0) {
+        gui.pyrois_gui_begin_console_lines();
+        defer gui.pyrois_gui_end_console_lines();
         const start = self.pages[self.page];
         const end = if (self.page + 1 < self.pages.len) self.pages[self.page + 1] else self.history.len;
         var lines = std.mem.splitScalar(u8, self.history[start..end], '\n');
@@ -524,4 +617,44 @@ test "history pages cover all lines without overlap or an empty trailing page" {
     const exact = try pageStarts(a, content[0 .. 400 * 6]);
     defer a.free(exact);
     try std.testing.expectEqualSlices(usize, &.{ 0, 1200 }, exact);
+}
+
+test "incremental live sync handles append, filter changes, ring wrap and clear" {
+    const a = std.testing.allocator;
+    var journal = try logging.Journal.initMemory(a, std.testing.io, .{ .max_entries = 4 });
+    defer journal.deinit();
+    var panel: Self = .{ .allocator = a, .io = std.testing.io, .journal = &journal };
+    defer panel.deinit();
+
+    journal.record(.info, "short");
+    journal.record(.err, "a much longer error entry for width tracking");
+    try std.testing.expect(try panel.syncLiveEntries());
+    try std.testing.expectEqual(@as(usize, 2), panel.entries.items.len);
+    try std.testing.expectEqual(@as(usize, 2), panel.filtered.items.len);
+    try std.testing.expect(panel.live_has_error);
+    try std.testing.expectEqual(@as(?usize, 1), panel.widest_filtered);
+    try std.testing.expect(!try panel.syncLiveEntries());
+
+    panel.errors = false;
+    panel.rebuildFilteredAssumeCapacity();
+    try std.testing.expectEqual(@as(usize, 1), panel.filtered.items.len);
+    try std.testing.expectEqual(@as(?usize, 0), panel.widest_filtered);
+
+    // Push past capacity (4) while following to verify wrap-around.
+    panel.errors = true;
+    panel.rebuildFilteredAssumeCapacity();
+    for (0..6) |_| journal.record(.warn, "wrap");
+    try std.testing.expect(try panel.syncLiveEntries());
+    try std.testing.expectEqual(@as(usize, 4), panel.entries.items.len);
+    try std.testing.expectEqual(@as(usize, 4), panel.filtered.items.len);
+    try std.testing.expect(!panel.live_has_error);
+
+    panel.clearLiveView();
+    try std.testing.expectEqual(@as(usize, 0), panel.entries.items.len);
+    try std.testing.expectEqual(@as(usize, 0), panel.filtered.items.len);
+    try std.testing.expect(panel.widest_filtered == null);
+    journal.record(.info, "after clear");
+    try std.testing.expect(try panel.syncLiveEntries());
+    try std.testing.expectEqual(@as(usize, 1), panel.entries.items.len);
+    try std.testing.expectEqualStrings("after clear", panel.entries.items[0].text());
 }

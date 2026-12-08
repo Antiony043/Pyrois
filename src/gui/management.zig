@@ -160,12 +160,7 @@ pub fn deinit(panel: *Panel, allocator: std.mem.Allocator) void {
     panel.rotations_loaded = false;
 }
 
-fn format(buffer: []u8, comptime chinese: []const u8, comptime english: []const u8, args: anytype) ![:0]u8 {
-    return if (i18n.current == .en)
-        std.fmt.bufPrintSentinel(buffer, english, args, 0)
-    else
-        std.fmt.bufPrintSentinel(buffer, chinese, args, 0);
-}
+const format = i18n.format;
 
 fn refreshAccounts(panel: *Panel, host: *core.Host, active: u32) void {
     const ids = host.accountIds(host.allocator) catch |err| {
@@ -772,16 +767,16 @@ fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, runn
     }
 }
 
-fn matches(search: []const u8, kind: Names.Kind, id: u32) bool {
+fn matchesEntry(search: []const u8, name: ?[:0]const u8, id: u32) bool {
     if (search.len == 0) return true;
-    if (Names.lookup(kind, id)) |name| if (std.ascii.findIgnoreCase(name, search) != null) return true;
+    if (name) |n| if (std.ascii.findIgnoreCase(n, search) != null) return true;
     var buffer: [32]u8 = undefined;
     const digits = std.fmt.bufPrint(&buffer, "{d}", .{id}) catch unreachable;
     return std.mem.find(u8, digits, search) != null;
 }
 
-fn templateLabel(buffer: []u8, kind: Names.Kind, id: u32) [:0]const u8 {
-    return std.fmt.bufPrintSentinel(buffer, "{s} · ID {d}###template{d}", .{ Names.lookup(kind, id) orelse tr("未知名称", "Unknown name"), id, id }, 0) catch unreachable;
+fn entryLabel(buffer: []u8, name: ?[:0]const u8, id: u32) [:0]const u8 {
+    return std.fmt.bufPrintSentinel(buffer, "{s} · ID {d}###template{d}", .{ name orelse tr("未知名称", "Unknown name"), id, id }, 0) catch unreachable;
 }
 
 fn chooseField(label: [:0]const u8, selected: anytype, names: std.enums.EnumFieldStruct(@TypeOf(selected.*), [:0]const u8, null), width: f32, beside: bool) void {
@@ -859,10 +854,11 @@ fn pickWeapon(panel: *Panel) void {
     const visible = gui.pyrois_gui_begin_details_body();
     var choices = Names.byDescendingId(.weapon);
     var found = false;
+    const search = std.mem.sliceTo(&draft.weapon_search, 0);
     if (visible) while (choices.next()) |entry| {
-        if (Names.isBRankWeapon(entry.id) or !matches(std.mem.sliceTo(&draft.weapon_search, 0), .weapon, entry.id)) continue;
+        if (Names.isBRankWeapon(entry.id) or !matchesEntry(search, entry.name, entry.id)) continue;
         found = true;
-        if (gui.pyrois_gui_selectable(templateLabel(&buffer, .weapon, entry.id), draft.weapon.id == entry.id)) {
+        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.name, entry.id), draft.weapon.id == entry.id)) {
             draft.weapon.id = entry.id;
             gui.pyrois_gui_close_popup();
         }
@@ -899,11 +895,13 @@ fn chooseAvatar(panel: *Panel) void {
     const visible = gui.pyrois_gui_begin_details_body();
     if (visible) {
         var found = false;
+        const search = std.mem.sliceTo(&draft.search, 0);
         for (panel.data.avatar_choices) |item| {
             const owned_id = @backingInt(item.id);
-            if (!matches(std.mem.sliceTo(&draft.search, 0), .avatar, owned_id)) continue;
+            const name = Names.lookup(.avatar, owned_id);
+            if (!matchesEntry(search, name, owned_id)) continue;
             found = true;
-            const label = format(&buffer, "{s} · ID {d} · 等级 {d}###agent-{d}", "{s} · ID {d} · Level {d}###agent-{d}", .{ Names.lookup(.avatar, owned_id) orelse tr("未知名称", "Unknown name"), owned_id, item.level, owned_id }) catch unreachable;
+            const label = format(&buffer, "{s} · ID {d} · 等级 {d}###agent-{d}", "{s} · ID {d} · Level {d}###agent-{d}", .{ name orelse tr("未知名称", "Unknown name"), owned_id, item.level, owned_id }) catch unreachable;
             if (gui.pyrois_gui_selectable(label, id == owned_id)) {
                 editor.fill(item.*);
                 draft.avatar_input = null;
@@ -923,7 +921,7 @@ fn chooseSet(suit: *u32) void {
     defer gui.pyrois_gui_end_control_combo();
     var choices = Names.byDescendingId(.disc);
     while (choices.next()) |entry| {
-        if (gui.pyrois_gui_selectable(templateLabel(&buffer, .disc, entry.id), suit.* == entry.id)) suit.* = entry.id;
+        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.name, entry.id), suit.* == entry.id)) suit.* = entry.id;
     }
 }
 

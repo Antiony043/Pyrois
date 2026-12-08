@@ -278,7 +278,10 @@ fn buildHadalEnterNotify(a: Allocator, assets: *const Assets, player: *const Pla
     var dungeon: pb.DungeonInfo = .{ .quest_id = options.quest_id, .quest_type = 13 };
     const assist_buddy = assets.buddies[0].id;
     try dungeon.buddy_list.append(a, .{ .buddy_id = assist_buddy, .type = .ASSISTING });
-    _ = appendPackageBuddy(a, &package, player, assist_buddy) catch {};
+    _ = appendPackageBuddy(a, &package, player, assist_buddy) catch |err| switch (err) {
+        error.BuddyNotOwned => false,
+        else => return err,
+    };
 
     for ([_][]const u32{ options.first_room_avatars.slice(), options.second_room_avatars.slice() }, [_]u32{ options.first_room_buddy_id, options.second_room_buddy_id }) |room, buddy_id| {
         for (room) |id| {

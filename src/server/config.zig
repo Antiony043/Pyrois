@@ -11,11 +11,9 @@ client_secret_path: ?[]const u8 = null,
 hotfix_path: []const u8,
 hotfix_path_explicit: bool = false,
 audio_overlay_mode: profile.AudioOverlayMode = .off,
+audio_overlay_explicit: bool = false,
+legacy_audio_3_3_fallback: bool = false,
 training_override: game.Training.TrainingOverride = .none,
-
-pub fn audioOverlayEnabled(self: *const Config) bool {
-    return self.audio_overlay_mode != .off;
-}
 
 pub const Paths = struct {
     data_dir: []const u8 = "data",
@@ -98,6 +96,8 @@ fn validatePath(base: []const u8, path: []const u8) !void {
 pub const Document = struct {
     arena: std.heap.ArenaAllocator,
     paths: Paths,
+    audio_overlay_explicit: bool = false,
+    legacy_audio_3_3_fallback: bool = false,
 
     pub fn deinit(document: *Document) void {
         document.arena.deinit();
@@ -113,6 +113,8 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024), .of(u8), 0);
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const disk = try std.zon.parse.fromSlice(DiskPaths, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics });
+    const audio_overlay_explicit = disk.audio_overlay_mode != null or disk.audio_overlay;
+    const legacy_audio_3_3_fallback = disk.audio_overlay_mode != null and disk.audio_overlay_mode.? == .legacy_3_3;
     const overlay_mode: profile.AudioOverlayMode = if (disk.audio_overlay_mode) |m|
         m.toMode()
     else if (disk.audio_overlay)
@@ -141,7 +143,12 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     {
         paths.assets_dir = "assets/cnbeta350";
     }
-    return .{ .arena = arena, .paths = paths };
+    return .{
+        .arena = arena,
+        .paths = paths,
+        .audio_overlay_explicit = audio_overlay_explicit,
+        .legacy_audio_3_3_fallback = legacy_audio_3_3_fallback,
+    };
 }
 
 /// Explicit path-only save. A malformed/unknown existing file is never replaced.
@@ -231,6 +238,8 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, path: []const u8, data_override:
         .hotfix_path = hotfix_path,
         .hotfix_path_explicit = value.hotfix_path != null,
         .audio_overlay_mode = value.audio_overlay_mode,
+        .audio_overlay_explicit = document.audio_overlay_explicit,
+        .legacy_audio_3_3_fallback = document.legacy_audio_3_3_fallback,
         .training_override = value.training_override,
     };
 }

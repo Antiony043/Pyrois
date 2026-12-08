@@ -331,6 +331,13 @@ test "sanitized preserves URLs while still redacting Windows drive paths" {
         "D:/local/path",
         "path=D:/local/path",
         "file:///C:/secret.txt",
+        "\\\\fileserver\\share\\file",
+        "/home/user/save",
+        "/HOME/admin/x",
+        "Bearer abc",
+        "密码无效",
+        "凭据过期",
+        "密钥文件错误",
     }) |path_msg| {
         try std.testing.expectEqualStrings("[sensitive details omitted]", logging.sanitized(path_msg));
     }

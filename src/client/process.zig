@@ -365,54 +365,141 @@ fn canonical(input: [:0]const u16, buffer: []u16) ![]const u16 {
     return buffer[0..length];
 }
 
+const NormalizedPath = struct { slice: []const u16, unc: bool };
+
+fn normalizeComparable(p: []const u16) NormalizedPath {
+    const unc_prefix = std.unicode.utf8ToUtf16LeStringLiteral("\\\\?\\UNC\\");
+    const ext_prefix = std.unicode.utf8ToUtf16LeStringLiteral("\\\\?\\");
+    const slash_prefix = std.unicode.utf8ToUtf16LeStringLiteral("\\\\");
+    if (p.len >= unc_prefix.len and CompareStringOrdinal(p.ptr, @intCast(unc_prefix.len), unc_prefix.ptr, @intCast(unc_prefix.len), .TRUE) == 2) {
+        return .{ .slice = p[unc_prefix.len..], .unc = true };
+    }
+    if (std.mem.startsWith(u16, p, ext_prefix)) {
+        return .{ .slice = p[ext_prefix.len..], .unc = false };
+    }
+    if (std.mem.startsWith(u16, p, slash_prefix)) {
+        return .{ .slice = p[slash_prefix.len..], .unc = true };
+    }
+    return .{ .slice = p, .unc = false };
+}
+
 fn equal(a: []const u16, b: []const u16) bool {
-    const prefix = std.unicode.utf8ToUtf16LeStringLiteral("\\\\?\\");
-    const left = if (std.mem.startsWith(u16, a, prefix)) a[prefix.len..] else a;
-    const right = if (std.mem.startsWith(u16, b, prefix)) b[prefix.len..] else b;
-    return CompareStringOrdinal(left.ptr, @intCast(left.len), right.ptr, @intCast(right.len), .TRUE) == 2;
+    const left = normalizeComparable(a);
+    const right = normalizeComparable(b);
+    if (left.unc != right.unc) return false;
+    return CompareStringOrdinal(left.slice.ptr, @intCast(left.slice.len), right.slice.ptr, @intCast(right.slice.len), .TRUE) == 2;
+}
+
+fn inspectTargets(a: std.mem.Allocator, comptime N: usize, executables: [N][]const u8) ![N]State {
+    for (executables) |exe| {
+        if (!std.fs.path.isAbsolute(exe)) return error.AbsoluteClientPathRequired;
+    }
+    const scratch = try PathScratch.init(a);
+    defer scratch.deinit(a);
+
+    var desired: [N]?[]u16 = @splat(null);
+    defer for (desired) |d| if (d) |slice| a.free(slice);
+    var names: [N]?[:0]u16 = @splat(null);
+    defer for (names) |n| if (n) |slice| a.free(slice);
+
+    var states: [N]State = @splat(.stopped);
+    var active: usize = 0;
+    for (executables, 0..) |exe, i| {
+        const expected = try std.unicode.utf8ToUtf16LeAllocZ(a, exe);
+        defer a.free(expected);
+        for (expected) |*c| if (c.* == '/') {
+            c.* = '\\';
+        };
+        const canon = canonical(expected, scratch.desired) catch {
+            states[i] = .unknown;
+            continue;
+        };
+        desired[i] = try a.dupe(u16, canon);
+        names[i] = try std.unicode.utf8ToUtf16LeAllocZ(a, std.fs.path.basename(exe));
+        active += 1;
+    }
+    if (active == 0) return states;
+
+    const snapshot = CreateToolhelp32Snapshot(2, 0);
+    if (snapshot == win.INVALID_HANDLE_VALUE) return @splat(.unknown);
+    defer win.CloseHandle(snapshot);
+    var entry: Entry = .{};
+    if (Process32FirstW(snapshot, &entry) == .FALSE) return @splat(.unknown);
+
+    var unknown: [N]bool = @splat(false);
+    var running_count: usize = 0;
+    while (true) {
+        const exe_name = std.mem.sliceTo(&entry.exe, 0);
+        var matched_mask: [N]bool = @splat(false);
+        var any_match = false;
+        for (0..N) |i| {
+            if (states[i] == .running or desired[i] == null) continue;
+            if (equal(exe_name, names[i].?)) {
+                matched_mask[i] = true;
+                any_match = true;
+            }
+        }
+        if (any_match) {
+            if (OpenProcess(query_limited, .FALSE, entry.pid)) |handle| {
+                defer win.CloseHandle(handle);
+                if (imageName(handle, scratch.image)) |img| {
+                    if (canonical(img, scratch.actual)) |actual_path| {
+                        for (0..N) |i| {
+                            if (!matched_mask[i]) continue;
+                            if (equal(actual_path, desired[i].?)) {
+                                states[i] = .running;
+                                running_count += 1;
+                            }
+                        }
+                    } else |_| {
+                        for (0..N) |i| if (matched_mask[i]) {
+                            unknown[i] = true;
+                        };
+                    }
+                } else |_| {
+                    for (0..N) |i| if (matched_mask[i]) {
+                        unknown[i] = true;
+                    };
+                }
+            } else if (@backingInt(win.GetLastError()) != 87) {
+                for (0..N) |i| if (matched_mask[i]) {
+                    unknown[i] = true;
+                };
+            }
+            if (running_count == active) break;
+        }
+        if (Process32NextW(snapshot, &entry) == .FALSE) {
+            if (@backingInt(win.GetLastError()) != 18) {
+                for (0..N) |i| if (states[i] != .running and desired[i] != null) {
+                    unknown[i] = true;
+                };
+            }
+            break;
+        }
+    }
+    for (0..N) |i| {
+        if (states[i] == .stopped and unknown[i]) states[i] = .unknown;
+    }
+    return states;
 }
 
 /// Checks running processes matching the target executable name.
 pub fn inspect(a: std.mem.Allocator, executable: []const u8) !State {
-    if (!std.fs.path.isAbsolute(executable)) return error.AbsoluteClientPathRequired;
-    const expected = try std.unicode.utf8ToUtf16LeAllocZ(a, executable);
-    defer a.free(expected);
-    for (expected) |*c| if (c.* == '/') {
-        c.* = '\\';
-    };
-    const scratch = try PathScratch.init(a);
-    defer scratch.deinit(a);
-    const desired = canonical(expected, scratch.desired) catch return .unknown;
-    const name = try std.unicode.utf8ToUtf16LeAllocZ(a, std.fs.path.basename(executable));
-    defer a.free(name);
-    const snapshot = CreateToolhelp32Snapshot(2, 0);
-    if (snapshot == win.INVALID_HANDLE_VALUE) return .unknown;
-    defer win.CloseHandle(snapshot);
-    var entry: Entry = .{};
-    if (Process32FirstW(snapshot, &entry) == .FALSE) return .unknown;
-    var unknown = false;
-    while (true) {
-        if (equal(std.mem.sliceTo(&entry.exe, 0), name)) {
-            if (OpenProcess(0x1000, .FALSE, entry.pid)) |handle| {
-                defer win.CloseHandle(handle);
-                if (matchesCanonicalImage(handle, desired, scratch.image, scratch.actual)) |matches| {
-                    if (matches) return .running;
-                } else |_| unknown = true;
-            } else if (@backingInt(win.GetLastError()) != 87) unknown = true;
-        }
-        if (Process32NextW(snapshot, &entry) == .FALSE) {
-            if (@backingInt(win.GetLastError()) != 18) unknown = true;
-            break;
-        }
-    }
-    return if (unknown) .unknown else .stopped;
+    return (try inspectTargets(a, 1, .{executable}))[0];
+}
+
+/// Checks two executables with a single Toolhelp snapshot and one scratch buffer set.
+pub fn inspectPair(a: std.mem.Allocator, first: []const u8, second: []const u8) ![2]State {
+    return inspectTargets(a, 2, .{ first, second });
 }
 
 pub fn requireStopped(a: std.mem.Allocator, directory: []const u8) !void {
-    inline for (.{ "ZenlessZoneZeroBeta.exe", "Eous.exe" }) |name| {
-        const path = try std.fs.path.join(a, &.{ directory, name });
-        defer a.free(path);
-        switch (try inspect(a, path)) {
+    const game = try std.fs.path.join(a, &.{ directory, "ZenlessZoneZeroBeta.exe" });
+    defer a.free(game);
+    const eous = try std.fs.path.join(a, &.{ directory, "Eous.exe" });
+    defer a.free(eous);
+    for (try inspectPair(a, game, eous)) |state| {
+        switch (state) {
             .stopped => {},
             .running => return error.ClientRunning,
             .unknown, .not_configured => return error.ClientStateUnknown,
@@ -452,4 +539,19 @@ test "openVerifiedChild accepts owned child PIDs and rejects unrelated processes
     const verified = (try openVerifiedChild(a, win.GetCurrentProcess(), GetProcessId(parent_proc.id.?), exe)).?;
     defer win.CloseHandle(verified);
     try std.testing.expect(try alive(verified));
+}
+
+test "equal normalizes extended UNC and local paths without conflating namespaces" {
+    const W = std.unicode.utf8ToUtf16LeStringLiteral;
+    try std.testing.expect(equal(W("\\\\?\\UNC\\server\\share\\Eous.exe"), W("\\\\server\\share\\eous.exe")));
+    try std.testing.expect(equal(W("\\\\?\\unc\\Server\\Share\\a.exe"), W("\\\\SERVER\\share\\A.exe")));
+    try std.testing.expect(equal(W("\\\\?\\C:\\Game\\Eous.exe"), W("c:\\game\\eous.exe")));
+    try std.testing.expect(!equal(W("\\\\?\\UNC\\C:\\Game\\Eous.exe"), W("C:\\Game\\Eous.exe")));
+    const pair = try inspectPair(
+        std.testing.allocator,
+        "C:\\pyrois-test-never-installed\\Eous.exe",
+        "C:\\pyrois-test-never-installed\\ZenlessZoneZeroBeta.exe",
+    );
+    try std.testing.expect(pair[0] == .stopped or pair[0] == .unknown);
+    try std.testing.expect(pair[1] == .stopped or pair[1] == .unknown);
 }

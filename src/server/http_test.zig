@@ -204,6 +204,9 @@ test "audio overlay rewrites game_res manifest and redirects /game_res requests 
     );
 
     try std.testing.expectEqual(@as(u16, 400), dispatch.handle(allocator, "/game_res/bad/Audio/voice.pck").status);
+    try std.testing.expectEqual(@as(u16, 400), dispatch.handle(allocator, "/game_res/../secret").status);
+    try std.testing.expectEqual(@as(u16, 400), dispatch.handle(allocator, "/game_res/bad path").status);
+    try std.testing.expectEqual(@as(u16, 404), dispatch.handle(allocator, "/game_res_other/file").status);
 }
 
 test "legacy 3.3_live overlay automatically maps newer external hotfix revisions without drifting" {

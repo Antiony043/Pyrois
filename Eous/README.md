@@ -1,6 +1,6 @@
 # Eous
 
-![version](https://img.shields.io/badge/version-0.2.2-blue)
+![version](https://img.shields.io/badge/version-0.2.3-blue)
 ![license](https://img.shields.io/badge/license-AGPL--3.0--only-green)
 
 面向 Windows x64 的客户端配套补丁（`Eous.exe` + `Corona.dll`），当前支持客户端版本 `CNBetaWin3.5.1`（默认禁用近距/低角度自由视角角色虚化）。客户端连接机制与偏移基于 **ReversedRooms** 开源项目 [Glider](https://git.xeondev.com/RiduTimes/glider) 的研究成果，配合 Pyrois 与 Phaethon 构建使用。

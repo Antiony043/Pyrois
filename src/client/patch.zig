@@ -31,23 +31,21 @@ const previous_launchers = [_]KnownPreviousLauncher{
     .{ .version = "CNBetaWin3.4.5", .sha256 = sha256Hex("8914326ef16358e9689001c83f0f7b983ca81e61542af16d9a882bf2c9cfbd2d") },
 };
 
-const CoronaInspection = enum { matched, version_mismatch, unreadable_image };
-
-fn inspectCoronaExportVersion(a: std.mem.Allocator, dll_path: []const u8) !CoronaInspection {
+fn hasMatchingCoronaExports(a: std.mem.Allocator, dll_path: []const u8) !bool {
     const wide = try std.unicode.utf8ToUtf16LeAllocZ(a, dll_path);
     defer a.free(wide);
     for (wide) |*ch| if (ch.* == '/') {
         ch.* = '\\';
     };
-    const module = LoadLibraryExW(wide, null, dont_resolve_dll_references) orelse return .unreadable_image;
+    const module = LoadLibraryExW(wide, null, dont_resolve_dll_references) orelse return false;
     defer _ = FreeLibrary(module);
     var owner: win.HANDLE = undefined;
-    const version = GetProcAddress(module, "CoronaClientVersion") orelse return .version_mismatch;
-    if (GetModuleHandleExW(get_module_handle_ex_flags, version, &owner) == .FALSE or owner != module) return .version_mismatch;
-    if (std.mem.readInt(u32, @as(*const [4]u8, @ptrCast(version)), .little) != profile.client_version) return .version_mismatch;
-    const initialize = GetProcAddress(module, "CoronaInitialize") orelse return .version_mismatch;
-    if (GetModuleHandleExW(get_module_handle_ex_flags, initialize, &owner) == .FALSE or owner != module) return .version_mismatch;
-    return .matched;
+    const version = GetProcAddress(module, "CoronaClientVersion") orelse return false;
+    if (GetModuleHandleExW(get_module_handle_ex_flags, version, &owner) == .FALSE or owner != module) return false;
+    if (std.mem.readInt(u32, @as(*const [4]u8, @ptrCast(version)), .little) != profile.client_version) return false;
+    const initialize = GetProcAddress(module, "CoronaInitialize") orelse return false;
+    if (GetModuleHandleExW(get_module_handle_ex_flags, initialize, &owner) == .FALSE or owner != module) return false;
+    return true;
 }
 
 pub fn matchesKnownPreviousLauncher(actual: [32]u8, server_version: []const u8) bool {
@@ -59,8 +57,8 @@ pub fn matchesKnownPreviousLauncher(actual: [32]u8, server_version: []const u8) 
     return false;
 }
 
-/// Reject known prior-version launchers and mismatched sibling Corona.dll
-/// exports before Pyrois spawns Eous hidden.
+/// Reject known prior-version launchers and mismatched or unreadable sibling
+/// Corona.dll exports before Pyrois spawns Eous hidden.
 pub fn checkLauncherVersion(a: std.mem.Allocator, io: Io, launcher: []const u8, server_version: []const u8) !void {
     const actual = try files.hash(io, Io.Dir.cwd(), launcher);
     if (matchesKnownPreviousLauncher(actual, server_version)) return error.PreviousLauncherVersion;
@@ -73,7 +71,7 @@ pub fn checkLauncherVersion(a: std.mem.Allocator, io: Io, launcher: []const u8, 
                 error.FileNotFound => has_corona = false,
                 else => return err,
             };
-            if (has_corona and try inspectCoronaExportVersion(a, corona_path) == .version_mismatch) {
+            if (has_corona and !try hasMatchingCoronaExports(a, corona_path)) {
                 return error.PreviousLauncherVersion;
             }
         }
@@ -83,7 +81,7 @@ pub fn checkLauncherVersion(a: std.mem.Allocator, io: Io, launcher: []const u8, 
 pub fn verifyCoronaVersion(a: std.mem.Allocator, bundle_dir: []const u8) !void {
     const corona_path = try std.fs.path.join(a, &.{ bundle_dir, "Corona.dll" });
     defer a.free(corona_path);
-    if (try inspectCoronaExportVersion(a, corona_path) != .matched) return error.CoronaVersionMismatch;
+    if (!try hasMatchingCoronaExports(a, corona_path)) return error.CoronaVersionMismatch;
 }
 
 pub fn matchesBundledPatch(a: std.mem.Allocator, io: Io, target_dir: []const u8, source_dir: []const u8) !bool {

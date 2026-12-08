@@ -7,6 +7,13 @@ pub fn tr(comptime chinese: [:0]const u8, comptime english: [:0]const u8) [:0]co
     return if (current == .en) english else chinese;
 }
 
+pub fn format(buffer: []u8, comptime chinese: []const u8, comptime english: []const u8, args: anytype) ![:0]u8 {
+    return if (current == .en)
+        std.fmt.bufPrintSentinel(buffer, english, args, 0)
+    else
+        std.fmt.bufPrintSentinel(buffer, chinese, args, 0);
+}
+
 pub fn resolve(language: Language, system_chinese: bool) Language {
     return if (language == .auto) (if (system_chinese) .zh_cn else .en) else language;
 }

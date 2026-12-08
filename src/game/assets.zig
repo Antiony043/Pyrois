@@ -176,8 +176,9 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
         LoadDiagnostics.recordFile(diag, .asset_scene, "main_city_object_template_tb.remi", 0, 0, "decode failed: {t}", .{err});
         return err;
     };
+    try assets.object_index.ensureTotalCapacity(arena, @intCast(assets.objects.len));
     for (assets.objects, 0..) |object, index| {
-        const slot = try assets.object_index.getOrPut(arena, object.tag_id);
+        const slot = assets.object_index.getOrPutAssumeCapacity(object.tag_id);
         if (slot.found_existing) {
             LoadDiagnostics.recordFile(diag, .asset_scene, "main_city_object_template_tb.remi", 0, 0, "duplicate tag_id={d}", .{object.tag_id});
             return error.DuplicateSceneId;

@@ -38,14 +38,7 @@ pub fn packBuddy(arena: Allocator, buddy: Player.Buddy) !pb.BuddyInfo {
     return info;
 }
 
-pub fn packDisc(arena: Allocator, equipment: Player.Equipment) !pb.EquipInfo {
-    var info: pb.EquipInfo = .{
-        .uid = @backingInt(equipment.uid),
-        .id = @backingInt(equipment.id),
-        .level = equipment.level,
-        .star = equipment.star,
-        .lock = equipment.locked,
-    };
+fn fillDiscProperties(arena: Allocator, equipment: Player.Equipment, info: anytype) !void {
     const props = equipment.properties.constSlice();
     const main: Player.Equipment.Property = if (props.len == 0) .{} else props[0];
     try info.propertys.ensureTotalCapacity(arena, 1);
@@ -60,6 +53,17 @@ pub fn packDisc(arena: Allocator, equipment: Player.Equipment) !pb.EquipInfo {
             });
         }
     }
+}
+
+pub fn packDisc(arena: Allocator, equipment: Player.Equipment) !pb.EquipInfo {
+    var info: pb.EquipInfo = .{
+        .uid = @backingInt(equipment.uid),
+        .id = @backingInt(equipment.id),
+        .level = equipment.level,
+        .star = equipment.star,
+        .lock = equipment.locked,
+    };
+    try fillDiscProperties(arena, equipment, &info);
     return info;
 }
 
@@ -73,20 +77,7 @@ pub fn packExtDisc(arena: Allocator, equipment: Player.Equipment) !ext.ExtEquipI
         .is_locked_flag = equipment.locked,
         .lock = equipment.locked,
     };
-    const props = equipment.properties.constSlice();
-    const main: Player.Equipment.Property = if (props.len == 0) .{} else props[0];
-    try info.propertys.ensureTotalCapacity(arena, 1);
-    info.propertys.appendAssumeCapacity(.{ .key = main.key, .base_value = main.base_value, .add_value = main.add_value });
-    if (props.len > 1) {
-        try info.sub_propertys.ensureTotalCapacity(arena, props.len - 1);
-        for (props[1..]) |property| {
-            if (property.key != 0) info.sub_propertys.appendAssumeCapacity(.{
-                .key = property.key,
-                .base_value = property.base_value,
-                .add_value = property.add_value,
-            });
-        }
-    }
+    try fillDiscProperties(arena, equipment, &info);
     return info;
 }
 

@@ -145,6 +145,12 @@ fn readNullTerminatedFile(arena: std.mem.Allocator, io: std.Io, path: []const u8
     return try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena, .limited(Store.max_file_bytes), .of(u8), 0);
 }
 
+fn logLoadDiag(prefix: []const u8, err: anyerror, load_diag: *const game.LoadDiagnostics) void {
+    var diag_buf: [320]u8 = undefined;
+    const summary = load_diag.formatSummary(&diag_buf);
+    if (summary.len != 0) std.log.err("{s} ({t}): {s}", .{ prefix, err, summary });
+}
+
 fn runImportZon(
     io: std.Io,
     arena: std.mem.Allocator,
@@ -161,27 +167,21 @@ fn runImportZon(
     defer assets_dir.close(io);
     var load_diag: game.LoadDiagnostics = .{};
     var assets = game.Assets.loadForSaveValidationWithDiagnostics(arena, io, assets_dir, &load_diag) catch |err| {
-        var diag_buf: [320]u8 = undefined;
-        const summary = load_diag.formatSummary(&diag_buf);
-        if (summary.len != 0) std.log.err("Import asset check failed ({t}): {s}", .{ err, summary });
+        logLoadDiag("Import asset check failed", err, &load_diag);
         return err;
     };
     defer assets.deinit();
     load_diag.reset();
     var store = Store.openWithDiagnostics(arena, io, data, &assets, &load_diag) catch |err| {
-        var diag_buf: [320]u8 = undefined;
-        const summary = load_diag.formatSummary(&diag_buf);
-        if (summary.len != 0) std.log.err("Import save store check failed ({t}): {s}", .{ err, summary });
+        logLoadDiag("Import save store check failed", err, &load_diag);
         return err;
     };
     defer store.deinit();
     const source = try readNullTerminatedFile(arena, io, import_path);
     load_diag.reset();
-    load_diag.setFile(import_path);
+    load_diag.setFile(std.fs.path.basename(import_path));
     return store.importZonWithDiagnostics(source, target_uid, &load_diag) catch |err| {
-        var diag_buf: [320]u8 = undefined;
-        const summary = load_diag.formatSummary(&diag_buf);
-        if (summary.len != 0) std.log.err("Import ZON save failed ({t}): {s}", .{ err, summary });
+        logLoadDiag("Import ZON save failed", err, &load_diag);
         return err;
     };
 }
@@ -226,18 +226,14 @@ pub fn main(init: std.process.Init) !void {
         defer assets_dir.close(io);
         var load_diag: game.LoadDiagnostics = .{};
         var assets = game.Assets.loadForSaveValidationWithDiagnostics(arena, io, assets_dir, &load_diag) catch |err| {
-            var diag_buf: [320]u8 = undefined;
-            const summary = load_diag.formatSummary(&diag_buf);
-            if (summary.len != 0) std.log.err("Export asset check failed ({t}): {s}", .{ err, summary });
+            logLoadDiag("Export asset check failed", err, &load_diag);
             return err;
         };
         defer assets.deinit();
         var contents = std.Io.Writer.Allocating.init(arena);
         load_diag.reset();
         Store.exportSavedWithDiagnostics(io, data, id, &assets, arena, &contents.writer, &load_diag) catch |err| {
-            var diag_buf: [320]u8 = undefined;
-            const summary = load_diag.formatSummary(&diag_buf);
-            if (summary.len != 0) std.log.err("Export save failed ({t}): {s}", .{ err, summary });
+            logLoadDiag("Export save failed", err, &load_diag);
             return err;
         };
         const target = options.output_path.?;
@@ -245,7 +241,7 @@ pub fn main(init: std.process.Init) !void {
         defer output.deinit(io);
         try output.file.writeStreamingAll(io, contents.written());
         try output.link(io);
-        std.log.info("Saved read-only ZON export to {s}", .{target});
+        std.log.info("Saved read-only ZON export ({s})", .{std.fs.path.basename(target)});
         return;
     }
     if (options.import_zon_path) |import_path| {
@@ -294,6 +290,7 @@ fn runHotfixCli(arena: std.mem.Allocator, io: std.Io, config_path: []const u8, o
     defer if (doc) |*d| d.deinit();
     const configured_hotfix_path = if (doc) |d| d.paths.hotfix_path else null;
     const overlay_mode: core.Profile.AudioOverlayMode = if (doc) |d| d.paths.audio_overlay_mode else .off;
+    const legacy_3_3_fallback = if (doc) |d| d.legacy_audio_3_3_fallback else false;
     const hotfix_path = try core.Config.resolveHotfixPath(arena, io, config_path, configured_hotfix_path);
 
     var stdout_buf: [4096]u8 = undefined;
@@ -303,7 +300,7 @@ fn runHotfixCli(arena: std.mem.Allocator, io: std.Io, config_path: []const u8, o
     if (options.hotfix_status) {
         var eff = try core.Hotfix.resolveEffective(arena, io, hotfix_path, configured_hotfix_path != null);
         defer eff.deinit();
-        const s = eff.toSummary(overlay_mode);
+        const s = eff.toSummaryWithFallback(overlay_mode, legacy_3_3_fallback);
         try out.print(
             "Client version: {s}\nHotfix path: {s}\nSource: {t}\nRevisions: data={s} res={s} audio={s} silence={s}\nAudio overlay mode: {t} ({s})\n",
             .{
@@ -396,7 +393,8 @@ fn runHotfixCli(arena: std.mem.Allocator, io: std.Io, config_path: []const u8, o
     };
     defer if (existing_doc) |*d| d.deinit();
     const existing_data: ?core.Hotfix.Data = if (existing_doc) |d| (if (d.data.versionMatches()) d.data else null) else null;
-    const apply_audio = !options.keep_audio_overlay and incoming.data.audio_overlay != null;
+    const keep_audio = options.keep_audio_overlay or overlay_mode == .keep_current;
+    const apply_audio = !keep_audio and incoming.data.audio_overlay != null;
     const merged = core.Hotfix.mergeForApply(incoming.data, existing_data, true, apply_audio);
     try core.Hotfix.saveFile(arena, io, hotfix_path, merged);
     try out.print("Saved validated hotfix to {s} (audio_overlay updated={}). Restart Phaethon to apply.\n", .{ hotfix_path, apply_audio });

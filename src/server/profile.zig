@@ -11,6 +11,8 @@ pub const version = "CNBetaWin3.5.1";
 pub const region = "pyrois";
 pub const cn_cdn_host = "https://autopatchcn.juequling.com";
 pub const beta_base_revision_output = "output_21038323_0046feaab4";
+/// Size of the native CN beta `audio_version` manifest (when no overseas audio overlay is enabled).
+pub const native_audio_version_size: u64 = 75213;
 pub const default_hotfix_url = "https://raw.githubusercontent.com/Antiony043/Pyrois/main/packaging/hotfix.zon";
 
 /// Ordered mirror endpoints for the built-in Pyrois repository hotfix manifest.
@@ -53,8 +55,9 @@ pub const CdnConfig = struct {
 };
 
 pub const AudioOverlayMode = enum {
-    /// Keep current voice pack: reuse the pinned overlay saved in hotfix.zon (or previous baseline)
-    /// so game updates do not trigger a 7-8 GB voice redownload.
+    /// Keep current voice pack: honor any pinned overlay saved in hotfix.zon;
+    /// when none is pinned, keep the built-in release default so game hotfix
+    /// updates never trigger a 7-8 GB voice redownload or silently downgrade.
     keep_current,
     /// Always get latest voice pack: follow the newest external/built-in live audio overlay.
     latest,
@@ -120,17 +123,44 @@ pub const audio_overlay_legacy_3_3: AudioOverlayProfile = .{
     .audio_version_md5 = "13653176947588411745",
 };
 
+pub const CachedAudioKind = enum {
+    none,
+    native_beta,
+    overlay_3_4,
+    overlay_3_3,
+    other,
+};
+
 pub fn resolveAudioOverlay(
     mode: AudioOverlayMode,
     pinned_or_latest_overlay: ?AudioOverlayProfile,
 ) ?AudioOverlayProfile {
     return switch (mode) {
         .off => null,
-        // Keep current: honor any pinned overlay saved in hotfix.zon; otherwise retain previous baseline (3.3_live).
-        .keep_current => pinned_or_latest_overlay orelse audio_overlay_legacy_3_3,
-        // Always latest: prefer newer external overlay when present, otherwise current built-in latest (3.4_live).
+        // Keep current: honor any pinned overlay saved in hotfix.zon; otherwise retain the
+        // built-in release default, never silently downgrading to an older voice pack.
+        .keep_current => pinned_or_latest_overlay orelse audio_overlay_default,
+        // Always latest: prefer newer external overlay when present, otherwise current built-in default.
         .latest => pinned_or_latest_overlay orelse audio_overlay_default,
     };
+}
+
+pub fn classifyCachedAudioVersionSize(size: ?u64) CachedAudioKind {
+    const n = size orelse return .none;
+    if (n == audio_overlay_default.audio_version_size) return .overlay_3_4;
+    if (n == audio_overlay_legacy_3_3.audio_version_size) return .overlay_3_3;
+    if (n == native_audio_version_size) return .native_beta;
+    return .other;
+}
+
+/// Returns true when the game folder already has an overseas voice pack cache
+/// (3.4_live, 3.3_live, or custom) whose `audio_version` manifest size differs from the
+/// active server configuration (`active_overlay_size == 0` means overlay disabled / native).
+/// Starting the client in this state causes the updater to delete the existing ~7 GB cache.
+pub fn isAudioCacheDestructiveMismatch(cached_size: ?u64, active_overlay_size: u64) bool {
+    const size = cached_size orelse return false;
+    if (size == native_audio_version_size) return false;
+    return size != active_overlay_size;
 }
 
 pub fn hasUnsafeChars(text: []const u8) bool {
@@ -144,7 +174,7 @@ pub fn isValidHttpUrl(url: []const u8) bool {
     if (url.len == 0 or url.len > 1024) return false;
     if (!std.mem.startsWith(u8, url, "https://") and !std.mem.startsWith(u8, url, "http://")) return false;
     for (url) |c| {
-        if (c <= 0x20 or c == 0x7f) return false;
+        if (c <= 0x20 or c >= 0x7f) return false;
     }
     const scheme_end = std.mem.indexOf(u8, url, "://").? + 3;
     if (scheme_end >= url.len) return false;
@@ -164,6 +194,8 @@ pub fn isValidOutputSegment(segment: []const u8) bool {
 pub fn isTrustedCdnUrl(url: []const u8) bool {
     const uri = std.Uri.parse(url) catch return false;
     if (!std.ascii.eqlIgnoreCase(uri.scheme, "https")) return false;
+    if (uri.user != null or uri.password != null) return false;
+    if (uri.port) |p| if (p != 443) return false;
     const host_comp = uri.host orelse return false;
     const host = switch (host_comp) {
         .raw => |s| s,

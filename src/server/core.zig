@@ -614,6 +614,7 @@ const Runtime = struct {
         const connection = if (runtime.connection) |*value| value else return error.NoSession;
         if (!connection.address.eql(&incoming.from)) return error.UnexpectedPeer;
         try connection.transport.input(incoming.data, now);
+        var handled_game = false;
         while (try connection.transport.receive()) |packet| {
             defer runtime.host.allocator.free(packet);
             defer _ = runtime.packet_arena.reset(.{ .retain_with_limit = 256 * 1024 });
@@ -690,6 +691,11 @@ const Runtime = struct {
                 if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
                     runtime.game_save_due = now +% 1000;
                 try runtime.queueMessages(connection, result);
+                handled_game = true;
+            }
+        }
+        if (handled_game) {
+            if (connection.account) |account| {
                 if (runtime.unsaved != account) runtime.report(.running, serverText("游戏服务运行中", "Game service running"), .{});
             }
         }
@@ -976,18 +982,18 @@ fn run(host: *Host) !void {
             "加载外置热更配置失败（{t}）：{s}。请在设置中检查或恢复内置默认。",
             "Failed to load external hotfix config ({t}): {s}. Repair or reset to built-in defaults in Settings.",
         ), .{ err, config.hotfix_path });
-        std.log.err("Failed to load external hotfix config ({t}): {s}", .{ err, config.hotfix_path });
+        std.log.err("Failed to load external hotfix config ({t}): {s}", .{ err, std.fs.path.basename(config.hotfix_path) });
         return err;
     };
     defer effective_hotfix.deinit();
     if (effective_hotfix.source == .fallback_version_mismatch) {
         std.log.warn(
             "External hotfix {s} targets {s} (expected {s}); falling back to built-in " ++ client_version ++ " metadata",
-            .{ config.hotfix_path, effective_hotfix.external_version orelse "unknown", client_version },
+            .{ std.fs.path.basename(config.hotfix_path), effective_hotfix.external_version orelse "unknown", client_version },
         );
     }
-    const active_overlay = Profile.resolveAudioOverlay(config.audio_overlay_mode, effective_hotfix.custom_overlay);
-    const hotfix_summary = effective_hotfix.toSummary(config.audio_overlay_mode);
+    const active_overlay = effective_hotfix.resolvedOverlay(config.audio_overlay_mode, config.legacy_audio_3_3_fallback);
+    const hotfix_summary = effective_hotfix.toSummaryWithFallback(config.audio_overlay_mode, config.legacy_audio_3_3_fallback);
     host.publishHotfixSummary(hotfix_summary);
     std.log.info(
         "Hotfix active: source={t} data={s} res={s} audio={s} silence={s} overlay={t} ({s})",

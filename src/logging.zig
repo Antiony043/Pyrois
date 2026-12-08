@@ -50,22 +50,38 @@ fn isSchemePrefixChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '+' or c == '-' or c == '.';
 }
 
-fn hasWindowsDrivePath(message: []const u8) bool {
-    for (1..message.len) |i| {
-        if (message[i] == ':' and i + 1 < message.len and (message[i + 1] == '\\' or message[i + 1] == '/')) {
-            if (std.ascii.isAlphabetic(message[i - 1]) and (i == 1 or !isSchemePrefixChar(message[i - 2]))) {
-                return true;
-            }
-        }
-    }
-    return false;
+fn startsWithIgnoreCase(haystack: []const u8, needle: []const u8) bool {
+    return haystack.len >= needle.len and std.ascii.eqlIgnoreCase(haystack[0..needle.len], needle);
 }
 
 /// Redact lines that appear to carry credentials, payloads, or local paths.
+/// Single-pass first-byte dispatch replaces 16 separate full-string scans while keeping exact matching semantics.
 pub fn sanitized(message: []const u8) []const u8 {
-    const sensitive = [_][]const u8{ "password", "token", "secret", "private key", "privatekey", "bearer ", "authorization", "密码", "密钥", "凭据", "body=", "body:", "payload=", "\\\\", "/home/" };
-    for (sensitive) |word| if (std.ascii.findIgnoreCase(message, word) != null) return "[sensitive details omitted]";
-    if (hasWindowsDrivePath(message)) return "[sensitive details omitted]";
+    for (message, 0..) |ch, i| {
+        const rest = message[i..];
+        const hit = switch (std.ascii.toLower(ch)) {
+            'p' => startsWithIgnoreCase(rest, "password") or
+                startsWithIgnoreCase(rest, "private key") or
+                startsWithIgnoreCase(rest, "privatekey") or
+                startsWithIgnoreCase(rest, "payload="),
+            't' => startsWithIgnoreCase(rest, "token"),
+            's' => startsWithIgnoreCase(rest, "secret"),
+            'b' => startsWithIgnoreCase(rest, "bearer ") or
+                startsWithIgnoreCase(rest, "body=") or
+                startsWithIgnoreCase(rest, "body:"),
+            'a' => startsWithIgnoreCase(rest, "authorization"),
+            '\\' => rest.len >= 2 and rest[1] == '\\',
+            '/' => startsWithIgnoreCase(rest, "/home/"),
+            ':' => i >= 1 and rest.len >= 2 and (rest[1] == '\\' or rest[1] == '/') and
+                std.ascii.isAlphabetic(message[i - 1]) and (i == 1 or !isSchemePrefixChar(message[i - 2])),
+            // UTF-8 lead bytes for "密码" (0xE5), "密钥" (0xE5), "凭据" (0xE5).
+            0xe5 => std.mem.startsWith(u8, rest, "密码") or
+                std.mem.startsWith(u8, rest, "密钥") or
+                std.mem.startsWith(u8, rest, "凭据"),
+            else => false,
+        };
+        if (hit) return "[sensitive details omitted]";
+    }
     return message;
 }
 
@@ -137,23 +153,27 @@ pub const Journal = struct {
     fn recordProcessed(self: *Journal, level: std.log.Level, safe: []const u8) void {
         const protection = self.io.swapCancelProtection(.blocked);
         defer _ = self.io.swapCancelProtection(protection);
-        self.mutex.lockUncancelable(self.io);
-        const index = (self.next - 1) % self.entries.len;
-        var entry = &self.entries[index];
+        // Prepare timestamp, UTF-8-safe truncation, and control-char scrubbing outside the lock.
+        const milliseconds = Io.Clock.real.now(self.io).toMilliseconds();
+        var prepared: [1536]u8 = undefined;
         const suffix = " [truncated]";
-        var length = if (safe.len <= entry.buffer.len) safe.len else entry.buffer.len - suffix.len;
+        var length = if (safe.len <= prepared.len) safe.len else prepared.len - suffix.len;
         while (length < safe.len and length > 0 and safe[length] & 0xc0 == 0x80) length -= 1;
-        @memcpy(entry.buffer[0..length], safe[0..length]);
-        for (entry.buffer[0..length]) |*char| if (char.* == '\n' or char.* == '\r' or char.* == 0) {
+        @memcpy(prepared[0..length], safe[0..length]);
+        for (prepared[0..length]) |*char| if (char.* == '\n' or char.* == '\r' or char.* == 0) {
             char.* = ' ';
         };
         if (length < safe.len) {
-            @memcpy(entry.buffer[length..][0..suffix.len], suffix);
+            @memcpy(prepared[length..][0..suffix.len], suffix);
             length += suffix.len;
         }
+        self.mutex.lockUncancelable(self.io);
+        const index = (self.next - 1) % self.entries.len;
+        var entry = &self.entries[index];
+        @memcpy(entry.buffer[0..length], prepared[0..length]);
         entry.len = @intCast(length);
         entry.sequence = self.next;
-        entry.milliseconds = Io.Clock.real.now(self.io).toMilliseconds();
+        entry.milliseconds = milliseconds;
         entry.level = level;
         self.next += 1;
         self.changed.set(self.io);
@@ -173,15 +193,35 @@ pub const Journal = struct {
     pub fn snapshot(self: *Journal, allocator: Allocator, filter: Filter, after: u64) ![]Entry {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
-        var result: std.ArrayList(Entry) = .empty;
-        errdefer result.deinit(allocator);
         var sequence = @max(self.next -| self.entries.len, after +| 1);
         sequence = @max(sequence, 1);
+        if (sequence >= self.next) return try allocator.alloc(Entry, 0);
+        const total: usize = @intCast(self.next - sequence);
+        if (filter == .all) {
+            const out = try allocator.alloc(Entry, total);
+            const start_idx: usize = @intCast((sequence - 1) % self.entries.len);
+            const first_len = @min(total, self.entries.len - start_idx);
+            @memcpy(out[0..first_len], self.entries[start_idx..][0..first_len]);
+            if (first_len < total) {
+                @memcpy(out[first_len..], self.entries[0 .. total - first_len]);
+            }
+            return out;
+        }
+        var count: usize = 0;
+        var scan = sequence;
+        while (scan < self.next) : (scan += 1) {
+            if (filter.includes(self.entries[(scan - 1) % self.entries.len].level)) count += 1;
+        }
+        const out = try allocator.alloc(Entry, count);
+        var idx: usize = 0;
         while (sequence < self.next) : (sequence += 1) {
             const entry = self.entries[(sequence - 1) % self.entries.len];
-            if (filter.includes(entry.level)) try result.append(allocator, entry);
+            if (filter.includes(entry.level)) {
+                out[idx] = entry;
+                idx += 1;
+            }
         }
-        return result.toOwnedSlice(allocator);
+        return out;
     }
     fn worker(self: *Journal) void {
         while (true) {
@@ -191,15 +231,24 @@ pub const Journal = struct {
                 self.dropped += oldest - self.persisted - 1;
                 self.persisted = oldest - 1;
             }
-            const entry: ?Entry = if (self.persisted + 1 < self.next) self.entries[self.persisted % self.entries.len] else null;
-            if (entry != null) self.persisted += 1;
-            const done = entry == null and self.stopping;
             const failed = self.failure != null;
+            const has_pending = self.persisted + 1 < self.next;
+            var entry: ?Entry = null;
+            if (has_pending) {
+                if (failed) {
+                    // Persistence already stopped; advance cursor without copying 1.5 KiB entries.
+                    self.persisted = self.next - 1;
+                } else {
+                    entry = self.entries[self.persisted % self.entries.len];
+                    self.persisted += 1;
+                }
+            }
+            const done = entry == null and self.stopping;
             if (entry == null) self.changed.reset();
             self.mutex.unlock(self.io);
             if (done) return;
             if (entry) |line| {
-                if (!failed) self.writeEntry(&line) catch |err| {
+                self.writeEntry(&line) catch |err| {
                     self.mutex.lockUncancelable(self.io);
                     self.failure = err;
                     self.mutex.unlock(self.io);
@@ -318,7 +367,9 @@ var append_sink: ?struct { io: Io, file: Io.File, position: u64, mutex: Io.Mutex
 pub fn openAppendFile(io: Io, path: []const u8) !void {
     const file = try Io.Dir.cwd().createFile(io, path, .{ .truncate = false });
     errdefer file.close(io);
-    append_sink = .{ .io = io, .file = file, .position = try file.length(io) };
+    const pos = try file.length(io);
+    if (append_sink) |old| old.file.close(old.io);
+    append_sink = .{ .io = io, .file = file, .position = pos };
 }
 pub fn closeAppendFile() void {
     if (append_sink) |sink| sink.file.close(sink.io);

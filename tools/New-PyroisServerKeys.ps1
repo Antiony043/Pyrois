@@ -3,7 +3,10 @@ param([Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory).TrimEnd('\', '/')
+if ([string]::IsNullOrWhiteSpace($destination) -or $destination.EndsWith(':')) {
+    throw 'Choose a valid new output directory path.'
+}
 if (Test-Path -LiteralPath $destination) { throw 'Choose a new output directory; existing files are preserved.' }
 $clientPublicPath = Join-Path $PSScriptRoot 'client-public.bin'
 if (!(Test-Path -LiteralPath $clientPublicPath -PathType Leaf)) {

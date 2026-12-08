@@ -1,6 +1,6 @@
 # Third-Party Notices & Licenses
 
-Original Pyrois code is licensed under [AGPL-3.0-only](LICENSE) (`Copyright (C) 2026 Antiony043`). Target client: `CNBetaWin3.5.1` (`0.2.2`, Zig `0.17.1`, `x86_64-windows-gnu`).
+Original Pyrois code is licensed under [AGPL-3.0-only](LICENSE) (`Copyright (C) 2026 Antiony043`). Target client: `CNBetaWin3.5.1` (`0.2.3`, Zig `0.17.1`, `x86_64-windows-gnu`).
 
 | Component | Source & License |
 |---|---|

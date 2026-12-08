@@ -268,7 +268,7 @@ pub fn handleSceneEntityMove(ctx: *Context(ext.SceneEntityMoveCsReq), request: e
         if (added != 0) {
             const dst_start = saved_inactive - added;
             const src_start = vo.buffer.len - vo.active_count;
-            @memcpy(vo.buffer[dst_start..saved_inactive], vo.buffer[src_start..][0..added]);
+            std.mem.copyForwards(u32, vo.buffer[dst_start..saved_inactive], vo.buffer[src_start..][0..added]);
         }
         vo.entity_seq = saved_seq;
         vo.ready_count = saved_ready;
@@ -298,37 +298,53 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
     const activated = vo.flushPendingGroups();
     if (activated.len == 0) return;
 
-    var creates: ext.GroupMemberCreateScNotify = .{};
+    const Resolved = struct { gid: u32, group: *const World.Group };
+    var resolved: std.ArrayList(Resolved) = .empty;
+    try resolved.ensureTotalCapacity(arena, activated.len);
+    var total_members: usize = 0;
+    var max_members: usize = 0;
     for (activated) |gid| {
         const group = world.findGroup(gid) orelse continue;
-        for (group.gadget_config_ids) |cid| {
-            try creates.group_member_list.append(arena, .{ .group_id = gid, .config_id = cid });
+        resolved.appendAssumeCapacity(.{ .gid = gid, .group = group });
+        const count = group.gadget_config_ids.len + group.monster_config_ids.len;
+        total_members += count;
+        if (count > max_members) max_members = count;
+    }
+
+    var creates: ext.GroupMemberCreateScNotify = .{};
+    try creates.group_member_list.ensureTotalCapacity(arena, total_members);
+    for (resolved.items) |entry| {
+        for (entry.group.gadget_config_ids) |cid| {
+            creates.group_member_list.appendAssumeCapacity(.{ .group_id = entry.gid, .config_id = cid });
         }
-        for (group.monster_config_ids) |cid| {
-            try creates.group_member_list.append(arena, .{ .group_id = gid, .config_id = cid });
+        for (entry.group.monster_config_ids) |cid| {
+            creates.group_member_list.appendAssumeCapacity(.{ .group_id = entry.gid, .config_id = cid });
         }
     }
     try result.emit(arena, 0, creates);
 
-    for (activated) |gid| {
-        const group = world.findGroup(gid) orelse continue;
-        var member_cids: std.ArrayList(u32) = .empty;
-        try member_cids.appendSlice(arena, group.gadget_config_ids);
-        try member_cids.appendSlice(arena, group.monster_config_ids);
+    var member_cids: std.ArrayList(u32) = .empty;
+    try member_cids.ensureTotalCapacity(arena, max_members);
+    for (resolved.items) |entry| {
+        member_cids.clearRetainingCapacity();
+        member_cids.appendSliceAssumeCapacity(entry.group.gadget_config_ids);
+        member_cids.appendSliceAssumeCapacity(entry.group.monster_config_ids);
         try result.emit(arena, 0, ext.GroupOrderReadyScNotify{ .group_info = .{
-            .group_id = gid,
+            .group_id = entry.gid,
             .member_config_id_list = member_cids,
             .reason = .{ .group_order_reason = 1 },
         } });
     }
 
-    var batch: ext.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
     const batch_limit = 128;
+    var batch: ext.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
+    try batch.entity_list.ensureTotalCapacity(arena, @min(total_members, batch_limit));
     var open_type_entry = [1]ext.StringIntEntry{.{ .key = "OpenType", .value = 0 }};
-    for (activated) |gid| {
-        const group = world.findGroup(gid) orelse continue;
+    for (resolved.items) |entry| {
+        const gid = entry.gid;
+        const group = entry.group;
         for (group.gadget_config_ids, group.gadget_ids, group.gadget_positions) |cid, gadget_id, pos| {
-            try batch.entity_list.append(arena, .{
+            batch.entity_list.appendAssumeCapacity(.{
                 .entity_id = vo.nextEntityId(.gadget),
                 .group_id = gid,
                 .config_id = cid,
@@ -343,7 +359,7 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
             }
         }
         for (group.monster_config_ids, group.monster_ids, group.monster_positions) |cid, monster_id, pos| {
-            try batch.entity_list.append(arena, .{
+            batch.entity_list.appendAssumeCapacity(.{
                 .entity_id = vo.nextEntityId(.monster),
                 .group_id = gid,
                 .config_id = cid,

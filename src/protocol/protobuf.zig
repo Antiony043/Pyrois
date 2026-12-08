@@ -610,11 +610,6 @@ pub fn BoundedList(comptime T: type, comptime capacity: usize) type {
             list.len = @intCast(items.len);
             return list;
         }
-
-        pub fn clear(self: *@This()) void {
-            self.buffer = std.mem.zeroes([capacity]T);
-            self.len = 0;
-        }
     };
 }
 

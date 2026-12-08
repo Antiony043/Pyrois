@@ -48,6 +48,7 @@ pub const FILE_SHARE_WRITE: u32 = 0x00000002;
 pub const OPEN_EXISTING: u32 = 3;
 pub const OPEN_ALWAYS: u32 = 4;
 pub const FILE_ATTRIBUTE_NORMAL: u32 = 0x00000080;
+pub const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x08000000;
 
 // DLL, module, synchronization and Toolhelp snapshot constants.
 pub const DLL_PROCESS_ATTACH: u32 = 1;

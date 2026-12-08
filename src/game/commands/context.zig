@@ -88,7 +88,6 @@ pub fn minimalResponseType(comptime Request: type) ?type {
 pub fn Context(comptime Request: type) type {
     return struct {
         const Self = @This();
-        pub const RequestType = Request;
 
         env: *DispatchEnv,
         result: Result = .{},
@@ -127,10 +126,6 @@ pub fn Context(comptime Request: type) type {
 
         pub fn trainingOverride(self: *const Self) Training.TrainingOverride {
             return self.env.training_override.*;
-        }
-
-        pub fn emit(self: *Self, reply_to: u32, message: anytype) !void {
-            try self.result.emit(self.env.arena, reply_to, message);
         }
 
         pub fn notify(self: *Self, message: anytype) !void {

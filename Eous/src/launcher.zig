@@ -140,13 +140,16 @@ fn run(init: std.process.Init, context: *Context, interactive: *bool) !u8 {
     const corona_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, corona);
     context.at("Check Corona version and exports", corona);
     const initialize_rva = try inspectCorona(context, corona_w);
+    if (command.mode == .check) {
+        try context.log("File verification passed (" ++ profile.version ++ ").", .{});
+        return 0;
+    }
     try context.log("File verification passed (" ++ profile.version ++ "). Launching game client.", .{});
-    if (command.mode == .check) return 0;
 
     const client = try std.fmt.allocPrint(allocator, "{s}\\ZenlessZoneZeroBeta.exe", .{directory});
     launch(context, directory, client, corona, initialize_rva) catch |err| {
         if (err != error.ClientRequiresElevation) return err;
-        return restartElevated(context, utf8_path, directory, command.allow_dialog and interactive.*);
+        return restartElevated(context, utf8_path, directory, interactive.*);
     };
     return 0;
 }

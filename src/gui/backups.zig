@@ -121,12 +121,7 @@ fn writeMessage(buffer: *[2048:0]u8, comptime fmt: []const u8, args: anytype, fa
     };
 }
 
-fn format(buffer: []u8, comptime chinese: []const u8, comptime english: []const u8, args: anytype) ![:0]u8 {
-    return if (i18n.current == .en)
-        std.fmt.bufPrintSentinel(buffer, english, args, 0)
-    else
-        std.fmt.bufPrintSentinel(buffer, chinese, args, 0);
-}
+const format = i18n.format;
 
 /// Called independently of visibility; completion cannot be lost on page change.
 pub fn poll(panel: *Panel, host: *core.Host) void {
@@ -992,7 +987,7 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
             }
         } else if (dialog == .delete_backup) {
             const name = std.mem.sliceTo(&panel.delete_filename, 0);
-            var buffer: [320]u8 = undefined;
+            var buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
             gui.pyrois_gui_text(format(&buffer, "备份文件：{s}", "Backup file: {s}", .{name}) catch unreachable);
             if (panel.backup_dir) |dir| {
                 gui.pyrois_gui_muted(tr("所在目录", "Backup folder"));
@@ -1513,6 +1508,11 @@ test "long pbackup label formats latest backup date line without buffer overflow
             extracted,
         });
         try std.testing.expect(std.mem.endsWith(u8, formatted, extracted));
+
+        var max_name: [Io.Dir.max_name_bytes]u8 = @splat('a');
+        var delete_buf: [Io.Dir.max_name_bytes + 96]u8 = undefined;
+        const del_text = try format(&delete_buf, "备份文件：{s}", "Backup file: {s}", .{&max_name});
+        try std.testing.expect(std.mem.endsWith(u8, del_text, &max_name));
     }
 }
 

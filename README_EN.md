@@ -3,7 +3,7 @@
   <h1>Pyrois</h1>
   <p><a href="README.md">简体中文</a> | English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.2-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.3-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
@@ -12,7 +12,7 @@ A local single-player server emulator and native Windows x64 desktop workbench t
 
 ## Download & Quick Start
 
-Download `Pyrois-0.2.2-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
+Download `Pyrois-0.2.3-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
 
 1. Prepare a compatible `CNBetaWin3.5.1` game client separately (not included in this repository or release archives).
 2. Extract the archive to any writable folder (do not launch inside the ZIP viewer) and run `Pyrois.exe`.
@@ -28,7 +28,7 @@ Download `Pyrois-0.2.2-win-x64.zip` from the **[Releases page](https://github.co
 - Overworld with main-city NPCs and exploration zones
 - Training room (with live VR Photo Event toggle), Shiyu Defense & Deadly Assault (including retry & group-based rotation selection)
 - Agents, W-Engines, Drive Discs (in-game lock/discard/batch dismantle & fixed-slot random roll), Skins, Awakenings, Dynamic Wallpapers & Quick Teams
-- Full Photo Mode unlocks & master mode persistence, keyboard/mouse keybind storage, flexible voice pack overlay options (keep current / latest / off) & close-up camera dither removal
+- Full Photo Mode unlocks & master mode persistence, keyboard/mouse keybind storage, 3-option voice pack overlay (keep current / latest / off, with pre-launch local cache mismatch warning & one-click align) & close-up camera dither removal
 - External resource hotfix (`hotfix.zon`): manually check and apply one-click hotfixes or restore defaults from Settings without waiting for a full release rebuild
 - Native Win32/D3D11 workbench with live/offline editing, account backups & export, bidirectional `.zon` save export/import & built-in `.ziff` updates
 - Built-in local connection defaults (no manual key setup required)

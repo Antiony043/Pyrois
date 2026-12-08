@@ -323,7 +323,7 @@ bool pyrois_gui_open(bool hidden) {
         config.MergeMode = first != nullptr;
         std::snprintf(font_path, sizeof(font_path), "%s\\Fonts\\%s", windows_directory, han);
         auto* merged = io.Fonts->AddFontFromFileTTF(font_path, size, &config);
-        return merged ? merged : nullptr;
+        return merged ? merged : first;
     };
     host.body_font = add_ui_font("segoeui.ttf", "msyh.ttc", 15.f);
     if (!host.body_font) { std::snprintf(host.error, sizeof(host.error), "Cannot load Windows UI fonts."); return false; }

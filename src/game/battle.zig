@@ -122,15 +122,10 @@ pub fn packUnit(arena: std.mem.Allocator, assets: *const Assets, player: *const 
     }
     populateBattleStats(&stats);
 
-    var emitted_count: usize = 0;
-    for (0..StatTable.count) |idx| {
-        if (stats.present.isSet(idx)) emitted_count += 1;
-    }
-
     var unit: pb.AvatarUnitInfo = .{ .avatar_id = id };
-    try unit.properties.ensureTotalCapacity(arena, emitted_count);
-    for (0..StatTable.count) |idx| {
-        if (!stats.present.isSet(idx)) continue;
+    try unit.properties.ensureTotalCapacity(arena, stats.present.count());
+    var iter = stats.present.iterator(.{});
+    while (iter.next()) |idx| {
         const clamped = std.math.cast(i32, stats.values[idx]) orelse return error.BattlePropertyOutOfRange;
         unit.properties.appendAssumeCapacity(.{ .key = StatTable.property_keys[idx], .value = clamped });
     }
@@ -145,26 +140,23 @@ fn scaledGrowth(level: u32, growth: i32, advance: i32) i64 {
 }
 
 fn loadAvatarBase(stats: *StatTable, tpl: *const Assets.BattleAvatar, adv: *const Assets.Advance, level: u32) void {
-    const entries = [_]struct { Property, i64 }{
-        .{ .HpMaxBase, tpl.hp_max + scaledGrowth(level, tpl.health_growth, adv.hp_max) },
-        .{ .AtkBase, tpl.attack + scaledGrowth(level, tpl.attack_growth, adv.attack) },
-        .{ .DefBase, tpl.defence + scaledGrowth(level, tpl.defence_growth, adv.defence) },
-        .{ .BreakStunBase, tpl.break_stun },
-        .{ .CritBase, tpl.crit },
-        .{ .CritDmgBase, tpl.crit_damage },
-        .{ .SharpCriticalDamageBase, tpl.sharp_critical_damage },
-        .{ .PenBase, 0 },
-        .{ .PenValueBase, 0 },
-        .{ .SpMaxBase, tpl.sp_bar_point },
-        .{ .SpRecoverBase, tpl.sp_recover },
-        .{ .ElementMysteryBase, tpl.element_mystery },
-        .{ .ElementAbnormalPowerBase, tpl.element_abnormal_power },
-        .{ .RpMaxBase, tpl.rp_max },
-        .{ .RpRecoverBase, tpl.rp_recover },
-        .{ .EpMaxBase, tpl.ep_max },
-        .{ .EpRecoverBase, tpl.ep_recover },
-    };
-    for (entries) |entry| stats.set(entry[0], entry[1]);
+    stats.set(.HpMaxBase, tpl.hp_max + scaledGrowth(level, tpl.health_growth, adv.hp_max));
+    stats.set(.AtkBase, tpl.attack + scaledGrowth(level, tpl.attack_growth, adv.attack));
+    stats.set(.DefBase, tpl.defence + scaledGrowth(level, tpl.defence_growth, adv.defence));
+    stats.set(.BreakStunBase, tpl.break_stun);
+    stats.set(.CritBase, tpl.crit);
+    stats.set(.CritDmgBase, tpl.crit_damage);
+    stats.set(.SharpCriticalDamageBase, tpl.sharp_critical_damage);
+    stats.set(.PenBase, 0);
+    stats.set(.PenValueBase, 0);
+    stats.set(.SpMaxBase, tpl.sp_bar_point);
+    stats.set(.SpRecoverBase, tpl.sp_recover);
+    stats.set(.ElementMysteryBase, tpl.element_mystery);
+    stats.set(.ElementAbnormalPowerBase, tpl.element_abnormal_power);
+    stats.set(.RpMaxBase, tpl.rp_max);
+    stats.set(.RpRecoverBase, tpl.rp_recover);
+    stats.set(.EpMaxBase, tpl.ep_max);
+    stats.set(.EpRecoverBase, tpl.ep_recover);
 }
 
 fn applyCorePassive(stats: *StatTable, assets: *const Assets, avatar_id: u32, core_level: u32) void {
@@ -243,26 +235,31 @@ fn applyEquippedDiscs(stats: *StatTable, assets: *const Assets, player: *const P
 }
 
 fn resolveDerivedStats(stats: *StatTable) void {
-    for (derived_rules) |rule| {
+    inline for (derived_rules) |rule| {
         const base = stats.get(rule.base);
         const delta = stats.get(rule.delta);
-        const ratio: f32 = @floatFromInt(stats.get(rule.ratio));
-        const raw_scaled = (@as(f32, @floatFromInt(base)) * ratio) / rate_scale;
-        const scaled = if (rule.ceil_scaled) @ceil(raw_scaled) else raw_scaled;
-        stats.set(rule.target, base + @as(i64, @intFromFloat(scaled)) + delta);
+        if (comptime rule.ratio != .None) {
+            const ratio: f32 = @floatFromInt(stats.get(rule.ratio));
+            const raw_scaled = (@as(f32, @floatFromInt(base)) * ratio) / rate_scale;
+            const scaled = if (comptime rule.ceil_scaled) @ceil(raw_scaled) else raw_scaled;
+            stats.set(rule.target, base + @as(i64, @intFromFloat(scaled)) + delta);
+        } else {
+            stats.set(rule.target, base + delta);
+        }
     }
 }
 
 fn applyCoreConversions(stats: *StatTable, avatar_id: u32, core_level: u32) void {
-    for (core_conversions) |conv| {
-        if (conv.avatar_id != avatar_id) continue;
-        const bonus = @divFloor(stats.get(conv.source) * conv.rates[core_level - 1], 100);
-        stats.add(conv.dest, bonus);
+    inline for (core_conversions) |conv| {
+        if (conv.avatar_id == avatar_id) {
+            const bonus = @divFloor(stats.get(conv.source) * conv.rates[core_level - 1], 100);
+            stats.add(conv.dest, bonus);
+        }
     }
 }
 
 fn populateBattleStats(stats: *StatTable) void {
-    for (direct_mirrors) |mirror| {
+    inline for (direct_mirrors) |mirror| {
         stats.set(mirror.dest, stats.get(mirror.source));
     }
     stats.add(.PenRatioBattle, stats.get(.Pen));
@@ -313,7 +310,6 @@ const StatTable = struct {
 };
 
 pub const Property = enum(u32) {
-
     None = 0,
     Hp = 1,
     HpMax = 111,

@@ -7,6 +7,7 @@ const Launcher = @import("client_launcher.zig");
 const Settings = @import("settings.zig");
 const Notifications = @import("notifications.zig");
 const patch = @import("client_patch");
+const client_files = @import("client_files");
 const client_process = @import("client_process");
 const Io = std.Io;
 const Setup = @This();
@@ -56,6 +57,7 @@ pub const ClientStatus = struct {
     corona_dll: bool = false,
     patch_mismatch: bool = false,
     patch_outdated: bool = false,
+    cached_audio_version_size: ?u64 = null,
 
     pub fn ready(self: ClientStatus) bool {
         return !self.configured or (self.dir_exists and self.game_exe and self.game_assembly and
@@ -118,6 +120,9 @@ keys: ItemState = .unchecked,
 secret: ItemState = .unchecked,
 assets: ItemState = .unchecked,
 client: ClientStatus = .{},
+audio_overlay_explicit: bool = false,
+active_overlay_size: u64 = 0,
+active_overlay_label: [48:0]u8 = @splat(0),
 keys_path: [1024:0]u8 = @splat(0),
 secret_path: [1024:0]u8 = @splat(0),
 feedback: [512:0]u8 = @splat(0),
@@ -143,6 +148,7 @@ pub fn inspectClientDirWithSource(allocator: std.mem.Allocator, io: Io, launcher
     status.game_assembly = fileExists(dir, io, "GameAssembly.dll");
     status.eous_exe = fileExists(dir, io, "Eous.exe");
     status.corona_dll = fileExists(dir, io, "Corona.dll");
+    status.cached_audio_version_size = client_files.cachedAudioVersionSize(io, dir);
     if (status.eous_exe and status.corona_dll) {
         patch.checkLauncherVersion(allocator, io, launcher_path, core.client_version) catch |err| {
             if (err == error.PreviousLauncherVersion) status.patch_mismatch = true;
@@ -163,9 +169,7 @@ fn fileExists(dir: Io.Dir, io: Io, sub_path: []const u8) bool {
 }
 
 fn copyBounded(dest: []u8, src: []const u8) void {
-    const n = @min(dest.len - 1, src.len);
-    @memcpy(dest[0..n], src[0..n]);
-    dest[n] = 0;
+    _ = Notifications.copyText(dest, src);
 }
 
 pub fn refresh(self: *Setup, host: *const core.Host, launcher_path: ?[]const u8) void {
@@ -175,6 +179,9 @@ pub fn refresh(self: *Setup, host: *const core.Host, launcher_path: ?[]const u8)
     self.assets = .unchecked;
     self.keys_path[0] = 0;
     self.secret_path[0] = 0;
+    self.audio_overlay_explicit = false;
+    self.active_overlay_size = 0;
+    self.active_overlay_label[0] = 0;
     self.client = inspectClientDir(host.allocator, host.io, launcher_path orelse "");
     defer self.checked = true;
 
@@ -184,6 +191,13 @@ pub fn refresh(self: *Setup, host: *const core.Host, launcher_path: ?[]const u8)
     };
     defer config.deinit();
     self.config = .ready;
+    self.audio_overlay_explicit = config.audio_overlay_explicit;
+
+    var eff = core.Hotfix.resolveEffective(host.allocator, host.io, config.hotfix_path, config.hotfix_path_explicit) catch core.Hotfix.Effective{};
+    defer eff.deinit();
+    const hotfix_summary = eff.toSummaryWithFallback(config.audio_overlay_mode, config.legacy_audio_3_3_fallback);
+    self.active_overlay_size = hotfix_summary.overlay_audio_version_size;
+    self.active_overlay_label = hotfix_summary.overlay_label;
 
     if (config.keys_path) |keys_path| {
         copyBounded(&self.keys_path, keys_path);
@@ -231,8 +245,13 @@ pub fn serverReady(self: *const Setup) bool {
     return self.config == .ready and self.keys == .ready and self.secret == .ready and self.assets == .ready;
 }
 
+pub fn hasAudioCacheMismatch(self: *const Setup) bool {
+    return self.config == .ready and self.client.configured and self.client.dir_exists and
+        core.Profile.isAudioCacheDestructiveMismatch(self.client.cached_audio_version_size, self.active_overlay_size);
+}
+
 pub fn needsAttention(self: *const Setup, has_launcher: bool) bool {
-    return self.checked and (!self.serverReady() or (has_launcher and !self.client.ready()));
+    return self.checked and (!self.serverReady() or (has_launcher and (!self.client.ready() or self.hasAudioCacheMismatch())));
 }
 
 pub fn flushNotification(self: *Setup, notifications: *Notifications, now_ms: i64) void {
@@ -509,7 +528,7 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
     defer gui.pyrois_gui_end_card();
     if (!visible) return;
 
-    var buf: [512]u8 = undefined;
+    var buf: [1152]u8 = undefined;
     const english = i18n.current == .en;
     switch (self.config) {
         .missing => drawStatus(tr("缺少服务器配置文件：phaethon.zon", "Missing server config: phaethon.zon"), .failure),
@@ -548,6 +567,25 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
         const issue = self.client.formatIssue(&issue_buf, english);
         const line = std.fmt.bufPrint(&buf, "{s}{s}", .{ tr("游戏目录：", "Game folder: "), issue }) catch issue;
         gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
+    }
+    if (self.hasAudioCacheMismatch()) {
+        const cached_kind = core.Profile.classifyCachedAudioVersionSize(self.client.cached_audio_version_size);
+        const active_name: []const u8 = if (self.active_overlay_size == 0)
+            tr("不启用语音包覆盖", "Disabled (native audio)")
+        else
+            std.mem.sliceTo(&self.active_overlay_label, 0);
+        const cached_name: []const u8 = switch (cached_kind) {
+            .overlay_3_4 => "3.4_live",
+            .overlay_3_3 => "3.3_live",
+            else => tr("另一版本语音包", "another voice pack"),
+        };
+        const warn = i18n.format(
+            &buf,
+            "语音包缓存风险：当前配置为「{s}」，但游戏目录已缓存 {s}；直接启动将清除现有缓存并重新下载约 7 GB。",
+            "Voice pack mismatch: configured {s}, but the game folder already caches {s}; launching will wipe it and redownload ~7 GB.",
+            .{ active_name, cached_name },
+        ) catch tr("语音包配置与游戏本地缓存不一致，直接启动将触发约 7 GB 重新下载。", "Voice pack config mismatches local game cache (~7 GB redownload).");
+        gui.pyrois_gui_status_text(warn.ptr, warn.len, .failure);
     }
 
     gui.pyrois_gui_control_gap(4);
@@ -610,7 +648,24 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
         }
         inline_btn = true;
     }
-    if (!self.serverReady() or (launcher.path != null and !self.client.ready())) {
+    if (self.hasAudioCacheMismatch()) {
+        const cached_kind = core.Profile.classifyCachedAudioVersionSize(self.client.cached_audio_version_size);
+        if (cached_kind == .overlay_3_4 or cached_kind == .overlay_3_3) {
+            const align_blocked = !files_busy and (!host.done.load(.acquire) or settings.busy());
+            if (align_blocked) gui.pyrois_gui_begin_disabled(true);
+            defer if (align_blocked) gui.pyrois_gui_end_disabled();
+            const align_label = if (cached_kind == .overlay_3_4)
+                tr("一键对齐为本地 3.4_live###setup-align-audio", "Align to local 3.4_live###setup-align-audio")
+            else
+                tr("一键对齐为本地 3.3_live###setup-align-audio", "Align to local 3.3_live###setup-align-audio");
+            if (gui.pyrois_gui_form_button(align_label, 168, .primary, inline_btn)) {
+                settings.alignAudioOverlayToCached(host, cached_kind);
+                self.refresh(host, launcher.path);
+            }
+            inline_btn = true;
+        }
+    }
+    if (!self.serverReady() or (launcher.path != null and (!self.client.ready() or self.hasAudioCacheMismatch()))) {
         if (gui.pyrois_gui_form_button(tr("重新检查", "Recheck"), 84, .ghost, inline_btn)) {
             self.refresh(host, launcher.path);
         }
@@ -658,12 +713,42 @@ test "inspectClientDir reports missing files and accepts a complete directory" {
     try std.testing.expect(std.mem.indexOf(u8, issue, "Corona.dll") != null);
     try std.testing.expect(std.mem.indexOf(u8, issue, "eous/") == null);
 
-    // Runtime parameters are built into Corona.dll, so no eous/ directory is required.
+    // Corrupted/non-PE Corona.dll is flagged as mismatched so the user can reinstall the patch.
     for ([_][]const u8{ "Eous.exe", "Corona.dll" }) |rel| {
         try tmp.dir.writeFile(io, .{ .sub_path = rel, .data = "stub" });
     }
+    const corrupt = inspectClientDirWithSource(a, io, launcher, null);
+    try std.testing.expect(corrupt.configured and corrupt.patch_mismatch and !corrupt.ready() and corrupt.canInstallPatch());
+
+    // Runtime parameters are built into Corona.dll, so no eous/ directory is required.
+    const test_paths = @import("patch_test_paths");
+    try Io.Dir.cwd().copyFile(test_paths.current_corona, tmp.dir, "Corona.dll", io, .{ .replace = true });
     const complete = inspectClientDirWithSource(a, io, launcher, null);
     try std.testing.expect(complete.configured and complete.ready() and !complete.canInstallPatch());
+    try std.testing.expect(complete.cached_audio_version_size == null);
+
+    // Detect persisted audio_version_persist size and surface destructive mismatch in Setup.
+    try tmp.dir.createDirPath(io, "ZenlessZoneZeroBeta_Data/Persistent");
+    const fake_34 = try a.alloc(u8, @intCast(core.Profile.audio_overlay_default.audio_version_size));
+    defer a.free(fake_34);
+    @memset(fake_34, 'x');
+    try tmp.dir.writeFile(io, .{ .sub_path = "ZenlessZoneZeroBeta_Data/Persistent/audio_version_persist", .data = fake_34 });
+    const with_audio = inspectClientDirWithSource(a, io, launcher, null);
+    try std.testing.expectEqual(@as(?u64, core.Profile.audio_overlay_default.audio_version_size), with_audio.cached_audio_version_size);
+
+    try tmp.dir.createDirPath(io, "assets");
+    const cfg_path = try std.fs.path.join(a, &.{ dir, "phaethon.zon" });
+    defer a.free(cfg_path);
+    try core.Config.savePaths(a, io, cfg_path, .{ .assets_dir = "assets", .audio_overlay_mode = .off });
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
+    var setup: Setup = .{};
+    setup.refresh(&host, launcher);
+    try std.testing.expect(setup.hasAudioCacheMismatch());
+    try std.testing.expect(setup.needsAttention(true));
+
+    try core.Config.savePaths(a, io, cfg_path, .{ .assets_dir = "assets", .audio_overlay_mode = .keep_current });
+    setup.refresh(&host, launcher);
+    try std.testing.expect(!setup.hasAudioCacheMismatch());
 }
 
 test "inspectClientDirWithSource detects same-version bundled patch SHA-256 differences" {

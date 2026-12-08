@@ -194,18 +194,36 @@ bool pyrois_gui_begin_console(const char* id, bool reserve_footer) {
 }
 void pyrois_gui_end_console() { ImGui::EndChild(); }
 
-void pyrois_gui_console_line(const char* text, size_t length, PyroisStatusTone tone) {
+void pyrois_gui_begin_console_lines() {
     ImGui::PushFont(pyrois_console_font(), 13.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+}
+void pyrois_gui_end_console_lines() {
+    ImGui::PopStyleVar();
+    ImGui::PopFont();
+}
+void pyrois_gui_console_reserve_width(const char* text, size_t length) {
+    const auto size = ImGui::CalcTextSize(text, text + length, false);
+    ImGui::Dummy({size.x, 0});
+}
+void pyrois_gui_console_line(const char* text, size_t length, PyroisStatusTone tone) {
     const char* end = text + length;
     const auto size = ImGui::CalcTextSize(text, end, false);
     const auto pos = ImGui::GetCursorScreenPos();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-    ImGui::Dummy({size.x, size.y + pyrois_px(3)});
-    ImGui::PopStyleVar();
+    ImGui::Dummy({size.x, ImGui::GetTextLineHeight() + pyrois_px(3)});
     // Measure even clipped lines to keep the scrollable width stable.
     if (ImGui::IsItemVisible())
         ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(status_color(tone)), text, end);
-    ImGui::PopFont();
+}
+void pyrois_gui_console_clipped_lines(size_t count, PyroisConsoleLineFn render, void* ctx) {
+    if (count == 0) return;
+    const float line_height = ImGui::GetTextLineHeight() + pyrois_px(3);
+    ImGuiListClipper clipper;
+    clipper.Begin(static_cast<int>(count), line_height);
+    while (clipper.Step()) {
+        for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+            render(ctx, static_cast<size_t>(i));
+    }
 }
 float pyrois_gui_console_scroll_y() { return ImGui::GetScrollY(); }
 void pyrois_gui_scroll_top() { ImGui::SetScrollY(0); }

@@ -669,28 +669,12 @@ pub const cs_req_types = .{
 };
 
 pub fn requestName(command: u16) ?[]const u8 {
-    inline for (cs_req_types, .{
-        "GetFloorBlockedGroupListCsReq",
-        "GetFloorActiveGroupListCsReq",
-        "GetFloorGroupMemberListCsReq",
-        "GetBigSceneDataCsReq",
-        "BigSceneTeamReplaceCsReq",
-        "EnterFloorCsReq",
-        "EnterFloorDoneCsReq",
-        "ActiveRollbackPointCsReq",
-        "SceneEntityMoveCsReq",
-        "AvatarSetFormCsReq",
-        "AvatarUnlockAwakeCsReq",
-        "ModPostGirlCsReq",
-        "HadalStatEndRoomCsReq",
-        "EndBattleCsReq",
-        "GetSystemSettingsCsReq",
-        "ModSystemSettingsCsReq",
-        "EquipLockCsReq",
-        "EquipDiscardCsReq",
-        "EquipDecomposeCsReq",
-    }) |T, name| {
-        if (command == T.cmd_id) return name;
+    inline for (cs_req_types) |T| {
+        if (command == T.cmd_id) {
+            const full = comptime @typeName(T);
+            const dot = comptime std.mem.lastIndexOfScalar(u8, full, '.') orelse 0;
+            return comptime if (dot == 0) full else full[dot + 1 ..];
+        }
     }
     return null;
 }

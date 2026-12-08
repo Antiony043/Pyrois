@@ -49,3 +49,11 @@ pub fn validVersion(value: []const u8) !void {
     if (value.len == 0 or value.len > 128) return error.InvalidClientVersion;
     for (value) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '.' and ch != '_' and ch != '-') return error.InvalidClientVersion;
 }
+
+/// Read-only inspection of the client's persisted `audio_version_persist` file size.
+/// Returns null when the file does not exist or is unreadable.
+pub fn cachedAudioVersionSize(io: std.Io, dir: std.Io.Dir) ?u64 {
+    const st = dir.statFile(io, "ZenlessZoneZeroBeta_Data/Persistent/audio_version_persist", .{}) catch return null;
+    if (st.kind != .file or st.size == 0) return null;
+    return st.size;
+}

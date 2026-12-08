@@ -120,10 +120,13 @@ pub fn run(a: std.mem.Allocator, io: Io, helper_exe: []const u8, package: []cons
     if (now.package_size != preview.package_size or !std.mem.eql(u8, &now.header_hash, &preview.header_hash)) return error.PackageChangedReviewAgain;
     try processes.requireStopped(a, directory);
     const exe_dir = std.fs.path.dirname(helper_exe) orelse return error.InvalidExecutablePath;
-    const log_path = try std.fmt.allocPrint(a, "{s}/logs/zift-{d}.log", .{ exe_dir, processes.GetTickCount64() });
+    var nonce: [4]u8 = undefined;
+    io.random(&nonce);
+    const now_ms = @max(0, Io.Clock.real.now(io).toMilliseconds());
+    const log_path = try std.fmt.allocPrint(a, "{s}/logs/zift-{d}-{x}.log", .{ exe_dir, now_ms, nonce });
     defer a.free(log_path);
     callback(ctx, log_path);
-    try runTool(io, &.{ helper_exe, helper_arg, package, directory }, directory, log_path, callback, ctx);
+    try runTool(a, io, &.{ helper_exe, helper_arg, package, directory }, directory, log_path, callback, ctx);
     var dir = try Io.Dir.cwd().openDir(io, directory, .{});
     defer dir.close(io);
     const current = try files.version(a, io, dir);
@@ -133,8 +136,7 @@ pub fn run(a: std.mem.Allocator, io: Io, helper_exe: []const u8, package: []cons
 
 extern "kernel32" fn WaitForSingleObject(std.os.windows.HANDLE, u32) callconv(.winapi) u32;
 
-fn runTool(io: Io, argv: []const []const u8, directory: []const u8, log_path: []const u8, callback: LineFn, ctx: *anyopaque) !void {
-    const a = std.heap.smp_allocator;
+fn runTool(a: std.mem.Allocator, io: Io, argv: []const []const u8, directory: []const u8, log_path: []const u8, callback: LineFn, ctx: *anyopaque) !void {
     const stderr_path = try std.fmt.allocPrint(a, "{s}.stderr", .{log_path});
     defer a.free(stderr_path);
     const stdout_file = try Io.Dir.cwd().createFile(io, log_path, .{ .exclusive = true });
@@ -236,7 +238,7 @@ test "hidden stub updater drains output and reports failure" {
         const log = try std.fmt.allocPrint(a, "{s}/{s}.log", .{ root, mode });
         defer a.free(log);
         var capture: Capture = .{};
-        const result = runTool(io, &.{ tool, mode, "中文 包.ziff", "-y", "-v" }, root, log, Capture.line, &capture);
+        const result = runTool(a, io, &.{ tool, mode, "中文 包.ziff", "-y", "-v" }, root, log, Capture.line, &capture);
         if (std.mem.eql(u8, mode, "good")) {
             try result;
         } else if (std.mem.eql(u8, mode, "empty")) {

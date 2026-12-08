@@ -22,7 +22,6 @@ pub const help_text =
 pub const FileCheck = union(enum) {
     sha256: [32]u8,
     non_empty_binary,
-    parameter_metadata,
 };
 
 pub const VerifyFileError = error{
@@ -86,17 +85,20 @@ fn checkHashStatus(status_nt: win32.NTSTATUS, status: *win32.Status) error{HashF
     return status.failWith(error.HashFailed, win32.ntdll.RtlNtStatusToDosError(status_nt));
 }
 
-/// Hash only public binaries. Parameter files are checked by file existence,
-/// readability and size bounds only; their contents belong to Corona's boundary.
+/// Hash public game binaries or verify companion binaries are non-empty.
 pub fn verifyFile(path: [:0]const u16, check: FileCheck, status: *win32.Status) VerifyFileError!void {
     status.clear();
+    const flags: u32 = switch (check) {
+        .sha256 => win32.FILE_ATTRIBUTE_NORMAL | win32.FILE_FLAG_SEQUENTIAL_SCAN,
+        .non_empty_binary => win32.FILE_ATTRIBUTE_NORMAL,
+    };
     const file = win32.kernel32.CreateFileW(
         path,
         win32.GENERIC_READ,
         win32.FILE_SHARE_READ,
         null,
         win32.OPEN_EXISTING,
-        win32.FILE_ATTRIBUTE_NORMAL,
+        flags,
         null,
     );
     if (file == win32.INVALID_HANDLE_VALUE) return status.fail(error.OpenFailed);
@@ -107,11 +109,6 @@ pub fn verifyFile(path: [:0]const u16, check: FileCheck, status: *win32.Status) 
             var size: i64 = 0;
             if (win32.kernel32.GetFileSizeEx(file, &size) == .FALSE) return status.fail(error.ReadFailed);
             if (size <= 0) return error.InvalidFileSize;
-        },
-        .parameter_metadata => {
-            var size: i64 = 0;
-            if (win32.kernel32.GetFileSizeEx(file, &size) == .FALSE) return status.fail(error.ReadFailed);
-            if (size <= 0 or size > parameters.max_file_bytes) return error.InvalidParameterSize;
         },
         .sha256 => |wanted| {
             // The Windows provider selects the available CPU implementation while the
@@ -154,7 +151,7 @@ pub fn verifyOptionalParameter(path: [:0]const u16, status: *win32.Status) Verif
     if (file == win32.INVALID_HANDLE_VALUE) {
         const err = win32.getLastError();
         if (err == .FILE_NOT_FOUND or err == .PATH_NOT_FOUND) return false;
-        return status.fail(error.OpenFailed);
+        return status.failWith(error.OpenFailed, @backingInt(err));
     }
     defer win32.closeHandle(file);
     var size: i64 = 0;

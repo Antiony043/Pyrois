@@ -24,25 +24,31 @@ test "only the exact supported command lines are accepted" {
 }
 
 test "missing client reports the Windows file error" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
     var temp = std.testing.tmpDir(.{});
     defer temp.cleanup();
-    const path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/missing.exe", .{temp.sub_path});
-    defer std.testing.allocator.free(path);
-    const wide = try std.unicode.utf8ToUtf16LeAllocZ(std.testing.allocator, path);
-    defer std.testing.allocator.free(wide);
+    const root = try temp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const path = try std.fs.path.join(a, &.{ root, "missing.exe" });
+    defer a.free(path);
+    const wide = try std.unicode.utf8ToUtf16LeAllocZ(a, path);
+    defer a.free(wide);
     var status: win32.Status = .{};
     try std.testing.expectError(error.OpenFailed, validate.verifyFile(wide, .non_empty_binary, &status));
     try std.testing.expectEqual(@backingInt(win32.Win32Error.FILE_NOT_FOUND), status.code);
 }
 
 test "hash validation accepts an independent SHA256 vector and rejects another version" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
     var temp = std.testing.tmpDir(.{});
     defer temp.cleanup();
-    try temp.dir.writeFile(std.testing.io, .{ .sub_path = "client.exe", .data = "abc" });
-    const path = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/client.exe", .{temp.sub_path});
-    defer std.testing.allocator.free(path);
-    const wide = try std.unicode.utf8ToUtf16LeAllocZ(std.testing.allocator, path);
-    defer std.testing.allocator.free(wide);
+    try temp.dir.writeFile(io, .{ .sub_path = "client.exe", .data = "abc" });
+    const path = try temp.dir.realPathFileAlloc(io, "client.exe", a);
+    defer a.free(path);
+    const wide = try std.unicode.utf8ToUtf16LeAllocZ(a, path);
+    defer a.free(wide);
     var status: win32.Status = .{};
     var abc: [32]u8 = undefined;
     _ = try std.fmt.hexToBytes(&abc, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -67,7 +73,7 @@ test "metadata validation enforces non-empty binaries and parameter size bounds"
     const empty_w = try std.unicode.utf8ToUtf16LeAllocZ(a, empty_path);
     defer a.free(empty_w);
     try std.testing.expectError(error.InvalidFileSize, validate.verifyFile(empty_w, .non_empty_binary, &status));
-    try std.testing.expectError(error.InvalidParameterSize, validate.verifyFile(empty_w, .parameter_metadata, &status));
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(empty_w, &status));
 
     const max_len: usize = @intCast(parameters.max_file_bytes);
     const exact = try a.alloc(u8, max_len);
@@ -78,7 +84,7 @@ test "metadata validation enforces non-empty binaries and parameter size bounds"
     defer a.free(exact_path);
     const exact_w = try std.unicode.utf8ToUtf16LeAllocZ(a, exact_path);
     defer a.free(exact_w);
-    try validate.verifyFile(exact_w, .parameter_metadata, &status);
+    try std.testing.expect(try validate.verifyOptionalParameter(exact_w, &status));
 
     const over = try a.alloc(u8, max_len + 1);
     defer a.free(over);
@@ -88,7 +94,7 @@ test "metadata validation enforces non-empty binaries and parameter size bounds"
     defer a.free(over_path);
     const over_w = try std.unicode.utf8ToUtf16LeAllocZ(a, over_path);
     defer a.free(over_w);
-    try std.testing.expectError(error.InvalidParameterSize, validate.verifyFile(over_w, .parameter_metadata, &status));
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(over_w, &status));
     // Binary non_empty_binary check must not cap large DLL files at 1 MiB.
     try validate.verifyFile(over_w, .non_empty_binary, &status);
 }

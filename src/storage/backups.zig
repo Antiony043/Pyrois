@@ -133,7 +133,7 @@ pub fn list(allocator: Allocator, io: Io, dir: Io.Dir, assets: *const game.Asset
         const name = try a.dupe(u8, entry.name);
         var diag: game.LoadDiagnostics = .{};
         var package = loadWithDiagnostics(allocator, io, dir, entry.name, assets, &diag) catch |err| {
-            if (err == error.OutOfMemory) return err;
+            if (err == error.OutOfMemory or err == error.Canceled) return err;
             var item: Entry = .{ .filename = name, .summary = null, .failure = err };
             var sum_buf: [160]u8 = undefined;
             const summary_text = diag.formatSummary(&sum_buf);
@@ -166,7 +166,7 @@ fn writePayload(io: Io, destination: Io.Dir, path: []const u8, payload: []const 
     @memcpy(header[0..8], magic);
     std.mem.writeInt(u32, header[8..12], version, .little);
     std.mem.writeInt(u64, header[12..20], payload.len, .little);
-    const ms: u64 = @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms));
+    const ms: u64 = @intCast(@max(0, @divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)));
     std.mem.writeInt(u64, header[20..28], ms, .little);
     Sha256.hash(payload, header[28..60], .{});
     var atomic = try destination.createFileAtomic(io, path, .{ .replace = publish == .replace });
@@ -210,7 +210,7 @@ pub fn extractLabel(filename: []const u8) ?[]const u8 {
 fn uniqueName(io: Io, prefix: []const u8, id: u32, suffix: []const u8, buffer: []u8) ![]const u8 {
     var random: [8]u8 = undefined;
     try io.randomSecure(&random);
-    const ms: u64 = @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms));
+    const ms: u64 = @intCast(@max(0, @divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)));
     return std.fmt.bufPrint(buffer, "{s}-{d}-{d}-{s}{s}", .{ prefix, id, ms, std.fmt.bytesToHex(random, .lower), suffix });
 }
 
@@ -251,13 +251,24 @@ fn readCommitted(store: *Store, record: *const Store.Record) ![]u8 {
     var filename_buffer: [32]u8 = undefined;
     const original = try store.dir.readFileAlloc(store.io, Store.filename(record.data.id, &filename_buffer), store.gpa, .limited(max_size - header_size));
     errdefer store.gpa.free(original);
+    const expected = try pb.encodeAlloc(.stable, store.gpa, record.data);
+    defer store.gpa.free(expected);
+    // Fast path for normal saves without unknown fields: verify exact header and payload match,
+    // then run the identical account/player validation without re-decoding and re-encoding.
+    if (original.len >= Store.header_size and
+        std.mem.eql(u8, original[0..8], Store.magic) and
+        std.mem.readInt(u32, original[8..12], .little) == Store.schema_version and
+        std.mem.readInt(u32, original[12..16], .little) == original.len - Store.header_size and
+        std.mem.eql(u8, original[Store.header_size..], expected))
+    {
+        try Store.validateAccountData(&record.data, record.data.id, store.assets, null);
+        return original;
+    }
     const verified = try Store.decodeRecord(store.gpa, original, record.data.id, store.assets);
     defer Store.destroyRecord(store.gpa, verified);
     // Compare known account fields; the package below preserves the original wire bytes.
     const saved = try pb.encodeAlloc(.stable, store.gpa, verified.data);
     defer store.gpa.free(saved);
-    const expected = try pb.encodeAlloc(.stable, store.gpa, record.data);
-    defer store.gpa.free(expected);
     if (!std.mem.eql(u8, saved, expected)) return error.BackupSourceChanged;
     return original;
 }

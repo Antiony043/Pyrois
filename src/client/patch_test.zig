@@ -42,4 +42,7 @@ test "checkLauncherVersion rejects mismatched sibling Corona.dll while allowing 
 
     try Io.Dir.cwd().copyFile(test_paths.previous_corona, tmp.dir, "Corona.dll", io, .{ .replace = true });
     try std.testing.expectError(error.PreviousLauncherVersion, patch.checkLauncherVersion(a, io, launcher, profile.version));
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "Corona.dll", .data = "corrupted non-PE bytes" });
+    try std.testing.expectError(error.PreviousLauncherVersion, patch.checkLauncherVersion(a, io, launcher, profile.version));
 }

@@ -17,8 +17,24 @@ pub fn byDescendingId(kind: Kind) std.mem.ReverseIterator([]const Entry) {
 }
 pub fn lookup(kind: Kind, id: u32) ?[:0]const u8 {
     const key = if (kind == .disc) id / 100 * 100 else id;
-    for (entries(kind)) |entry| if (entry.id == key) return entry.name;
+    const list = entries(kind);
+    var lo: usize = 0;
+    var hi: usize = list.len;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        const cur = list[mid].id;
+        if (cur == key) return list[mid].name;
+        if (cur < key) lo = mid + 1 else hi = mid;
+    }
     return null;
+}
+
+comptime {
+    for ([_][]const Entry{ &avatars, &weapons, &discs }) |table| {
+        for (table[1..], 0..) |entry, i| {
+            if (table[i].id >= entry.id) @compileError("Names tables must be strictly sorted by id");
+        }
+    }
 }
 
 /// WeaponTemplateTb marks the 12xxx templates Weapon_B_*.
