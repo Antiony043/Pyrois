@@ -28,7 +28,8 @@
 - 主城 NPC 与大世界探索
 - 自由训练（支持 VR 拍照活动重玩热切换）、式舆防卫战与危局强袭战（含重开与同难度分组选期）
 - 角色、音擎、驱动盘（支持游戏内锁定/弃置/批量拆解与批量随机固定位置）、时装、觉醒、动态壁纸与快捷配队
-- 拍照模式全解锁与大师模式、鼠键键位持久化、可选测试服语音覆盖（`audio_overlay`）与近距角色去虚化
+- 拍照模式全解锁与大师模式、鼠键键位持久化、灵活语音包设置（保持当前 / 获取最新 / 关闭覆盖）与近距角色去虚化
+- 外置资源热更新（`hotfix.zon`）：支持在设置页手动检查热更并一键更新或恢复默认，版本内小热更无需等待整包发版
 - 原生 Windows 桌面工作台（支持在线/离线编辑、账号备份导出恢复、双向 `.zon` 文本导出/回导与内置 `.ziff` 客户端更新）
 - 内置本地连接默认参数，无需手工生成密钥
 
@@ -62,7 +63,7 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 
 ## 运行配置
 
-服务端默认读取可执行文件同目录下的 [phaethon.zon](packaging/phaethon.zon)，监听 `127.0.0.1` 的 `20100/TCP`、`12401/TCP` 与 `20501/UDP`。如需自定义密钥或端点，可使用 `tools/New-PyroisServerKeys.ps1` 并在 `phaethon.zon` 或游戏目录 `eous/` 下覆盖。
+服务端默认读取可执行文件同目录下的 [phaethon.zon](packaging/phaethon.zon)（以及可选的外置热更文件 [hotfix.zon](packaging/hotfix.zon)），监听 `127.0.0.1` 的 `20100/TCP`、`12401/TCP` 与 `20501/UDP`。如需自定义密钥或端点，可使用 `tools/New-PyroisServerKeys.ps1` 并在 `phaethon.zon` 或游戏目录 `eous/` 下覆盖。
 
 ## 致谢与社区
 

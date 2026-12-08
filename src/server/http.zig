@@ -157,14 +157,64 @@ pub const sdk_config: Response = .{ .body =
     \\{"retcode":0,"message":"OK","data":{"id":31,"game_key":"nap_cn","client":"PC","identity":"I_IDENTITY","guest":false,"ignore_versions":"","scene":"S_NORMAL","name":"Nap","disable_regist":false,"enable_email_captcha":false,"thirdparty":[],"disable_mmt":false,"server_guest":false,"thirdparty_ignore":{},"enable_ps_bind_account":false,"thirdparty_login_configs":{},"initialize_firebase":false,"bbs_auth_login":false,"bbs_auth_login_ignore":[],"fetch_instance_id":false,"enable_flash_login":false,"enable_logo_18":false,"logo_height":"0","logo_width":"0","enable_cx_bind_account":false,"firebase_blacklist_devices_switch":false,"firebase_blacklist_devices_version":0,"hoyolab_auth_login":false,"hoyolab_auth_login_ignore":[],"hoyoplay_auth_login":true,"enable_douyin_flash_login":false,"enable_age_gate":false,"enable_age_gate_ignore":[]}}
 };
 
-/// Owns immutable prebuilt responses, not account or session state. init requires
-/// the paired runtime keys and client secret; neither input is retained here.
+/// Owns immutable prebuilt responses and resolved audio-overlay routing, not account or session state.
+/// init requires the paired runtime keys and client secret; neither input is retained here.
 pub const Dispatch = struct {
+    arena: std.heap.ArenaAllocator,
     gateway_body: []const u8,
-    audio_overlay: bool = false,
+    overlay: ?ResolvedOverlay = null,
 
-    pub fn init(allocator: Allocator, io: std.Io, keys: *const crypto.Keys, client_secret: []const u8, audio_overlay: bool) !Dispatch {
+    const ResolvedOverlay = struct {
+        upstream_url_prefix_original: []const u8,
+        upstream_url_overlay: []const u8,
+        directory_overlayed: []const u8,
+        version_url: []const u8,
+        base_revision_original: []const u8,
+        base_revision_overlayed: []const u8,
+        current_res_output: []const u8,
+        last_revision_original: ?[]const u8,
+        last_revision_overlayed: []const u8,
+    };
+
+    pub fn init(
+        allocator: Allocator,
+        io: std.Io,
+        keys: *const crypto.Keys,
+        client_secret: []const u8,
+        cdn_config: profile.CdnConfig,
+        audio_overlay: ?profile.AudioOverlayProfile,
+    ) !Dispatch {
         if (client_secret.len == 0) return error.MissingClientSecret;
+        try profile.validateCdnConfig(allocator, cdn_config);
+        var arena = std.heap.ArenaAllocator.init(allocator);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+
+        var effective_cdn = cdn_config;
+        var resolved_overlay: ?ResolvedOverlay = null;
+        if (audio_overlay) |ov| {
+            try profile.validateAudioOverlay(ov);
+            const current_res_output = profile.extractOutputRevision(cdn_config.game_res.base_url) orelse return error.InvalidHotfixMetadata;
+            effective_cdn.game_res.base_url = try profile.buildOverlayGameResBaseUrl(a, cdn_config.game_res.base_url);
+            effective_cdn.game_res.md5_files = try profile.rewriteAudioVersionMd5Files(
+                a,
+                cdn_config.game_res.md5_files,
+                ov.audio_version_size,
+                ov.audio_version_md5,
+            );
+            resolved_overlay = .{
+                .upstream_url_prefix_original = try a.dupe(u8, std.mem.trimEnd(u8, ov.upstream_url_prefix_original, "/")),
+                .upstream_url_overlay = try a.dupe(u8, std.mem.trimEnd(u8, ov.upstream_url_overlay, "/")),
+                .directory_overlayed = try a.dupe(u8, std.mem.trim(u8, ov.directory_overlayed, "/")),
+                .version_url = try profile.buildOverlayVersionUrl(a, ov),
+                .base_revision_original = try a.dupe(u8, ov.base_revision_original),
+                .base_revision_overlayed = try a.dupe(u8, ov.base_revision_overlayed),
+                .current_res_output = try a.dupe(u8, current_res_output),
+                .last_revision_original = if (ov.last_revision_original) |last_orig| try a.dupe(u8, last_orig) else null,
+                .last_revision_overlayed = try a.dupe(u8, ov.last_revision_overlayed),
+            };
+        }
+
         const plaintext = try std.json.Stringify.valueAlloc(allocator, .{
             .retcode = 0,
             .title = "Pyrois",
@@ -172,7 +222,7 @@ pub const Dispatch = struct {
             .client_secret_key = client_secret,
             .gateway = .{ .ip = "127.0.0.1", .port = 20501 },
             .region_ext = .{ .func_switch = .{ .isKcp = 1 } },
-            .cdn_conf_ext = if (audio_overlay) profile.audio_overlay_cdn else profile.cdn,
+            .cdn_conf_ext = effective_cdn,
         }, .{});
         defer allocator.free(plaintext);
         const block_count = std.math.divCeil(usize, plaintext.len, crypto.max_plaintext) catch unreachable;
@@ -188,17 +238,19 @@ pub const Dispatch = struct {
         const content = try allocator.alloc(u8, encoder.calcSize(blocks.len));
         defer allocator.free(content);
         var sign: [172]u8 = undefined;
+        const gateway_body = try std.json.Stringify.valueAlloc(a, .{
+            .content = encoder.encode(content, blocks),
+            .sign = encoder.encode(&sign, &signature),
+        }, .{});
         return .{
-            .gateway_body = try std.json.Stringify.valueAlloc(allocator, .{
-                .content = encoder.encode(content, blocks),
-                .sign = encoder.encode(&sign, &signature),
-            }, .{}),
-            .audio_overlay = audio_overlay,
+            .arena = arena,
+            .gateway_body = gateway_body,
+            .overlay = resolved_overlay,
         };
     }
 
-    pub fn deinit(self: *Dispatch, allocator: Allocator) void {
-        allocator.free(self.gateway_body);
+    pub fn deinit(self: *Dispatch) void {
+        self.arena.deinit();
         self.* = undefined;
     }
 
@@ -221,14 +273,14 @@ pub const Dispatch = struct {
             if (!std.mem.eql(u8, params.version, profile.version)) return unsupported_version;
             return .{ .body = self.gateway_body };
         }
-        if (self.audio_overlay and std.mem.startsWith(u8, path, "/game_res")) {
+        if (self.overlay) |ov| if (std.mem.startsWith(u8, path, "/game_res")) {
             if (path.len > 1024) return bad_request;
             if (std.mem.endsWith(u8, path, "/audio_version")) {
                 return .{
                     .status = 301,
                     .content_type = "text/plain",
                     .body = "",
-                    .location = profile.audio_overlay_version_url,
+                    .location = ov.version_url,
                 };
             }
             if (std.mem.indexOf(u8, path, "Audio/")) |audio_idx| {
@@ -237,16 +289,17 @@ pub const Dispatch = struct {
                 const rev_end = std.mem.findScalar(u8, after_rev, '/') orelse return bad_request;
                 const rev = after_rev[0..rev_end];
                 if (rev.len <= "output_".len) return bad_request;
-                var mapped_rev = rev;
-                inline for (profile.audio_overlay_revisions) |pair| {
-                    if (std.mem.eql(u8, rev, pair[0])) {
-                        mapped_rev = pair[1];
-                        break;
-                    }
-                }
-                const loc = std.fmt.allocPrint(arena, "{s}{s}/client/StandaloneWindows64/oversea/{s}", .{
-                    profile.audio_overlay_base_url,
+                const mapped_rev = if (std.mem.eql(u8, rev, ov.base_revision_original))
+                    ov.base_revision_overlayed
+                else if (std.mem.eql(u8, rev, ov.current_res_output) or
+                    (ov.last_revision_original != null and std.mem.eql(u8, rev, ov.last_revision_original.?)))
+                    ov.last_revision_overlayed
+                else
+                    rev;
+                const loc = std.fmt.allocPrint(arena, "{s}/{s}/{s}/{s}", .{
+                    ov.upstream_url_overlay,
                     mapped_rev,
+                    ov.directory_overlayed,
                     path[audio_idx..],
                 }) catch return .{ .status = 500, .body = "{\"error\":\"Out of memory\"}" };
                 return .{
@@ -256,7 +309,7 @@ pub const Dispatch = struct {
                     .location = loc,
                 };
             }
-            const loc = std.fmt.allocPrint(arena, "{s}{s}", .{ profile.cn_cdn_host, path }) catch
+            const loc = std.fmt.allocPrint(arena, "{s}{s}", .{ ov.upstream_url_prefix_original, path }) catch
                 return .{ .status = 500, .body = "{\"error\":\"Out of memory\"}" };
             return .{
                 .status = 301,
@@ -264,7 +317,7 @@ pub const Dispatch = struct {
                 .body = "",
                 .location = loc,
             };
-        }
+        };
         return not_found;
     }
 };

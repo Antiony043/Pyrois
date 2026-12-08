@@ -28,7 +28,26 @@ fn onConsoleSignal(signal: u32) callconv(.winapi) windows.BOOL {
     }
 }
 
-const Flag = enum { @"--help", @"--version", @"--manage", @"--trace-game", @"--backup-on-stop", @"--config", @"--data-dir", @"--log-file", @"--export", @"--output", @"--import-zon", @"--target-uid" };
+const Flag = enum {
+    @"--help",
+    @"--version",
+    @"--manage",
+    @"--trace-game",
+    @"--backup-on-stop",
+    @"--config",
+    @"--data-dir",
+    @"--log-file",
+    @"--export",
+    @"--output",
+    @"--import-zon",
+    @"--target-uid",
+    @"--hotfix-status",
+    @"--import-hotfix",
+    @"--fetch-hotfix",
+    @"--reset-hotfix",
+    @"--apply",
+    @"--keep-audio-overlay",
+};
 
 const Options = struct {
     mode: enum { serve, manage, help, version } = .serve,
@@ -41,6 +60,13 @@ const Options = struct {
     output_path: ?[]const u8 = null,
     import_zon_path: ?[]const u8 = null,
     target_uid: ?u32 = null,
+    hotfix_status: bool = false,
+    import_hotfix_path: ?[]const u8 = null,
+    fetch_hotfix: bool = false,
+    fetch_hotfix_url: ?[]const u8 = null,
+    reset_hotfix: bool = false,
+    apply_hotfix: bool = false,
+    keep_audio_overlay: bool = false,
 };
 
 fn takeValue(args: *[]const []const u8) ![]const u8 {
@@ -69,7 +95,31 @@ fn parseArgs(argv: []const []const u8) !Options {
             .@"--output" => options.output_path = try takeValue(&args),
             .@"--import-zon" => options.import_zon_path = try takeValue(&args),
             .@"--target-uid" => options.target_uid = try std.fmt.parseInt(u32, try takeValue(&args), 10),
+            .@"--hotfix-status" => options.hotfix_status = true,
+            .@"--import-hotfix" => options.import_hotfix_path = try takeValue(&args),
+            .@"--fetch-hotfix" => {
+                options.fetch_hotfix = true;
+                if (args.len != 0 and !std.mem.startsWith(u8, args[0], "--")) {
+                    options.fetch_hotfix_url = try takeValue(&args);
+                }
+            },
+            .@"--reset-hotfix" => options.reset_hotfix = true,
+            .@"--apply" => options.apply_hotfix = true,
+            .@"--keep-audio-overlay" => options.keep_audio_overlay = true,
         }
+    }
+    const hotfix_ops: u8 = @as(u8, @intFromBool(options.hotfix_status)) +
+        @as(u8, @intFromBool(options.import_hotfix_path != null)) +
+        @as(u8, @intFromBool(options.fetch_hotfix)) +
+        @as(u8, @intFromBool(options.reset_hotfix));
+    if (hotfix_ops > 1) return error.ConflictingHotfixArguments;
+    if (hotfix_ops != 0) {
+        if (options.mode == .manage) return error.ManagementConflictsWithHotfix;
+        if (options.export_id != null or options.import_zon_path != null) return error.HotfixConflictsWithSaveTools;
+    }
+    if (options.apply_hotfix and !options.fetch_hotfix) return error.ApplyRequiresFetchHotfix;
+    if (options.keep_audio_overlay and options.import_hotfix_path == null and !options.fetch_hotfix) {
+        return error.KeepAudioOverlayRequiresHotfixWrite;
     }
     if (options.export_id) |id| {
         if (options.mode == .manage) return error.ManagementConflictsWithExport;
@@ -140,7 +190,7 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
-    const usage = "Phaethon " ++ release.version ++ " [--version] [--config <phaethon.zon>] [--data-dir <directory>] [--log-file <file.log>] [--trace-game] [--backup-on-stop] [--manage | --export <account-id> --output <file.zon> | --import-zon <file.zon> [--target-uid <account-id>]]";
+    const usage = "Phaethon " ++ release.version ++ " [--version] [--config <phaethon.zon>] [--data-dir <directory>] [--log-file <file.log>] [--trace-game] [--backup-on-stop] [--manage | --export <account-id> --output <file.zon> | --import-zon <file.zon> [--target-uid <account-id>] | --hotfix-status | --import-hotfix <file> [--keep-audio-overlay] | --fetch-hotfix [url] [--apply] [--keep-audio-overlay] | --reset-hotfix]";
     const options = parseArgs(args[1..]) catch |err| {
         std.log.err("Invalid arguments ({t}). Usage: " ++ usage, .{err});
         return err;
@@ -205,6 +255,10 @@ pub fn main(init: std.process.Init) !void {
         std.log.info("Imported validated ZON save into account {d} (pre-import backup created)", .{imported_uid});
         return;
     }
+    if (options.hotfix_status or options.import_hotfix_path != null or options.fetch_hotfix or options.reset_hotfix) {
+        try runHotfixCli(arena, io, path, options);
+        return;
+    }
     var host: core.Host = .{ .io = io, .allocator = std.heap.smp_allocator, .config_path = path, .data_override = options.data_override };
     if (options.trace_game) host.on_game_trace = core.GameTrace.log;
     host.auto_backup.store(options.auto_backup, .release);
@@ -230,6 +284,120 @@ pub fn main(init: std.process.Init) !void {
     // Also wakes a blocked pipe/console read after Ctrl+C or worker failure.
     if (input) |*future| future.cancel(io) catch |err| if (err != error.Canceled) return err;
     if (host.snapshot().state == .failed) return error.ServerFailed;
+}
+
+fn runHotfixCli(arena: std.mem.Allocator, io: std.Io, config_path: []const u8, options: Options) !void {
+    var doc: ?core.Config.Document = core.Config.readDocument(arena, io, config_path) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => return err,
+    };
+    defer if (doc) |*d| d.deinit();
+    const configured_hotfix_path = if (doc) |d| d.paths.hotfix_path else null;
+    const overlay_mode: core.Profile.AudioOverlayMode = if (doc) |d| d.paths.audio_overlay_mode else .off;
+    const hotfix_path = try core.Config.resolveHotfixPath(arena, io, config_path, configured_hotfix_path);
+
+    var stdout_buf: [4096]u8 = undefined;
+    var stdout_writer = std.Io.File.stdout().writerStreaming(io, &stdout_buf);
+    const out = &stdout_writer.interface;
+
+    if (options.hotfix_status) {
+        var eff = try core.Hotfix.resolveEffective(arena, io, hotfix_path, configured_hotfix_path != null);
+        defer eff.deinit();
+        const s = eff.toSummary(overlay_mode);
+        try out.print(
+            "Client version: {s}\nHotfix path: {s}\nSource: {t}\nRevisions: data={s} res={s} audio={s} silence={s}\nAudio overlay mode: {t} ({s})\n",
+            .{
+                core.client_version,
+                hotfix_path,
+                s.source,
+                std.mem.sliceTo(&s.data_revision, 0),
+                std.mem.sliceTo(&s.res_revision, 0),
+                std.mem.sliceTo(&s.audio_revision, 0),
+                std.mem.sliceTo(&s.silence_revision, 0),
+                s.overlay_mode,
+                std.mem.sliceTo(&s.overlay_label, 0),
+            },
+        );
+        if (s.has_custom_overlay) {
+            try out.print("Custom audio overlay in hotfix.zon: {s}\n", .{std.mem.sliceTo(&s.custom_overlay_label, 0)});
+        }
+        if (s.source == .fallback_version_mismatch) {
+            try out.print("Warning: external hotfix targets {s}; using built-in defaults.\n", .{std.mem.sliceTo(&s.external_version, 0)});
+        }
+        try out.flush();
+        return;
+    }
+
+    if (options.reset_hotfix) {
+        const removed = try core.Hotfix.removeFile(io, hotfix_path);
+        if (removed) {
+            try out.print("Removed external hotfix {s}; restored built-in {s} defaults.\n", .{ hotfix_path, core.client_version });
+        } else {
+            try out.print("No external hotfix found at {s}; already using built-in defaults.\n", .{hotfix_path});
+        }
+        try out.flush();
+        return;
+    }
+
+    var incoming: core.Hotfix.Document = if (options.import_hotfix_path) |src_path|
+        try core.Hotfix.loadFile(arena, io, src_path)
+    else blk: {
+        var check = core.Hotfix.checkUpdates(arena, io, options.fetch_hotfix_url);
+        if (check.manifest) |manifest_doc| {
+            check.manifest = null;
+            break :blk manifest_doc;
+        }
+        if (check.manifest_http_status) |code| {
+            std.log.err("Remote hotfix query returned HTTP {d} ({?t})", .{ code, check.manifest_err });
+        } else {
+            std.log.err("Remote hotfix query failed ({?t})", .{check.manifest_err});
+        }
+        try out.flush();
+        return check.manifest_err orelse error.HttpStatusNotOk;
+    };
+    defer incoming.deinit();
+
+    const should_apply = options.import_hotfix_path != null or options.apply_hotfix;
+    try out.print(
+        "Parsed hotfix ({t}): client={s} (matches={}) data={s} res={s} audio={s} silence={s}\n",
+        .{
+            incoming.format,
+            incoming.data.client_version,
+            incoming.data.versionMatches(),
+            incoming.data.design_data.data_revision,
+            incoming.data.game_res.res_revision,
+            incoming.data.game_res.audio_revision,
+            incoming.data.silence_data.silence_revision,
+        },
+    );
+    if (incoming.data.audio_overlay) |ov| {
+        try out.print(
+            "Audio overlay included: {s} (audio_version={d} bytes)\n",
+            .{ core.Profile.extractOverlayLabel(ov.upstream_url_overlay), ov.audio_version_size },
+        );
+    } else {
+        try out.writeAll("Audio overlay included: none\n");
+    }
+    if (!should_apply) {
+        try out.writeAll("Read-only preview complete. Re-run with --apply to write hotfix.zon.\n");
+        try out.flush();
+        return;
+    }
+    if (!incoming.data.versionMatches()) {
+        std.log.err("Hotfix client version {s} does not match supported {s}", .{ incoming.data.client_version, core.client_version });
+        return error.HotfixVersionMismatch;
+    }
+    var existing_doc: ?core.Hotfix.Document = core.Hotfix.loadFile(arena, io, hotfix_path) catch |err| switch (err) {
+        error.FileNotFound, error.InvalidHotfixFormat, error.InvalidHotfixMetadata => null,
+        else => return err,
+    };
+    defer if (existing_doc) |*d| d.deinit();
+    const existing_data: ?core.Hotfix.Data = if (existing_doc) |d| (if (d.data.versionMatches()) d.data else null) else null;
+    const apply_audio = !options.keep_audio_overlay and incoming.data.audio_overlay != null;
+    const merged = core.Hotfix.mergeForApply(incoming.data, existing_data, true, apply_audio);
+    try core.Hotfix.saveFile(arena, io, hotfix_path, merged);
+    try out.print("Saved validated hotfix to {s} (audio_overlay updated={}). Restart Phaethon to apply.\n", .{ hotfix_path, apply_audio });
+    try out.flush();
 }
 
 var startup_update: std.Io.Event = .unset;
@@ -263,6 +431,22 @@ test "export validates its arguments before opening configuration, logs or accou
     try std.testing.expectEqualStrings("edited.zon", import_opts.import_zon_path.?);
     try std.testing.expectEqual(2, import_opts.target_uid.?);
     try std.testing.expectEqualStrings("saved data", import_opts.data_override.?);
+
+    try expectError(error.ConflictingHotfixArguments, parseArgs(&.{ "--hotfix-status", "--reset-hotfix" }));
+    try expectError(error.ManagementConflictsWithHotfix, parseArgs(&.{ "--manage", "--hotfix-status" }));
+    try expectError(error.HotfixConflictsWithSaveTools, parseArgs(&.{ "--export", "1", "--output", "out.zon", "--hotfix-status" }));
+    try expectError(error.ApplyRequiresFetchHotfix, parseArgs(&.{"--apply"}));
+    try expectError(error.KeepAudioOverlayRequiresHotfixWrite, parseArgs(&.{"--keep-audio-overlay"}));
+    const fetch_opts = try parseArgs(&.{ "--fetch-hotfix", "https://example.com/hotfix.zon", "--apply", "--keep-audio-overlay" });
+    try std.testing.expect(fetch_opts.fetch_hotfix);
+    try std.testing.expectEqualStrings("https://example.com/hotfix.zon", fetch_opts.fetch_hotfix_url.?);
+    try std.testing.expect(fetch_opts.apply_hotfix);
+    try std.testing.expect(fetch_opts.keep_audio_overlay);
+
+    const default_fetch = try parseArgs(&.{ "--fetch-hotfix", "--apply" });
+    try std.testing.expect(default_fetch.fetch_hotfix);
+    try std.testing.expect(default_fetch.fetch_hotfix_url == null);
+    try std.testing.expect(default_fetch.apply_hotfix);
 }
 
 test "runImportZon opens absolute data_dir with iterate permission and imports edited ZON" {

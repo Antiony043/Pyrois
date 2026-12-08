@@ -6,7 +6,9 @@ pub const Backups = Store.Backups;
 const transport = @import("transport.zig");
 const http = @import("http.zig");
 pub const Config = @import("config.zig");
-pub const client_version = @import("profile.zig").version;
+pub const Profile = @import("profile.zig");
+pub const Hotfix = @import("hotfix.zig");
+pub const client_version = Profile.version;
 pub const PlayerView = @import("player_view.zig");
 const Io = std.Io;
 const pb = protocol.pb;
@@ -40,6 +42,7 @@ pub const Snapshot = struct {
     admin_ok: bool = false,
     schedule_zones: [schedule_nodes.len]u32 = (game.Hadal.Calendar{}).zones,
     training_override: game.Training.TrainingOverride = .none,
+    hotfix: Hotfix.Summary = .{},
     admin_result: [256:0]u8 = @splat(0),
     detail: [512:0]u8 = @splat(0),
 };
@@ -295,6 +298,13 @@ pub const Host = struct {
     fn publishTrainingOverride(host: *Host, override: game.Training.TrainingOverride) void {
         host.mutex.lockUncancelable(host.io);
         host.view.training_override = override;
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
+    fn publishHotfixSummary(host: *Host, summary: Hotfix.Summary) void {
+        host.mutex.lockUncancelable(host.io);
+        host.view.hotfix = summary;
         host.mutex.unlock(host.io);
         if (host.on_update) |notify| notify();
     }
@@ -961,8 +971,38 @@ fn run(host: *Host) !void {
         std.mem.trim(u8, bytes, "\r\n")
     else
         protocol.defaults.client_secret_key;
-    var dispatch = try http.Dispatch.init(gpa, io, &keys, client_secret, config.audio_overlay);
-    defer dispatch.deinit(gpa);
+    var effective_hotfix = Hotfix.resolveEffective(gpa, io, config.hotfix_path, config.hotfix_path_explicit) catch |err| {
+        host.publish(.failed, 0, false, false, serverText(
+            "加载外置热更配置失败（{t}）：{s}。请在设置中检查或恢复内置默认。",
+            "Failed to load external hotfix config ({t}): {s}. Repair or reset to built-in defaults in Settings.",
+        ), .{ err, config.hotfix_path });
+        std.log.err("Failed to load external hotfix config ({t}): {s}", .{ err, config.hotfix_path });
+        return err;
+    };
+    defer effective_hotfix.deinit();
+    if (effective_hotfix.source == .fallback_version_mismatch) {
+        std.log.warn(
+            "External hotfix {s} targets {s} (expected {s}); falling back to built-in " ++ client_version ++ " metadata",
+            .{ config.hotfix_path, effective_hotfix.external_version orelse "unknown", client_version },
+        );
+    }
+    const active_overlay = Profile.resolveAudioOverlay(config.audio_overlay_mode, effective_hotfix.custom_overlay);
+    const hotfix_summary = effective_hotfix.toSummary(config.audio_overlay_mode);
+    host.publishHotfixSummary(hotfix_summary);
+    std.log.info(
+        "Hotfix active: source={t} data={s} res={s} audio={s} silence={s} overlay={t} ({s})",
+        .{
+            hotfix_summary.source,
+            std.mem.sliceTo(&hotfix_summary.data_revision, 0),
+            std.mem.sliceTo(&hotfix_summary.res_revision, 0),
+            std.mem.sliceTo(&hotfix_summary.audio_revision, 0),
+            std.mem.sliceTo(&hotfix_summary.silence_revision, 0),
+            hotfix_summary.overlay_mode,
+            std.mem.sliceTo(&hotfix_summary.overlay_label, 0),
+        },
+    );
+    var dispatch = try http.Dispatch.init(gpa, io, &keys, client_secret, effective_hotfix.cdn, active_overlay);
+    defer dispatch.deinit();
     const assets_dir = try Io.Dir.openDirAbsolute(io, config.assets_dir, .{});
     defer assets_dir.close(io);
     var load_diag: game.LoadDiagnostics = .{};

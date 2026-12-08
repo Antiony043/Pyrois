@@ -1,0 +1,258 @@
+const std = @import("std");
+const Hotfix = @import("hotfix.zig");
+const profile = @import("profile.zig");
+const allocator = std.testing.allocator;
+const io = std.testing.io;
+
+const sample_upstream_zon =
+    \\.{
+    \\    .version = .{
+    \\        .tag = "CNBetaWin3.5.1",
+    \\        .hotfix = .{
+    \\            .design_data = .{
+    \\                .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21088888_1122334455/client/",
+    \\                .data_revision = "21088888",
+    \\                .md5_files = "[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"11111111111111111111\"}]",
+    \\            },
+    \\            .game_res = .{
+    \\                .audio_revision = "21038323",
+    \\                .base_url = "https://autopatchcn.juequling.com/game_res/beta_live/output_21088888_1122334455/client/",
+    \\                .branch = "beta_live",
+    \\                .md5_files = "[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"22222222222222222222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"},{\"fileName\":\"base_revision\",\"fileSize\":19,\"fileMD5\":\"11618904765240407973\"}]",
+    \\                .res_revision = "21088888",
+    \\            },
+    \\            .silence_data = .{
+    \\                .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21088888_1122334455/client_silence/",
+    \\                .md5_files = "[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"33333333333333333333\"}]",
+    \\                .silence_revision = "21088888",
+    \\            },
+    \\        },
+    \\        .audio_overlay = .{
+    \\            .upstream_url_prefix_original = "https://autopatchcn.juequling.com",
+    \\            .upstream_url_overlay = "https://autopatchos.zenlesszonezero.com/game_res/3.5_live",
+    \\            .directory_overlayed = "client/StandaloneWindows64/oversea",
+    \\            .base_revision_original = "output_21038323_0046feaab4",
+    \\            .base_revision_overlayed = "output_21100000_aaaaaaaaaa",
+    \\            .last_revision_original = "output_21088888_1122334455",
+    \\            .last_revision_overlayed = "output_21111111_bbbbbbbbbb",
+    \\            .audio_version_size = 112000,
+    \\            .audio_version_md5 = "44444444444444444444",
+    \\        },
+    \\    },
+    \\    .training_override = .none,
+    \\    .hadal = .{ .zones = .{} },
+    \\}
+;
+
+const sample_gateway_json =
+    \\{
+    \\  "retcode": 0,
+    \\  "title": "Pyrois",
+    \\  "cdn_conf_ext": {
+    \\    "design_data": {
+    \\      "base_url": "https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client/",
+    \\      "data_revision": "21090000",
+    \\      "md5_files": "[{\"fileName\":\"data_version\",\"fileSize\":6701,\"fileMD5\":\"55555\"}]"
+    \\    },
+    \\    "game_res": {
+    \\      "audio_revision": "21038323",
+    \\      "base_url": "https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_aabbccddee/client/",
+    \\      "branch": "beta_live",
+    \\      "md5_files": "[{\"fileName\":\"res_version\",\"fileSize\":3280001,\"fileMD5\":\"66666\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]",
+    \\      "res_revision": "21090000"
+    \\    },
+    \\    "silence_data": {
+    \\      "base_url": "https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client_silence/",
+    \\      "md5_files": "[{\"fileName\":\"silence_version\",\"fileSize\":661,\"fileMD5\":\"77777\"}]",
+    \\      "silence_revision": "21090000"
+    \\    }
+    \\  }
+    \\}
+;
+
+test "parseSource supports upstream zigie ZON, Pyrois ZON, gateway JSON, and rejects malformed inputs" {
+    var up = try Hotfix.parseSource(allocator, sample_upstream_zon);
+    defer up.deinit();
+    try std.testing.expectEqual(Hotfix.SourceFormat.upstream_zon, up.format);
+    try std.testing.expect(up.data.versionMatches());
+    try std.testing.expectEqualStrings("21088888", up.data.game_res.res_revision);
+    try std.testing.expectEqualStrings("3.5_live", profile.extractOverlayLabel(up.data.audio_overlay.?.upstream_url_overlay));
+
+    var gw = try Hotfix.parseSource(allocator, sample_gateway_json);
+    defer gw.deinit();
+    try std.testing.expectEqual(Hotfix.SourceFormat.gateway_json, gw.format);
+    try std.testing.expect(gw.version_inferred);
+    try std.testing.expectEqualStrings("21090000", gw.data.design_data.data_revision);
+    try std.testing.expect(gw.data.audio_overlay == null);
+
+    // Rejects invalid schemes, malformed md5_files JSON, and garbage.
+    try std.testing.expectError(error.InvalidHotfixFormat, Hotfix.parseSource(allocator, ""));
+    try std.testing.expectError(error.InvalidHotfixFormat, Hotfix.parseSource(allocator, "not valid zon or json"));
+    try std.testing.expectError(error.InvalidHotfixMetadata, Hotfix.parseSource(allocator,
+        \\{
+        \\  "client_version": "CNBetaWin3.5.1",
+        \\  "design_data": {"base_url":"file:///etc/passwd","data_revision":"1","md5_files":"[{\"fileName\":\"a\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
+        \\  "game_res": {"audio_revision":"1","base_url":"https://a/game_res/beta_live/output_1_a/client/","branch":"b","md5_files":"[{\"fileName\":\"a\",\"fileSize\":1,\"fileMD5\":\"1\"}]","res_revision":"1"},
+        \\  "silence_data": {"base_url":"https://a/b","md5_files":"[{\"fileName\":\"a\",\"fileSize\":1,\"fileMD5\":\"1\"}]","silence_revision":"1"}
+        \\}
+    ));
+}
+
+test "mergeForApply preserves existing custom audio overlay unless explicitly opted in" {
+    var up = try Hotfix.parseSource(allocator, sample_upstream_zon);
+    defer up.deinit();
+    const existing: Hotfix.Data = .{
+        .client_version = profile.version,
+        .design_data = profile.cdn.design_data,
+        .game_res = profile.cdn.game_res,
+        .silence_data = profile.cdn.silence_data,
+        .audio_overlay = profile.audio_overlay_legacy_3_3,
+    };
+
+    const keep_audio = Hotfix.mergeForApply(up.data, existing, true, false);
+    try std.testing.expectEqualStrings("21088888", keep_audio.game_res.res_revision);
+    try std.testing.expectEqualStrings("3.3_live", profile.extractOverlayLabel(keep_audio.audio_overlay.?.upstream_url_overlay));
+
+    const update_audio = Hotfix.mergeForApply(up.data, existing, true, true);
+    try std.testing.expectEqualStrings("21088888", update_audio.game_res.res_revision);
+    try std.testing.expectEqualStrings("3.5_live", profile.extractOverlayLabel(update_audio.audio_overlay.?.upstream_url_overlay));
+    try std.testing.expect(update_audio.audio_overlay.?.last_revision_original == null);
+}
+
+test "saveFile, resolveEffective version fallback, and removeFile work cleanly" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(dir_path);
+    const hotfix_path = try std.fs.path.join(allocator, &.{ dir_path, "hotfix.zon" });
+    defer allocator.free(hotfix_path);
+
+    // Missing implicit file falls back to builtin; explicit missing file errors.
+    var implicit = try Hotfix.resolveEffective(allocator, io, hotfix_path, false);
+    defer implicit.deinit();
+    try std.testing.expectEqual(Hotfix.Source.builtin, implicit.source);
+    try std.testing.expectError(error.FileNotFound, Hotfix.resolveEffective(allocator, io, hotfix_path, true));
+
+    // Save valid 3.5.1 hotfix and verify external load.
+    var up = try Hotfix.parseSource(allocator, sample_upstream_zon);
+    defer up.deinit();
+    const merged = Hotfix.mergeForApply(up.data, null, true, true);
+    try Hotfix.saveFile(allocator, io, hotfix_path, merged);
+
+    var external = try Hotfix.resolveEffective(allocator, io, hotfix_path, false);
+    defer external.deinit();
+    try std.testing.expectEqual(Hotfix.Source.external, external.source);
+    try std.testing.expectEqualStrings("21088888", external.cdn.game_res.res_revision);
+    const summary = external.toSummary(.latest);
+    try std.testing.expectEqualStrings("3.5_live", std.mem.sliceTo(&summary.overlay_label, 0));
+
+    // Save a mismatched client version and verify safe fallback to built-in defaults.
+    var old_ver = merged;
+    old_ver.client_version = "CNBetaWin3.5.0";
+    try Hotfix.saveFile(allocator, io, hotfix_path, old_ver);
+    var mismatched = try Hotfix.resolveEffective(allocator, io, hotfix_path, false);
+    defer mismatched.deinit();
+    try std.testing.expectEqual(Hotfix.Source.fallback_version_mismatch, mismatched.source);
+    try std.testing.expectEqualStrings(profile.cdn.game_res.res_revision, mismatched.cdn.game_res.res_revision);
+    try std.testing.expectEqualStrings("CNBetaWin3.5.0", mismatched.external_version.?);
+
+    try std.testing.expect(try Hotfix.removeFile(io, hotfix_path));
+    try std.testing.expect(!try Hotfix.removeFile(io, hotfix_path));
+}
+
+const StubServer = struct {
+    server: std.Io.net.Server,
+    status_line: []const u8,
+    body: []const u8,
+
+    fn serveOne(self: *StubServer) void {
+        var stream = self.server.accept(io) catch return;
+        defer stream.close(io);
+        var recv_buf: [1024]u8 = undefined;
+        var reader = stream.reader(io, &recv_buf);
+        _ = reader.interface.peekGreedy(1) catch {};
+        var send_buf: [1024]u8 = undefined;
+        var writer = stream.writer(io, &send_buf);
+        writer.interface.print(
+            "HTTP/1.1 {s}\r\nContent-Type: text/plain\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n{s}",
+            .{ self.status_line, self.body.len, self.body },
+        ) catch return;
+        writer.interface.flush() catch {};
+    }
+};
+
+test "fetchRemote reads local loopback HTTP stub and surfaces non-200 status codes" {
+    try std.testing.expectError(error.InvalidHotfixUrl, Hotfix.fetchRemote(allocator, io, "ftp://example.com/hotfix.zon", null));
+
+    const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
+    {
+        var stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = sample_upstream_zon,
+        };
+        defer stub.server.deinit(io);
+        const port = stub.server.socket.address.getPort();
+        var task = try io.concurrent(StubServer.serveOne, .{&stub});
+        defer task.await(io);
+
+        var url_buf: [128]u8 = undefined;
+        const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/defaults/zigie.zon", .{port});
+        var diag: Hotfix.FetchDiagnostics = .{};
+        var doc = try Hotfix.fetchRemote(allocator, io, url, &diag);
+        defer doc.deinit();
+        try std.testing.expectEqual(@as(?u16, 200), diag.http_status);
+        try std.testing.expectEqualStrings("21088888", doc.data.game_res.res_revision);
+    }
+
+    {
+        var stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "404 Not Found",
+            .body = "missing",
+        };
+        defer stub.server.deinit(io);
+        const port = stub.server.socket.address.getPort();
+        var task = try io.concurrent(StubServer.serveOne, .{&stub});
+        defer task.await(io);
+
+        var url_buf: [128]u8 = undefined;
+        const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/missing.zon", .{port});
+        var diag: Hotfix.FetchDiagnostics = .{};
+        try std.testing.expectError(error.HttpStatusNotOk, Hotfix.fetchRemote(allocator, io, url, &diag));
+        try std.testing.expectEqual(@as(?u16, 404), diag.http_status);
+    }
+}
+
+test "packaging/hotfix.zon parses cleanly and matches current client version" {
+    var doc = try Hotfix.loadFile(allocator, io, "packaging/hotfix.zon");
+    defer doc.deinit();
+    try std.testing.expectEqual(Hotfix.SourceFormat.pyrois_zon, doc.format);
+    try std.testing.expect(doc.data.versionMatches());
+    try std.testing.expect(doc.data.game_res.res_revision.len != 0);
+    try std.testing.expect(doc.data.audio_overlay != null);
+}
+
+test "isLoopbackUrl and normalizeEnvProxyForWinHttp handle loopback and proxy URL formats" {
+    try std.testing.expect(Hotfix.isLoopbackUrl("http://127.0.0.1:8080/hotfix.zon"));
+    try std.testing.expect(Hotfix.isLoopbackUrl("http://localhost/hotfix.zon"));
+    try std.testing.expect(Hotfix.isLoopbackUrl("http://LOCALHOST:20100/test"));
+    try std.testing.expect(Hotfix.isLoopbackUrl("http://[::1]:8080/test"));
+    try std.testing.expect(!Hotfix.isLoopbackUrl("https://raw.githubusercontent.com/Antiony043/Pyrois/main/packaging/hotfix.zon"));
+    try std.testing.expect(!Hotfix.isLoopbackUrl("https://example.com/hotfix.zon"));
+
+    const p1 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "http://127.0.0.1:7897/").?;
+    defer allocator.free(p1);
+    try std.testing.expectEqualStrings("127.0.0.1:7897", p1);
+
+    const p2 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "127.0.0.1:7897").?;
+    defer allocator.free(p2);
+    try std.testing.expectEqualStrings("127.0.0.1:7897", p2);
+
+    const p3 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "https://proxy.example.com").?;
+    defer allocator.free(p3);
+    try std.testing.expectEqualStrings("proxy.example.com:443", p3);
+
+    try std.testing.expect(Hotfix.normalizeEnvProxyForWinHttp(allocator, "socks5://127.0.0.1:7897") == null);
+    try std.testing.expect(Hotfix.normalizeEnvProxyForWinHttp(allocator, "") == null);
+}

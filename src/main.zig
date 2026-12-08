@@ -312,6 +312,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         const logs_was_busy = logs.task != null;
         logs.poll();
         if (logs_was_busy and logs.task == null) publishLogResult(&notifications, logs.request, logs.result_error, now_ms);
+        settings.poll(host);
         settings.flushNotification(&notifications, now_ms);
         setup.flushNotification(&notifications, now_ms);
         pollServiceFeedback(&notifications, &service_request, previous_state, previous_save_pending, snapshot, now_ms);
@@ -344,7 +345,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
                 return failure;
             }
         }
-        if (canExit(closing, done, backups.busy(), clients.busy() or launcher.stop != .idle, logs.task != null)) {
+        if (canExit(closing, done, backups.busy(), clients.busy() or launcher.stop != .idle, logs.task != null or settings.busy())) {
             settings.saveWindow(host) catch |err| std.log.warn("窗口位置未能保存（{t}）；已有桌面设置保留。", .{err});
             gui.pyrois_gui_confirm_close();
             return;
@@ -480,7 +481,7 @@ pub const Workspace = struct {
                         w.management.selectPage(child);
                     },
                     .close => {
-                        if (w.host.done.load(.acquire) and !w.clients.busy() and !w.backups.busy() and !(w.settings.saved.launch_with_service and w.launcher.hasRun())) {
+                        if (w.host.done.load(.acquire) and !w.clients.busy() and !w.backups.busy() and !w.settings.busy() and !(w.settings.saved.launch_with_service and w.launcher.hasRun())) {
                             closing.* = true;
                         } else exit_prompt.* = true;
                     },
@@ -521,6 +522,7 @@ pub const Workspace = struct {
             gui.pyrois_gui_text(tr("可保留服务并隐藏到托盘，或等待保存完成后退出。", "Keep the service running in the tray, or exit after saving has completed."));
             if (w.backups.busy()) gui.pyrois_gui_text(tr("账号文件操作仍在进行；退出会等待它完成。", "An account file operation is active; exit will wait for it to finish."));
             if (w.clients.busy()) gui.pyrois_gui_text(tr("客户端检查、更新或配套操作仍在进行；退出会等待它完成。", "A client review, update or patch operation is active; exit will wait for it to finish."));
+            if (w.settings.busy()) gui.pyrois_gui_text(tr("远端热更查询仍在进行；退出会等待它完成。", "A remote hotfix query is active; exit will wait for it to finish."));
             if (gui.pyrois_gui_form_button(tr("隐藏到托盘", "Hide to tray"), 104, .ghost, false)) {
                 if (gui.pyrois_gui_hide_to_tray()) {
                     gui.pyrois_gui_close_popup();

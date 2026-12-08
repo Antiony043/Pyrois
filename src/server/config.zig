@@ -1,5 +1,6 @@
 const std = @import("std");
 const game = @import("game");
+const profile = @import("profile.zig");
 const Config = @This();
 
 arena: std.heap.ArenaAllocator,
@@ -7,15 +8,22 @@ data_dir: []const u8,
 assets_dir: []const u8,
 keys_path: ?[]const u8 = null,
 client_secret_path: ?[]const u8 = null,
-audio_overlay: bool = false,
+hotfix_path: []const u8,
+hotfix_path_explicit: bool = false,
+audio_overlay_mode: profile.AudioOverlayMode = .off,
 training_override: game.Training.TrainingOverride = .none,
+
+pub fn audioOverlayEnabled(self: *const Config) bool {
+    return self.audio_overlay_mode != .off;
+}
 
 pub const Paths = struct {
     data_dir: []const u8 = "data",
     assets_dir: []const u8 = "assets/cnbeta350",
     keys_path: ?[]const u8 = null,
     client_secret_path: ?[]const u8 = null,
-    audio_overlay: bool = false,
+    hotfix_path: ?[]const u8 = null,
+    audio_overlay_mode: profile.AudioOverlayMode = .off,
     training_override: game.Training.TrainingOverride = .none,
 
     fn validate(paths: Paths, base: []const u8) !void {
@@ -23,6 +31,7 @@ pub const Paths = struct {
         try validatePath(base, paths.assets_dir);
         if (paths.keys_path) |path| try validatePath(base, path);
         if (paths.client_secret_path) |path| try validatePath(base, path);
+        if (paths.hotfix_path) |path| try validatePath(base, path);
         switch (paths.training_override) {
             .none => {},
             .combat_pause => |cp| _ = try cp.questId(),
@@ -36,13 +45,44 @@ const DiskTrainingOverride = union(enum) {
     boss_duel: struct { quest_id: u32 = 0 },
 };
 
+const DiskAudioOverlayMode = enum {
+    keep_current,
+    latest,
+    off,
+    // Backwards-compatible aliases from earlier config revisions.
+    default,
+    legacy_3_3,
+    custom,
+
+    fn toMode(self: DiskAudioOverlayMode) profile.AudioOverlayMode {
+        return switch (self) {
+            .keep_current, .legacy_3_3 => .keep_current,
+            .latest, .default, .custom => .latest,
+            .off => .off,
+        };
+    }
+};
+
 const DiskPaths = struct {
     data_dir: []const u8 = "data",
     assets_dir: []const u8 = "assets/cnbeta350",
     keys_path: ?[]const u8 = null,
     client_secret_path: ?[]const u8 = null,
+    hotfix_path: ?[]const u8 = null,
     audio_overlay: bool = false,
+    audio_overlay_mode: ?DiskAudioOverlayMode = null,
     training_override: DiskTrainingOverride = .none,
+};
+
+const SavedPaths = struct {
+    data_dir: []const u8 = "data",
+    assets_dir: []const u8 = "assets/cnbeta350",
+    keys_path: ?[]const u8 = null,
+    client_secret_path: ?[]const u8 = null,
+    hotfix_path: ?[]const u8 = null,
+    audio_overlay: bool = false,
+    audio_overlay_mode: profile.AudioOverlayMode = .off,
+    training_override: game.Training.TrainingOverride = .none,
 };
 
 fn validatePath(base: []const u8, path: []const u8) !void {
@@ -73,12 +113,19 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024), .of(u8), 0);
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const disk = try std.zon.parse.fromSlice(DiskPaths, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics });
+    const overlay_mode: profile.AudioOverlayMode = if (disk.audio_overlay_mode) |m|
+        m.toMode()
+    else if (disk.audio_overlay)
+        .latest
+    else
+        .off;
     var paths: Paths = .{
         .data_dir = disk.data_dir,
         .assets_dir = disk.assets_dir,
         .keys_path = disk.keys_path,
         .client_secret_path = disk.client_secret_path,
-        .audio_overlay = disk.audio_overlay,
+        .hotfix_path = disk.hotfix_path,
+        .audio_overlay_mode = overlay_mode,
         .training_override = switch (disk.training_override) {
             .none, .boss_duel => .none,
             .combat_pause => |cp| .{ .combat_pause = cp },
@@ -113,15 +160,41 @@ pub fn savePaths(gpa: std.mem.Allocator, io: std.Io, path: []const u8, paths: Pa
         var document = value;
         document.deinit();
     }
+    const saved: SavedPaths = .{
+        .data_dir = paths.data_dir,
+        .assets_dir = paths.assets_dir,
+        .keys_path = paths.keys_path,
+        .client_secret_path = paths.client_secret_path,
+        .hotfix_path = paths.hotfix_path,
+        .audio_overlay = paths.audio_overlay_mode != .off,
+        .audio_overlay_mode = paths.audio_overlay_mode,
+        .training_override = paths.training_override,
+    };
     var bytes = std.Io.Writer.Allocating.init(gpa);
     defer bytes.deinit();
-    try std.zon.stringify.serialize(paths, .{}, &bytes.writer);
+    try std.zon.stringify.serialize(saved, .{}, &bytes.writer);
     try bytes.writer.writeByte('\n');
     if (bytes.written().len > 16 * 1024) return error.ConfigurationTooLarge;
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, absolute, .{ .replace = existing != null });
     defer atomic.deinit(io);
     try atomic.file.writePositionalAll(io, bytes.written(), 0);
     if (existing != null) try atomic.replace(io) else try atomic.link(io);
+}
+
+/// Resolves the target hotfix.zon path anchored to `config_path` (explicit `hotfix_path` if configured,
+/// otherwise `<config_parent>/hotfix.zon`).
+pub fn resolveHotfixPath(gpa: std.mem.Allocator, io: std.Io, config_path: []const u8, configured_hotfix_path: ?[]const u8) ![]u8 {
+    const cwd = try std.process.currentPathAlloc(io, gpa);
+    defer gpa.free(cwd);
+    try validatePath(cwd, config_path);
+    const absolute = try std.fs.path.resolve(gpa, &.{ cwd, config_path });
+    defer gpa.free(absolute);
+    const parent = std.fs.path.dirname(absolute) orelse cwd;
+    if (configured_hotfix_path) |hp| {
+        try validatePath(parent, hp);
+        return try std.fs.path.resolve(gpa, &.{ parent, hp });
+    }
+    return try std.fs.path.join(gpa, &.{ parent, "hotfix.zon" });
 }
 
 /// Relative paths are anchored to the configuration file, never an implicit cwd.
@@ -145,13 +218,19 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, path: []const u8, data_override:
     const assets_dir = try std.fs.path.resolve(a, &.{ parent, value.assets_dir });
     const keys_path: ?[]const u8 = if (value.keys_path) |kp| try std.fs.path.resolve(a, &.{ parent, kp }) else null;
     const client_secret_path: ?[]const u8 = if (value.client_secret_path) |csp| try std.fs.path.resolve(a, &.{ parent, csp }) else null;
+    const hotfix_path = if (value.hotfix_path) |hp|
+        try std.fs.path.resolve(a, &.{ parent, hp })
+    else
+        try std.fs.path.join(a, &.{ parent, "hotfix.zon" });
     return .{
         .arena = document.arena,
         .data_dir = data_dir,
         .assets_dir = assets_dir,
         .keys_path = keys_path,
         .client_secret_path = client_secret_path,
-        .audio_overlay = value.audio_overlay,
+        .hotfix_path = hotfix_path,
+        .hotfix_path_explicit = value.hotfix_path != null,
+        .audio_overlay_mode = value.audio_overlay_mode,
         .training_override = value.training_override,
     };
 }

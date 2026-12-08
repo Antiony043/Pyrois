@@ -28,7 +28,8 @@ Download `Pyrois-0.2.2-win-x64.zip` from the **[Releases page](https://github.co
 - Overworld with main-city NPCs and exploration zones
 - Training room (with live VR Photo Event toggle), Shiyu Defense & Deadly Assault (including retry & group-based rotation selection)
 - Agents, W-Engines, Drive Discs (in-game lock/discard/batch dismantle & fixed-slot random roll), Skins, Awakenings, Dynamic Wallpapers & Quick Teams
-- Full Photo Mode unlocks & master mode persistence, keyboard/mouse keybind storage, optional beta `audio_overlay` & close-up camera dither removal
+- Full Photo Mode unlocks & master mode persistence, keyboard/mouse keybind storage, flexible voice pack overlay options (keep current / latest / off) & close-up camera dither removal
+- External resource hotfix (`hotfix.zon`): manually check and apply one-click hotfixes or restore defaults from Settings without waiting for a full release rebuild
 - Native Win32/D3D11 workbench with live/offline editing, account backups & export, bidirectional `.zon` save export/import & built-in `.ziff` updates
 - Built-in local connection defaults (no manual key setup required)
 
@@ -62,7 +63,7 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 
 ## Configuration
 
-The server loads [phaethon.zon](packaging/phaethon.zon) beside the executable and listens on `127.0.0.1` (`20100/TCP`, `12401/TCP`, `20501/UDP`). Optional custom keys can be generated with `tools/New-PyroisServerKeys.ps1` and overridden in `phaethon.zon` or `<game_dir>/eous/`.
+The server loads [phaethon.zon](packaging/phaethon.zon) (and an optional external [hotfix.zon](packaging/hotfix.zon)) beside the executable and listens on `127.0.0.1` (`20100/TCP`, `12401/TCP`, `20501/UDP`). Optional custom keys can be generated with `tools/New-PyroisServerKeys.ps1` and overridden in `phaethon.zon` or `<game_dir>/eous/`.
 
 ## Acknowledgements & Community
 

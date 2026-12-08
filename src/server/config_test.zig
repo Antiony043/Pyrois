@@ -264,3 +264,43 @@ test "retired boss_duel training override migrates cleanly to none without rewri
     defer reread.deinit();
     try std.testing.expect(reread.paths.training_override == .none);
 }
+
+test "legacy audio_overlay bool and older mode names migrate cleanly to 3-option audio_overlay_mode" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "legacy.zon",
+        .data = ".{ .audio_overlay = true }\n",
+    });
+    const path = try tmp.dir.realPathFileAlloc(io, "legacy.zon", allocator);
+    defer allocator.free(path);
+
+    var legacy_doc = try Config.readDocument(allocator, io, path);
+    defer legacy_doc.deinit();
+    try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.latest, legacy_doc.paths.audio_overlay_mode);
+
+    var legacy_cfg = try Config.load(allocator, io, path, null);
+    defer legacy_cfg.deinit();
+    try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.latest, legacy_cfg.audio_overlay_mode);
+    try std.testing.expect(!legacy_cfg.hotfix_path_explicit);
+    try std.testing.expect(std.mem.endsWith(u8, legacy_cfg.hotfix_path, "hotfix.zon"));
+
+    // Earlier alias .legacy_3_3 migrates cleanly to .keep_current.
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "legacy.zon",
+        .data = ".{ .audio_overlay = true, .audio_overlay_mode = .legacy_3_3 }\n",
+    });
+    var alias_doc = try Config.readDocument(allocator, io, path);
+    defer alias_doc.deinit();
+    try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.keep_current, alias_doc.paths.audio_overlay_mode);
+
+    try Config.savePaths(allocator, io, path, .{
+        .audio_overlay_mode = .keep_current,
+        .hotfix_path = "custom-hotfix.zon",
+    });
+    var updated = try Config.load(allocator, io, path, null);
+    defer updated.deinit();
+    try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.keep_current, updated.audio_overlay_mode);
+    try std.testing.expect(updated.hotfix_path_explicit);
+    try std.testing.expect(std.mem.endsWith(u8, updated.hotfix_path, "custom-hotfix.zon"));
+}

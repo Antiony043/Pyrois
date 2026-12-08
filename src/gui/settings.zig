@@ -27,7 +27,18 @@ client_check: setup.ClientStatus = .{},
 checked_path_hash: u64 = 0,
 client_check_seq: u32 = 0,
 server_loaded: bool = false,
-server_audio_overlay: bool = false,
+server_audio_overlay_mode: core.Profile.AudioOverlayMode = .off,
+server_hotfix_path: ?[]u8 = null,
+server_hotfix_path_explicit: bool = false,
+hotfix_summary: core.Hotfix.Summary = .{},
+hotfix_load_error: ?anyerror = null,
+hotfix_fetch_task: ?std.Io.Future(void) = null,
+hotfix_fetch_done: std.atomic.Value(bool) = .init(false),
+hotfix_fetch_io: ?std.Io = null,
+hotfix_fetch_allocator: ?std.mem.Allocator = null,
+hotfix_fetch_wake: ?*const fn () void = null,
+hotfix_fetch_result: ?core.Hotfix.UpdateCheckResult = null,
+hotfix_available_doc: ?core.Hotfix.Document = null,
 server_training_saved: game_mod.Training.TrainingOverride = .none,
 server_training_draft: game_mod.Training.TrainingOverride = .none,
 server_pending_training: bool = false,
@@ -59,8 +70,88 @@ fn loadPreferences(self: *Settings, allocator: std.mem.Allocator, io: std.Io) vo
 }
 
 pub fn deinit(self: *Settings, allocator: std.mem.Allocator) void {
+    if (self.hotfix_fetch_task) |*task| task.await(self.hotfix_fetch_io.?);
+    if (self.hotfix_fetch_result) |*res| res.deinit();
+    if (self.hotfix_available_doc) |*doc| doc.deinit();
+    if (self.server_hotfix_path) |hp| allocator.free(hp);
     if (self.document) |*document| document.deinit();
     allocator.free(self.path);
+}
+
+pub fn busy(self: *const Settings) bool {
+    return self.hotfix_fetch_task != null;
+}
+
+pub fn poll(self: *Settings, host: *core.Host) void {
+    if (self.hotfix_fetch_task == null or !self.hotfix_fetch_done.load(.acquire)) return;
+    self.hotfix_fetch_task.?.await(host.io);
+    self.hotfix_fetch_task = null;
+    var check = self.hotfix_fetch_result orelse return;
+    self.hotfix_fetch_result = null;
+
+    if (check.manifest) |doc| {
+        check.manifest = null;
+        self.receiveCheckedHotfix(host, doc);
+        return;
+    }
+
+    if (check.manifest_http_status) |code| {
+        if (code == 404) {
+            self.setMessage(.{ "在线热更清单暂未发布（HTTP 404），请稍后再试。", "Online hotfix manifest is not published yet (HTTP 404). Please try again later." }, .{});
+        } else {
+            self.setMessage(.{ "检查热更失败：远端返回状态码 {d}。", "Hotfix check failed: remote returned HTTP {d}." }, .{code});
+        }
+    } else if (check.manifest_err) |failure| {
+        self.setMessage(.{ "检查热更失败（{t}），请检查网络连接。", "Hotfix check failed ({t}). Check your network connection." }, .{failure});
+    } else {
+        self.setMessage(.{ "检查热更失败，请稍后重试。", "Hotfix check failed. Please try again later." }, .{});
+    }
+}
+
+fn receiveCheckedHotfix(self: *Settings, host: *core.Host, doc: core.Hotfix.Document) void {
+    if (!doc.data.versionMatches()) {
+        var owned_doc = doc;
+        defer owned_doc.deinit();
+        self.clearAvailableHotfix();
+        self.setMessage(.{
+            "在线热更面向 {s}，与当前游戏版本不匹配，已忽略。",
+            "Online hotfix targets {s} and does not match the current game version; ignored.",
+        }, .{owned_doc.data.client_version});
+        return;
+    }
+    var current_eff: core.Hotfix.Effective = if (self.server_hotfix_path) |hp|
+        core.Hotfix.resolveEffective(host.allocator, host.io, hp, self.server_hotfix_path_explicit) catch .{}
+    else
+        .{};
+    defer current_eff.deinit();
+    const current_ov = core.Profile.resolveAudioOverlay(self.server_audio_overlay_mode, current_eff.custom_overlay);
+    const cdn_changed = core.Hotfix.dataChangesCdn(doc.data, current_eff.cdn);
+    const audio_changed = self.server_audio_overlay_mode == .latest and core.Hotfix.overlayChanges(doc.data.audio_overlay, current_ov);
+    if (!cdn_changed and !audio_changed) {
+        var owned_doc = doc;
+        defer owned_doc.deinit();
+        self.clearAvailableHotfix();
+        self.setResult(true, .{
+            "当前已是最新游戏资源（{s}），无需更新。",
+            "Already on the latest game resources ({s}); no update needed.",
+        }, .{std.mem.sliceTo(&self.hotfix_summary.res_revision, 0)});
+        return;
+    }
+    self.setAvailableHotfix(doc);
+    self.setResult(true, .{
+        "发现新资源版本 {s}，点击「一键更新」即可应用。",
+        "New resource revision {s} is available; click Update now to apply.",
+    }, .{self.hotfix_available_doc.?.data.game_res.res_revision});
+}
+
+fn setAvailableHotfix(self: *Settings, doc: core.Hotfix.Document) void {
+    if (self.hotfix_available_doc) |*prev| prev.deinit();
+    self.hotfix_available_doc = doc;
+}
+
+fn clearAvailableHotfix(self: *Settings) void {
+    if (self.hotfix_available_doc) |*prev| prev.deinit();
+    self.hotfix_available_doc = null;
 }
 
 pub fn setMessage(self: *Settings, comptime translations: struct { []const u8, []const u8 }, args: anytype) void {
@@ -361,12 +452,22 @@ fn syncServerState(self: *Settings, host: *core.Host) void {
                 break :blk null;
             },
         };
+        var configured_hotfix_path: ?[]const u8 = null;
         if (doc) |*d| {
             defer d.deinit();
-            self.server_audio_overlay = d.paths.audio_overlay;
+            self.server_audio_overlay_mode = d.paths.audio_overlay_mode;
             self.server_training_saved = d.paths.training_override;
             self.server_training_draft = d.paths.training_override;
+            configured_hotfix_path = d.paths.hotfix_path;
+            self.server_hotfix_path_explicit = d.paths.hotfix_path != null;
+            if (self.server_hotfix_path) |prev| host.allocator.free(prev);
+            self.server_hotfix_path = core.Config.resolveHotfixPath(host.allocator, host.io, host.config_path, configured_hotfix_path) catch null;
+        } else {
+            self.server_hotfix_path_explicit = false;
+            if (self.server_hotfix_path) |prev| host.allocator.free(prev);
+            self.server_hotfix_path = core.Config.resolveHotfixPath(host.allocator, host.io, host.config_path, null) catch null;
         }
+        self.refreshHotfixSummary(host);
     }
     if (snapshot.state == .running and !self.server_pending_training and !std.meta.eql(self.server_training_saved, snapshot.training_override)) {
         const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
@@ -375,45 +476,296 @@ fn syncServerState(self: *Settings, host: *core.Host) void {
     }
 }
 
-fn saveServerConfig(self: *Settings, host: *core.Host, new_audio_overlay: bool, new_training: game_mod.Training.TrainingOverride) !void {
+fn refreshHotfixSummary(self: *Settings, host: *core.Host) void {
+    self.hotfix_load_error = null;
+    const hp = self.server_hotfix_path orelse {
+        self.hotfix_summary = (core.Hotfix.Effective{}).toSummary(self.server_audio_overlay_mode);
+        return;
+    };
+    var eff = core.Hotfix.resolveEffective(host.allocator, host.io, hp, self.server_hotfix_path_explicit) catch |err| {
+        self.hotfix_load_error = err;
+        self.hotfix_summary = (core.Hotfix.Effective{}).toSummary(self.server_audio_overlay_mode);
+        return;
+    };
+    defer eff.deinit();
+    self.hotfix_summary = eff.toSummary(self.server_audio_overlay_mode);
+}
+
+fn saveServerConfig(
+    self: *Settings,
+    host: *core.Host,
+    new_audio_mode: core.Profile.AudioOverlayMode,
+    new_training: game_mod.Training.TrainingOverride,
+) !void {
     var doc: ?core.Config.Document = core.Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
     };
     defer if (doc) |*d| d.deinit();
     var paths = if (doc) |d| d.paths else core.Config.Paths{};
-    paths.audio_overlay = new_audio_overlay;
+    paths.audio_overlay_mode = new_audio_mode;
     paths.training_override = new_training;
     try core.Config.savePaths(host.allocator, host.io, host.config_path, paths);
-    self.server_audio_overlay = new_audio_overlay;
+    self.server_audio_overlay_mode = new_audio_mode;
     self.server_training_saved = new_training;
     self.server_training_draft = new_training;
+    self.refreshHotfixSummary(host);
+}
+
+fn hotfixFetchWorker(self: *Settings) void {
+    defer {
+        self.hotfix_fetch_done.store(true, .release);
+        if (self.hotfix_fetch_wake) |wake| wake();
+    }
+    self.hotfix_fetch_result = core.Hotfix.checkUpdates(
+        self.hotfix_fetch_allocator.?,
+        self.hotfix_fetch_io.?,
+        null,
+    );
+}
+
+fn beginHotfixCheck(self: *Settings, host: *core.Host) void {
+    if (self.hotfix_fetch_task != null) return;
+    self.hotfix_fetch_io = host.io;
+    self.hotfix_fetch_allocator = host.allocator;
+    self.hotfix_fetch_wake = host.on_update;
+    if (self.hotfix_fetch_result) |*res| res.deinit();
+    self.hotfix_fetch_result = null;
+    self.hotfix_fetch_done.store(false, .release);
+    self.hotfix_fetch_task = host.io.concurrent(hotfixFetchWorker, .{self}) catch |err| {
+        self.setMessage(.{ "无法启动热更检查（{t}）。", "Could not start hotfix check ({t})." }, .{err});
+        return;
+    };
+}
+
+fn switchAudioOverlayMode(self: *Settings, host: *core.Host, new_mode: core.Profile.AudioOverlayMode) void {
+    const prev_mode = self.server_audio_overlay_mode;
+    if (new_mode == prev_mode) return;
+    if (self.server_hotfix_path) |hp| {
+        // When switching from "latest" to "keep_current", pin the voice pack currently in use
+        // so future updates keep reusing it without forcing a redownload.
+        if (prev_mode == .latest and new_mode == .keep_current) {
+            var eff = core.Hotfix.resolveEffective(host.allocator, host.io, hp, self.server_hotfix_path_explicit) catch null;
+            defer if (eff) |*e| e.deinit();
+            const current_cdn = if (eff) |e| e.cdn else core.Profile.cdn;
+            const current_latest = if (eff) |e|
+                (e.custom_overlay orelse core.Profile.audio_overlay_default)
+            else
+                core.Profile.audio_overlay_default;
+            const pinned: core.Hotfix.Data = .{
+                .client_version = core.client_version,
+                .design_data = current_cdn.design_data,
+                .game_res = current_cdn.game_res,
+                .silence_data = current_cdn.silence_data,
+                .audio_overlay = current_latest,
+            };
+            core.Hotfix.saveFile(host.allocator, host.io, hp, pinned) catch {};
+        } else if (prev_mode == .keep_current and new_mode == .latest) {
+            // If hotfix.zon only held a pinned legacy overlay, unpin it so "latest" uses the newest pack.
+            var doc = core.Hotfix.loadFile(host.allocator, host.io, hp) catch null;
+            defer if (doc) |*d| d.deinit();
+            if (doc) |d| {
+                if (d.data.versionMatches()) {
+                    if (d.data.audio_overlay) |ov| {
+                        if (std.mem.eql(u8, ov.upstream_url_overlay, core.Profile.audio_overlay_legacy_3_3.upstream_url_overlay)) {
+                            var cleared = d.data;
+                            cleared.audio_overlay = null;
+                            if (!core.Hotfix.dataChangesCdn(cleared, core.Profile.cdn)) {
+                                _ = core.Hotfix.removeFile(host.io, hp) catch {};
+                            } else {
+                                core.Hotfix.saveFile(host.allocator, host.io, hp, cleared) catch {};
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    self.saveServerConfig(host, new_mode, self.server_training_saved) catch |err| {
+        self.setMessage(.{ "保存语音包设置失败（{t}）。请检查配置目录写入权限。", "Could not save voice pack setting ({t}). Check write permissions." }, .{err});
+        return;
+    };
+    self.setResult(true, .{ "语音包设置已保存，重启服务后生效。", "Voice pack setting saved; restart the server to apply." }, .{});
+}
+
+fn applyAvailableHotfix(self: *Settings, host: *core.Host) void {
+    const incoming = self.hotfix_available_doc orelse return;
+    if (!incoming.data.versionMatches()) {
+        self.clearAvailableHotfix();
+        self.setMessage(.{ "该热更适用于 {s}，与当前支持的 " ++ core.client_version ++ " 不匹配，已拒绝应用。", "This hotfix targets {s} and does not match " ++ core.client_version ++ "." }, .{incoming.data.client_version});
+        return;
+    }
+    const target_path = self.server_hotfix_path orelse {
+        self.setMessage(.{ "无法确定热更保存路径。", "Cannot resolve hotfix save path." }, .{});
+        return;
+    };
+    var existing_doc: ?core.Hotfix.Document = core.Hotfix.loadFile(host.allocator, host.io, target_path) catch |err| switch (err) {
+        error.FileNotFound, error.InvalidHotfixFormat, error.InvalidHotfixMetadata => null,
+        else => null,
+    };
+    defer if (existing_doc) |*d| d.deinit();
+    const existing_data: ?core.Hotfix.Data = if (existing_doc) |d| (if (d.data.versionMatches()) d.data else null) else null;
+    // Automatically follow the user's Voice Pack mode:
+    // - latest: adopt incoming audio overlay if present
+    // - keep_current / off: keep any pinned overlay intact (never trigger unexpected voice redownload)
+    const apply_audio = self.server_audio_overlay_mode == .latest and incoming.data.audio_overlay != null;
+    const merged = core.Hotfix.mergeForApply(incoming.data, existing_data, true, apply_audio);
+    core.Hotfix.saveFile(host.allocator, host.io, target_path, merged) catch |err| {
+        self.setMessage(.{ "保存热更配置失败（{t}）。请检查程序目录写入权限。", "Could not save hotfix ({t}). Check write permissions." }, .{err});
+        return;
+    };
+    var rev_buf: [32]u8 = undefined;
+    const rev_len = @min(rev_buf.len, merged.game_res.res_revision.len);
+    @memcpy(rev_buf[0..rev_len], merged.game_res.res_revision[0..rev_len]);
+    const rev_slice = rev_buf[0..rev_len];
+
+    self.refreshHotfixSummary(host);
+    self.clearAvailableHotfix();
+    if (self.server_audio_overlay_mode == .keep_current) {
+        self.setResult(true, .{ "已一键更新至 {s}（已保持当前语音包不变），重启服务后生效。", "Updated to {s} (current voice pack preserved); restart the server to apply." }, .{rev_slice});
+    } else {
+        self.setResult(true, .{ "已一键更新至 {s}，重启服务后生效。", "Updated to {s}; restart the server to apply." }, .{rev_slice});
+    }
+}
+
+fn audioOverlayModeLabel(mode: core.Profile.AudioOverlayMode) [:0]const u8 {
+    return switch (mode) {
+        .keep_current => tr("保持当前语音包", "Keep current voice pack"),
+        .latest => tr("保持获取最新语音包", "Always get latest voice pack"),
+        .off => tr("不启用语音包覆盖", "Disable voice pack overlay"),
+    };
+}
+
+fn audioOverlayModeHint(mode: core.Profile.AudioOverlayMode) [:0]const u8 {
+    return switch (mode) {
+        .keep_current => tr("沿用已有语音缓存，升级时不会重复下载 7-8 GB 语音包；仅停服可修改。", "Reuses your existing voice cache to avoid redownloading 7-8 GB on updates; change only while stopped."),
+        .latest => tr("自动同步最新可用语音包，跨版本时可能下载约 7-8 GB 语音；仅停服可修改。", "Always syncs the newest voice pack; major updates may download ~7-8 GB of audio; change only while stopped."),
+        .off => tr("仅使用测试服原生音频，无需下载额外语音包（部分语音可能缺失）；仅停服可修改。", "Uses native beta audio only with 0 MB extra download (some voice lines may be missing); change only while stopped."),
+    };
 }
 
 fn drawServerCard(self: *Settings, host: *core.Host) void {
-    const visible = gui.pyrois_gui_begin_settings_card("preferences-server", tr("服务端与训练配置", "Server & VR Training"), 0, true);
+    const visible = gui.pyrois_gui_begin_settings_card("preferences-server", tr("服务端与资源配置", "Server & Resources"), 0, true);
     defer gui.pyrois_gui_end_card();
     if (!visible) return;
 
     const stopped = host.done.load(.acquire);
     const snapshot = host.snapshot();
+    const fetching = self.hotfix_fetch_task != null;
 
-    gui.pyrois_gui_begin_disabled(!stopped);
-    var overlay = self.server_audio_overlay;
-    gui.pyrois_gui_checkbox(tr("启用外服语音覆盖（Audio Overlay）", "Enable overseas audio overlay (Audio Overlay)"), &overlay);
-    gui.pyrois_gui_end_disabled();
-    if (stopped and overlay != self.server_audio_overlay) {
-        self.saveServerConfig(host, overlay, self.server_training_saved) catch |err| {
-            self.setMessage(.{ "保存服务端配置失败（{t}）。请检查 phaethon.zon。", "Could not save server config ({t}). Check phaethon.zon." }, .{err});
-            overlay = self.server_audio_overlay;
-        };
-        if (overlay == self.server_audio_overlay) {
-            self.setResult(true, .{ "外服语音覆盖设置已保存，重启服务端生效。", "Audio overlay setting saved; restart the server to take effect." }, .{});
+    // 1. Voice pack setting (3 simple user-friendly choices with dynamic hint)
+    gui.pyrois_gui_begin_disabled(!stopped or fetching);
+    var selected_mode = self.server_audio_overlay_mode;
+    const mode_longest_overlay = tr("保持获取最新语音包", "Always get latest voice pack");
+    if (gui.pyrois_gui_begin_stacked_combo(tr("语音包设置", "Voice Pack"), audioOverlayModeLabel(selected_mode), mode_longest_overlay, 260, false)) {
+        defer gui.pyrois_gui_end_stacked_combo();
+        inline for (.{
+            core.Profile.AudioOverlayMode.keep_current,
+            core.Profile.AudioOverlayMode.latest,
+            core.Profile.AudioOverlayMode.off,
+        }) |candidate| {
+            if (gui.pyrois_gui_selectable(audioOverlayModeLabel(candidate), selected_mode == candidate)) {
+                selected_mode = candidate;
+            }
         }
     }
-    gui.pyrois_gui_muted(tr("开启后首次登录将从官方 CDN 下载约 8 GB 外服语音资源；仅可在服务停止时切换。", "Downloads ~8 GB of overseas voice data on first login when enabled; change only while the server is stopped."));
+    gui.pyrois_gui_end_disabled();
+    if (stopped and !fetching and selected_mode != self.server_audio_overlay_mode) {
+        self.switchAudioOverlayMode(host, selected_mode);
+    }
+    gui.pyrois_gui_muted(audioOverlayModeHint(self.server_audio_overlay_mode));
 
+    // 2. One-click Resource Hotfix section
     gui.pyrois_gui_control_gap(6);
+    gui.pyrois_gui_separator();
+    gui.pyrois_gui_control_gap(4);
+    const active_summary = if (snapshot.state == .running) snapshot.hotfix else self.hotfix_summary;
+    var status_buf: [256]u8 = undefined;
+    const source_tag = switch (active_summary.source) {
+        .builtin => tr("内置默认", "Built-in"),
+        .external => tr("已更新", "Updated"),
+        .fallback_version_mismatch => tr("旧配置已自动忽略", "Outdated file ignored"),
+    };
+    const status_line = std.fmt.bufPrint(&status_buf, "{s}：{s}（{s}）", .{
+        tr("当前资源版本", "Resource version"),
+        std.mem.sliceTo(&active_summary.res_revision, 0),
+        source_tag,
+    }) catch source_tag;
+    const status_tone: gui.StatusTone = if (self.hotfix_load_error != null)
+        .failure
+    else if (active_summary.source == .external)
+        .active
+    else if (active_summary.source == .fallback_version_mismatch)
+        .pending
+    else
+        .neutral;
+    gui.pyrois_gui_status_text(status_line.ptr, status_line.len, status_tone);
+
+    if (self.hotfix_available_doc) |avail| {
+        var avail_buf: [256]u8 = undefined;
+        const avail_line = std.fmt.bufPrint(&avail_buf, "{s}：{s}  ->  {s}", .{
+            tr("发现可用热更", "Update available"),
+            std.mem.sliceTo(&active_summary.res_revision, 0),
+            avail.data.game_res.res_revision,
+        }) catch "";
+        if (avail_line.len != 0) gui.pyrois_gui_status_text(avail_line.ptr, avail_line.len, .active);
+        if (!stopped) {
+            const stop_hint = tr("请先停止服务，再点击「一键更新」。", "Stop the server before clicking Update now.");
+            gui.pyrois_gui_status_text(stop_hint.ptr, stop_hint.len, .pending);
+        }
+    }
+    if (self.hotfix_load_error) |_| {
+        const err_line = tr("热更配置异常，请点击「恢复默认」或重新检查热更。", "Hotfix config is invalid; click Restore default or check again.");
+        gui.pyrois_gui_status_text(err_line.ptr, err_line.len, .failure);
+    }
+
+    const has_available = self.hotfix_available_doc != null;
+    if (has_available) {
+        gui.pyrois_gui_begin_disabled(fetching or !stopped);
+        if (gui.pyrois_gui_form_button(tr("一键更新###hotfix-apply-oneclick", "Update now###hotfix-apply-oneclick"), 116, .primary, false)) {
+            self.applyAvailableHotfix(host);
+        }
+        gui.pyrois_gui_end_disabled();
+
+        gui.pyrois_gui_begin_disabled(fetching);
+        if (gui.pyrois_gui_form_button(tr("重新检查###hotfix-recheck", "Check again###hotfix-recheck"), 104, .ghost, true)) {
+            self.beginHotfixCheck(host);
+        }
+        gui.pyrois_gui_end_disabled();
+    } else {
+        gui.pyrois_gui_begin_disabled(fetching);
+        if (gui.pyrois_gui_form_button(tr("检查热更###hotfix-check", "Check for hotfix###hotfix-check"), 116, .primary, false)) {
+            self.beginHotfixCheck(host);
+        }
+        gui.pyrois_gui_end_disabled();
+    }
+
+    const has_external_file = self.hotfix_summary.source != .builtin or self.hotfix_load_error != null;
+    if (has_external_file) {
+        gui.pyrois_gui_begin_disabled(fetching or !stopped);
+        if (gui.pyrois_gui_form_button(tr("恢复默认###hotfix-reset", "Restore default###hotfix-reset"), 104, .danger_ghost, true)) {
+            if (self.server_hotfix_path) |hp| {
+                _ = core.Hotfix.removeFile(host.io, hp) catch |err| {
+                    self.setMessage(.{ "恢复默认配置失败（{t}）。", "Could not restore default config ({t})." }, .{err});
+                };
+                self.clearAvailableHotfix();
+                self.refreshHotfixSummary(host);
+                self.setResult(true, .{ "已恢复默认资源配置，重启服务后生效。", "Restored default resource config; restart the server to apply." }, .{});
+            }
+        }
+        gui.pyrois_gui_end_disabled();
+    }
+
+    if (fetching) {
+        const busy_msg = tr("正在检查最新资源，请稍候…", "Checking for latest resources...");
+        gui.pyrois_gui_status_text(busy_msg.ptr, busy_msg.len, .pending);
+    }
+    gui.pyrois_gui_muted(tr("仅在手动点击「检查热更」时联网查询，绝不在后台自动联网；点击「一键更新」时自动按上方语音包设置执行。", "Only connects when you click Check for hotfix; Update now automatically follows your Voice Pack setting above."));
+
+    // 3. VR Training Override
+    gui.pyrois_gui_control_gap(6);
+    gui.pyrois_gui_separator();
+    gui.pyrois_gui_control_gap(4);
     const mode_preview = switch (self.server_training_draft) {
         .none => tr("默认 VR 训练（120 关原样映射）", "Default VR Training (120 quests)"),
         .combat_pause => tr("拍照作战模式（v2.3 / v3.1）", "Combat Pause (v2.3 / v3.1)"),
@@ -472,7 +824,7 @@ fn drawServerCard(self: *Settings, host: *core.Host) void {
             };
             self.server_pending_training = true;
         } else {
-            self.saveServerConfig(host, self.server_audio_overlay, self.server_training_draft) catch |err| {
+            self.saveServerConfig(host, self.server_audio_overlay_mode, self.server_training_draft) catch |err| {
                 self.setMessage(.{ "保存训练覆写失败（{t}）。请检查 phaethon.zon。", "Could not save training override ({t}). Check phaethon.zon." }, .{err});
                 return;
             };
@@ -969,4 +1321,71 @@ test "launcher replacement rechecks external processes and preserves preferences
     try std.testing.expectEqual(previous_calls, TestProcesses.calls);
     try std.testing.expectEqualStrings(replacement, launcher.path.?);
     try std.testing.expectEqual(Launcher.ClientState.unknown, launcher.client_state);
+}
+
+test "3-option voice pack mode governs hotfix application and pinning cleanly" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir_path);
+    const cfg_path = try std.fs.path.join(a, &.{ dir_path, "phaethon.zon" });
+    defer a.free(cfg_path);
+    try core.Config.savePaths(a, io, cfg_path, .{ .audio_overlay_mode = .keep_current });
+
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
+    var settings: Settings = .{ .path = try a.dupe(u8, "unused") };
+    defer settings.deinit(a);
+    settings.syncServerState(&host);
+    try std.testing.expectEqual(core.Profile.AudioOverlayMode.keep_current, settings.server_audio_overlay_mode);
+    try std.testing.expectEqual(core.Hotfix.Source.builtin, settings.hotfix_summary.source);
+
+    const sample_json =
+        \\{
+        \\  "client_version": "CNBetaWin3.5.1",
+        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client/","data_revision":"21095555","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
+        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21095555_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21095555"},
+        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21095555"},
+        \\  "audio_overlay": {"upstream_url_overlay":"https://autopatchos.zenlesszonezero.com/game_res/3.5_live","base_revision_overlayed":"output_21100000_aaaaaaaaaa","last_revision_overlayed":"output_21111111_bbbbbbbbbb","audio_version_size":115000,"audio_version_md5":"444"}
+        \\}
+    ;
+
+    // Dynamic voice pack hints differ per mode.
+    try std.testing.expect(!std.mem.eql(u8, audioOverlayModeHint(.keep_current), audioOverlayModeHint(.latest)));
+    try std.testing.expect(!std.mem.eql(u8, audioOverlayModeHint(.latest), audioOverlayModeHint(.off)));
+
+    // In keep_current mode, receiving a newer hotfix exposes it for one-click apply,
+    // and applying updates game revisions while keeping the current voice pack untouched.
+    settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, sample_json));
+    try std.testing.expect(settings.hotfix_available_doc != null);
+    settings.applyAvailableHotfix(&host);
+    try std.testing.expect(settings.result_ok);
+    try std.testing.expect(settings.hotfix_available_doc == null);
+    try std.testing.expectEqual(core.Profile.AudioOverlayMode.keep_current, settings.server_audio_overlay_mode);
+    try std.testing.expectEqual(core.Hotfix.Source.external, settings.hotfix_summary.source);
+    try std.testing.expectEqualStrings("21095555", std.mem.sliceTo(&settings.hotfix_summary.res_revision, 0));
+    try std.testing.expectEqualStrings("3.3_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
+    try std.testing.expect(!settings.hotfix_summary.has_custom_overlay);
+
+    // Re-checking the exact same revision in keep_current mode reports up-to-date and clears pending update.
+    settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, sample_json));
+    try std.testing.expect(settings.hotfix_available_doc == null);
+    try std.testing.expect(settings.result_ok);
+
+    // Switching to latest and re-checking detects the newer voice pack (3.5_live), then one-click apply adopts it.
+    settings.switchAudioOverlayMode(&host, .latest);
+    try std.testing.expectEqual(core.Profile.AudioOverlayMode.latest, settings.server_audio_overlay_mode);
+    settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, sample_json));
+    try std.testing.expect(settings.hotfix_available_doc != null);
+    settings.applyAvailableHotfix(&host);
+    try std.testing.expect(settings.result_ok);
+    try std.testing.expect(settings.hotfix_available_doc == null);
+    try std.testing.expect(settings.hotfix_summary.has_custom_overlay);
+    try std.testing.expectEqualStrings("3.5_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
+
+    // Switching from latest back to keep_current pins the active 3.5_live voice pack.
+    settings.switchAudioOverlayMode(&host, .keep_current);
+    try std.testing.expectEqual(core.Profile.AudioOverlayMode.keep_current, settings.server_audio_overlay_mode);
+    try std.testing.expectEqualStrings("3.5_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
 }
