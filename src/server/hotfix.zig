@@ -109,10 +109,25 @@ pub const FetchDiagnostics = struct {
     http_status: ?u16 = null,
 };
 
+pub const HttpTimeouts = struct {
+    resolve_ms: i32 = 4000,
+    connect_ms: i32 = 6000,
+    send_ms: i32 = 6000,
+    receive_ms: i32 = 10000,
+};
+
+pub const mirror_timeouts: HttpTimeouts = .{
+    .resolve_ms = 2500,
+    .connect_ms = 3000,
+    .send_ms = 4000,
+    .receive_ms = 5000,
+};
+
 pub const UpdateCheckResult = struct {
     manifest: ?Document = null,
     manifest_err: ?anyerror = null,
     manifest_http_status: ?u16 = null,
+    source_url: ?[]const u8 = null,
 
     pub fn deinit(self: *UpdateCheckResult) void {
         if (self.manifest) |*doc| doc.deinit();
@@ -590,6 +605,7 @@ fn httpGetBytes(
     io: std.Io,
     url: []const u8,
     max_bytes: usize,
+    timeouts: HttpTimeouts,
     diag: ?*FetchDiagnostics,
 ) ![]u8 {
     if (diag) |d| d.* = .{};
@@ -649,7 +665,13 @@ fn httpGetBytes(
     const h_session = session orelse return mapWinHttpError();
     defer _ = winhttp.WinHttpCloseHandle(h_session);
 
-    _ = winhttp.WinHttpSetTimeouts(h_session, 5000, 8000, 8000, 15000);
+    _ = winhttp.WinHttpSetTimeouts(
+        h_session,
+        timeouts.resolve_ms,
+        timeouts.connect_ms,
+        timeouts.send_ms,
+        timeouts.receive_ms,
+    );
 
     const h_connect = winhttp.WinHttpConnect(h_session, host_w.ptr, port, 0) orelse return mapWinHttpError();
     defer _ = winhttp.WinHttpCloseHandle(h_connect);
@@ -699,30 +721,68 @@ fn httpGetBytes(
     return try out.toOwnedSlice(gpa);
 }
 
-/// Manual, user-initiated read-only HTTP(S) fetch of a hotfix configuration URL.
-/// Never writes to disk; caller applies explicitly via `saveFile`.
-pub fn fetchRemote(gpa: Allocator, io: std.Io, url: []const u8, diag: ?*FetchDiagnostics) !Document {
-    const body = try httpGetBytes(gpa, io, url, max_source_bytes, diag);
+fn fetchRemoteWithTimeouts(
+    gpa: Allocator,
+    io: std.Io,
+    url: []const u8,
+    timeouts: HttpTimeouts,
+    diag: ?*FetchDiagnostics,
+) !Document {
+    const body = try httpGetBytes(gpa, io, url, max_source_bytes, timeouts, diag);
     defer gpa.free(body);
     return try parseSource(gpa, body);
 }
 
-/// Performs a manual read-only check against either a custom URL (if provided) or the
-/// built-in Pyrois repository hotfix manifest (`packaging/hotfix.zon`).
-pub fn checkUpdates(gpa: Allocator, io: std.Io, custom_url_opt: ?[]const u8) UpdateCheckResult {
-    var result: UpdateCheckResult = .{};
-    const trimmed_custom: ?[]const u8 = if (custom_url_opt) |u| blk: {
-        const t = std.mem.trim(u8, u, " \t\r\n");
-        break :blk if (t.len != 0) t else null;
-    } else null;
-    const manifest_url = trimmed_custom orelse profile.default_hotfix_url;
+/// Manual, user-initiated read-only HTTP(S) fetch of a hotfix configuration URL.
+/// Never writes to disk; caller applies explicitly via `saveFile`.
+pub fn fetchRemote(gpa: Allocator, io: std.Io, url: []const u8, diag: ?*FetchDiagnostics) !Document {
+    return try fetchRemoteWithTimeouts(gpa, io, url, .{}, diag);
+}
 
-    var diag: FetchDiagnostics = .{};
-    if (fetchRemote(gpa, io, manifest_url, &diag)) |doc| {
-        result.manifest = doc;
-    } else |err| {
-        result.manifest_err = err;
-        result.manifest_http_status = diag.http_status;
+/// Tries each URL in order and returns the first valid hotfix manifest.
+/// When `require_official_hosts` is true (used for built-in public mirrors), any manifest whose
+/// CDN URLs point outside official HoYoverse CDN hosts is rejected and skipped.
+pub fn checkUrlList(
+    gpa: Allocator,
+    io: std.Io,
+    urls: []const []const u8,
+    require_official_hosts: bool,
+    timeouts: HttpTimeouts,
+) UpdateCheckResult {
+    var result: UpdateCheckResult = .{};
+    for (urls) |url| {
+        var diag: FetchDiagnostics = .{};
+        if (fetchRemoteWithTimeouts(gpa, io, url, timeouts, &diag)) |doc| {
+            var owned = doc;
+            if (require_official_hosts) {
+                profile.validateOfficialCdnHosts(owned.data.cdn(), owned.data.audio_overlay) catch |err| {
+                    owned.deinit();
+                    result.manifest_err = err;
+                    result.manifest_http_status = null;
+                    continue;
+                };
+            }
+            result.manifest = owned;
+            result.manifest_err = null;
+            result.manifest_http_status = 200;
+            result.source_url = url;
+            return result;
+        } else |err| {
+            result.manifest_err = err;
+            result.manifest_http_status = diag.http_status;
+        }
     }
     return result;
+}
+
+/// Performs a manual read-only check against either a custom URL (if provided) or the
+/// built-in Pyrois repository hotfix mirrors (`profile.default_hotfix_urls`).
+pub fn checkUpdates(gpa: Allocator, io: std.Io, custom_url_opt: ?[]const u8) UpdateCheckResult {
+    if (custom_url_opt) |u| {
+        const trimmed = std.mem.trim(u8, u, " \t\r\n");
+        if (trimmed.len != 0) {
+            return checkUrlList(gpa, io, &.{trimmed}, false, .{});
+        }
+    }
+    return checkUrlList(gpa, io, &profile.default_hotfix_urls, true, mirror_timeouts);
 }

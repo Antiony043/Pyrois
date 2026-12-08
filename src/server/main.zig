@@ -345,6 +345,9 @@ fn runHotfixCli(arena: std.mem.Allocator, io: std.Io, config_path: []const u8, o
         var check = core.Hotfix.checkUpdates(arena, io, options.fetch_hotfix_url);
         if (check.manifest) |manifest_doc| {
             check.manifest = null;
+            if (check.source_url) |src_url| {
+                try out.print("Source URL: {s}\n", .{src_url});
+            }
             break :blk manifest_doc;
         }
         if (check.manifest_http_status) |code| {

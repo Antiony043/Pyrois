@@ -231,6 +231,7 @@ test "packaging/hotfix.zon parses cleanly and matches current client version" {
     try std.testing.expect(doc.data.versionMatches());
     try std.testing.expect(doc.data.game_res.res_revision.len != 0);
     try std.testing.expect(doc.data.audio_overlay != null);
+    try profile.validateOfficialCdnHosts(doc.data.cdn(), doc.data.audio_overlay);
 }
 
 test "isLoopbackUrl and normalizeEnvProxyForWinHttp handle loopback and proxy URL formats" {
@@ -255,4 +256,61 @@ test "isLoopbackUrl and normalizeEnvProxyForWinHttp handle loopback and proxy UR
 
     try std.testing.expect(Hotfix.normalizeEnvProxyForWinHttp(allocator, "socks5://127.0.0.1:7897") == null);
     try std.testing.expect(Hotfix.normalizeEnvProxyForWinHttp(allocator, "") == null);
+}
+
+test "checkUrlList falls back past HTTP errors and untrusted CDN hosts" {
+    try std.testing.expect(profile.isTrustedCdnUrl("https://autopatchcn.juequling.com/game_res/beta_live/output_1_a/client/"));
+    try std.testing.expect(profile.isTrustedCdnUrl("https://autopatchos.zenlesszonezero.com/game_res/3.4_live"));
+    try std.testing.expect(!profile.isTrustedCdnUrl("http://autopatchcn.juequling.com/game_res/beta_live/output_1_a/client/"));
+    try std.testing.expect(!profile.isTrustedCdnUrl("https://autopatchcn.juequling.com.evil.com/game_res/"));
+    try std.testing.expect(!profile.isTrustedCdnUrl("https://evil.example.com/game_res/"));
+
+    const hijacked_json =
+        \\{
+        \\  "client_version": "CNBetaWin3.5.1",
+        \\  "design_data": {"base_url":"https://evil.example.com/design_data/beta_live/output_21099999_1111111111/client/","data_revision":"21099999","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
+        \\  "game_res": {"audio_revision":"21038323","base_url":"https://evil.example.com/game_res/beta_live/output_21099999_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21099999"},
+        \\  "silence_data": {"base_url":"https://evil.example.com/design_data/beta_live/output_21099999_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21099999"}
+        \\}
+    ;
+
+    const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
+    var stub1: StubServer = .{
+        .server = try addr.listen(io, .{ .reuse_address = true }),
+        .status_line = "502 Bad Gateway",
+        .body = "mirror down",
+    };
+    defer stub1.server.deinit(io);
+    var stub2: StubServer = .{
+        .server = try addr.listen(io, .{ .reuse_address = true }),
+        .status_line = "200 OK",
+        .body = hijacked_json,
+    };
+    defer stub2.server.deinit(io);
+    var stub3: StubServer = .{
+        .server = try addr.listen(io, .{ .reuse_address = true }),
+        .status_line = "200 OK",
+        .body = sample_upstream_zon,
+    };
+    defer stub3.server.deinit(io);
+
+    var t1 = try io.concurrent(StubServer.serveOne, .{&stub1});
+    defer t1.await(io);
+    var t2 = try io.concurrent(StubServer.serveOne, .{&stub2});
+    defer t2.await(io);
+    var t3 = try io.concurrent(StubServer.serveOne, .{&stub3});
+    defer t3.await(io);
+
+    var b1: [96]u8 = undefined;
+    var b2: [96]u8 = undefined;
+    var b3: [96]u8 = undefined;
+    const url1 = try std.fmt.bufPrint(&b1, "http://127.0.0.1:{d}/m1", .{stub1.server.socket.address.getPort()});
+    const url2 = try std.fmt.bufPrint(&b2, "http://127.0.0.1:{d}/m2", .{stub2.server.socket.address.getPort()});
+    const url3 = try std.fmt.bufPrint(&b3, "http://127.0.0.1:{d}/m3", .{stub3.server.socket.address.getPort()});
+
+    var res = Hotfix.checkUrlList(allocator, io, &.{ url1, url2, url3 }, true, Hotfix.mirror_timeouts);
+    defer res.deinit();
+    try std.testing.expect(res.manifest != null);
+    try std.testing.expectEqualStrings(url3, res.source_url.?);
+    try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
 }

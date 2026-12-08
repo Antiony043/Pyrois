@@ -13,6 +13,19 @@ pub const cn_cdn_host = "https://autopatchcn.juequling.com";
 pub const beta_base_revision_output = "output_21038323_0046feaab4";
 pub const default_hotfix_url = "https://raw.githubusercontent.com/Antiony043/Pyrois/main/packaging/hotfix.zon";
 
+/// Ordered mirror endpoints for the built-in Pyrois repository hotfix manifest.
+/// Starts with zero-cache mainland-friendly GitHub mirrors, then GitHub raw, then jsDelivr CDN nodes.
+/// Every response fetched from these endpoints is strictly validated against official HoYoverse CDN hosts.
+pub const default_hotfix_urls = [_][]const u8{
+    "https://ghfast.top/https://raw.githubusercontent.com/Antiony043/Pyrois/main/packaging/hotfix.zon",
+    "https://gh-proxy.com/https://raw.githubusercontent.com/Antiony043/Pyrois/main/packaging/hotfix.zon",
+    default_hotfix_url,
+    "https://fastly.jsdelivr.net/gh/Antiony043/Pyrois@main/packaging/hotfix.zon",
+    "https://testingcf.jsdelivr.net/gh/Antiony043/Pyrois@main/packaging/hotfix.zon",
+    "https://gcore.jsdelivr.net/gh/Antiony043/Pyrois@main/packaging/hotfix.zon",
+    "https://cdn.jsdelivr.net/gh/Antiony043/Pyrois@main/packaging/hotfix.zon",
+};
+
 pub const DesignData = struct {
     base_url: []const u8,
     data_revision: []const u8,
@@ -146,6 +159,34 @@ pub fn isValidOutputSegment(segment: []const u8) bool {
         if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return false;
     }
     return true;
+}
+
+pub fn isTrustedCdnUrl(url: []const u8) bool {
+    const uri = std.Uri.parse(url) catch return false;
+    if (!std.ascii.eqlIgnoreCase(uri.scheme, "https")) return false;
+    const host_comp = uri.host orelse return false;
+    const host = switch (host_comp) {
+        .raw => |s| s,
+        .percent_encoded => |s| s,
+    };
+    return std.ascii.eqlIgnoreCase(host, "autopatchcn.juequling.com") or
+        std.ascii.eqlIgnoreCase(host, "autopatchos.zenlesszonezero.com");
+}
+
+pub fn validateOfficialCdnHosts(config: CdnConfig, overlay: ?AudioOverlayProfile) error{UntrustedHotfixHost}!void {
+    if (!isTrustedCdnUrl(config.design_data.base_url) or
+        !isTrustedCdnUrl(config.game_res.base_url) or
+        !isTrustedCdnUrl(config.silence_data.base_url))
+    {
+        return error.UntrustedHotfixHost;
+    }
+    if (overlay) |ov| {
+        if (!isTrustedCdnUrl(ov.upstream_url_prefix_original) or
+            !isTrustedCdnUrl(ov.upstream_url_overlay))
+        {
+            return error.UntrustedHotfixHost;
+        }
+    }
 }
 
 pub fn extractOutputRevision(url: []const u8) ?[]const u8 {

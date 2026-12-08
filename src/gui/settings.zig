@@ -760,7 +760,7 @@ fn drawServerCard(self: *Settings, host: *core.Host) void {
         const busy_msg = tr("正在检查最新资源，请稍候…", "Checking for latest resources...");
         gui.pyrois_gui_status_text(busy_msg.ptr, busy_msg.len, .pending);
     }
-    gui.pyrois_gui_muted(tr("仅在手动点击「检查热更」时联网查询，绝不在后台自动联网；点击「一键更新」时自动按上方语音包设置执行。", "Only connects when you click Check for hotfix; Update now automatically follows your Voice Pack setting above."));
+    gui.pyrois_gui_muted(tr("仅手动点击时联网查询，更新自动遵循上方语音包设置。", "Connects only when clicked; updates follow your Voice Pack setting."));
 
     // 3. VR Training Override
     gui.pyrois_gui_control_gap(6);
