@@ -141,6 +141,8 @@ pub fn handleGetEquipData(ctx: *Context(pb.GetEquipDataCsReq), _: pb.GetEquipDat
     try ctx.respond(response);
 }
 
+const energy_item_id: u32 = 501;
+
 pub fn handleGetItemData(ctx: *Context(pb.GetItemDataCsReq), _: pb.GetItemDataCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
@@ -150,6 +152,7 @@ pub fn handleGetItemData(ctx: *Context(pb.GetItemDataCsReq), _: pb.GetItemDataCs
     for (player.avatars.items) |avatar| if (avatar.awakening_materials) |count| {
         try response.material_list.append(arena, .{ .id = 20000 + @backingInt(avatar.id) / 10, .count = @intCast(count) });
     };
+    try response.material_list.append(arena, .{ .id = energy_item_id, .count = 1_000 });
     try ctx.respond(response);
 }
 

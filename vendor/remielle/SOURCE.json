@@ -3,17 +3,17 @@
     "commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
     "client_version": "CNBetaWin3.5.1",
     "license": "AGPL-3.0",
-    "acquired": "2026-12-06",
-    "method": "git clone; 22 verbatim upstream files + 23 converted/derived templates (LF normalized)",
+    "acquired": "2026-12-09",
+    "method": "git clone; 22 verbatim upstream files + 26 converted/derived templates (LF normalized)",
     "source_repository": "https://git.xeondev.com/remielle/remielle-legacy",
     "supplementary_source": {
         "project": "Zigie (RiduTimes/zigie)",
         "repository": "https://git.xeondev.com/RiduTimes/zigie",
         "branch": "beta-3.5.1",
-        "commit": "cfc875dc050c1d53ab90edd3878f00e46c9853a2",
+        "commit": "26fa94831762a99bf450c27f6430c616271e8d07",
         "assets_commit": "8d5790ec7f6b4da6d1774ec730e882529ac59de9",
         "license": "AGPL-3.0",
-        "notes": "3.5.1 assets and protocol descriptors extracted from 8d5790ec; hotfix metadata aligned to cfc875dc"
+        "notes": "3.5.1 base assets and protocol descriptors extracted from 8d5790ec; hotfix metadata aligned to cfc875dc; Routine Cleanup & Notorious Hunt quest/difficulty templates extracted from 26fa9483"
     },
     "files": [
         {
@@ -398,6 +398,33 @@
             "converter": "extracted template fields for CNBetaWin3.5.1",
             "bytes": 702,
             "sha256": "26674008896db471ed34a0e441b27e4526cabee0bb90f8adb1abce8fd99e3824"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/DoubleEliteQuestTemplateTb.zon",
+            "source_commit": "26fa94831762a99bf450c27f6430c616271e8d07",
+            "source_path": "assets/TemplateTb/DoubleEliteQuestTemplateTb.bin",
+            "origin": "converted",
+            "converter": "extracted template fields for CNBetaWin3.5.1",
+            "bytes": 869,
+            "sha256": "728952580bb0af04e50e8d8d47ddbf24d6948e4521c47676589a36745b318ab2"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/BossBattleQuestTemplateTb.zon",
+            "source_commit": "26fa94831762a99bf450c27f6430c616271e8d07",
+            "source_path": "assets/TemplateTb/BossBattleQuestTemplateTb.bin",
+            "origin": "converted",
+            "converter": "extracted template fields for CNBetaWin3.5.1",
+            "bytes": 5166,
+            "sha256": "435131afe39da2b0b2b68ee7b0755b203a7e9ada4ec04cd577f6696d1f9d3ade"
+        },
+        {
+            "path": "assets/cnbeta350/filecfg/BossBattleDifficultyTemplateTb.zon",
+            "source_commit": "26fa94831762a99bf450c27f6430c616271e8d07",
+            "source_path": "assets/TemplateTb/BossBattleDifficultyTemplateTb.bin",
+            "origin": "converted",
+            "converter": "extracted template fields for CNBetaWin3.5.1",
+            "bytes": 512,
+            "sha256": "20743e0d0f455c5dc9357032affb1444f979e3f4a9eddb6cfd9277efe68b4546"
         }
     ]
 }

@@ -636,6 +636,107 @@ pub const DungeonQuestFinishedScNotify = struct {
     pub const dungeon_summary_field_desc: FieldDesc = .{ .number = 110, .xor = 0 };
 };
 
+pub const DoubleEliteProgress = struct {
+    is_init: bool = false,
+    quest_id: u32 = 0,
+
+    pub const is_init_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 13, .xor = 10172 };
+};
+
+pub const DoubleEliteInfo = struct {
+    selected_difficulty: u32 = 0,
+    unlocked_difficulty_list: std.ArrayList(u32) = .empty,
+    progress_list: std.ArrayList(DoubleEliteProgress) = .empty,
+
+    pub const selected_difficulty_field_desc: FieldDesc = .{ .number = 1, .xor = 8249 };
+    pub const unlocked_difficulty_list_field_desc: FieldDesc = .{ .number = 6, .xor = 0 };
+    pub const progress_list_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+};
+
+pub const BossInfo = struct {
+    unlocked_difficulty_list: std.ArrayList(u32) = .empty,
+    last_difficulty: u32 = 0,
+
+    pub const unlocked_difficulty_list_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
+    pub const last_difficulty_field_desc: FieldDesc = .{ .number = 15, .xor = 11271 };
+};
+
+pub const BossBattleInfo = struct {
+    boss: ?BossInfo = null,
+    double_elite: ?DoubleEliteInfo = null,
+
+    pub const boss_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const double_elite_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+};
+
+pub const BattleInfo = struct {
+    battle_info: ?BossBattleInfo = null,
+
+    pub const battle_info_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+};
+
+pub const GetBattleInfoCsReq = struct {
+    pub const cmd_id: u16 = 6637;
+};
+
+pub const GetBattleInfoScRsp = struct {
+    pub const cmd_id: u16 = 1546;
+    retcode: i32 = 0,
+    battle_info: ?BattleInfo = null,
+
+    pub const retcode_field_desc: FieldDesc = .{ .number = 1, .xor = 11758 };
+    pub const battle_info_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+};
+
+pub const BeginBossBattleCsReq = struct {
+    pub const cmd_id: u16 = 5362;
+    level: u32 = 0,
+    quest_id: u32 = 0,
+    avatar_id_list: std.ArrayList(u32) = .empty,
+
+    pub const level_field_desc: FieldDesc = .{ .number = 3, .xor = 9940 };
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 11, .xor = 14779 };
+    pub const avatar_id_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+};
+
+pub const DoubleEliteDungeonInfo = struct {
+    difficulty: u32 = 0,
+
+    pub const difficulty_field_desc: FieldDesc = .{ .number = 4, .xor = 88 };
+};
+
+pub const BossBattleDungeonInfo = struct {
+    difficulty: u32 = 0,
+
+    pub const difficulty_field_desc: FieldDesc = .{ .number = 9, .xor = 15378 };
+};
+
+pub const ExtDungeonInfo = struct {
+    quest_id: u32 = 0,
+    avatar_list: std.ArrayList(pb.AvatarUnitInfo) = .empty,
+    dungeon_package_info: ?pb.DungeonPackageInfo = null,
+    double_elite_dungeon: ?DoubleEliteDungeonInfo = null,
+    quest_type: u32 = 0,
+    boss_battle_dungeon: ?BossBattleDungeonInfo = null,
+
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 7, .xor = 13000 };
+    pub const avatar_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+    pub const dungeon_package_info_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+    pub const double_elite_dungeon_field_desc: FieldDesc = .{ .number = 1245, .xor = 0 };
+    pub const quest_type_field_desc: FieldDesc = .{ .number = 1611, .xor = 3109 };
+    pub const boss_battle_dungeon_field_desc: FieldDesc = .{ .number = 1905, .xor = 0 };
+};
+
+pub const ExtEnterSceneScNotify = struct {
+    pub const cmd_id: u16 = 5443;
+    scene: ?pb.SceneData = null,
+    dungeon: ?ExtDungeonInfo = null,
+
+    pub const scene_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
+    pub const dungeon_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+};
+
 pub const ConfigShowTip = struct {
     tip_id: u32 = 0,
     pub const tip_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
@@ -661,6 +762,8 @@ pub const cs_req_types = .{
     ModPostGirlCsReq,
     HadalStatEndRoomCsReq,
     EndBattleCsReq,
+    GetBattleInfoCsReq,
+    BeginBossBattleCsReq,
     GetSystemSettingsCsReq,
     ModSystemSettingsCsReq,
     EquipLockCsReq,
@@ -800,6 +903,7 @@ test "ext_proto cmd_ids and field descriptors stay consistent with pb.main_desc"
                 const alias_ok = std.mem.eql(u8, desc_name, decl_name) or
                     isObfuscatedName(desc_name) or
                     (std.mem.eql(u8, decl_name, "ExtGetEquipDataScRsp") and std.mem.eql(u8, desc_name, "GetEquipDataScRsp")) or
+                    (std.mem.eql(u8, decl_name, "ExtEnterSceneScNotify") and std.mem.eql(u8, desc_name, "EnterSceneScNotify")) or
                     (std.mem.eql(u8, decl_name, "HadalStatEndRoomCsReq") and std.mem.eql(u8, desc_name, "EndHadalZoneRoomCsReq"));
                 if (!alias_ok) @compileError(decl_name ++ " points to unexpected pb.main_desc struct: " ++ desc_name);
 
@@ -812,5 +916,13 @@ test "ext_proto cmd_ids and field descriptors stay consistent with pb.main_desc"
         verifyStructFields(ExtEquipInfo, main_desc.EquipInfo, "ExtEquipInfo");
         verifyStructFields(ExtItemSync, main_desc.ItemSync, "ExtItemSync");
         verifyStructFields(HadalDungeonSummary, main_desc.HadalSummary, "HadalDungeonSummary");
+        verifyStructFields(BattleInfo, main_desc.AGGPNFPFHJI, "BattleInfo");
+        verifyStructFields(BossBattleInfo, main_desc.IKHFBOELGAI, "BossBattleInfo");
+        verifyStructFields(DoubleEliteInfo, main_desc.LNGMCKBIOOO, "DoubleEliteInfo");
+        verifyStructFields(DoubleEliteProgress, main_desc.NGOOGCBCCBM, "DoubleEliteProgress");
+        verifyStructFields(BossInfo, main_desc.PNJEFKLOMAO, "BossInfo");
+        verifyStructFields(DoubleEliteDungeonInfo, main_desc.LAHANENGJCO, "DoubleEliteDungeonInfo");
+        verifyStructFields(BossBattleDungeonInfo, main_desc.DCNIBFEOPMF, "BossBattleDungeonInfo");
+        verifyStructFields(ExtDungeonInfo, main_desc.DungeonInfo, "ExtDungeonInfo");
     }
 }

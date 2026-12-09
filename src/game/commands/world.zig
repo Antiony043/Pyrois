@@ -29,6 +29,13 @@ const ui_targets = [_]UiPageTarget{
     .{ .interact_id = 15001103, .store_id = 2002, .ui = "UIBattlePortal_HadalZonePageController" },
     .{ .interact_id = 15001111, .store_id = 2016, .ui = "UIBattlePortal_HadalZoneV2PageController" },
     .{ .interact_id = 15001106, .store_id = 2010, .ui = "UIMainCityTelescopePageController" },
+    .{ .interact_id = 15001108, .store_id = 2014, .ui = "UIDoubleElitePageController" },
+    .{ .interact_id = 15001109, .store_id = 2012, .ui = "UIVRBossBattlePageController" },
+};
+
+const custom_npc_interacts = [_]struct { tag_id: u32, interact_id: u32 }{
+    .{ .tag_id = 102302, .interact_id = 15001108 }, // Routine Cleanup (RC)
+    .{ .tag_id = 102102, .interact_id = 15001109 }, // Notorious Hunt (NH)
 };
 
 const section_switch_targets = [_]SectionSwitchTarget{
@@ -312,9 +319,12 @@ fn packHallNpcs(arena: Allocator, assets: *const Assets, section_id: u32) !std.A
         } else false;
         if (already_present) continue;
         var npc: pb.NpcInfo = .{ .npc_id = entry.tag_id, .is_active = true };
-        if (entry.interact_id != 0) {
+        const interact_id = for (custom_npc_interacts) |custom| {
+            if (custom.tag_id == entry.tag_id) break custom.interact_id;
+        } else entry.interact_id;
+        if (interact_id != 0) {
             const name = if (assets.findObject(entry.tag_id)) |obj| obj.name else "";
-            try npc.interacts_info.append(arena, .{ .key = entry.interact_id, .value = try packInteract(arena, entry.tag_id, name) });
+            try npc.interacts_info.append(arena, .{ .key = interact_id, .value = try packInteract(arena, entry.tag_id, name) });
         }
         try npcs.append(arena, npc);
     }

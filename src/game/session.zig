@@ -11,8 +11,18 @@ const World = @import("world.zig");
 
 const Session = @This();
 
-cur_battle: ?HadalBattle = null,
+cur_battle: ?ActiveBattle = null,
 view_objects: ?ViewObjects = null,
+
+pub const ActiveBattle = union(enum) {
+    hadal: HadalBattle,
+    boss: BossBattle,
+};
+
+pub const BossBattle = struct {
+    quest_id: u32,
+    avatars: RoomAvatars,
+};
 
 pub const RoomSummary = struct {
     avatar_count: usize = 0,

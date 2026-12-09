@@ -114,8 +114,10 @@ const direct_routes = [_]Route{
     // Map
     route(pb.GetAreaMapDataCsReq, map_cmd.handleAreaMap, null, true),
     route(pb.GetNewAreaPortalListCsReq, map_cmd.handleNewAreaPortalList, null, true),
-    // Hadal & Training
+    // Hadal, Training, Routine Cleanup & Notorious Hunt
     route(pb.GetHadalZoneDataCsReq, hadal_cmd.handleGetHadalZoneData, null, true),
+    route(ext.GetBattleInfoCsReq, hadal_cmd.handleGetBattleInfo, null, true),
+    route(ext.BeginBossBattleCsReq, hadal_cmd.handleBeginBossBattle, "boss battle entry", true),
     route(pb.StartTrainingQuestCsReq, hadal_cmd.handleTraining, "training entry", true),
     route(pb.StartHadalZoneBattleCsReq, hadal_cmd.handleHadalStart, "challenge entry", true),
     route(pb.RestartHadalZoneBattleCsReq, hadal_cmd.handleHadalRetry, "challenge retry", features.hadal_restart_rsp),

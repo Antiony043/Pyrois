@@ -605,7 +605,8 @@ test "management targets online and offline players, retries only the save and s
         try std.testing.expect(!saved.dirty);
     }
     {
-        // Re-enter as the kicked account while the same host is still running.
+        // Re-enter as the kicked account while the same host is still running,
+        // and verify graceful server shutdown delivers PlayerKickScNotify before KCP disconnect.
         first = try accountFrom(try login(a, "managed-first", "test-password"));
         var returning = try Client.connect();
         defer returning.deinit();
@@ -613,10 +614,16 @@ test "management targets online and offline players, retries only the save and s
         _ = try returning.enterWorld(a);
         try std.testing.expect(f.host.snapshot().online);
         try std.testing.expectEqual(first.id, f.host.snapshot().player_uid);
+
+        f.host.requestStop();
+        try std.testing.expectError(error.ServiceNotRunning, f.host.submit(.{ .kick = first.id }));
+        try std.testing.expectError(error.ServiceNotRunning, f.host.submit(.{ .inspect = first.id }));
+        const shutdown_kick = try returning.receive(a);
+        try std.testing.expectEqual(3296, shutdown_kick.command);
+        const shutdown_notice = try shutdown_kick.decode(pb.PlayerKickScNotify, a);
+        try std.testing.expectEqual(pb.PlayerKickReason.PlayerKickReason_ServerClose, shutdown_notice.reason.?);
+        try std.testing.expectError(error.Disconnected, returning.receive(a));
     }
-    f.host.requestStop();
-    try std.testing.expectError(error.ServiceNotRunning, f.host.submit(.{ .kick = first.id }));
-    try std.testing.expectError(error.ServiceNotRunning, f.host.submit(.{ .inspect = first.id }));
     try joinStopped(&f.host);
     try f.start();
     try std.testing.expectEqual(690431, f.host.snapshot().schedule_zones[0]);

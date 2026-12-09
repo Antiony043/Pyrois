@@ -1,0 +1,18 @@
+.{
+    .{ .id = 12251001, .battle_event_id = 19800101 },
+    .{ .id = 12251002, .battle_event_id = 19800102 },
+    .{ .id = 12251003, .battle_event_id = 19800103 },
+    .{ .id = 12251004, .battle_event_id = 19800104 },
+    .{ .id = 12251005, .battle_event_id = 19800105 },
+    .{ .id = 12251006, .battle_event_id = 19800106 },
+    .{ .id = 12251007, .battle_event_id = 19800107 },
+    .{ .id = 12251008, .battle_event_id = 19800108 },
+    .{ .id = 12251009, .battle_event_id = 19800109 },
+    .{ .id = 12251010, .battle_event_id = 19800110 },
+    .{ .id = 12251011, .battle_event_id = 19800111 },
+    .{ .id = 12251012, .battle_event_id = 19800112 },
+    .{ .id = 12251013, .battle_event_id = 19800113 },
+    .{ .id = 12251014, .battle_event_id = 19800114 },
+    .{ .id = 12251015, .battle_event_id = 19800115 },
+    .{ .id = 12251016, .battle_event_id = 19800116 },
+}

@@ -1,0 +1,15 @@
+.{
+    .{ .id = 1001, .battle_type = 1 },
+    .{ .id = 1002, .battle_type = 1 },
+    .{ .id = 1003, .battle_type = 1 },
+    .{ .id = 1004, .battle_type = 1 },
+    .{ .id = 1005, .battle_type = 1 },
+    .{ .id = 2001, .battle_type = 2 },
+    .{ .id = 2002, .battle_type = 2 },
+    .{ .id = 2003, .battle_type = 2 },
+    .{ .id = 2004, .battle_type = 2 },
+    .{ .id = 3001, .battle_type = 3 },
+    .{ .id = 3002, .battle_type = 3 },
+    .{ .id = 3003, .battle_type = 3 },
+    .{ .id = 3004, .battle_type = 3 },
+}

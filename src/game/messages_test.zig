@@ -146,7 +146,7 @@ test "owned avatar buddy weapon and material reads" {
     try std.testing.expectEqual(0x10000, weapon_rsp.weapon_list.items[0].uid);
     const items = try fixture.request(a, pb.GetItemDataCsReq{});
     const item_rsp = try decoded(pb.GetItemDataScRsp, a, items.outgoing.items[0]);
-    try std.testing.expectEqual(fixture.assets.skins.len + 13, item_rsp.material_list.items.len);
+    try std.testing.expectEqual(fixture.assets.skins.len + 13 + 1, item_rsp.material_list.items.len);
     for (fixture.assets.skins, item_rsp.material_list.items[0..fixture.assets.skins.len]) |skin, material| {
         try std.testing.expectEqual(skin.id, material.id);
         try std.testing.expectEqual(1, material.count);
@@ -1422,4 +1422,157 @@ test "ModSystemSettings replaces over-provisioned key list cleanly and QuickTeam
     try std.testing.expectEqual(@as(usize, 1), synced.len);
     try std.testing.expectEqualStrings("二队", synced[0].name);
     try std.testing.expectEqual(@as(u32, 1021), synced[0].avatar_list.items[0].avatar_id);
+}
+
+test "Routine Cleanup (DoubleElite) and Notorious Hunt (BossBattle) hub interacts, queries, and battle entry" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // 1. GetItemData includes energy material (id=501, count=1000).
+    const item_res = try f.request(a, pb.GetItemDataCsReq{});
+    const items = try decoded(pb.GetItemDataScRsp, a, item_res.outgoing.items[0]);
+    const has_energy = for (items.material_list.items) |m| {
+        if (m.id == 501 and m.count == 1_000) break true;
+    } else false;
+    try std.testing.expect(has_energy);
+
+    // 2. GetQuestData returns collections 15 (DoubleElite) and 16 (BossBattle).
+    const q_res = try f.request(a, pb.GetQuestDataCsReq{ .quest_type = 15 });
+    const q_rsp = try decoded(pb.GetQuestDataScRsp, a, q_res.outgoing.items[0]);
+    const cols = q_rsp.quest_data.?.quest_collection_list.items;
+    try std.testing.expectEqual(@as(usize, 2), cols.len);
+    try std.testing.expectEqual(@as(u32, 15), cols[0].quest_type);
+    try std.testing.expectEqual(@as(usize, 16), cols[0].quest_list.items.len);
+    try std.testing.expectEqual(@as(u32, 16), cols[1].quest_type);
+    try std.testing.expectEqual(@as(usize, 94), cols[1].quest_list.items.len);
+
+    // 3. Entering Scott Outpost (section 151) assigns RC (15001108) and NH (15001109) interacts.
+    const sec_res = try f.request(a, pb.EnterSectionCsReq{ .section_id = 151, .transform_id = "Default" });
+    const sec_enter = try decoded(pb.EnterSceneScNotify, a, sec_res.outgoing.items[0]);
+    var found_rc = false;
+    var found_nh = false;
+    for (sec_enter.scene.?.hall_scene_data.?.npc_list.items) |npc| {
+        if (npc.npc_id == 102302 and npc.interacts_info.items.len == 1 and npc.interacts_info.items[0].key == 15001108) found_rc = true;
+        if (npc.npc_id == 102102 and npc.interacts_info.items.len == 1 and npc.interacts_info.items[0].key == 15001109) found_nh = true;
+    }
+    try std.testing.expect(found_rc and found_nh);
+
+    // 4. Interacting with 15001108 / 15001109 emits ActionOpenUi for RC / NH pages.
+    for ([_]struct { interact: i32, store: u32, ui: []const u8 }{
+        .{ .interact = 15001108, .store = 2014, .ui = "UIDoubleElitePageController" },
+        .{ .interact = 15001109, .store = 2012, .ui = "UIVRBossBattlePageController" },
+    }) |case| {
+        const res = try f.request(a, pb.InteractWithUnitCsReq{ .interact_id = case.interact });
+        const notify = try decoded(pb.SectionEventScNotify, a, res.outgoing.items[0]);
+        try std.testing.expectEqual(@as(usize, 1), notify.action_list.items.len);
+        try std.testing.expectEqual(pb.ActionType.ActionType_OPEN_UI, notify.action_list.items[0].action_type.?);
+        var r: std.Io.Reader = .fixed(notify.action_list.items[0].body);
+        const ui = try codec.decode(.stable, codec.stable.ActionOpenUi, a, &r);
+        try std.testing.expectEqual(case.store, ui.store_template_id);
+        try std.testing.expectEqualStrings(case.ui, ui.ui);
+    }
+
+    // 5. GetBattleInfoCsReq returns unlocked difficulties and initialized progress list.
+    const info_res = try f.request(a, ext.GetBattleInfoCsReq{});
+    const info_rsp = try decoded(ext.GetBattleInfoScRsp, a, info_res.outgoing.items[0]);
+    try std.testing.expectEqual(@as(i32, 0), info_rsp.retcode);
+    const bi = info_rsp.battle_info.?.battle_info.?;
+    try std.testing.expectEqual(@as(u32, 3004), bi.double_elite.?.selected_difficulty);
+    try std.testing.expectEqualSlices(u32, &.{ 3001, 3002, 3003, 3004 }, bi.double_elite.?.unlocked_difficulty_list.items);
+    try std.testing.expectEqual(@as(usize, 16), bi.double_elite.?.progress_list.items.len);
+    try std.testing.expect(bi.double_elite.?.progress_list.items[0].is_init);
+    try std.testing.expectEqual(@as(u32, 1005), bi.boss.?.last_difficulty);
+    try std.testing.expectEqualSlices(u32, &.{ 1001, 1002, 1003, 1004, 1005 }, bi.boss.?.unlocked_difficulty_list.items);
+
+    // 6. BeginBossBattle enters DoubleElite (quest_type=15) and Notorious Hunt (quest_type=16) and clears stale cur_battle.
+    f.session.cur_battle = .{ .hadal = .init(.{
+        .zone_id = 61001,
+        .layer_id = 6100101,
+        .layer_index = 1,
+        .sub_layer_index = 0,
+        .layer_item_id = 0,
+        .first_room_avatars = .fromSlice(&.{1011}),
+        .second_room_avatars = .fromSlice(&.{}),
+        .first_room_buddy_id = 0,
+        .second_room_buddy_id = 0,
+        .scene_id = 6100101,
+        .quest_id = 1227000001,
+        .play_type_id = 1,
+        .local_play_type = 1,
+        .enemy_scale = 1,
+    }) };
+    var rc_req: ext.BeginBossBattleCsReq = .{ .quest_id = 12251001, .level = 3004 };
+    try rc_req.avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const rc_res = try f.request(a, rc_req);
+    try std.testing.expectEqual(@as(usize, 2), rc_res.outgoing.items.len);
+    try std.testing.expect(f.session.cur_battle != null);
+    try std.testing.expectEqual(@as(u32, 12251001), f.session.cur_battle.?.boss.quest_id);
+    const rc_enter = try decoded(ext.ExtEnterSceneScNotify, a, rc_res.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 3), rc_enter.scene.?.scene_type);
+    try std.testing.expectEqual(@as(u32, 19800101), rc_enter.scene.?.scene_id);
+    try std.testing.expectEqual(@as(u32, 15), rc_enter.dungeon.?.quest_type);
+    try std.testing.expectEqual(@as(u32, 3004), rc_enter.dungeon.?.double_elite_dungeon.?.difficulty);
+    try std.testing.expect(rc_enter.dungeon.?.boss_battle_dungeon == null);
+    try std.testing.expectEqual(@as(usize, 2), rc_enter.dungeon.?.avatar_list.items.len);
+    try std.testing.expectEqual(@as(u16, 2132), rc_res.outgoing.items[1].command);
+
+    var nh_req: ext.BeginBossBattleCsReq = .{ .quest_id = 12252001, .level = 1005 };
+    try nh_req.avatar_id_list.append(a, 1011);
+    const nh_res = try f.request(a, nh_req);
+    try std.testing.expectEqual(@as(usize, 2), nh_res.outgoing.items.len);
+    const nh_enter = try decoded(ext.ExtEnterSceneScNotify, a, nh_res.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 5010121), nh_enter.scene.?.scene_id);
+    try std.testing.expectEqual(@as(u32, 16), nh_enter.dungeon.?.quest_type);
+    try std.testing.expectEqual(@as(u32, 1005), nh_enter.dungeon.?.boss_battle_dungeon.?.difficulty);
+    try std.testing.expect(nh_enter.dungeon.?.double_elite_dungeon == null);
+
+    // EndBattle after RC/NH victory emits DungeonQuestFinishedScNotify (without Hadal summary) + EndBattleScRsp and clears boss state.
+    const end_res = try f.request(a, ext.EndBattleCsReq{ .fight_result = .{ .result = 1 } });
+    try std.testing.expectEqual(@as(usize, 2), end_res.outgoing.items.len);
+    const end_finish = try decoded(ext.DungeonQuestFinishedScNotify, a, end_res.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 12252001), end_finish.quest_id);
+    try std.testing.expectEqual(@as(u32, 4), end_finish.rank);
+    try std.testing.expectEqual(@as(u32, 1), end_finish.result);
+    try std.testing.expect(end_finish.dungeon_summary == null);
+    try std.testing.expectEqual(@as(usize, 1), end_finish.avatar_contribution_list.items.len);
+    const end_win = try decoded(pb.EndBattleScRsp, a, end_res.outgoing.items[1]);
+    try std.testing.expect(end_win.fight_settle != null);
+    try std.testing.expect(f.session.cur_battle == null);
+
+    // EndBattle midway abort (result = 3) on Routine Cleanup emits DungeonQuestFinishedScNotify with rank=0, result=3 + EndBattleScRsp.
+    var rc_abort_enter_req: ext.BeginBossBattleCsReq = .{ .quest_id = 12251001, .level = 3004 };
+    try rc_abort_enter_req.avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    _ = try f.request(a, rc_abort_enter_req);
+    const abort_res = try f.request(a, ext.EndBattleCsReq{ .fight_result = .{ .result = 3 } });
+    try std.testing.expectEqual(@as(usize, 2), abort_res.outgoing.items.len);
+    const abort_finish = try decoded(ext.DungeonQuestFinishedScNotify, a, abort_res.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 12251001), abort_finish.quest_id);
+    try std.testing.expectEqual(@as(u32, 0), abort_finish.rank);
+    try std.testing.expectEqual(@as(u32, 3), abort_finish.result);
+    try std.testing.expect(abort_finish.dungeon_summary == null);
+    try std.testing.expectEqual(@as(usize, 2), abort_finish.avatar_contribution_list.items.len);
+    const abort_rsp = try decoded(pb.EndBattleScRsp, a, abort_res.outgoing.items[1]);
+    try std.testing.expect(abort_rsp.fight_settle != null);
+    try std.testing.expect(f.session.cur_battle == null);
+
+    // 7. Negative entry checks reject cleanly without emitting EnterSceneScNotify.
+    const bad_cases = [_]struct { quest: u32, level: u32, party: []const u32, expected: ext.Retcode }{
+        .{ .quest = 12251001, .level = 3004, .party = &.{}, .expected = .avatar_param_error },
+        .{ .quest = 12251001, .level = 3004, .party = &.{ 1011, 1021, 1031, 1041 }, .expected = .avatar_param_error },
+        .{ .quest = 12251001, .level = 3004, .party = &.{ 1011, 1011 }, .expected = .avatar_param_error },
+        .{ .quest = 12251001, .level = 3004, .party = &.{999999}, .expected = .avatar_param_error },
+        .{ .quest = 99999999, .level = 3004, .party = &.{1011}, .expected = .invalid_request_data },
+        .{ .quest = 12251001, .level = 1005, .party = &.{1011}, .expected = .invalid_request_data },
+        .{ .quest = 12252013, .level = 1005, .party = &.{1011}, .expected = .scene_not_found },
+    };
+    for (bad_cases) |case| {
+        var bad_req: ext.BeginBossBattleCsReq = .{ .quest_id = case.quest, .level = case.level };
+        try bad_req.avatar_id_list.appendSlice(a, case.party);
+        const bad_res = try f.request(a, bad_req);
+        try std.testing.expectEqual(@as(usize, 1), bad_res.outgoing.items.len);
+        try std.testing.expectEqual(case.expected, try expectDummyFail(a, bad_res.outgoing.items[0]));
+    }
 }

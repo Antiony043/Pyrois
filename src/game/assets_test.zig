@@ -25,6 +25,14 @@ test "fixed inputs load consumed tables and main city graphs" {
     try std.testing.expectEqual(4, assets.main_city.events.len);
     try std.testing.expectEqual(15, assets.interacts.events.len);
     try std.testing.expectEqual(75, assets.rotations.len);
+    try std.testing.expectEqual(@as(usize, 16), assets.double_elite_quests.len);
+    try std.testing.expectEqual(@as(usize, 94), assets.boss_battle_quests.len);
+    try std.testing.expectEqual(@as(usize, 13), assets.boss_battle_difficulties.len);
+    try std.testing.expectEqual(@as(u32, 19800101), assets.findDoubleEliteQuest(12251001).?.battle_event_id);
+    try std.testing.expectEqual(@as(u32, 5010121), assets.findBossBattleQuest(12252001).?.battle_event_id);
+    try std.testing.expect(assets.hasBossBattleDifficulty(Assets.BossBattleDifficulty.boss_type, 1005));
+    try std.testing.expect(assets.hasBossBattleDifficulty(Assets.BossBattleDifficulty.double_elite_type, 3004));
+    try std.testing.expect(!assets.hasBossBattleDifficulty(Assets.BossBattleDifficulty.boss_type, 3004));
     var counts: [2]usize = @splat(0);
     for (assets.rotations) |rotation| {
         const index: usize = switch (rotation.group_id) {
@@ -64,6 +72,15 @@ test "ZON missing fields malformed input and duplicate or dangling IDs are rejec
     assets.avatars = actual;
     assets.awakenings = &.{.{ .id = 1, .avatar_id = 999999 }};
     try std.testing.expectError(error.InvalidReference, assets.validate());
+    assets.awakenings = &.{};
+    const actual_de = assets.double_elite_quests;
+    assets.double_elite_quests = &.{.{ .id = 1, .battle_event_id = 999999999 }};
+    try std.testing.expectError(error.InvalidReference, assets.validate());
+    assets.double_elite_quests = actual_de;
+    const actual_diff = assets.boss_battle_difficulties;
+    assets.boss_battle_difficulties = &.{.{ .id = 1001, .battle_type = Assets.BossBattleDifficulty.boss_type }};
+    try std.testing.expectError(error.MissingDefaultTemplate, assets.validate());
+    assets.boss_battle_difficulties = actual_diff;
 }
 
 test "binary scene parsing uses explicit offsets and retains action identity" {

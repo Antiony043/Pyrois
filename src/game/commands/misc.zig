@@ -37,7 +37,25 @@ pub fn handleVideoGetInfo(ctx: *Context(pb.VideoGetInfoCsReq), _: pb.VideoGetInf
 }
 
 pub fn handleGetQuestData(ctx: *Context(pb.GetQuestDataCsReq), request: pb.GetQuestDataCsReq) !void {
-    try ctx.respond(pb.GetQuestDataScRsp{ .quest_type = request.quest_type, .quest_data = .{} });
+    const arena = ctx.arena();
+    const assets = ctx.assets();
+    var double_elite: std.ArrayList(pb.QuestInfo) = .empty;
+    try double_elite.ensureTotalCapacity(arena, assets.double_elite_quests.len);
+    for (assets.double_elite_quests) |q| double_elite.appendAssumeCapacity(.{ .id = q.id });
+
+    var boss_battle: std.ArrayList(pb.QuestInfo) = .empty;
+    try boss_battle.ensureTotalCapacity(arena, assets.boss_battle_quests.len);
+    for (assets.boss_battle_quests) |q| boss_battle.appendAssumeCapacity(.{ .id = q.id });
+
+    var collections: std.ArrayList(pb.QuestCollection) = .empty;
+    try collections.ensureTotalCapacity(arena, 2);
+    collections.appendAssumeCapacity(.{ .quest_type = 15, .quest_list = double_elite });
+    collections.appendAssumeCapacity(.{ .quest_type = 16, .quest_list = boss_battle });
+
+    try ctx.respond(pb.GetQuestDataScRsp{
+        .quest_type = request.quest_type,
+        .quest_data = .{ .quest_collection_list = collections },
+    });
 }
 
 pub fn handleGetHollowData(ctx: *Context(pb.GetHollowDataCsReq), _: pb.GetHollowDataCsReq) !void {

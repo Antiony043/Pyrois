@@ -60,6 +60,13 @@ pub const DefaultNpc = struct { section_id: u32, tag_id: u32, interact_id: u32 }
 pub const Rotation = struct { entrance_id: u32, group_id: u32, zone_id: u32, last_layer: u32 };
 pub const ZoneQuest = struct { quest_id: u32, layer_id: u32 };
 pub const Training = struct { id: u32, battle_event_id: u32 };
+pub const BossBattleDifficulty = struct {
+    id: u32,
+    battle_type: u32,
+
+    pub const boss_type: u32 = 1;
+    pub const double_elite_type: u32 = 3;
+};
 pub const Weapon = struct { base_property: Stat, rand_property: Stat, item_id: u32, avatar_id: u32, star_limit: u32, refine_limit: u32 };
 pub const Equipment = struct { item_id: u32 };
 pub const Awakening = struct { id: u32, avatar_id: u32 };
@@ -86,6 +93,9 @@ zone_quests: []const ZoneQuest = &.{},
 free_training: Training = .{ .id = 0, .battle_event_id = 0 },
 trainings: []const Training = &.{},
 activity_battles: []const Training = &.{},
+double_elite_quests: []const Training = &.{},
+boss_battle_quests: []const Training = &.{},
+boss_battle_difficulties: []const BossBattleDifficulty = &.{},
 weapons: []const Weapon = &.{},
 equipment: []const Equipment = &.{},
 awakenings: []const Awakening = &.{},
@@ -159,6 +169,9 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
     sortByKey(Training, training, "id");
     assets.trainings = training;
     assets.activity_battles = try loadSortedTable(Training, "id", allocator, arena, io, directory, "ActivityBattleQuestTemplateTb", diag);
+    assets.double_elite_quests = try loadSortedTable(Training, "id", allocator, arena, io, directory, "DoubleEliteQuestTemplateTb", diag);
+    assets.boss_battle_quests = try loadSortedTable(Training, "id", allocator, arena, io, directory, "BossBattleQuestTemplateTb", diag);
+    assets.boss_battle_difficulties = try loadSortedTable(BossBattleDifficulty, "id", allocator, arena, io, directory, "BossBattleDifficultyTemplateTb", diag);
     assets.teleports = try loadSortedTable(Teleport, "teleport_id", allocator, arena, io, directory, "TeleportConfigTemplateTb", diag);
     assets.unlocks = try loadSortedTable(Id, "id", allocator, arena, io, directory, "UnlockConfigTemplateTb", diag);
     assets.camera_stickers = try loadSortedTable(Id, "id", allocator, arena, io, directory, "CameraStickersTemplateTb", diag);
@@ -390,6 +403,23 @@ pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !
     try unique(Id, assets.photo_filters, "id", "PhotoFiltersCfgTemplateTb.zon", diag);
     try unique(Training, assets.trainings, "id", "TrainingQuestTemplateTb.zon", diag);
     try unique(Training, assets.activity_battles, "id", "ActivityBattleQuestTemplateTb.zon", diag);
+    try unique(Training, assets.double_elite_quests, "id", "DoubleEliteQuestTemplateTb.zon", diag);
+    try unique(Training, assets.boss_battle_quests, "id", "BossBattleQuestTemplateTb.zon", diag);
+    try unique(BossBattleDifficulty, assets.boss_battle_difficulties, "id", "BossBattleDifficultyTemplateTb.zon", diag);
+    if (assets.double_elite_quests.len == 0 or assets.boss_battle_quests.len == 0 or assets.boss_battle_difficulties.len == 0) {
+        LoadDiagnostics.record(diag, .asset_validate, null, null, null, "empty boss battle or double elite template table", .{});
+        return error.EmptyTemplate;
+    }
+    var has_boss_diff = false;
+    var has_double_elite_diff = false;
+    for (assets.boss_battle_difficulties) |entry| {
+        if (entry.battle_type == BossBattleDifficulty.boss_type) has_boss_diff = true;
+        if (entry.battle_type == BossBattleDifficulty.double_elite_type) has_double_elite_diff = true;
+    }
+    if (!has_boss_diff or !has_double_elite_diff) {
+        LoadDiagnostics.record(diag, .asset_validate, null, null, null, "missing boss or double elite difficulty entries", .{});
+        return error.MissingDefaultTemplate;
+    }
     try unique(Area, assets.areas, "area_id", "UrbanAreaMapTemplateTb.zon", diag);
     try unique(AreaGroup, assets.area_groups, "area_group_id", "UrbanAreaMapGroupTemplateTb.zon", diag);
     try unique(BigScenePortal, assets.big_scene_portals, "id", "BigScenePortalTemplateTb.zon", diag);
@@ -402,6 +432,15 @@ pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !
     };
     for (assets.trainings) |entry| if (assets.findBattleEvent(entry.battle_event_id) == null) {
         LoadDiagnostics.record(diag, .asset_validate, null, entry.battle_event_id, null, "training references missing battle event", .{});
+        return error.InvalidReference;
+    };
+    for (assets.double_elite_quests) |entry| if (assets.findBattleEvent(entry.battle_event_id) == null) {
+        LoadDiagnostics.record(diag, .asset_validate, null, entry.battle_event_id, null, "double elite quest references missing battle event", .{});
+        return error.InvalidReference;
+    };
+    // Official BossBattleQuestTemplateTb includes placeholder entries with battle_event_id=0.
+    for (assets.boss_battle_quests) |entry| if (entry.battle_event_id != 0 and assets.findBattleEvent(entry.battle_event_id) == null) {
+        LoadDiagnostics.record(diag, .asset_validate, null, entry.battle_event_id, null, "boss battle quest references missing battle event", .{});
         return error.InvalidReference;
     };
     // The pinned teleport table includes section_id=0 for non-section entries.
@@ -557,6 +596,16 @@ pub fn findTraining(assets: *const Assets, id: u32) ?Training {
 }
 pub fn findActivityBattle(assets: *const Assets, id: u32) ?Training {
     return if (binaryFind(Training, assets.activity_battles, "id", id)) |ptr| ptr.* else null;
+}
+pub fn findDoubleEliteQuest(assets: *const Assets, id: u32) ?Training {
+    return if (binaryFind(Training, assets.double_elite_quests, "id", id)) |ptr| ptr.* else null;
+}
+pub fn findBossBattleQuest(assets: *const Assets, id: u32) ?Training {
+    return if (binaryFind(Training, assets.boss_battle_quests, "id", id)) |ptr| ptr.* else null;
+}
+pub fn hasBossBattleDifficulty(assets: *const Assets, battle_type: u32, difficulty_id: u32) bool {
+    const entry = binaryFind(BossBattleDifficulty, assets.boss_battle_difficulties, "id", difficulty_id) orelse return false;
+    return entry.battle_type == battle_type;
 }
 pub fn findLayerInfo(assets: *const Assets, layer_id: u32) ?*const LayerInfo {
     return binaryFind(LayerInfo, assets.layer_infos, "layer_id", layer_id);

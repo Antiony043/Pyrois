@@ -1089,6 +1089,10 @@ fn run(host: *Host) !void {
         std.log.err("Phaethon service loop failed: {t}", .{err});
     };
     if (host.snapshot().admin_pending) host.finishAdmin(false, serverText("服务停止，管理操作未执行。", "Service stopped before the management operation ran."), .{});
+    if (runtime.connection) |*conn| if (conn.account != null) {
+        runtime.sendKickNotice(conn) catch |err|
+            std.log.warn("Shutdown kick notification failed ({t}); proceeding with disconnect.", .{err});
+    };
     runtime.disconnect(0) catch {};
     while (true) {
         store.saveAll() catch |err| {
