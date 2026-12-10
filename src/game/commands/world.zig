@@ -54,9 +54,9 @@ const section_switch_targets = [_]SectionSwitchTarget{
 const teleport_ui_interact_id: i32 = 10000021;
 const fallback_tip_id: u32 = 999200027;
 
-pub fn handleEnterWorld(comptime Request: type) fn (*Context(Request), Request) anyerror!void {
+pub fn handleEnterWorld(comptime Request: type) fn (*Context, Request) anyerror!void {
     return struct {
-        fn call(ctx: *Context(Request), _: Request) !void {
+        fn call(ctx: *Context, _: Request) !void {
             const player = ctx.player();
             const assets = ctx.assets();
             const arena = ctx.arena();
@@ -72,7 +72,7 @@ pub fn handleEnterWorld(comptime Request: type) fn (*Context(Request), Request) 
     }.call;
 }
 
-pub fn handleEnterSection(ctx: *Context(pb.EnterSectionCsReq), request: pb.EnterSectionCsReq) !void {
+pub fn handleEnterSection(ctx: *Context, request: pb.EnterSectionCsReq) !void {
     const player = ctx.player();
     const assets = ctx.assets();
     const arena = ctx.arena();
@@ -101,15 +101,15 @@ pub fn handleEnterSection(ctx: *Context(pb.EnterSectionCsReq), request: pb.Enter
     ctx.session().view_objects = null;
 }
 
-pub fn handleEnterSectionComplete(ctx: *Context(pb.EnterSectionCompleteCsReq), _: pb.EnterSectionCompleteCsReq) !void {
+pub fn handleEnterSectionComplete(ctx: *Context, _: pb.EnterSectionCompleteCsReq) !void {
     try ctx.respondMinimal();
 }
 
-pub fn handleSectionRefresh(ctx: *Context(pb.SectionRefreshCsReq), _: pb.SectionRefreshCsReq) !void {
+pub fn handleSectionRefresh(ctx: *Context, _: pb.SectionRefreshCsReq) !void {
     try ctx.respondMinimal();
 }
 
-pub fn handleSavePos(ctx: *Context(pb.SavePosInMainCityCsReq), request: pb.SavePosInMainCityCsReq) !void {
+pub fn handleSavePos(ctx: *Context, request: pb.SavePosInMainCityCsReq) !void {
     const player = ctx.player();
     var next: ?Player.Transform = null;
     if (request.real_save) {
@@ -145,7 +145,7 @@ pub fn handleSavePos(ctx: *Context(pb.SavePosInMainCityCsReq), request: pb.SaveP
     }
 }
 
-pub fn handleModCityTime(ctx: *Context(pb.ModMainCityTimeCsReq), request: pb.ModMainCityTimeCsReq) !void {
+pub fn handleModCityTime(ctx: *Context, request: pb.ModMainCityTimeCsReq) !void {
     const player = ctx.player();
     const assets = ctx.assets();
     const arena = ctx.arena();
@@ -188,7 +188,7 @@ pub fn handleModCityTime(ctx: *Context(pb.ModMainCityTimeCsReq), request: pb.Mod
     ctx.edit().needs_save.* = true;
 }
 
-pub fn handleInteract(ctx: *Context(pb.InteractWithUnitCsReq), request: pb.InteractWithUnitCsReq) !void {
+pub fn handleInteract(ctx: *Context, request: pb.InteractWithUnitCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
@@ -312,8 +312,7 @@ fn packHallNpcs(arena: Allocator, assets: *const Assets, section_id: u32) !std.A
             .switch_section, .open_ui => unreachable,
         };
     }
-    for (assets.default_npcs) |entry| {
-        if (entry.section_id != section_id) continue;
+    for (assets.defaultNpcsForSection(section_id)) |entry| {
         const already_present = for (npcs.items) |npc| {
             if (npc.npc_id == entry.tag_id) break true;
         } else false;

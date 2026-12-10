@@ -140,7 +140,7 @@ pub const ViewObjects = struct {
                 i += 1;
                 continue;
             };
-            if (shouldActivate(group, pos)) {
+            if (shouldActivate(&group, pos)) {
                 vo.inactive_count -= 1;
                 vo.buffer[i] = vo.buffer[vo.inactive_count];
                 vo.active_count += 1;

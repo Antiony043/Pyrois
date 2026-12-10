@@ -470,3 +470,39 @@ test "BoundedList matches ArrayList wire encoding and rejects overflow" {
     try std.testing.expectError(error.Malformed, pb.decode(.main, BoundedMsg, a, &over_reader));
     try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, BoundedMsg, a, over_wire));
 }
+
+test "decode and decodeBorrowed enforce maximum message nesting depth" {
+    const Node = struct {
+        pub const child_field_desc: pb.FieldDesc = .{ .number = 1 };
+        child: std.ArrayList(@This()) = .empty,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Build nested length-delimited payloads of depth D (D wrappers around empty leaf).
+    const buildNested = struct {
+        fn run(alloc: std.mem.Allocator, depth: usize) ![]u8 {
+            var current: []u8 = try alloc.alloc(u8, 0);
+            for (0..depth) |_| {
+                var next = try alloc.alloc(u8, 2 + current.len);
+                next[0] = 0x0a; // field 1, length-delimited
+                next[1] = @intCast(current.len);
+                @memcpy(next[2..], current);
+                current = next;
+            }
+            return current;
+        }
+    }.run;
+
+    const ok_wire = try buildNested(a, pb.max_nesting_depth);
+    var ok_reader: std.Io.Reader = .fixed(ok_wire);
+    _ = try pb.decode(.main, Node, a, &ok_reader);
+    _ = try pb.decodeBorrowed(.main, Node, a, ok_wire);
+
+    const too_deep = try buildNested(a, pb.max_nesting_depth + 1);
+    var deep_reader: std.Io.Reader = .fixed(too_deep);
+    try std.testing.expectError(error.Malformed, pb.decode(.main, Node, a, &deep_reader));
+    try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, Node, a, too_deep));
+}

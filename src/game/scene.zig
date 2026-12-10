@@ -24,10 +24,12 @@ pub const Graph = struct {
         graph.* = undefined;
     }
     pub fn find(graph: *const Graph, id: u32) ?*const Event {
-        for (graph.events) |*event| if (event.id == id) {
-            return event;
-        };
-        return null;
+        const idx = std.sort.binarySearch(Event, graph.events, id, struct {
+            fn cmp(target: u32, event: Event) std.math.Order {
+                return std.math.order(target, event.id);
+            }
+        }.cmp) orelse return null;
+        return &graph.events[idx];
     }
 };
 
@@ -159,10 +161,15 @@ pub fn decodeGraph(allocator: Allocator, bytes: []const u8, kind: enum { main_ci
         if (begin > end or end > actions.len) return error.InvalidSceneData;
         const id = try word(ids, index * 4);
         if (id == 0) return error.InvalidSceneData;
-        for (events[0..index]) |old| if (old.id == id) {
-            return error.DuplicateSceneId;
-        };
         event.* = .{ .id = id, .actions = actions[begin..end] };
+    }
+    std.sort.pdq(Event, events, {}, struct {
+        fn lessThan(_: void, a: Event, b: Event) bool {
+            return a.id < b.id;
+        }
+    }.lessThan);
+    for (1..events.len) |i| {
+        if (events[i - 1].id == events[i].id) return error.DuplicateSceneId;
     }
     return .{ .events = events, .actions = actions };
 }

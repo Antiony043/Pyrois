@@ -10,13 +10,12 @@ const crypto = @import("crypto.zig");
 const Xorpad = @import("xorpad.zig");
 const b64 = std.base64.standard;
 
-/// Decoded strings belong to allocator (normally the request arena).
+/// Decoded strings borrow directly from `packet`; keep `packet` alive while using the result.
 pub fn parseFirst(allocator: std.mem.Allocator, packet: []u8) !pb.main.PlayerGetTokenCsReq {
     const decoded = try frame.decode(packet, &Xorpad.initial);
     if (decoded.consumed != packet.len or decoded.command != pb.cmdId(pb.main.PlayerGetTokenCsReq).?)
         return error.UnexpectedFirstPacket;
-    var reader = std.Io.Reader.fixed(decoded.body);
-    return pb.decode(.main, pb.main.PlayerGetTokenCsReq, allocator, &reader);
+    return pb.decodeBorrowed(.main, pb.main.PlayerGetTokenCsReq, allocator, decoded.body);
 }
 
 pub fn derivePad(keys: *const crypto.Keys, client_key: []const u8, server_random: u64) !Xorpad {

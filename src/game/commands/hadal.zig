@@ -15,11 +15,11 @@ const Context = @import("context.zig").Context;
 const pb = @import("protocol").pb.main;
 const Allocator = std.mem.Allocator;
 
-pub fn handleGetHadalZoneData(ctx: *Context(pb.GetHadalZoneDataCsReq), _: pb.GetHadalZoneDataCsReq) !void {
+pub fn handleGetHadalZoneData(ctx: *Context, _: pb.GetHadalZoneDataCsReq) !void {
     try ctx.respond(try ctx.calendar().schedule(ctx.arena(), ctx.assets(), ctx.unixMs()));
 }
 
-pub fn handleGetBattleInfo(ctx: *Context(ext.GetBattleInfoCsReq), _: ext.GetBattleInfoCsReq) !void {
+pub fn handleGetBattleInfo(ctx: *Context, _: ext.GetBattleInfoCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
 
@@ -57,7 +57,7 @@ pub fn handleGetBattleInfo(ctx: *Context(ext.GetBattleInfoCsReq), _: ext.GetBatt
     });
 }
 
-pub fn handleBeginBossBattle(ctx: *Context(ext.BeginBossBattleCsReq), request: ext.BeginBossBattleCsReq) !void {
+pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !void {
     const assets = ctx.assets();
     const arena = ctx.arena();
     const player = ctx.player();
@@ -160,7 +160,7 @@ pub fn handleBeginBossBattle(ctx: *Context(ext.BeginBossBattleCsReq), request: e
     } };
 }
 
-pub fn handleTraining(ctx: *Context(pb.StartTrainingQuestCsReq), request: pb.StartTrainingQuestCsReq) !void {
+pub fn handleTraining(ctx: *Context, request: pb.StartTrainingQuestCsReq) !void {
     const arena = ctx.arena();
     const scene = trainingScene(arena, ctx.assets(), ctx.player(), request, ctx.trainingOverride()) catch |err| switch (err) {
         error.OutOfMemory => return err,
@@ -189,7 +189,7 @@ fn hadalStageRetcode(err: anyerror) i32 {
     };
 }
 
-pub fn handleHadalStart(ctx: *Context(pb.StartHadalZoneBattleCsReq), request: pb.StartHadalZoneBattleCsReq) !void {
+pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !void {
     const assets = ctx.assets();
     const arena = ctx.arena();
     const player = ctx.player();
@@ -235,7 +235,7 @@ pub fn handleHadalStart(ctx: *Context(pb.StartHadalZoneBattleCsReq), request: pb
     ctx.session().cur_battle = .{ .hadal = .init(options) };
 }
 
-pub fn handleHadalRetry(ctx: *Context(pb.RestartHadalZoneBattleCsReq), _: pb.RestartHadalZoneBattleCsReq) !void {
+pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void {
     const current = switch (ctx.session().cur_battle orelse {
         try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = ext.Retcode.dungeon_no_retry.int() });
         return;
@@ -283,7 +283,7 @@ fn summaryFromRecord(record: ext.BattleDataRecord) error{TooManyMembers}!Session
     return summary;
 }
 
-pub fn handleHadalStatEndRoom(ctx: *Context(ext.HadalStatEndRoomCsReq), request: ext.HadalStatEndRoomCsReq) !void {
+pub fn handleHadalStatEndRoom(ctx: *Context, request: ext.HadalStatEndRoomCsReq) !void {
     const fight_result = request.result orelse {
         try ctx.fail(.invalid_request_data);
         return;
@@ -315,7 +315,7 @@ pub fn handleHadalStatEndRoom(ctx: *Context(ext.HadalStatEndRoomCsReq), request:
     current.appendRoom(summary) catch unreachable;
 }
 
-pub fn handleEndBattle(ctx: *Context(ext.EndBattleCsReq), request: ext.EndBattleCsReq) !void {
+pub fn handleEndBattle(ctx: *Context, request: ext.EndBattleCsReq) !void {
     const arena = ctx.arena();
     var clear_boss = false;
     if (request.fight_result) |fight_result| if (ctx.session().cur_battle) |active| switch (active) {

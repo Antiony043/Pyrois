@@ -3,8 +3,8 @@
     "commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
     "client_version": "CNBetaWin3.5.1",
     "license": "AGPL-3.0",
-    "acquired": "2026-12-09",
-    "method": "git clone; 22 verbatim upstream files + 26 converted/derived templates (LF normalized)",
+    "acquired": "2026-12-10",
+    "method": "git clone; 21 verbatim upstream files + 26 converted/derived templates (LF normalized)",
     "source_repository": "https://git.xeondev.com/remielle/remielle-legacy",
     "supplementary_source": {
         "project": "Zigie (RiduTimes/zigie)",
@@ -125,14 +125,6 @@
             "origin": "verbatim",
             "bytes": 8044,
             "sha256": "e6057ac91103599e62fc0f1b2b3dffbb472ac91db1bef04051f0d4d86c71c792"
-        },
-        {
-            "path": "assets/cnbeta350/filecfg/QuestConfigTemplateTb.zon",
-            "source_commit": "2c45ce6bbfb63e4c4f5b12b85e1509805dabae0b",
-            "source_path": "assets/filecfg/QuestConfigTemplateTb.zon",
-            "origin": "verbatim",
-            "bytes": 2502856,
-            "sha256": "3cd08fa143b23a6396f9300cc112708214100be013164a1af0d23a615df51ec1"
         },
         {
             "path": "assets/cnbeta350/filecfg/SectionConfigTemplateTb.zon",

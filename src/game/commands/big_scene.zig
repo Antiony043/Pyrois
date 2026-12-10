@@ -13,11 +13,11 @@ const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
 const Allocator = std.mem.Allocator;
 
-pub fn handleFloorBlockedGroups(ctx: *Context(ext.GetFloorBlockedGroupListCsReq), _: ext.GetFloorBlockedGroupListCsReq) !void {
+pub fn handleFloorBlockedGroups(ctx: *Context, _: ext.GetFloorBlockedGroupListCsReq) !void {
     try ctx.respondMinimal();
 }
 
-pub fn handleFloorActiveGroups(ctx: *Context(ext.GetFloorActiveGroupListCsReq), request: ext.GetFloorActiveGroupListCsReq) !void {
+pub fn handleFloorActiveGroups(ctx: *Context, request: ext.GetFloorActiveGroupListCsReq) !void {
     var response: ext.GetFloorActiveGroupListScRsp = .{};
     if (ctx.assets().world.findFloor(request.floor_id)) |floor| {
         try response.group_id_list.appendSlice(ctx.arena(), floor.group_ids);
@@ -25,7 +25,7 @@ pub fn handleFloorActiveGroups(ctx: *Context(ext.GetFloorActiveGroupListCsReq), 
     try ctx.respond(response);
 }
 
-pub fn handleFloorGroupMembers(ctx: *Context(ext.GetFloorGroupMemberListCsReq), request: ext.GetFloorGroupMemberListCsReq) !void {
+pub fn handleFloorGroupMembers(ctx: *Context, request: ext.GetFloorGroupMemberListCsReq) !void {
     var response: ext.GetFloorGroupMemberListScRsp = .{};
     if (ctx.assets().world.findFloor(request.floor_id)) |floor| {
         for (floor.group_ids) |gid| {
@@ -40,7 +40,7 @@ pub fn handleFloorGroupMembers(ctx: *Context(ext.GetFloorGroupMemberListCsReq), 
     try ctx.respond(response);
 }
 
-pub fn handleGetBigSceneData(ctx: *Context(ext.GetBigSceneDataCsReq), _: ext.GetBigSceneDataCsReq) !void {
+pub fn handleGetBigSceneData(ctx: *Context, _: ext.GetBigSceneDataCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
@@ -57,19 +57,26 @@ pub fn handleGetBigSceneData(ctx: *Context(ext.GetBigSceneDataCsReq), _: ext.Get
     for (player.bigSceneLineup()) |id_opt| {
         const id = id_opt orelse continue;
         const avatar = player.avatar(@fromBackingInt(id)) orelse continue;
+        const unit = battle.packUnit(arena, assets, player, avatar) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                try ctx.fail(.avatar_param_error);
+                return;
+            },
+        };
         try team.cur_scene_avatar_list.append(arena, .{
             .avatar_id = id,
             .source = 1,
             .cur_state = 1,
             .cur_hp = 100,
             .operation = 0,
-            .unit = try battle.packUnit(arena, assets, player, avatar),
+            .unit = unit,
         });
     }
     try ctx.respond(ext.GetBigSceneDataScRsp{ .big_scene_team = team });
 }
 
-pub fn handleBigSceneTeamReplace(ctx: *Context(ext.BigSceneTeamReplaceCsReq), request: ext.BigSceneTeamReplaceCsReq) !void {
+pub fn handleBigSceneTeamReplace(ctx: *Context, request: ext.BigSceneTeamReplaceCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
@@ -118,13 +125,20 @@ pub fn handleBigSceneTeamReplace(ctx: *Context(ext.BigSceneTeamReplaceCsReq), re
             });
         }
         const avatar = player.avatar(@fromBackingInt(id)).?;
+        const unit = battle.packUnit(arena, assets, player, avatar) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                try ctx.fail(.avatar_param_error);
+                return;
+            },
+        };
         try bs_sync.cur_scene_avatar_list.append(arena, .{
             .avatar_id = id,
             .source = 1,
             .cur_state = 1,
             .cur_hp = 100,
             .operation = 0,
-            .unit = try battle.packUnit(arena, assets, player, avatar),
+            .unit = unit,
         });
     }
 
@@ -151,7 +165,7 @@ pub fn handleBigSceneTeamReplace(ctx: *Context(ext.BigSceneTeamReplaceCsReq), re
     }
 }
 
-pub fn handleEnterFloor(ctx: *Context(ext.EnterFloorCsReq), request: ext.EnterFloorCsReq) !void {
+pub fn handleEnterFloor(ctx: *Context, request: ext.EnterFloorCsReq) !void {
     const player = ctx.player();
     const floor = ctx.assets().world.findFloor(request.floor_id) orelse {
         try ctx.fail(.scene_not_found);
@@ -183,7 +197,7 @@ pub fn handleEnterFloor(ctx: *Context(ext.EnterFloorCsReq), request: ext.EnterFl
     ctx.session().view_objects = null;
 }
 
-pub fn handleEnterFloorDone(ctx: *Context(ext.EnterFloorDoneCsReq), _: ext.EnterFloorDoneCsReq) !void {
+pub fn handleEnterFloorDone(ctx: *Context, _: ext.EnterFloorDoneCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
@@ -214,7 +228,7 @@ pub fn handleEnterFloorDone(ctx: *Context(ext.EnterFloorDoneCsReq), _: ext.Enter
     ctx.session().view_objects = vo;
 }
 
-pub fn handleActiveRollbackPoint(ctx: *Context(ext.ActiveRollbackPointCsReq), request: ext.ActiveRollbackPointCsReq) !void {
+pub fn handleActiveRollbackPoint(ctx: *Context, request: ext.ActiveRollbackPointCsReq) !void {
     const player = ctx.player();
     const rbp = request.rollback_point orelse {
         try ctx.fail(.invalid_request_data);
@@ -239,7 +253,7 @@ pub fn handleActiveRollbackPoint(ctx: *Context(ext.ActiveRollbackPointCsReq), re
     }
 }
 
-pub fn handleSceneEntityMove(ctx: *Context(ext.SceneEntityMoveCsReq), request: ext.SceneEntityMoveCsReq) !void {
+pub fn handleSceneEntityMove(ctx: *Context, request: ext.SceneEntityMoveCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const vo = if (ctx.session().view_objects) |*ptr| ptr else {
@@ -298,7 +312,7 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
     const activated = vo.flushPendingGroups();
     if (activated.len == 0) return;
 
-    const Resolved = struct { gid: u32, group: *const World.Group };
+    const Resolved = struct { gid: u32, group: World.Group };
     var resolved: std.ArrayList(Resolved) = .empty;
     try resolved.ensureTotalCapacity(arena, activated.len);
     var total_members: usize = 0;

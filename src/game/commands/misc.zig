@@ -14,11 +14,11 @@ const pb = protocol.pb.main;
 const features = protocol.features;
 const Allocator = std.mem.Allocator;
 
-pub fn handleGetWishlist(ctx: *Context(pb.GetWishlistDataCsReq), _: pb.GetWishlistDataCsReq) !void {
+pub fn handleGetWishlist(ctx: *Context, _: pb.GetWishlistDataCsReq) !void {
     try ctx.respondMinimal();
 }
 
-pub fn handleVideoGetInfo(ctx: *Context(pb.VideoGetInfoCsReq), _: pb.VideoGetInfoCsReq) !void {
+pub fn handleVideoGetInfo(ctx: *Context, _: pb.VideoGetInfoCsReq) !void {
     var response: pb.VideoGetInfoScRsp = .{};
     if (comptime features.video_key_v2) {
         for ([_]struct { key: u32, value: []const u8 }{
@@ -36,7 +36,7 @@ pub fn handleVideoGetInfo(ctx: *Context(pb.VideoGetInfoCsReq), _: pb.VideoGetInf
     try ctx.respond(response);
 }
 
-pub fn handleGetQuestData(ctx: *Context(pb.GetQuestDataCsReq), request: pb.GetQuestDataCsReq) !void {
+pub fn handleGetQuestData(ctx: *Context, request: pb.GetQuestDataCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     var double_elite: std.ArrayList(pb.QuestInfo) = .empty;
@@ -58,21 +58,21 @@ pub fn handleGetQuestData(ctx: *Context(pb.GetQuestDataCsReq), request: pb.GetQu
     });
 }
 
-pub fn handleGetHollowData(ctx: *Context(pb.GetHollowDataCsReq), _: pb.GetHollowDataCsReq) !void {
+pub fn handleGetHollowData(ctx: *Context, _: pb.GetHollowDataCsReq) !void {
     try ctx.respond(pb.GetHollowDataScRsp{ .hollow_data = .{} });
 }
 
-pub fn handleGetArchiveData(ctx: *Context(pb.GetArchiveDataCsReq), _: pb.GetArchiveDataCsReq) !void {
+pub fn handleGetArchiveData(ctx: *Context, _: pb.GetArchiveDataCsReq) !void {
     try ctx.respond(pb.GetArchiveDataScRsp{ .archive_data = .{} });
 }
 
-pub fn handleGetMiscData(ctx: *Context(pb.GetMiscDataCsReq), _: pb.GetMiscDataCsReq) !void {
+pub fn handleGetMiscData(ctx: *Context, _: pb.GetMiscDataCsReq) !void {
     try ctx.respond(pb.GetMiscDataScRsp{ .data = try packMisc(ctx.arena(), ctx.assets(), ctx.player()) });
 }
 
-pub fn handleTeam(comptime Request: type) fn (*Context(Request), Request) anyerror!void {
+pub fn handleTeam(comptime Request: type) fn (*Context, Request) anyerror!void {
     return struct {
-        fn call(ctx: *Context(Request), request: Request) !void {
+        fn call(ctx: *Context, request: Request) !void {
             editTeams(ctx, request) catch |err| switch (err) {
                 error.InvalidTeam => {
                     std.log.warn("Quick team rejected: cmd={d}, invalid slot, name or member count", .{ctx_mod.cmd(Request)});
@@ -85,7 +85,7 @@ pub fn handleTeam(comptime Request: type) fn (*Context(Request), Request) anyerr
     }.call;
 }
 
-pub fn handleModPostGirl(ctx: *Context(ext.ModPostGirlCsReq), request: ext.ModPostGirlCsReq) !void {
+pub fn handleModPostGirl(ctx: *Context, request: ext.ModPostGirlCsReq) !void {
     const assets = ctx.assets();
     const arena = ctx.arena();
     const ids = request.show_post_girl_id_list.items;
@@ -130,7 +130,7 @@ pub fn handleModPostGirl(ctx: *Context(ext.ModPostGirlCsReq), request: ext.ModPo
     }
 }
 
-pub fn handleCameraMasterMode(ctx: *Context(pb.CameraMasterModeToggleCsReq), request: pb.CameraMasterModeToggleCsReq) !void {
+pub fn handleCameraMasterMode(ctx: *Context, request: pb.CameraMasterModeToggleCsReq) !void {
     const player = ctx.player();
     const changed = player.camera_master_mode != request.master_mode;
     if (changed) {
@@ -145,7 +145,7 @@ pub fn handleCameraMasterMode(ctx: *Context(pb.CameraMasterModeToggleCsReq), req
     }
 }
 
-pub fn handleGetSystemSettings(ctx: *Context(ext.GetSystemSettingsCsReq), request: ext.GetSystemSettingsCsReq) !void {
+pub fn handleGetSystemSettings(ctx: *Context, request: ext.GetSystemSettingsCsReq) !void {
     const arena = ctx.arena();
     const player = ctx.player();
     var map: std.ArrayList(ext.InputSettingsMapEntry) = .empty;
@@ -165,7 +165,7 @@ pub fn handleGetSystemSettings(ctx: *Context(ext.GetSystemSettingsCsReq), reques
     });
 }
 
-pub fn handleModSystemSettings(ctx: *Context(ext.ModSystemSettingsCsReq), request: ext.ModSystemSettingsCsReq) !void {
+pub fn handleModSystemSettings(ctx: *Context, request: ext.ModSystemSettingsCsReq) !void {
     const arena = ctx.arena();
     const settings = request.input_settings orelse {
         try ctx.respondMinimal();

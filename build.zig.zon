@@ -1,6 +1,6 @@
 .{
     .name = .pyrois,
-    .version = "0.2.3",
+    .version = "0.2.4",
     .fingerprint = 0xb1ac3abee4e08bbe,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},

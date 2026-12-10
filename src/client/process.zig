@@ -25,7 +25,7 @@ extern "kernel32" fn GetFinalPathNameByHandleW(win.HANDLE, [*]u16, u32, u32) cal
 extern "kernel32" fn GetFullPathNameW([*:0]const u16, u32, [*]u16, ?*?[*:0]u16) callconv(.winapi) u32;
 extern "kernel32" fn GetProcessId(win.HANDLE) callconv(.winapi) u32;
 extern "kernel32" fn GetProcessTimes(win.HANDLE, *win.FILETIME, *win.FILETIME, *win.FILETIME, *win.FILETIME) callconv(.winapi) win.BOOL;
-extern "kernel32" fn GetSystemTimeAsFileTime(*win.FILETIME) callconv(.winapi) void;
+extern "kernel32" fn GetSystemTimePreciseAsFileTime(*win.FILETIME) callconv(.winapi) void;
 extern "kernel32" fn GetExitCodeProcess(win.HANDLE, *u32) callconv(.winapi) win.BOOL;
 extern "user32" fn EnumWindows(*const fn (win.HWND, win.LPARAM) callconv(.winapi) win.BOOL, win.LPARAM) callconv(.winapi) win.BOOL;
 extern "user32" fn GetWindowThreadProcessId(win.HWND, *u32) callconv(.winapi) u32;
@@ -61,7 +61,7 @@ fn lifetime(handle: win.HANDLE) !Lifetime {
 }
 
 fn bornUnder(parent: Lifetime, child: u64, snapshot_time: u64) bool {
-    return child > parent.born and child < snapshot_time and (parent.ended == 0 or child < parent.ended);
+    return child > parent.born and child <= snapshot_time and (parent.ended == 0 or child < parent.ended);
 }
 
 fn openTrackedProcess(pid: u32) ?win.HANDLE {
@@ -110,7 +110,7 @@ pub fn childAt(a: std.mem.Allocator, parent: win.HANDLE, executable: []const u8)
     const name = try std.unicode.utf8ToUtf16LeAllocZ(a, std.fs.path.basename(executable));
     defer a.free(name);
     var taken: win.FILETIME = undefined;
-    GetSystemTimeAsFileTime(&taken);
+    GetSystemTimePreciseAsFileTime(&taken);
     const snapshot = CreateToolhelp32Snapshot(2, 0);
     if (snapshot == win.INVALID_HANDLE_VALUE) return error.ProcessScanFailed;
     defer win.CloseHandle(snapshot);
@@ -150,7 +150,7 @@ pub fn openVerifiedChild(a: std.mem.Allocator, parent: win.HANDLE, pid: u32, exe
     defer scratch.deinit(a);
     const desired = try canonical(path, scratch.desired);
     var taken: win.FILETIME = undefined;
-    GetSystemTimeAsFileTime(&taken);
+    GetSystemTimePreciseAsFileTime(&taken);
     const handle = openTrackedProcess(pid) orelse {
         if (@backingInt(win.GetLastError()) == 87) return null;
         return error.ProcessIdentityUnavailable;
@@ -348,6 +348,7 @@ test "parent PID reuse and a candidate created after the snapshot do not establi
     try std.testing.expect(!bornUnder(parent, 250, 300));
     try std.testing.expect(!bornUnder(parent, 100, 300));
     try std.testing.expect(!bornUnder(.{ .born = 100, .ended = 0 }, 301, 300));
+    try std.testing.expect(bornUnder(.{ .born = 100, .ended = 0 }, 300, 300));
 }
 
 fn canonical(input: [:0]const u16, buffer: []u16) ![]const u16 {
@@ -539,6 +540,15 @@ test "openVerifiedChild accepts owned child PIDs and rejects unrelated processes
     const verified = (try openVerifiedChild(a, win.GetCurrentProcess(), GetProcessId(parent_proc.id.?), exe)).?;
     defer win.CloseHandle(verified);
     try std.testing.expect(try alive(verified));
+
+    // Repeated immediate verification after spawn must never spuriously fail on coarse system ticks.
+    for (0..6) |_| {
+        var rapid = try std.process.spawn(io, .{ .argv = &.{ "cmd.exe", "/d", "/c", "ping -n 2 127.0.0.1 >nul" }, .create_no_window = true });
+        defer _ = rapid.wait(io) catch {};
+        const handle = (try openVerifiedChild(a, win.GetCurrentProcess(), GetProcessId(rapid.id.?), exe)) orelse
+            return error.ImmediateChildRejected;
+        win.CloseHandle(handle);
+    }
 }
 
 test "equal normalizes extended UNC and local paths without conflating namespaces" {

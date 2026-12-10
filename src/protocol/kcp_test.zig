@@ -100,6 +100,21 @@ test "lost ACK causes duplicate PUSH to be ACKed after delivery" {
     try testing.expectEqual(0, a.pendingSegments());
 }
 
+fn splitSegments(alloc: std.mem.Allocator, datagrams: []const []const u8) !std.ArrayList([]const u8) {
+    var segments: std.ArrayList([]const u8) = .empty;
+    errdefer segments.deinit(alloc);
+    for (datagrams) |dgram| {
+        var remaining = dgram;
+        while (remaining.len != 0) {
+            const header = try kcp.Header.decode(remaining[0..kcp.Header.size]);
+            const total = kcp.Header.size + header.length;
+            try segments.append(alloc, remaining[0..total]);
+            remaining = remaining[total..];
+        }
+    }
+    return segments;
+}
+
 test "receive window closes and zero window probe recovers lost notification" {
     var a = kcp.Session.init(allocator, 1, 2);
     defer a.deinit();
@@ -112,7 +127,10 @@ test "receive window closes and zero window probe recovers lost notification" {
     for (0..2) |round| {
         const now: u32 = @intCast(round * 20);
         try a.flush(now, &output);
-        try testing.expectEqual(256, output.datagrams.items.len);
+        try testing.expect(output.datagrams.items.len > 0 and output.datagrams.items.len < 256);
+        var segs = try splitSegments(allocator, output.datagrams.items);
+        defer segs.deinit(allocator);
+        try testing.expectEqual(256, segs.items.len);
         for (output.datagrams.items) |packet| try b.input(packet, now + 1);
         output.clear();
         try b.flush(now + 1, &output);
@@ -184,14 +202,16 @@ test "retransmission and sequence ordering survive u32 wrap" {
     try a.send("before");
     try a.send("after");
     try a.flush(std.math.maxInt(u32) - 100, &output);
-    try testing.expectEqual(2, output.datagrams.items.len);
+    try testing.expectEqual(1, output.datagrams.items.len);
     output.clear(); // Drop both before clock wrap.
     try a.flush(50, &output);
     try testing.expectEqual(0, output.datagrams.items.len);
     try a.flush(150, &output);
-    try testing.expectEqual(2, output.datagrams.items.len);
-    try b.input(output.datagrams.items[1], 160);
-    try b.input(output.datagrams.items[0], 160);
+    var segs = try splitSegments(allocator, output.datagrams.items);
+    defer segs.deinit(allocator);
+    try testing.expectEqual(2, segs.items.len);
+    try b.input(segs.items[1], 160);
+    try b.input(segs.items[0], 160);
     for ([_][]const u8{ "before", "after" }) |expected| {
         const message = (try b.receive()).?;
         defer allocator.free(message);
@@ -214,9 +234,12 @@ test "two newer ACKs fast retransmit a gap before timeout" {
     defer acks.deinit();
     for ([_][]const u8{ "first", "second", "third" }) |text| try a.send(text);
     try a.flush(0, &sent);
+    var sent_segs = try splitSegments(allocator, sent.datagrams.items);
+    defer sent_segs.deinit(allocator);
+    try testing.expectEqual(3, sent_segs.items.len);
     for (1..3) |index| {
         const now: u32 = @intCast(index * 10);
-        try b.input(sent.datagrams.items[index], now);
+        try b.input(sent_segs.items[index], now);
         try b.flush(now, &acks);
         for (acks.datagrams.items) |packet| try a.input(packet, now + 1);
         acks.clear();
@@ -324,9 +347,10 @@ fn allocationScenario(failing: std.mem.Allocator) !void {
     const message = (try b.receive()).?;
     defer failing.free(message);
     try testing.expectEqualSlices(u8, &input, message);
-    const single = (try b.receive()).?;
-    defer failing.free(single);
-    try testing.expectEqualStrings("single", single);
+    var recv_buf: std.ArrayList(u8) = .empty;
+    defer recv_buf.deinit(failing);
+    try testing.expect(try b.receiveInto(&recv_buf, failing));
+    try testing.expectEqualStrings("single", recv_buf.items);
     output.clear();
     try b.flush(1, &output);
     for (output.datagrams.items) |packet| try a.input(packet, 2);
@@ -367,11 +391,13 @@ test "deque middle insert and middle ACK removal preserve sequence ordering acro
         try a.send(s);
     }
     try a.flush(10, &out_a);
-    try testing.expectEqual(8, out_a.datagrams.items.len);
+    var push_segs = try splitSegments(allocator, out_a.datagrams.items);
+    defer push_segs.deinit(allocator);
+    try testing.expectEqual(8, push_segs.items.len);
 
     // Out-of-order PUSH delivery exercising both front-half and back-half shifts.
     for ([_]usize{ 0, 7, 2, 5, 1, 6, 3, 4 }) |idx| {
-        try b.input(out_a.datagrams.items[idx], 11);
+        try b.input(push_segs.items[idx], 11);
     }
     for (0..8) |i| {
         var msg: [16]u8 = undefined;
@@ -384,9 +410,11 @@ test "deque middle insert and middle ACK removal preserve sequence ordering acro
     // Generate individual ACKs, skip UNA advancement by dropping earliest ACK first,
     // then feed middle ACKs in mixed order to exercise both halves of dequeRemoveAt.
     try b.flush(12, &out_b);
-    try testing.expectEqual(8, out_b.datagrams.items.len);
+    var ack_segs = try splitSegments(allocator, out_b.datagrams.items);
+    defer ack_segs.deinit(allocator);
+    try testing.expectEqual(8, ack_segs.items.len);
     for ([_]usize{ 2, 5, 1, 6, 3, 4, 7, 0 }) |idx| {
-        try a.input(out_b.datagrams.items[idx], 13);
+        try a.input(ack_segs.items[idx], 13);
     }
     try testing.expectEqual(0, a.pendingSegments());
 }
@@ -441,8 +469,9 @@ test "Output slab reuse performs zero steady-state allocations and single-fragme
     var b = kcp.Session.init(allocator, 1, 2);
     defer b.deinit();
 
-    // Warm up Output slab capacity with 4 segments.
-    for (0..4) |_| try a.send("warmup");
+    // Warm up Output slab capacity with 4 non-coalesceable segments (> MTU/2 each).
+    const chunk: [700]u8 = @splat('W');
+    for (0..4) |_| try a.send(&chunk);
     try a.flush(0, &output);
     try testing.expectEqual(4, output.datagrams.items.len);
     for (output.datagrams.items) |pkt| try b.input(pkt, 1);
@@ -453,7 +482,8 @@ test "Output slab reuse performs zero steady-state allocations and single-fragme
     const frees_after_warmup = counter.free_calls;
 
     // Steady-state flush within warmed slab count allocates and frees zero times.
-    for (0..4) |_| try a.send("steady");
+    const steady: [700]u8 = @splat('S');
+    for (0..4) |_| try a.send(&steady);
     try a.flush(10, &output);
     try testing.expectEqual(4, output.datagrams.items.len);
     for (output.datagrams.items) |pkt| try b.input(pkt, 11);
@@ -463,6 +493,119 @@ test "Output slab reuse performs zero steady-state allocations and single-fragme
     for (0..4) |_| {
         const single = (try b.receive()).?;
         defer allocator.free(single);
-        try testing.expectEqualStrings("steady", single);
+        try testing.expectEqualSlices(u8, &steady, single);
     }
+}
+
+test "flush coalesces small PUSHes and ACKs into MTU-bounded datagrams" {
+    var a = kcp.Session.init(allocator, 9, 10);
+    defer a.deinit();
+    var b = kcp.Session.init(allocator, 9, 10);
+    defer b.deinit();
+    var out_a = kcp.Output.init(allocator);
+    defer out_a.deinit();
+    var out_b = kcp.Output.init(allocator);
+    defer out_b.deinit();
+
+    for (0..16) |i| {
+        var msg: [64]u8 = @splat(@truncate('a' + (i % 26)));
+        try a.send(&msg);
+    }
+    try a.flush(0, &out_a);
+    // Each segment is 28 + 64 = 92 B; 13 fit per 1200 B datagram, so 16 fit in 2 datagrams.
+    try testing.expectEqual(2, out_a.datagrams.items.len);
+    for (out_a.datagrams.items) |dgram| {
+        try testing.expect(dgram.len <= kcp.mtu);
+        try b.input(dgram, 5);
+    }
+    var recv_buf: std.ArrayList(u8) = .empty;
+    defer recv_buf.deinit(allocator);
+    for (0..16) |i| {
+        try testing.expect(try b.receiveInto(&recv_buf, allocator));
+        try testing.expectEqual(64, recv_buf.items.len);
+        try testing.expectEqual(@as(u8, @truncate('a' + (i % 26))), recv_buf.items[0]);
+    }
+    try testing.expect(!(try b.receiveInto(&recv_buf, allocator)));
+
+    // 16 ACKs (16 * 28 = 448 B) coalesce into a single UDP datagram.
+    try b.flush(5, &out_b);
+    try testing.expectEqual(1, out_b.datagrams.items.len);
+    try testing.expectEqual(16 * kcp.Header.size, out_b.datagrams.items[0].len);
+    try a.input(out_b.datagrams.items[0], 10);
+    try testing.expectEqual(0, a.pendingSegments());
+}
+
+test "dead_link marks session dead after repeated unacknowledged retransmits" {
+    var a = kcp.Session.init(allocator, 7, 8);
+    defer a.deinit();
+    a.dead_link = 4;
+    var output = kcp.Output.init(allocator);
+    defer output.deinit();
+
+    try a.send("lost");
+    var now: u32 = 0;
+    for (0..3) |_| {
+        output.clear();
+        try a.flush(now, &output);
+        try testing.expect(!a.isDead());
+        now +%= 60_000;
+    }
+    output.clear();
+    try a.flush(now, &output);
+    try testing.expect(a.isDead());
+}
+
+test "Session slab pool and receiveInto perform zero steady-state allocations" {
+    var counter: CountingAllocator = .{ .backing = allocator };
+    const ca = counter.interface();
+
+    var tx = kcp.Session.init(ca, 3, 4);
+    defer tx.deinit();
+    var rx = kcp.Session.init(ca, 3, 4);
+    defer rx.deinit();
+    var out_tx = kcp.Output.init(ca);
+    defer out_tx.deinit();
+    var out_rx = kcp.Output.init(ca);
+    defer out_rx.deinit();
+    var recv_buf: std.ArrayList(u8) = .empty;
+    defer recv_buf.deinit(ca);
+
+    const payload = "steady-state-slab-pool-payload-0123456789";
+    for (0..2) |round| {
+        const t: u32 = @intCast(round * 20);
+        for (0..8) |_| try tx.send(payload);
+        try tx.flush(t, &out_tx);
+        for (out_tx.datagrams.items) |d| try rx.input(d, t + 1);
+        out_tx.clear();
+        while (try rx.receiveInto(&recv_buf, ca)) {
+            try testing.expectEqualStrings(payload, recv_buf.items);
+        }
+        try rx.flush(t + 1, &out_rx);
+        for (out_rx.datagrams.items) |d| try tx.input(d, t + 2);
+        out_rx.clear();
+    }
+
+    const warm_allocs = counter.alloc_calls;
+    const warm_frees = counter.free_calls;
+
+    for (2..12) |round| {
+        const t: u32 = @intCast(round * 20);
+        for (0..8) |_| try tx.send(payload);
+        try tx.flush(t, &out_tx);
+        for (out_tx.datagrams.items) |d| try rx.input(d, t + 1);
+        out_tx.clear();
+        var count: usize = 0;
+        while (try rx.receiveInto(&recv_buf, ca)) {
+            try testing.expectEqualStrings(payload, recv_buf.items);
+            count += 1;
+        }
+        try testing.expectEqual(8, count);
+        try rx.flush(t + 1, &out_rx);
+        for (out_rx.datagrams.items) |d| try tx.input(d, t + 2);
+        out_rx.clear();
+    }
+
+    try testing.expectEqual(warm_allocs, counter.alloc_calls);
+    try testing.expectEqual(warm_frees, counter.free_calls);
+    try testing.expectEqual(0, tx.pendingSegments());
 }

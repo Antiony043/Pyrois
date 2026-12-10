@@ -5,6 +5,8 @@
 //! See ../../vendor/remielle/LICENSE.
 const std = @import("std");
 const Xorpad = @import("xorpad.zig");
+const pb = @import("protobuf.zig");
+const kcp = @import("kcp.zig");
 
 const WireHeader = extern struct {
     magic: [4]u8,
@@ -20,6 +22,11 @@ const WireHeader = extern struct {
 
 pub const header_size = @sizeOf(WireHeader);
 pub const overhead = header_size + 4;
+/// Maximum wire size of `pb.stable.PacketHead` (two u32 varint fields: 2 * (1 + 5)).
+pub const max_head_len: usize = 12;
+/// Reserved bytes ahead of an encoded body so `sealPreframed` can write the
+/// wire header + PacketHead and XOR the body in-place without copying.
+pub const preframe_prefix: usize = header_size + max_head_len;
 const magic = [_]u8{ 1, 0x23, 0x45, 0x67 };
 const trailer = [_]u8{ 0x89, 0xab, 0xcd, 0xef };
 
@@ -99,4 +106,83 @@ pub fn encodeSlice(out: []u8, command: u16, head: []const u8, body: []const u8, 
     if (pad) |p| p.apply(0, body_dst);
     @memcpy(out[header_size + head.len + body.len ..][0..4], &trailer);
     return out[0..total];
+}
+
+/// Seals a preframed buffer where `raw.len == preframe_prefix + body_len + 4`
+/// and the plaintext protobuf body already resides at `raw[preframe_prefix..][0..body_len]`.
+/// Writes wire header + PacketHead directly in front of the body, XORs the body
+/// in place, and writes the trailer with zero intermediate allocations or body copies.
+pub fn sealPreframed(
+    raw: []u8,
+    body_len: usize,
+    command: u16,
+    head: pb.stable.PacketHead,
+    pad: ?*const Xorpad,
+) error{MessageTooLarge}![]u8 {
+    std.debug.assert(raw.len == preframe_prefix + body_len + 4);
+    const head_len_u64 = pb.encodingLength(.stable, head);
+    std.debug.assert(head_len_u64 <= max_head_len);
+    const head_len: usize = @intCast(head_len_u64);
+    if (body_len > kcp.max_message_size - overhead - head_len) return error.MessageTooLarge;
+    const body_length = std.math.cast(u32, body_len) orelse return error.MessageTooLarge;
+    const head_length: u16 = @intCast(head_len);
+
+    const start = preframe_prefix - header_size - head_len;
+    const end = preframe_prefix + body_len + 4;
+    const out = raw[start..end];
+    {
+        errdefer comptime unreachable;
+        @memcpy(out[0..4], &magic);
+        std.mem.writeInt(u16, out[4..6], command, .big);
+        std.mem.writeInt(u16, out[6..8], head_length, .big);
+        std.mem.writeInt(u32, out[8..12], body_length, .big);
+        var hw: std.Io.Writer = .fixed(out[header_size..][0..head_len]);
+        pb.encode(.stable, &hw, head) catch unreachable;
+        std.debug.assert(hw.end == head_len);
+        const body_dst = raw[preframe_prefix..][0..body_len];
+        if (pad) |p| p.apply(0, body_dst);
+        @memcpy(raw[preframe_prefix + body_len ..][0..4], &trailer);
+    }
+    return out;
+}
+
+/// Encodes `head` and `message` directly into `out`, then XORs the body in place.
+/// Eliminates intermediate `encodeAlloc` allocations and body `memcpy`.
+pub fn encodeDirect(
+    out: *std.ArrayList(u8),
+    allocator: std.mem.Allocator,
+    comptime desc_set: pb.Descriptors,
+    command: u16,
+    head: pb.stable.PacketHead,
+    message: anytype,
+    pad: ?*const Xorpad,
+) (std.mem.Allocator.Error || error{MessageTooLarge})![]u8 {
+    const head_len_u64 = pb.encodingLength(.stable, head);
+    const body_len_u64 = pb.encodingLength(desc_set, message);
+    const head_length = std.math.cast(u16, head_len_u64) orelse return error.MessageTooLarge;
+    const body_length = std.math.cast(u32, body_len_u64) orelse return error.MessageTooLarge;
+    const head_len: usize = head_length;
+    const body_len: usize = body_length;
+    if (body_len > kcp.max_message_size - overhead - head_len) return error.MessageTooLarge;
+    const total = overhead + head_len + body_len;
+    try out.ensureTotalCapacity(allocator, total);
+    out.items.len = total;
+    const buf = out.items[0..total];
+    {
+        errdefer comptime unreachable;
+        @memcpy(buf[0..4], &magic);
+        std.mem.writeInt(u16, buf[4..6], command, .big);
+        std.mem.writeInt(u16, buf[6..8], head_length, .big);
+        std.mem.writeInt(u32, buf[8..12], body_length, .big);
+        var hw: std.Io.Writer = .fixed(buf[header_size..][0..head_len]);
+        pb.encode(.stable, &hw, head) catch unreachable;
+        std.debug.assert(hw.end == head_len);
+        const body_dst = buf[header_size + head_len ..][0..body_len];
+        var bw: std.Io.Writer = .fixed(body_dst);
+        pb.encode(desc_set, &bw, message) catch unreachable;
+        std.debug.assert(bw.end == body_len);
+        if (pad) |p| p.apply(0, body_dst);
+        @memcpy(buf[total - 4 .. total], &trailer);
+    }
+    return buf;
 }

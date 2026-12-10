@@ -48,3 +48,36 @@ test "untrusted length cannot overflow and following frame is not consumed" {
     try std.testing.expectEqual(16, parsed.consumed);
     try std.testing.expectEqual(0x42, bytes[16]);
 }
+
+test "sealPreframed and encodeDirect produce wire-identical frames to encodeSlice" {
+    const pb = @import("protobuf.zig");
+    const pad = Xorpad.fromSeed(0x0102030405060708);
+    const head: pb.stable.PacketHead = .{ .packet_id = 300, .ack_packet_id = 7 };
+    const msg: pb.main.PlayerGetTokenScRsp = .{
+        .uid = 10001,
+        .sign = "direct-sign",
+        .server_rand_key = "direct-rand",
+    };
+
+    const head_bytes = try pb.encodeAlloc(.stable, std.testing.allocator, head);
+    defer std.testing.allocator.free(head_bytes);
+    const body_bytes = try pb.encodeAlloc(.main, std.testing.allocator, msg);
+    defer std.testing.allocator.free(body_bytes);
+
+    const expected_buf = try std.testing.allocator.alloc(u8, frame.overhead + head_bytes.len + body_bytes.len);
+    defer std.testing.allocator.free(expected_buf);
+    const expected = try frame.encodeSlice(expected_buf, 8116, head_bytes, body_bytes, &pad);
+
+    // 1. encodeDirect
+    var direct_list: std.ArrayList(u8) = .empty;
+    defer direct_list.deinit(std.testing.allocator);
+    const direct = try frame.encodeDirect(&direct_list, std.testing.allocator, .main, 8116, head, msg, &pad);
+    try std.testing.expectEqualSlices(u8, expected, direct);
+
+    // 2. sealPreframed
+    const raw = try std.testing.allocator.alloc(u8, frame.preframe_prefix + body_bytes.len + 4);
+    defer std.testing.allocator.free(raw);
+    @memcpy(raw[frame.preframe_prefix..][0..body_bytes.len], body_bytes);
+    const sealed = try frame.sealPreframed(raw, body_bytes.len, 8116, head, &pad);
+    try std.testing.expectEqualSlices(u8, expected, sealed);
+}

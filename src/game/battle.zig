@@ -206,14 +206,11 @@ fn applyEquippedDiscs(stats: *StatTable, assets: *const Assets, player: *const P
         disc_count += 1;
 
         const rarity = id / 10 % 10;
-        const main_rate: f32 = if (assets.findDiscLevel(rarity, disc.level)) |row| @floatFromInt(row.property_rate) else 1;
+        const main_rate: f32 = if (assets.findDiscLevel(rarity, disc.level)) |row| @floatFromInt(row.property_rate) else 0;
 
         for (disc.properties.constSlice(), 0..) |prop, index| {
             if (prop.key == 0) continue;
-            const key = std.enums.fromInt(Property, prop.key) orelse {
-                if (index == 0) break;
-                continue;
-            };
+            const key = std.enums.fromInt(Property, prop.key) orelse continue;
             const base: f32 = @floatFromInt(prop.base_value);
             const rolls: f32 = @floatFromInt(prop.add_value);
             const scaled: i64 = @intFromFloat(if (index == 0) base + base * main_rate / rate_scale else base * rolls);
@@ -268,27 +265,27 @@ fn populateBattleStats(stats: *StatTable) void {
 }
 
 const StatTable = struct {
-    const property_values = @typeInfo(Property).@"enum".field_values;
+    const property_info = @typeInfo(Property).@"enum";
+    const property_values = property_info.field_values;
     const count = property_values.len;
     const property_keys: [count]u32 = blk: {
         var out: [count]u32 = undefined;
         for (property_values, 0..) |val, i| out[i] = @intCast(val);
         break :blk out;
     };
+    // Dense 0..count-1 index enum constructed with O(N) comptime branch quota (Zig 0.17 @Enum).
+    const Index = blk: {
+        var dense: [count]u8 = undefined;
+        for (0..count) |i| dense[i] = @intCast(i);
+        break :blk @Enum(u8, .exhaustive, property_info.field_names, &dense);
+    };
 
     values: [count]i64 = @splat(0),
     present: std.bit_set.Static(count) = .empty,
 
     fn indexOf(key: Property) usize {
-        @setEvalBranchQuota(count * count * 4 + 1000);
         return switch (key) {
-            inline else => |tag| comptime blk: {
-                const target = @backingInt(tag);
-                for (property_values, 0..) |val, idx| {
-                    if (val == target) break :blk idx;
-                }
-                unreachable;
-            },
+            inline else => |tag| @backingInt(@field(Index, @tagName(tag))),
         };
     }
 
@@ -458,4 +455,71 @@ test "packUnit applies Hugie core HP conversion and Rupture attack conversion to
     }
     const expected = @divFloor(hp_max.? * 10, 100) + @divFloor(atk.? * 30, 100);
     try std.testing.expectEqual(expected, sheer_force.?);
+}
+
+fn findProp(unit: *const pb.AvatarUnitInfo, key: Property) ?i32 {
+    const raw = @backingInt(key);
+    for (unit.properties.items) |prop| {
+        if (prop.key == raw) return prop.value;
+    }
+    return null;
+}
+
+test "packUnit applies Ben DEF-to-ATK, CritDmg-to-Crit conversions, disc edge cases, and overflow guard" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var directory = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    defer directory.close(io);
+    var assets = try Assets.load(a, io, directory);
+    defer assets.deinit();
+
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    var player: Player = .{};
+    defer player.deinit(a);
+
+    // 1121 (Ben): core rank 1 adds 40% DEF to ATK, core rank 7 adds 80% DEF to ATK.
+    const ben_c1: Player.Avatar = .{ .id = @fromBackingInt(1121), .level = 60, .rank = 6, .skills = .{ .core = 1 } };
+    const ben_c7: Player.Avatar = .{ .id = @fromBackingInt(1121), .level = 60, .rank = 6, .skills = .{ .core = 7 } };
+    const u_c1 = try packUnit(arena.allocator(), &assets, &player, &ben_c1);
+    const u_c7 = try packUnit(arena.allocator(), &assets, &player, &ben_c7);
+    const def_c1 = findProp(&u_c1, .Def).?;
+    const atk_c1 = findProp(&u_c1, .Atk).?;
+    const atk_base_c1 = findProp(&u_c1, .AtkBase).?;
+    try std.testing.expectEqual(atk_base_c1 + @divFloor(def_c1 * 40, 100), atk_c1);
+    try std.testing.expect(findProp(&u_c7, .Atk).? > atk_c1);
+
+    // 1601: CritDmg -> Crit 35% conversion.
+    if (assets.findBattleAvatar(1601) != null and assets.findAdvance(1601, 6) != null) {
+        const av1601: Player.Avatar = .{ .id = @fromBackingInt(1601), .level = 60, .rank = 6, .skills = .{ .core = 7 } };
+        const u_1601 = try packUnit(arena.allocator(), &assets, &player, &av1601);
+        const crit_base = findProp(&u_1601, .CritBase).? + (findProp(&u_1601, .CritDelta) orelse 0);
+        const crit_dmg = findProp(&u_1601, .CritDmg).?;
+        try std.testing.expectEqual(crit_base + @divFloor(crit_dmg * 35, 100), findProp(&u_1601, .Crit).?);
+    }
+
+    // Disc with unknown main property must NOT drop valid substats, and missing disc level falls back to 0 rate.
+    var disc: Player.Equipment = .{
+        .uid = @fromBackingInt(9001),
+        .id = @fromBackingInt(31041),
+        .level = 99, // missing in EquipmentLevelTemplateTb -> main_rate = 0
+    };
+    try disc.properties.append(.{ .key = 999999, .base_value = 100, .add_value = 1 });
+    try disc.properties.append(.{ .key = @backingInt(Property.AtkDelta), .base_value = 19, .add_value = 3 });
+    try player.equipment.append(a, disc);
+
+    var av_with_disc: Player.Avatar = .{ .id = @fromBackingInt(1691), .level = 60, .rank = 6, .skills = .{ .core = 7 } };
+    av_with_disc.equipment.at(.one).* = .fromUid(disc.uid);
+    const u_disc = try packUnit(arena.allocator(), &assets, &player, &av_with_disc);
+    try std.testing.expectEqual(@as(i32, 57), findProp(&u_disc, .AtkDelta).?);
+
+    // Missing disc level with known main property applies base_value with 0% level bonus (not +0.01%).
+    player.equipment.items[0].properties.slice()[0] = .{ .key = @backingInt(Property.HpMaxDelta), .base_value = 10000, .add_value = 1 };
+    const u_zero_rate = try packUnit(arena.allocator(), &assets, &player, &av_with_disc);
+    try std.testing.expectEqual(@as(i32, 10000), findProp(&u_zero_rate, .HpMaxDelta).?);
+
+    // Extreme custom disc overflowing i32 returns BattlePropertyOutOfRange.
+    player.equipment.items[0].properties.slice()[0] = .{ .key = @backingInt(Property.AtkDelta), .base_value = 2_000_000_000, .add_value = 1 };
+    player.equipment.items[0].properties.slice()[1] = .{ .key = @backingInt(Property.AtkDelta), .base_value = 2_000_000_000, .add_value = 1 };
+    try std.testing.expectError(error.BattlePropertyOutOfRange, packUnit(arena.allocator(), &assets, &player, &av_with_disc));
 }

@@ -94,7 +94,34 @@ pub fn encodingLength(comptime desc_set: Descriptors, message: anytype) u64 {
     return total;
 }
 
-fn fieldEncodingLength(comptime desc_set: Descriptors, comptime descriptor: FieldDesc, value: anytype) u64 {
+fn tagLen(number: u29, wire: WireType) u64 {
+    return varintLen((@as(u32, number) << 3) | @backingInt(wire));
+}
+
+fn scalarEncodingLength(comptime Value: type, descriptor: FieldDesc, value: Value) u64 {
+    const tag_len = tagLen(descriptor.number, comptime WireType.of(Value));
+    const payload_len: u64 = switch (Value) {
+        bool => 1,
+        u32 => varintLen(@as(u64, value ^ descriptor.xor)),
+        u64 => varintLen(value ^ descriptor.xor),
+        i32 => blk: {
+            const signed: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
+            break :blk varintLen(@as(u64, @bitCast(@as(i64, signed))));
+        },
+        i64 => varintLen(@as(u64, @bitCast(value)) ^ descriptor.xor),
+        f32 => 4,
+        f64 => 8,
+        []const u8 => varintLen(value.len) + value.len,
+        else => @compileError("unsupported scalar protobuf type: " ++ @typeName(Value)),
+    };
+    return tag_len + payload_len;
+}
+
+fn enumEncodingLength(descriptor: FieldDesc, raw: i64) u64 {
+    return tagLen(descriptor.number, .var_int) + varintLen(@as(u64, @bitCast(raw)));
+}
+
+fn fieldEncodingLength(comptime desc_set: Descriptors, descriptor: FieldDesc, value: anytype) u64 {
     const Value = @TypeOf(value);
     switch (comptime ValueKind.of(Value)) {
         .optional => return if (value) |child| fieldEncodingLength(desc_set, descriptor, child) else 0,
@@ -108,29 +135,16 @@ fn fieldEncodingLength(comptime desc_set: Descriptors, comptime descriptor: Fiel
             for (value.constSlice()) |item| total += fieldEncodingLength(desc_set, descriptor, item);
             return total;
         },
-        .regular => {
-            const tag_len = varintLen((@as(u32, descriptor.number) << 3) | @backingInt(WireType.of(Value)));
-            const payload_len: u64 = switch (Value) {
-                bool => 1,
-                u32, u64 => varintLen(value ^ descriptor.xor),
-                i32 => blk: {
-                    const signed: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
-                    break :blk varintLen(@as(u64, @bitCast(@as(i64, signed))));
+        .regular => return switch (Value) {
+            bool, u32, u64, i32, i64, f32, f64, []const u8 => scalarEncodingLength(Value, descriptor, value),
+            else => switch (@typeInfo(Value)) {
+                .@"enum" => enumEncodingLength(descriptor, @as(i64, @backingInt(value))),
+                .@"struct" => blk: {
+                    const inner = encodingLength(desc_set, value);
+                    break :blk tagLen(descriptor.number, .length_prefixed) + varintLen(inner) + inner;
                 },
-                i64 => varintLen(@as(u64, @bitCast(value)) ^ descriptor.xor),
-                f32 => 4,
-                f64 => 8,
-                []const u8 => varintLen(value.len) + value.len,
-                else => switch (@typeInfo(Value)) {
-                    .@"enum" => varintLen(@as(u64, @bitCast(@as(i64, @backingInt(value))))),
-                    .@"struct" => blk: {
-                        const inner = encodingLength(desc_set, value);
-                        break :blk varintLen(inner) + inner;
-                    },
-                    else => @compileError("unsupported protobuf type: " ++ @typeName(Value)),
-                },
-            };
-            return tag_len + payload_len;
+                else => @compileError("unsupported protobuf type: " ++ @typeName(Value)),
+            },
         },
     }
 }
@@ -139,9 +153,12 @@ fn fieldEncodingLength(comptime desc_set: Descriptors, comptime descriptor: Fiel
 pub fn encodeAlloc(comptime desc_set: Descriptors, allocator: Allocator, message: anytype) Allocator.Error![]const u8 {
     const len = std.math.cast(usize, encodingLength(desc_set, message)) orelse return error.OutOfMemory;
     const buffer = try allocator.alloc(u8, len);
-    var writer: Io.Writer = .fixed(buffer);
-    encode(desc_set, &writer, message) catch unreachable;
-    std.debug.assert(writer.end == len);
+    {
+        errdefer comptime unreachable;
+        var writer: Io.Writer = .fixed(buffer);
+        encode(desc_set, &writer, message) catch unreachable;
+        std.debug.assert(writer.end == len);
+    }
     return buffer;
 }
 
@@ -154,57 +171,79 @@ pub fn encode(comptime desc_set: Descriptors, writer: *Io.Writer, message: anyty
     inline for (fields) |name| {
         if (comptime oneofType(@FieldType(Message, name)) != null) {
             if (@field(message, name)) |oneof| switch (oneof) {
-                inline else => |value, tag| try encodeField(desc_set, fieldDescriptor(descriptor, @tagName(tag)) orelse continue, writer, value),
+                inline else => |value, tag| if (comptime fieldDescriptor(descriptor, @tagName(tag))) |field| {
+                    try encodeField(desc_set, field, writer, value);
+                },
             };
-        } else {
-            try encodeField(desc_set, fieldDescriptor(descriptor, name) orelse continue, writer, @field(message, name));
+        } else if (comptime fieldDescriptor(descriptor, name)) |field| {
+            try encodeField(desc_set, field, writer, @field(message, name));
         }
     }
 }
 
-fn encodeField(comptime desc_set: Descriptors, comptime descriptor: FieldDesc, writer: *Io.Writer, value: anytype) Io.Writer.Error!void {
+const VByte = packed struct(u8) { bits: u7, more: bool };
+
+fn encodeScalar(comptime Value: type, descriptor: FieldDesc, writer: *Io.Writer, value: Value) Io.Writer.Error!void {
+    try writeVarInt(writer, (@as(u32, descriptor.number) << 3) | @backingInt(comptime WireType.of(Value)));
+    switch (Value) {
+        bool => try writeVarInt(writer, @intFromBool(value)),
+        u32 => try writeVarInt(writer, @as(u64, value ^ descriptor.xor)),
+        u64 => try writeVarInt(writer, value ^ descriptor.xor),
+        i32 => {
+            const signed: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
+            try writeVarInt(writer, @bitCast(@as(i64, signed)));
+        },
+        i64 => try writeVarInt(writer, @as(u64, @bitCast(value)) ^ descriptor.xor),
+        f32 => try writer.writeInt(u32, @bitCast(value), .little),
+        f64 => try writer.writeInt(u64, @bitCast(value), .little),
+        []const u8 => {
+            try writeVarInt(writer, value.len);
+            try writer.writeAll(value);
+        },
+        else => @compileError("unsupported scalar protobuf type: " ++ @typeName(Value)),
+    }
+}
+
+fn encodeEnumVal(descriptor: FieldDesc, writer: *Io.Writer, raw: i64) Io.Writer.Error!void {
+    try writeVarInt(writer, (@as(u32, descriptor.number) << 3) | @backingInt(WireType.var_int));
+    try writeVarInt(writer, @bitCast(raw));
+}
+
+fn encodeField(comptime desc_set: Descriptors, descriptor: FieldDesc, writer: *Io.Writer, value: anytype) Io.Writer.Error!void {
     const Value = @TypeOf(value);
     switch (comptime ValueKind.of(Value)) {
         .optional => if (value) |child| try encodeField(desc_set, descriptor, writer, child),
         .repeated => for (value.items) |item| try encodeField(desc_set, descriptor, writer, item),
         .bounded_repeated => for (value.constSlice()) |item| try encodeField(desc_set, descriptor, writer, item),
-        .regular => {
-            try writeVarInt(writer, (@as(u32, descriptor.number) << 3) | @backingInt(WireType.of(Value)));
-            switch (Value) {
-                bool => try writeVarInt(writer, @intFromBool(value)),
-                u32, u64 => try writeVarInt(writer, value ^ descriptor.xor),
-                i32 => {
-                    const signed: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
-                    try writeVarInt(writer, @bitCast(@as(i64, signed)));
+        .regular => switch (Value) {
+            bool, u32, u64, i32, i64, f32, f64, []const u8 => try encodeScalar(Value, descriptor, writer, value),
+            else => switch (@typeInfo(Value)) {
+                .@"enum" => try encodeEnumVal(descriptor, writer, @as(i64, @backingInt(value))),
+                .@"struct" => {
+                    try writeVarInt(writer, (@as(u32, descriptor.number) << 3) | @backingInt(WireType.length_prefixed));
+                    try writeVarInt(writer, encodingLength(desc_set, value));
+                    try encode(desc_set, writer, value);
                 },
-                i64 => try writeVarInt(writer, @as(u64, @bitCast(value)) ^ descriptor.xor),
-                f32 => try writer.writeInt(u32, @bitCast(value), .little),
-                f64 => try writer.writeInt(u64, @bitCast(value), .little),
-                []const u8 => {
-                    try writeVarInt(writer, value.len);
-                    try writer.writeAll(value);
-                },
-                else => switch (@typeInfo(Value)) {
-                    .@"enum" => try writeVarInt(writer, @bitCast(@as(i64, @backingInt(value)))),
-                    .@"struct" => {
-                        try writeVarInt(writer, encodingLength(desc_set, value));
-                        try encode(desc_set, writer, value);
-                    },
-                    else => @compileError("unsupported protobuf type: " ++ @typeName(Value)),
-                },
-            }
+                else => @compileError("unsupported protobuf type: " ++ @typeName(Value)),
+            },
         },
     }
 }
 
 fn writeVarInt(writer: *Io.Writer, value: u64) Io.Writer.Error!void {
-    var remaining = value;
-    while (remaining >= 0x80) : (remaining >>= 7) try writer.writeByte(@as(u8, @truncate(remaining)) | 0x80);
-    try writer.writeByte(@intCast(remaining));
+    var v = value;
+    inline for (0..9) |_| {
+        const more = v >= 0x80;
+        try writer.writeByte(@bitCast(VByte{ .bits = @truncate(v), .more = more }));
+        if (!more) return;
+        v >>= 7;
+    }
+    try writer.writeByte(@intCast(v));
 }
 
 pub const DecodeError = error{Malformed} || Allocator.Error || Io.Reader.Error;
 const max_bytes_field: usize = 16 * 1024 * 1024;
+pub const max_nesting_depth: u8 = 32;
 
 const StreamSource = struct {
     reader: *Io.Reader,
@@ -241,11 +280,12 @@ const StreamSource = struct {
         return slice;
     }
 
-    fn decodeSub(self: *StreamSource, comptime Value: type, comptime desc_set: Descriptors, len: u32, arena: Allocator) DecodeError!Value {
+    fn decodeSub(self: *StreamSource, comptime Value: type, comptime desc_set: Descriptors, len: u32, arena: Allocator, depth: u8) DecodeError!Value {
+        if (depth >= max_nesting_depth) return error.Malformed;
         var buf: [128]u8 = undefined;
         var limited = self.reader.limited(.limited(len), &buf);
         var sub: StreamSource = .{ .reader = &limited.interface };
-        const value = try decodeImpl(desc_set, Value, arena, &sub);
+        const value = try decodeImpl(desc_set, Value, arena, &sub, depth + 1);
         if (limited.remaining != .nothing) return error.EndOfStream;
         return value;
     }
@@ -253,8 +293,7 @@ const StreamSource = struct {
     fn decodePacked(
         self: *StreamSource,
         comptime Value: type,
-        comptime desc_set: Descriptors,
-        comptime field: FieldDesc,
+        field: FieldDesc,
         len: u32,
         arena: Allocator,
         destination: anytype,
@@ -267,7 +306,7 @@ const StreamSource = struct {
                 error.EndOfStream => break,
                 else => return err,
             };
-            try appendDecoded(destination, arena, try decodeValue(Value, desc_set, field, arena, &sub));
+            try appendDecoded(destination, arena, try decodeScalar(Value, field, arena, &sub));
         }
         if (limited.remaining != .nothing) return error.EndOfStream;
     }
@@ -311,18 +350,18 @@ const SliceSource = struct {
         return slice;
     }
 
-    fn decodeSub(self: *SliceSource, comptime Value: type, comptime desc_set: Descriptors, len: u32, arena: Allocator) DecodeError!Value {
+    fn decodeSub(self: *SliceSource, comptime Value: type, comptime desc_set: Descriptors, len: u32, arena: Allocator, depth: u8) DecodeError!Value {
+        if (depth >= max_nesting_depth) return error.Malformed;
         if (len > self.bytes.len - self.pos) return error.EndOfStream;
         var sub: SliceSource = .{ .bytes = self.bytes[self.pos..][0..len] };
         self.pos += len;
-        return decodeImpl(desc_set, Value, arena, &sub);
+        return decodeImpl(desc_set, Value, arena, &sub, depth + 1);
     }
 
     fn decodePacked(
         self: *SliceSource,
         comptime Value: type,
-        comptime desc_set: Descriptors,
-        comptime field: FieldDesc,
+        field: FieldDesc,
         len: u32,
         arena: Allocator,
         destination: anytype,
@@ -331,7 +370,7 @@ const SliceSource = struct {
         var sub: SliceSource = .{ .bytes = self.bytes[self.pos..][0..len] };
         self.pos += len;
         while (sub.pos < sub.bytes.len) {
-            try appendDecoded(destination, arena, try decodeValue(Value, desc_set, field, arena, &sub));
+            try appendDecoded(destination, arena, try decodeScalar(Value, field, arena, &sub));
         }
     }
 };
@@ -412,7 +451,7 @@ fn compileFieldTagEnum(comptime entries: []const CompiledField) type {
 /// they never borrow the input. Discard the arena after an error or request end.
 pub fn decode(comptime desc_set: Descriptors, comptime Message: type, arena: Allocator, reader: *Io.Reader) DecodeError!Message {
     var source: StreamSource = .{ .reader = reader };
-    return decodeImpl(desc_set, Message, arena, &source);
+    return decodeImpl(desc_set, Message, arena, &source, 0);
 }
 
 /// Zero-copy protobuf decoding from an in-memory message slice.
@@ -420,10 +459,10 @@ pub fn decode(comptime desc_set: Descriptors, comptime Message: type, arena: All
 /// outlive the decoded message. Truncation/malformed rules match `decode`.
 pub fn decodeBorrowed(comptime desc_set: Descriptors, comptime Message: type, arena: Allocator, bytes: []const u8) DecodeError!Message {
     var source: SliceSource = .{ .bytes = bytes };
-    return decodeImpl(desc_set, Message, arena, &source);
+    return decodeImpl(desc_set, Message, arena, &source, 0);
 }
 
-fn decodeImpl(comptime desc_set: Descriptors, comptime Message: type, arena: Allocator, source: anytype) DecodeError!Message {
+fn decodeImpl(comptime desc_set: Descriptors, comptime Message: type, arena: Allocator, source: anytype, depth: u8) DecodeError!Message {
     const info = @typeInfo(Message).@"struct";
     @setEvalBranchQuota(1000 + info.field_names.len * info.field_names.len * 8);
     var message: Message = undefined;
@@ -469,29 +508,33 @@ fn decodeImpl(comptime desc_set: Descriptors, comptime Message: type, arena: All
                         .optional => |C| C,
                         else => entry.value_type,
                     };
-                    const value = try decodeValue(Child, desc_set, entry.desc, arena, source);
+                    const value = try decodeValue(Child, desc_set, entry.desc, arena, source, depth);
                     @field(message, entry.struct_field_name) = @unionInit(Oneof, entry.variant_name.?, value);
                 } else {
                     switch (comptime ValueKind.of(entry.value_type)) {
                         .regular, .optional => |V| {
                             if (wire != WireType.of(V)) return error.Malformed;
-                            @field(message, entry.struct_field_name) = try decodeValue(V, desc_set, entry.desc, arena, source);
+                            @field(message, entry.struct_field_name) = try decodeValue(V, desc_set, entry.desc, arena, source, depth);
                         },
                         .repeated => |Item| {
-                            if (WireType.of(Item) != .length_prefixed and wire == .length_prefixed) {
-                                try source.decodePacked(Item, desc_set, entry.desc, try readLength(source), arena, &@field(message, entry.struct_field_name));
-                            } else {
-                                if (wire != WireType.of(Item)) return error.Malformed;
-                                try @field(message, entry.struct_field_name).append(arena, try decodeValue(Item, desc_set, entry.desc, arena, source));
+                            if (comptime WireType.of(Item) != .length_prefixed) {
+                                if (wire == .length_prefixed) {
+                                    try source.decodePacked(Item, entry.desc, try readLength(source), arena, &@field(message, entry.struct_field_name));
+                                    continue;
+                                }
                             }
+                            if (wire != WireType.of(Item)) return error.Malformed;
+                            try @field(message, entry.struct_field_name).append(arena, try decodeValue(Item, desc_set, entry.desc, arena, source, depth));
                         },
                         .bounded_repeated => |Item| {
-                            if (WireType.of(Item) != .length_prefixed and wire == .length_prefixed) {
-                                try source.decodePacked(Item, desc_set, entry.desc, try readLength(source), arena, &@field(message, entry.struct_field_name));
-                            } else {
-                                if (wire != WireType.of(Item)) return error.Malformed;
-                                @field(message, entry.struct_field_name).append(try decodeValue(Item, desc_set, entry.desc, arena, source)) catch return error.Malformed;
+                            if (comptime WireType.of(Item) != .length_prefixed) {
+                                if (wire == .length_prefixed) {
+                                    try source.decodePacked(Item, entry.desc, try readLength(source), arena, &@field(message, entry.struct_field_name));
+                                    continue;
+                                }
                             }
+                            if (wire != WireType.of(Item)) return error.Malformed;
+                            @field(message, entry.struct_field_name).append(try decodeValue(Item, desc_set, entry.desc, arena, source, depth)) catch return error.Malformed;
                         },
                     }
                 }
@@ -501,7 +544,7 @@ fn decodeImpl(comptime desc_set: Descriptors, comptime Message: type, arena: All
     }
 }
 
-fn decodeValue(comptime Value: type, comptime desc_set: Descriptors, comptime descriptor: FieldDesc, arena: Allocator, source: anytype) DecodeError!Value {
+fn decodeScalar(comptime Value: type, descriptor: FieldDesc, arena: Allocator, source: anytype) DecodeError!Value {
     return switch (Value) {
         []const u8 => try source.takeBytes(try readLength(source), arena),
         i32, u32, i64, u64 => int: {
@@ -527,7 +570,17 @@ fn decodeValue(comptime Value: type, comptime desc_set: Descriptors, comptime de
                 const value = std.math.cast(enumeration.tag_type, raw) orelse return error.Malformed;
                 break :enumeration std.enums.fromInt(Value, value) orelse return error.Malformed;
             },
-            .@"struct" => try source.decodeSub(Value, desc_set, try readLength(source), arena),
+            else => @compileError("unsupported scalar protobuf type: " ++ @typeName(Value)),
+        },
+    };
+}
+
+fn decodeValue(comptime Value: type, comptime desc_set: Descriptors, descriptor: FieldDesc, arena: Allocator, source: anytype, depth: u8) DecodeError!Value {
+    return switch (Value) {
+        []const u8, i32, u32, i64, u64, bool, f32, f64 => decodeScalar(Value, descriptor, arena, source),
+        else => switch (@typeInfo(Value)) {
+            .@"enum" => decodeScalar(Value, descriptor, arena, source),
+            .@"struct" => try source.decodeSub(Value, desc_set, try readLength(source), arena, depth),
             else => @compileError("unsupported protobuf type: " ++ @typeName(Value)),
         },
     };

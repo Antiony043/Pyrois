@@ -1483,3 +1483,197 @@ test "server starts with built-in default keys and client secret when omitted fr
 
     try stopHost(&host);
 }
+
+test "stale conv and foreign UDP packets neither kill pending handshake nor pollute status detail" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.start();
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const account = try accountFrom(try login(a, "stale-udp-user", "secret123"));
+    var client = try Client.connect();
+    defer client.deinit();
+
+    // Send a stale-conv KCP packet from the SAME client UDP port while handshake is still unauthenticated.
+    const stale_header: kcp.Header = .{
+        .conv = client.session.conv +% 999,
+        .token = client.session.token,
+        .command = .push,
+        .fragment = 0,
+        .window = 256,
+        .timestamp = 0,
+        .sequence = 0,
+        .unacknowledged = 0,
+        .length = 0,
+    };
+    try sendDatagram(&client.socket, &stale_header.encode());
+    try io.sleep(.fromMilliseconds(30), .awake);
+
+    // The unauthenticated handshake MUST remain intact and succeed normally.
+    try client.authenticate(a, account);
+    const expected_detail = std.mem.sliceTo(&f.host.snapshot().detail, 0);
+
+    // While authenticated, send both a stale-conv packet and a foreign-peer packet.
+    try sendDatagram(&client.socket, &stale_header.encode());
+    const foreign_local: Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    const foreign = try foreign_local.bind(io, .{ .mode = .dgram, .protocol = .udp });
+    defer foreign.close(io);
+    try sendDatagram(&foreign, &stale_header.encode());
+    try io.sleep(.fromMilliseconds(30), .awake);
+
+    // Status bar detail must not be overwritten with a failure message.
+    const after = f.host.snapshot();
+    try std.testing.expect(after.online);
+    try std.testing.expectEqualStrings(expected_detail, std.mem.sliceTo(&after.detail, 0));
+
+    try stopHost(&f.host);
+}
+
+test "D1 idle timeout auto-disconnects silent client, persists dirty state and unlocks account" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    f.host.idle_timeout_ms = 150;
+    try f.start();
+    const a = f.arena.allocator();
+
+    const account = try accountFrom(try login(a, "idle-timeout-user", "secret123"));
+    {
+        var client = try Client.connect();
+        defer client.deinit();
+        try client.authenticate(a, account);
+        _ = try client.enterWorld(a);
+        // Trigger a dirty mutation that relies on the 1s coalesced save window;
+        // the 150ms idle timeout fires before game_save_due and must flush the save on disconnect.
+        _ = try client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1011, .is_favorite = true });
+        try std.testing.expect(f.host.snapshot().online);
+
+        const deadline = nowMs() + 2000;
+        while (f.host.snapshot().online) {
+            if (nowMs() >= deadline) return error.Timeout;
+            try io.sleep(.fromMilliseconds(15), .awake);
+        }
+        const snap = f.host.snapshot();
+        try std.testing.expect(!snap.online);
+        try std.testing.expect(!snap.dirty);
+    }
+
+    // Restart server and confirm the dirty mutation was durably saved by idle disconnect.
+    try stopHost(&f.host);
+    try f.start();
+    var client2 = try Client.connect();
+    defer client2.deinit();
+    try client2.authenticate(a, account);
+    _ = try client2.enterWorld(a);
+    _ = try client2.send(a, pb.GetAvatarDataCsReq{});
+    const roster = try (try client2.receive(a)).decode(pb.GetAvatarDataScRsp, a);
+    var found = false;
+    for (roster.avatar_list.items) |av| if (av.id == 1011) {
+        try std.testing.expect(av.is_favorite);
+        found = true;
+    };
+    try std.testing.expect(found);
+    try stopHost(&f.host);
+}
+
+test "D2 batch partial error flushes ACKs and drains subsequent valid messages in same UDP datagram" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.start();
+    const a = f.arena.allocator();
+
+    const account = try accountFrom(try login(a, "batch-partial-user", "secret123"));
+    var client = try Client.connect();
+    defer client.deinit();
+    try client.authenticate(a, account);
+    _ = try client.enterWorld(a);
+
+    // Queue malformed frame #1 + valid GetAvatarDataCsReq #2, then flush both in one coalesced UDP datagram.
+    try client.session.send("not-a-valid-frame");
+    const req_id = client.next_packet;
+    client.next_packet += 1;
+    const head = try codec.encodeAlloc(.stable, a, codec.stable.PacketHead{ .packet_id = req_id });
+    const body = try codec.encodeAlloc(.main, a, pb.GetAvatarDataCsReq{});
+    var frame_writer = Io.Writer.Allocating.init(a);
+    try protocol.frame.encode(&frame_writer.writer, codec.cmdId(pb.GetAvatarDataCsReq).?, head, body, &client.pad);
+    try client.session.send(frame_writer.written());
+    try client.flush();
+
+    // Valid message #2 MUST still be processed and replied to without waiting for another client packet.
+    const reply = try client.receive(a);
+    try std.testing.expectEqual(req_id, reply.head.ack_packet_id);
+    const avatars = try reply.decode(pb.GetAvatarDataScRsp, a);
+    try std.testing.expect(avatars.avatar_list.items.len > 0);
+    try std.testing.expectEqual(0, client.session.pendingSegments());
+
+    try stopHost(&f.host);
+}
+
+test "D2 KCP edges: rapid reconnect saves old account, over-MTU multi-fragment packet, and zero-window shutdown" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.start();
+    const a = f.arena.allocator();
+
+    const acc_a = try accountFrom(try login(a, "kcp-edge-a", "secret123"));
+    const acc_b = try accountFrom(try login(a, "kcp-edge-b", "secret123"));
+
+    // 1. Rapid reconnect takeover without disconnect: dirty state on Account A must be saved before Account B takes over.
+    var client_a = try Client.connect();
+    defer client_a.deinit();
+    try client_a.authenticate(a, acc_a);
+    _ = try client_a.enterWorld(a);
+    _ = try client_a.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1011, .is_favorite = true });
+
+    var client_b = try Client.connect();
+    defer client_b.deinit();
+    try client_b.authenticate(a, acc_b);
+    _ = try client_b.enterWorld(a);
+
+    // 2. Over-MTU (> 2*MSS) multi-fragment frame round-trip + subsequent normal request after arena/buffer reset.
+    const large_payload: [kcp.mss * 2 + 250]u8 = @splat(0x5a);
+    const large_id = try client_b.sendBody(a, 59999, &large_payload);
+    try client_b.ack(a, large_id);
+    _ = try client_b.send(a, pb.GetAvatarDataCsReq{});
+    const roster_b = try (try client_b.receive(a)).decode(pb.GetAvatarDataScRsp, a);
+    try std.testing.expect(roster_b.avatar_list.items.len > 0);
+
+    // 3. Zero remote receive window during shutdown must not block graceful save & stop.
+    _ = try client_b.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1021, .is_favorite = true });
+    const zero_win: kcp.Header = .{
+        .conv = client_b.session.conv,
+        .token = client_b.session.token,
+        .command = .wins,
+        .fragment = 0,
+        .window = 0,
+        .timestamp = @truncate(@as(u64, @intCast(nowMs()))),
+        .sequence = 0,
+        .unacknowledged = client_b.session.receive_next,
+        .length = 0,
+    };
+    try sendDatagram(&client_b.socket, &zero_win.encode());
+    try io.sleep(.fromMilliseconds(30), .awake);
+    try stopHost(&f.host);
+
+    // Restart and verify BOTH Account A (saved on takeover) and Account B (saved on zero-window shutdown) persisted.
+    try f.start();
+    for ([_]struct { acc: Account, avatar_id: u32 }{
+        .{ .acc = acc_a, .avatar_id = 1011 },
+        .{ .acc = acc_b, .avatar_id = 1021 },
+    }) |check| {
+        var c = try Client.connect();
+        defer c.deinit();
+        try c.authenticate(a, check.acc);
+        _ = try c.enterWorld(a);
+        _ = try c.send(a, pb.GetAvatarDataCsReq{});
+        const r = try (try c.receive(a)).decode(pb.GetAvatarDataScRsp, a);
+        var fav = false;
+        for (r.avatar_list.items) |av| if (av.id == check.avatar_id) {
+            try std.testing.expect(av.is_favorite);
+            fav = true;
+        };
+        try std.testing.expect(fav);
+    }
+    try stopHost(&f.host);
+}

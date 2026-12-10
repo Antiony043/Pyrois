@@ -19,6 +19,8 @@ pub const max_message_size = mss * 256; // The fragment index is a u8.
 pub const send_window: u16 = 256;
 pub const receive_window: u16 = 512;
 pub const max_pending_segments: usize = 4096;
+pub const default_dead_link: u32 = 20;
+const max_pooled_slabs: usize = 256;
 
 pub const Control = struct {
     pub const size = 20;
@@ -130,8 +132,20 @@ pub const Output = struct {
     }
 
     fn append(output: *Output, header: Header, data: []const u8) !void {
-        const total = Header.size + data.len;
-        std.debug.assert(total <= mtu);
+        const seg_len = Header.size + data.len;
+        std.debug.assert(seg_len <= mtu);
+        // Coalesce multiple segments (ACKs / small PUSHes) into the tail datagram when within MTU.
+        if (output.datagrams.items.len != 0) {
+            const last_idx = output.datagrams.items.len - 1;
+            const last_len = output.datagrams.items[last_idx].len;
+            if (last_len + seg_len <= mtu) {
+                const block = output.buffers.items[last_idx];
+                block[last_len..][0..Header.size].* = header.encode();
+                @memcpy(block[last_len + Header.size ..][0..data.len], data);
+                output.datagrams.items[last_idx] = block[0 .. last_len + seg_len];
+                return;
+            }
+        }
         const index = output.datagrams.items.len;
         try output.datagrams.ensureUnusedCapacity(output.allocator, 1);
         const block = if (index < output.buffers.items.len)
@@ -143,20 +157,30 @@ pub const Output = struct {
             break :blk fresh;
         };
         block[0..Header.size].* = header.encode();
-        @memcpy(block[Header.size..total], data);
-        output.datagrams.appendAssumeCapacity(block[0..total]);
+        @memcpy(block[Header.size..seg_len], data);
+        output.datagrams.appendAssumeCapacity(block[0..seg_len]);
     }
 };
 
+const Slab = union {
+    data: [mss]u8,
+    next: ?*Slab,
+};
+
 const Segment = struct {
-    data: []u8,
+    slab: *Slab,
+    len: u16,
     fragment: u8,
     sequence: u32 = 0,
     timestamp: u32 = 0,
     resend_at: u32 = 0,
     rto: u32 = 200,
     fast_acks: u32 = 0,
-    transmitted: bool = false,
+    xmit: u32 = 0,
+
+    fn slice(segment: *const Segment) []const u8 {
+        return segment.slab.data[0..segment.len];
+    }
 };
 const Ack = struct { sequence: u32, timestamp: u32 };
 
@@ -173,12 +197,16 @@ pub const Session = struct {
     receive_buffer: std.Deque(Segment) = .empty,
     receive_queue: std.Deque(Segment) = .empty,
     acknowledgements: std.ArrayList(Ack) = .empty,
+    free_slabs: ?*Slab = null,
+    free_slab_count: usize = 0,
     send_next: u32 = 0,
     receive_next: u32 = 0,
     remote_window: u16 = send_window,
     smoothed_rtt: u32 = 0,
     rtt_variance: u32 = 0,
     rto: u32 = 200,
+    dead_link: u32 = default_dead_link,
+    dead: bool = false,
     tell_window: bool = false,
     probe_at: u32 = 0,
     probe_wait: u32 = 0,
@@ -187,12 +215,43 @@ pub const Session = struct {
         return .{ .allocator = allocator, .conv = conv, .token = token };
     }
 
+    pub fn isDead(session: *const Session) bool {
+        return session.dead;
+    }
+
+    fn acquireSlab(session: *Session, data: []const u8) Allocator.Error!*Slab {
+        std.debug.assert(data.len <= mss);
+        const slab = if (session.free_slabs) |head| blk: {
+            session.free_slabs = head.next;
+            session.free_slab_count -= 1;
+            break :blk head;
+        } else try session.allocator.create(Slab);
+        slab.* = .{ .data = undefined };
+        @memcpy(slab.data[0..data.len], data);
+        return slab;
+    }
+
+    fn releaseSlab(session: *Session, slab: *Slab) void {
+        if (session.free_slab_count < max_pooled_slabs) {
+            slab.* = .{ .next = session.free_slabs };
+            session.free_slabs = slab;
+            session.free_slab_count += 1;
+        } else {
+            session.allocator.destroy(slab);
+        }
+    }
+
     pub fn deinit(session: *Session) void {
         inline for (.{ "send_queue", "send_buffer", "receive_buffer", "receive_queue" }) |name| {
             const queue = &@field(session, name);
-            while (queue.popFront()) |segment| session.allocator.free(segment.data);
+            while (queue.popFront()) |segment| session.allocator.destroy(segment.slab);
             queue.deinit(session.allocator);
         }
+        while (session.free_slabs) |slab| {
+            session.free_slabs = slab.next;
+            session.allocator.destroy(slab);
+        }
+        session.free_slab_count = 0;
         session.acknowledgements.deinit(session.allocator);
         session.* = undefined;
     }
@@ -206,12 +265,17 @@ pub const Session = struct {
         try session.send_queue.ensureUnusedCapacity(session.allocator, count);
         const previous = session.send_queue.len;
         errdefer while (session.send_queue.len > previous) {
-            session.allocator.free(session.send_queue.popBack().?.data);
+            session.releaseSlab(session.send_queue.popBack().?.slab);
         };
         for (0..count) |index| {
             const start = index * mss;
-            const bytes = try session.allocator.dupe(u8, message[start..@min(start + mss, message.len)]);
-            session.send_queue.pushBackAssumeCapacity(.{ .data = bytes, .fragment = @intCast(count - index - 1) });
+            const chunk = message[start..@min(start + mss, message.len)];
+            const slab = try session.acquireSlab(chunk);
+            session.send_queue.pushBackAssumeCapacity(.{
+                .slab = slab,
+                .len = @intCast(chunk.len),
+                .fragment = @intCast(count - index - 1),
+            });
         }
     }
 
@@ -237,7 +301,7 @@ pub const Session = struct {
             if (difference(header.unacknowledged, session.send_next) <= 0) {
                 while (session.send_buffer.front()) |front| {
                     if (difference(header.unacknowledged, front.sequence) <= 0) break;
-                    session.allocator.free(session.send_buffer.popFront().?.data);
+                    session.releaseSlab(session.send_buffer.popFront().?.slab);
                 }
             }
             switch (header.command) {
@@ -246,7 +310,7 @@ pub const Session = struct {
                     for (0..session.send_buffer.len) |index| {
                         const cmp = difference(session.send_buffer.at(index).sequence, header.sequence);
                         if (cmp == 0) {
-                            session.allocator.free(dequeRemoveAt(&session.send_buffer, index).data);
+                            session.releaseSlab(dequeRemoveAt(&session.send_buffer, index).slab);
                             matched = true;
                             break;
                         }
@@ -271,9 +335,10 @@ pub const Session = struct {
                         const duplicate = index > 0 and session.receive_buffer.at(index - 1).sequence == header.sequence;
                         if (!duplicate) {
                             try session.receive_buffer.ensureUnusedCapacity(session.allocator, 1);
-                            const copy = try session.allocator.dupe(u8, data);
+                            const slab = try session.acquireSlab(data);
                             dequeInsertAtAssumeCapacity(&session.receive_buffer, index, .{
-                                .data = copy,
+                                .slab = slab,
+                                .len = @intCast(data.len),
                                 .fragment = header.fragment,
                                 .sequence = header.sequence,
                             });
@@ -308,6 +373,39 @@ pub const Session = struct {
         try session.promoteReceived();
     }
 
+    /// Reassembles one complete message into caller-owned `out` (reusing its capacity)
+    /// and returns every segment slab back to the session pool. Returns false when not ready.
+    pub fn receiveInto(session: *Session, out: *std.ArrayList(u8), out_allocator: Allocator) !bool {
+        try session.promoteReceived();
+        const first = session.receive_queue.front() orelse return false;
+        const count = @as(usize, first.fragment) + 1;
+        if (session.receive_queue.len < count) return false;
+        var size: usize = 0;
+        for (0..count) |index| {
+            const segment = session.receive_queue.at(index);
+            if (segment.fragment != count - index - 1) {
+                const was_full = session.receive_queue.len == receive_window;
+                const drop_count = @max(1, index);
+                for (0..drop_count) |_| session.releaseSlab(session.receive_queue.popFront().?.slab);
+                if (was_full) session.tell_window = true;
+                return error.InvalidFragment;
+            }
+            size += segment.len;
+        }
+        try out.ensureTotalCapacity(out_allocator, size);
+        out.items.len = size;
+        const was_full = session.receive_queue.len == receive_window;
+        var offset: usize = 0;
+        for (0..count) |_| {
+            const segment = session.receive_queue.popFront().?;
+            @memcpy(out.items[offset..][0..segment.len], segment.slice());
+            offset += segment.len;
+            session.releaseSlab(segment.slab);
+        }
+        if (was_full) session.tell_window = true;
+        return true;
+    }
+
     /// Returns one reassembled message owned by the caller, allocated with
     /// session.allocator. null means the next complete message is not yet ready.
     pub fn receive(session: *Session) !?[]u8 {
@@ -315,34 +413,26 @@ pub const Session = struct {
         const first = session.receive_queue.front() orelse return null;
         const count = @as(usize, first.fragment) + 1;
         if (session.receive_queue.len < count) return null;
-        if (count == 1) {
-            const was_full = session.receive_queue.len == receive_window;
-            const segment = session.receive_queue.popFront().?;
-            // The newly available queue space may consume buffered segments on the
-            // next input/receive. Announce space even when no further PUSH arrives.
-            if (was_full) session.tell_window = true;
-            return segment.data;
-        }
         var size: usize = 0;
         for (0..count) |index| {
             const segment = session.receive_queue.at(index);
             if (segment.fragment != count - index - 1) {
                 const was_full = session.receive_queue.len == receive_window;
                 const drop_count = @max(1, index);
-                for (0..drop_count) |_| session.allocator.free(session.receive_queue.popFront().?.data);
+                for (0..drop_count) |_| session.releaseSlab(session.receive_queue.popFront().?.slab);
                 if (was_full) session.tell_window = true;
                 return error.InvalidFragment;
             }
-            size += segment.data.len;
+            size += segment.len;
         }
         const message = try session.allocator.alloc(u8, size);
         const was_full = session.receive_queue.len == receive_window;
         var offset: usize = 0;
         for (0..count) |_| {
             const segment = session.receive_queue.popFront().?;
-            @memcpy(message[offset..][0..segment.data.len], segment.data);
-            offset += segment.data.len;
-            session.allocator.free(segment.data);
+            @memcpy(message[offset..][0..segment.len], segment.slice());
+            offset += segment.len;
+            session.releaseSlab(segment.slab);
         }
         // The newly available queue space may consume buffered segments on the
         // next input/receive. Announce space even when no further PUSH arrives.
@@ -390,19 +480,21 @@ pub const Session = struct {
         }
         var it = session.send_buffer.iterator();
         while (it.nextPtr()) |segment| {
-            const timeout = segment.transmitted and difference(now_ms, segment.resend_at) >= 0;
-            if (segment.transmitted and !timeout and segment.fast_acks < 2) continue;
+            const transmitted = segment.xmit != 0;
+            const timeout = transmitted and difference(now_ms, segment.resend_at) >= 0;
+            if (transmitted and !timeout and segment.fast_acks < 2) continue;
             header = session.makeHeader(.push, now_ms);
             header.fragment = segment.fragment;
             header.sequence = segment.sequence;
-            header.length = @intCast(segment.data.len);
-            try output.append(header, segment.data);
-            if (!segment.transmitted) {
+            header.length = segment.len;
+            try output.append(header, segment.slice());
+            if (!transmitted) {
                 segment.rto = session.rto;
             } else if (timeout) {
                 segment.rto = @min(60000, segment.rto + @max(1, segment.rto / 2));
             }
-            segment.transmitted = true;
+            segment.xmit +|= 1;
+            if (session.dead_link != 0 and segment.xmit >= session.dead_link) session.dead = true;
             segment.timestamp = now_ms;
             segment.resend_at = now_ms +% segment.rto;
             segment.fast_acks = 0;

@@ -10,7 +10,7 @@ const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
 const pb = @import("protocol").pb.main;
 
-pub fn handleGetAvatarData(ctx: *Context(pb.GetAvatarDataCsReq), _: pb.GetAvatarDataCsReq) !void {
+pub fn handleGetAvatarData(ctx: *Context, _: pb.GetAvatarDataCsReq) !void {
     const player = ctx.player();
     const arena = ctx.arena();
     var response: pb.GetAvatarDataScRsp = .{};
@@ -21,7 +21,7 @@ pub fn handleGetAvatarData(ctx: *Context(pb.GetAvatarDataCsReq), _: pb.GetAvatar
     try ctx.respond(response);
 }
 
-pub fn handleGetBuddyData(ctx: *Context(pb.GetBuddyDataCsReq), _: pb.GetBuddyDataCsReq) !void {
+pub fn handleGetBuddyData(ctx: *Context, _: pb.GetBuddyDataCsReq) !void {
     const player = ctx.player();
     const arena = ctx.arena();
     var response: pb.GetBuddyDataScRsp = .{};
@@ -32,9 +32,9 @@ pub fn handleGetBuddyData(ctx: *Context(pb.GetBuddyDataCsReq), _: pb.GetBuddyDat
     try ctx.respond(response);
 }
 
-pub fn handleAvatarChange(comptime Request: type) fn (*Context(Request), Request) anyerror!void {
+pub fn handleAvatarChange(comptime Request: type) fn (*Context, Request) anyerror!void {
     return struct {
-        fn call(ctx: *Context(Request), request: Request) !void {
+        fn call(ctx: *Context, request: Request) !void {
             const change = AvatarChange.prepare(ctx.player(), ctx.assets(), request) catch |err| {
                 std.log.warn("Player change rejected: cmd={d}, reason={t}", .{ ctx_mod.cmd(Request), err });
                 try ctx.respond(ext.DummyScRsp{ .retcode = AvatarChange.errorRetcode(err) });

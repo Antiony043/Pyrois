@@ -456,3 +456,53 @@ test "HttpPool stop cancels and drains an in-flight stalled client cleanly" {
     pool.deinit(io);
     try expectPeerClosed(stalled);
 }
+
+test "UDP endpoint disables SIO_UDP_CONNRESET so closed peer ICMP does not poison receive" {
+    var endpoints = try transport.Endpoints.init(io, 0, 0, 0, null);
+    defer endpoints.deinit(io);
+
+    // Reserve an ephemeral UDP port and close it immediately to guarantee an unreachable local port.
+    const closed_addr = blk: {
+        const local: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+        const tmp = try local.bind(io, .{ .mode = .dgram, .protocol = .udp });
+        const addr = tmp.address;
+        tmp.close(io);
+        break :blk addr;
+    };
+    try endpoints.game.send(io, &closed_addr, "trigger-icmp");
+    try io.sleep(.fromMilliseconds(15), .awake);
+
+    const peer_local: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
+    const peer = try peer_local.bind(io, .{ .mode = .dgram, .protocol = .udp });
+    defer peer.close(io);
+    try peer.send(io, &endpoints.game.address, "after-icmp");
+
+    var buf: [64]u8 = undefined;
+    const incoming = try endpoints.game.receive(io, &buf);
+    try std.testing.expectEqualStrings("after-icmp", incoming.data);
+}
+
+fn expectReadTimeout(server: *std.Io.net.Server) !void {
+    if (transport.readHttpWithTimeout(io, std.testing.allocator, server, .fromMilliseconds(80))) |req_val| {
+        var req = req_val;
+        defer req.deinit(io);
+        return error.ExpectedTimeout;
+    } else |err| try std.testing.expectEqual(error.HttpReadTimeout, err);
+}
+
+test "readHttpWithTimeout aborts stalled SDK request and releases socket cleanly" {
+    var endpoints = try transport.Endpoints.init(io, 0, 0, 0, null);
+    defer endpoints.deinit(io);
+    var serving = try io.concurrent(expectReadTimeout, .{&endpoints.sdk});
+    defer _ = serving.cancel(io) catch {};
+
+    const stalled = try endpoints.sdk.socket.address.connect(io, .{ .mode = .stream });
+    defer stalled.close(io);
+    var buf: [64]u8 = undefined;
+    var writer = stalled.writer(io, &buf);
+    try writer.interface.writeAll("POST /nap_cn/account HTTP/1.1\r\nContent-Length: 32\r\n\r\npart");
+    try writer.interface.flush();
+
+    try serving.await(io);
+    try expectPeerClosed(stalled);
+}

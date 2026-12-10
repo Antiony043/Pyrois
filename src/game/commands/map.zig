@@ -6,7 +6,7 @@ const std = @import("std");
 const Context = @import("context.zig").Context;
 const pb = @import("protocol").pb.main;
 
-pub fn handleAreaMap(ctx: *Context(pb.GetAreaMapDataCsReq), _: pb.GetAreaMapDataCsReq) !void {
+pub fn handleAreaMap(ctx: *Context, _: pb.GetAreaMapDataCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     var groups: std.ArrayList(pb.AreaGroupInfo) = .empty;
@@ -24,7 +24,7 @@ pub fn handleAreaMap(ctx: *Context(pb.GetAreaMapDataCsReq), _: pb.GetAreaMapData
     try ctx.respond(pb.GetAreaMapDataScRsp{ .data = .{ .group = groups, .street = streets } });
 }
 
-pub fn handleNewAreaPortalList(ctx: *Context(pb.GetNewAreaPortalListCsReq), _: pb.GetNewAreaPortalListCsReq) !void {
+pub fn handleNewAreaPortalList(ctx: *Context, _: pb.GetNewAreaPortalListCsReq) !void {
     try ctx.respondMinimal();
 }
 

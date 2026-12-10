@@ -36,19 +36,19 @@ pub const packWeapon = pack.packWeapon;
 pub const packExtDisc = pack.packExtDisc;
 pub const finishChange = pack.finishChange;
 
-const table_len: usize = 10_000;
 const HandlerFn = *const fn (*context.DispatchEnv, []const u8) anyerror!Result;
 
 const Route = struct {
     id: u16,
     handler: ?HandlerFn,
     activity: ?[]const u8,
+    request_name: ?[]const u8,
     enabled: bool,
 };
 
 fn route(
     comptime Request: type,
-    comptime func: fn (*context.Context(Request), Request) anyerror!void,
+    comptime func: fn (*context.Context, Request) anyerror!void,
     comptime act: ?[]const u8,
     comptime enabled: bool,
 ) Route {
@@ -57,13 +57,18 @@ fn route(
             .id = 0,
             .handler = null,
             .activity = null,
+            .request_name = null,
             .enabled = false,
         };
     }
+    const req_name = context.shortTypeName(Request);
     const Wrapper = struct {
         fn dispatch(env: *context.DispatchEnv, body: []const u8) anyerror!Result {
             const req = try context.decode(Request, env.arena, body);
-            var ctx: context.Context(Request) = .{ .env = env };
+            var ctx: context.Context = .{
+                .env = env,
+                .minimal_rsp = comptime context.minimalResponder(Request),
+            };
             try func(&ctx, req);
             return ctx.result;
         }
@@ -72,6 +77,7 @@ fn route(
         .id = context.cmd(Request),
         .handler = &Wrapper.dispatch,
         .activity = act,
+        .request_name = if (std.mem.endsWith(u8, req_name, "CsReq")) req_name else null,
         .enabled = true,
     };
 }
@@ -165,61 +171,128 @@ const all_routes: [direct_routes.len + AvatarChange.requests.len]Route = blk: {
     break :blk list;
 };
 
-const dispatch_table: [table_len]?HandlerFn = blk: {
-    @setEvalBranchQuota(50000);
-    var table: [table_len]?HandlerFn = @splat(null);
-    var seen: [table_len]bool = @splat(false);
+const DispatchEntry = struct { id: u16, handler: HandlerFn };
+const NameEntry = struct { id: u16, name: []const u8 };
+
+const dispatch_entries: []const DispatchEntry = blk: {
+    @setEvalBranchQuota(20000);
+    var count: usize = 0;
+    for (all_routes) |entry| {
+        if (entry.enabled) count += 1;
+    }
+    var list: [count]DispatchEntry = undefined;
+    var i: usize = 0;
     for (all_routes) |entry| {
         if (!entry.enabled) continue;
-        if (entry.id >= table_len) @compileError(std.fmt.comptimePrint("command ID {d} exceeds router table_len", .{entry.id}));
-        if (seen[entry.id]) @compileError(std.fmt.comptimePrint("duplicate command ID {d} in command router", .{entry.id}));
-        seen[entry.id] = true;
-        table[entry.id] = entry.handler;
+        list[i] = .{ .id = entry.id, .handler = entry.handler.? };
+        i += 1;
     }
-    break :blk table;
-};
-
-const activity_table: [table_len]?[]const u8 = blk: {
-    @setEvalBranchQuota(50000);
-    var table: [table_len]?[]const u8 = @splat(null);
-    for (all_routes) |entry| {
-        if (entry.enabled) table[entry.id] = entry.activity;
-    }
-    break :blk table;
-};
-
-const request_name_table: [table_len]?[]const u8 = blk: {
-    @setEvalBranchQuota(200000);
-    var table: [table_len]?[]const u8 = @splat(null);
-    for (@typeInfo(codec.main_desc).@"struct".decl_names) |name| {
-        if (std.mem.endsWith(u8, name, "CsReq")) {
-            const descriptor = @field(codec.main_desc, name);
-            if (@hasDecl(descriptor, "cmd_id") and descriptor.cmd_id < table_len) {
-                table[descriptor.cmd_id] = name;
-            }
+    std.sort.insertion(DispatchEntry, &list, {}, struct {
+        fn lessThan(_: void, a: DispatchEntry, b: DispatchEntry) bool {
+            return a.id < b.id;
         }
+    }.lessThan);
+    for (1..list.len) |idx| {
+        if (list[idx - 1].id == list[idx].id) {
+            @compileError(std.fmt.comptimePrint("duplicate command ID {d} in command router", .{list[idx].id}));
+        }
+    }
+    const final = list;
+    break :blk &final;
+};
+
+const activity_entries: []const NameEntry = blk: {
+    @setEvalBranchQuota(20000);
+    var count: usize = 0;
+    for (all_routes) |entry| {
+        if (entry.enabled and entry.activity != null) count += 1;
+    }
+    var list: [count]NameEntry = undefined;
+    var i: usize = 0;
+    for (all_routes) |entry| {
+        if (!entry.enabled) continue;
+        if (entry.activity) |act| {
+            list[i] = .{ .id = entry.id, .name = act };
+            i += 1;
+        }
+    }
+    std.sort.insertion(NameEntry, &list, {}, struct {
+        fn lessThan(_: void, a: NameEntry, b: NameEntry) bool {
+            return a.id < b.id;
+        }
+    }.lessThan);
+    const final = list;
+    break :blk &final;
+};
+
+// Known unrouted CsReq names from wire_desc retained for --trace-game diagnostics
+// without scanning all 5,000+ wire_desc declarations at compile time.
+const trace_only_requests = [_][]const u8{
+    "PlayerGetTokenCsReq",
+    "AbyssGetDataCsReq",
+    "AbyssArpeggioGetDataCsReq",
+    "GetAuthkeyCsReq",
+    "UrbanAreaShowCsReq",
+};
+
+const request_name_entries: []const NameEntry = blk: {
+    @setEvalBranchQuota(20000);
+    const max_entries = all_routes.len + ext.cs_req_types.len + trace_only_requests.len;
+    var buf: [max_entries]NameEntry = undefined;
+    var len: usize = 0;
+
+    const add = struct {
+        fn push(out: *[max_entries]NameEntry, count: *usize, id: u16, name: []const u8) void {
+            for (out[0..count.*]) |*existing| {
+                if (existing.id == id) {
+                    existing.name = name;
+                    return;
+                }
+            }
+            out[count.*] = .{ .id = id, .name = name };
+            count.* += 1;
+        }
+    }.push;
+
+    for (trace_only_requests) |name| {
+        if (@hasDecl(codec.main_desc, name)) {
+            const descriptor = @field(codec.main_desc, name);
+            if (@hasDecl(descriptor, "cmd_id")) add(&buf, &len, descriptor.cmd_id, name);
+        }
+    }
+    for (all_routes) |entry| {
+        if (entry.enabled) if (entry.request_name) |name| add(&buf, &len, entry.id, name);
     }
     for (ext.cs_req_types) |T| {
-        if (T.cmd_id < table_len) {
-            const full = @typeName(T);
-            const dot = std.mem.lastIndexOfScalar(u8, full, '.') orelse 0;
-            const short = if (dot == 0) full else full[dot + 1 ..];
-            table[T.cmd_id] = short;
-        }
+        add(&buf, &len, T.cmd_id, context.shortTypeName(T));
     }
-    break :blk table;
+
+    std.sort.insertion(NameEntry, buf[0..len], {}, struct {
+        fn lessThan(_: void, a: NameEntry, b: NameEntry) bool {
+            return a.id < b.id;
+        }
+    }.lessThan);
+    const final = buf[0..len].*;
+    break :blk &final;
 };
+
+fn findName(entries: []const NameEntry, command: u16) ?[]const u8 {
+    const idx = std.sort.binarySearch(NameEntry, entries, command, struct {
+        fn cmp(target: u16, entry: NameEntry) std.math.Order {
+            return std.math.order(target, entry.id);
+        }
+    }.cmp) orelse return null;
+    return entries[idx].name;
+}
 
 /// Resolves a client request command ID to its protocol name when known.
 pub fn requestName(command: u16) ?[]const u8 {
-    if (command < table_len) return request_name_table[command];
-    return null;
+    return findName(request_name_entries, command);
 }
 
 /// Human-readable timeline marker for handled client actions.
 pub fn activity(command: u16) ?[]const u8 {
-    if (command >= table_len) return null;
-    return activity_table[command];
+    return findName(activity_entries, command);
 }
 
 /// Dispatches an authenticated game request. Mutations to `edit.player` happen only
@@ -236,10 +309,12 @@ pub fn handle(
     calendar: *const hadal.Calendar,
     training_override: *const Training.TrainingOverride,
 ) !Result {
-    const handler = if (command < table_len)
-        dispatch_table[command] orelse return error.UnsupportedCommand
-    else
-        return error.UnsupportedCommand;
+    const idx = std.sort.binarySearch(DispatchEntry, dispatch_entries, command, struct {
+        fn cmp(target: u16, entry: DispatchEntry) std.math.Order {
+            return std.math.order(target, entry.id);
+        }
+    }.cmp) orelse return error.UnsupportedCommand;
+    const handler = dispatch_entries[idx].handler;
     var env: context.DispatchEnv = .{
         .arena = arena,
         .assets = assets,

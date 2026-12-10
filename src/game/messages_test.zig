@@ -1576,3 +1576,36 @@ test "Routine Cleanup (DoubleElite) and Notorious Hunt (BossBattle) hub interact
         try std.testing.expectEqual(case.expected, try expectDummyFail(a, bad_res.outgoing.items[0]));
     }
 }
+
+test "big scene data and team replace return avatar_param_error when battle stat calculation overflows" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Equip an overflowing custom disc onto avatar 1011.
+    var bad_disc: Player.Equipment = .{ .uid = @fromBackingInt(99001), .id = @fromBackingInt(31041), .level = 15 };
+    try bad_disc.properties.append(.{ .key = @backingInt(@import("battle.zig").Property.AtkDelta), .base_value = 2_000_000_000, .add_value = 1 });
+    try bad_disc.properties.append(.{ .key = @backingInt(@import("battle.zig").Property.AtkDelta), .base_value = 2_000_000_000, .add_value = 1 });
+    try f.player.equipment.append(std.testing.allocator, bad_disc);
+    for (f.player.avatars.items) |*av| {
+        if (@backingInt(av.id) == 1011) {
+            av.equipment.at(.one).* = .fromUid(bad_disc.uid);
+            break;
+        }
+    }
+
+    // BigSceneTeamReplaceCsReq catches BattlePropertyOutOfRange and fails with avatar_param_error.
+    var replace_req: ext.BigSceneTeamReplaceCsReq = .{};
+    try replace_req.new_team_avatar_id_list.append(a, 1011);
+    const replace_res = try f.request(a, replace_req);
+    try std.testing.expectEqual(@as(usize, 1), replace_res.outgoing.items.len);
+    try std.testing.expectEqual(ext.Retcode.avatar_param_error, try expectDummyFail(a, replace_res.outgoing.items[0]));
+
+    // GetBigSceneDataCsReq with overflowing avatar already in lineup also fails cleanly.
+    f.player.big_scene.lineup_1 = @fromBackingInt(1011);
+    const data_res = try f.request(a, ext.GetBigSceneDataCsReq{});
+    try std.testing.expectEqual(@as(usize, 1), data_res.outgoing.items.len);
+    try std.testing.expectEqual(ext.Retcode.avatar_param_error, try expectDummyFail(a, data_res.outgoing.items[0]));
+}

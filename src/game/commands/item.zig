@@ -71,15 +71,15 @@ fn handleDiscFlagChange(ctx: anytype, single_uid: u32, list: []const u32, action
     }
 }
 
-pub fn handleEquipLock(ctx: *Context(ext.EquipLockCsReq), request: ext.EquipLockCsReq) !void {
+pub fn handleEquipLock(ctx: *Context, request: ext.EquipLockCsReq) !void {
     return handleDiscFlagChange(ctx, request.equip_uid, request.equip_uid_list.items, .{ .lock = request.locked });
 }
 
-pub fn handleEquipDiscard(ctx: *Context(ext.EquipDiscardCsReq), request: ext.EquipDiscardCsReq) !void {
+pub fn handleEquipDiscard(ctx: *Context, request: ext.EquipDiscardCsReq) !void {
     return handleDiscFlagChange(ctx, request.equip_uid, request.equip_uid_list.items, .{ .discard = request.trashed });
 }
 
-pub fn handleEquipDecompose(ctx: *Context(ext.EquipDecomposeCsReq), request: ext.EquipDecomposeCsReq) !void {
+pub fn handleEquipDecompose(ctx: *Context, request: ext.EquipDecomposeCsReq) !void {
     const player = ctx.player();
     const arena = ctx.arena();
     const uids = collectDiscUids(arena, 0, request.equip_uid_list.items, 300) catch {
@@ -120,7 +120,7 @@ pub fn handleEquipDecompose(ctx: *Context(ext.EquipDecomposeCsReq), request: ext
     ctx.edit().needs_save.* = true;
 }
 
-pub fn handleGetWeaponData(ctx: *Context(pb.GetWeaponDataCsReq), _: pb.GetWeaponDataCsReq) !void {
+pub fn handleGetWeaponData(ctx: *Context, _: pb.GetWeaponDataCsReq) !void {
     const player = ctx.player();
     var response: pb.GetWeaponDataScRsp = .{};
     try response.weapon_list.ensureTotalCapacity(ctx.arena(), player.weapons.items.len);
@@ -130,7 +130,7 @@ pub fn handleGetWeaponData(ctx: *Context(pb.GetWeaponDataCsReq), _: pb.GetWeapon
     try ctx.respond(response);
 }
 
-pub fn handleGetEquipData(ctx: *Context(pb.GetEquipDataCsReq), _: pb.GetEquipDataCsReq) !void {
+pub fn handleGetEquipData(ctx: *Context, _: pb.GetEquipDataCsReq) !void {
     const player = ctx.player();
     const arena = ctx.arena();
     var response: ext.ExtGetEquipDataScRsp = .{};
@@ -143,7 +143,7 @@ pub fn handleGetEquipData(ctx: *Context(pb.GetEquipDataCsReq), _: pb.GetEquipDat
 
 const energy_item_id: u32 = 501;
 
-pub fn handleGetItemData(ctx: *Context(pb.GetItemDataCsReq), _: pb.GetItemDataCsReq) !void {
+pub fn handleGetItemData(ctx: *Context, _: pb.GetItemDataCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();

@@ -3,16 +3,16 @@
   <h1>Pyrois</h1>
   <p><a href="README.md">简体中文</a> | English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.3-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.4-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
 
-A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.1`. Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** ([Zigie](https://git.xeondev.com/RiduTimes/zigie) and [Glider](https://git.xeondev.com/RiduTimes/glider)); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
+A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.1`. Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** (see [THIRD_PARTY.md](THIRD_PARTY.md) for upstream repositories and pinned commits); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
 
 ## Download & Quick Start
 
-Download `Pyrois-0.2.3-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
+Download `Pyrois-0.2.4-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
 
 1. Prepare a compatible `CNBetaWin3.5.1` game client separately (not included in this repository or release archives).
 2. Extract the archive to any writable folder (do not launch inside the ZIP viewer) and run `Pyrois.exe`.
@@ -71,15 +71,14 @@ The server loads [phaethon.zon](packaging/phaethon.zon) (and an optional externa
 
 Built on open-source protocol research, game data schemas, and patch designs from **ReversedRooms** and **Xeon**:
 
-- **Zigie**: [RiduTimes/zigie](https://git.xeondev.com/RiduTimes/zigie) · [remielle/remielle-legacy](https://git.xeondev.com/remielle/remielle-legacy)
-- **Glider**: [RiduTimes/glider](https://git.xeondev.com/RiduTimes/glider) · [remielle/thaumiel](https://git.xeondev.com/remielle/thaumiel)
+- **Upstream Server & Client Patch Research**: Live repository links, rename history, and pinned commits are maintained in [THIRD_PARTY.md](THIRD_PARTY.md)
 - **Dear ImGui**: [ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**: [DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
 - **Application Icon**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
 
 ReversedRooms channels (please report Pyrois issues in this repository):
 
-- [Zigie Discord](https://cecilia.xeondev.com) · [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
+- [ReversedRooms Discord](https://discord.xeondev.com) · [ReversedRooms Telegram](https://t.me/reversedrooms)
 
 ## License
 

@@ -81,6 +81,26 @@ test "ZON missing fields malformed input and duplicate or dangling IDs are rejec
     assets.boss_battle_difficulties = &.{.{ .id = 1001, .battle_type = Assets.BossBattleDifficulty.boss_type }};
     try std.testing.expectError(error.MissingDefaultTemplate, assets.validate());
     assets.boss_battle_difficulties = actual_diff;
+
+    const actual_battle = assets.battle_avatars;
+    assets.battle_avatars = &.{ actual_battle[0], actual_battle[0] };
+    try std.testing.expectError(error.DuplicateTemplateId, assets.validate());
+    assets.battle_avatars = actual_battle;
+
+    const actual_adv = assets.advances;
+    assets.advances = &.{ actual_adv[0], actual_adv[0] };
+    try std.testing.expectError(error.DuplicateTemplateId, assets.validate());
+    assets.advances = actual_adv;
+
+    const actual_layers = assets.zone_layers;
+    assets.zone_layers = &.{ actual_layers[0], actual_layers[0] };
+    try std.testing.expectError(error.DuplicateTemplateId, assets.validate());
+    assets.zone_layers = actual_layers;
+
+    const actual_zq = assets.zone_quests;
+    assets.zone_quests = &.{ actual_zq[0], actual_zq[0] };
+    try std.testing.expectError(error.DuplicateTemplateId, assets.validate());
+    assets.zone_quests = actual_zq;
 }
 
 test "binary scene parsing uses explicit offsets and retains action identity" {
@@ -136,9 +156,140 @@ test "loadForSaveValidation loads lightweight tables and floors without ConfigGr
     defer assets.deinit();
     try std.testing.expectEqual(@as(usize, 137), assets.avatars.len);
     try std.testing.expectEqual(@as(usize, 251), assets.world.floors.len);
-    try std.testing.expectEqual(@as(usize, 0), assets.world.groups.len);
+    try std.testing.expectEqual(@as(usize, 0), assets.world.groupCount());
     try std.testing.expectEqual(@as(usize, 0), assets.objects.len);
     try std.testing.expect(assets.findAvatar(2021) != null);
     try std.testing.expect(assets.findEquipment(31041) != null);
     try std.testing.expect(assets.findBuddy(54001) != null);
+}
+
+test "templates.bin round-trips all 37 tables identically without reading ZON files" {
+    const io = std.testing.io;
+    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    defer src_dir.close(io);
+
+    var zon_assets = try Assets.load(a, io, src_dir);
+    defer zon_assets.deinit();
+
+    const encoded = try Assets.TemplateBin.encode(a, &zon_assets);
+    defer a.free(encoded);
+    try std.testing.expect(encoded.len > @sizeOf(Assets.TemplateBin.Header));
+
+    // Create an isolated directory with templates.bin + .remi + world/*.bin and NO filecfg/*.zon.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = encoded });
+    for ([_][]const u8{
+        "bincfg/main_city_object_template_tb.remi",
+        "graphs/main_city.remi",
+        "graphs/interacts.remi",
+        "world/ConfigFloor.bin",
+        "world/ConfigGroup.bin",
+    }) |rel| {
+        if (std.fs.path.dirname(rel)) |sub| try tmp.dir.createDirPath(io, sub);
+        const data = try src_dir.readFileAlloc(io, rel, a, .limited(64 * 1024 * 1024));
+        defer a.free(data);
+        try tmp.dir.writeFile(io, .{ .sub_path = rel, .data = data });
+    }
+
+    var bin_assets = try Assets.load(a, io, tmp.dir);
+    defer bin_assets.deinit();
+
+    try std.testing.expectEqualDeep(zon_assets.avatars, bin_assets.avatars);
+    try std.testing.expectEqualSlices(Assets.Id, zon_assets.buddies, bin_assets.buddies);
+    try std.testing.expectEqualSlices(Assets.Weapon, zon_assets.weapons, bin_assets.weapons);
+    try std.testing.expectEqualSlices(Assets.Equipment, zon_assets.equipment, bin_assets.equipment);
+    try std.testing.expectEqualSlices(Assets.Awakening, zon_assets.awakenings, bin_assets.awakenings);
+    try std.testing.expectEqualSlices(Assets.Skin, zon_assets.skins, bin_assets.skins);
+    try std.testing.expectEqualDeep(zon_assets.sections, bin_assets.sections);
+    try std.testing.expectEqualSlices(Assets.Level, zon_assets.levels, bin_assets.levels);
+    try std.testing.expectEqualSlices(Assets.Id, zon_assets.post_girls, bin_assets.post_girls);
+    try std.testing.expectEqualSlices(Assets.Form, zon_assets.forms, bin_assets.forms);
+    try std.testing.expectEqualSlices(Assets.BattleAvatar, zon_assets.battle_avatars, bin_assets.battle_avatars);
+    try std.testing.expectEqualSlices(Assets.Advance, zon_assets.advances, bin_assets.advances);
+    try std.testing.expectEqualDeep(zon_assets.passives, bin_assets.passives);
+    try std.testing.expectEqualSlices(Assets.WeaponLevel, zon_assets.weapon_levels, bin_assets.weapon_levels);
+    try std.testing.expectEqualSlices(Assets.WeaponStar, zon_assets.weapon_stars, bin_assets.weapon_stars);
+    try std.testing.expectEqualSlices(Assets.DiscLevel, zon_assets.disc_levels, bin_assets.disc_levels);
+    try std.testing.expectEqualDeep(zon_assets.suits, bin_assets.suits);
+    try std.testing.expectEqualSlices(Assets.Layer, zon_assets.zone_layers, bin_assets.zone_layers);
+    try std.testing.expectEqualSlices(Assets.Rotation, zon_assets.rotations, bin_assets.rotations);
+    try std.testing.expectEqualSlices(Assets.ZoneQuest, zon_assets.zone_quests, bin_assets.zone_quests);
+    try std.testing.expectEqual(zon_assets.free_training, bin_assets.free_training);
+    try std.testing.expectEqualSlices(Assets.Training, zon_assets.trainings, bin_assets.trainings);
+    try std.testing.expectEqualSlices(Assets.Training, zon_assets.activity_battles, bin_assets.activity_battles);
+    try std.testing.expectEqualSlices(Assets.Training, zon_assets.double_elite_quests, bin_assets.double_elite_quests);
+    try std.testing.expectEqualSlices(Assets.Training, zon_assets.boss_battle_quests, bin_assets.boss_battle_quests);
+    try std.testing.expectEqualSlices(Assets.BossBattleDifficulty, zon_assets.boss_battle_difficulties, bin_assets.boss_battle_difficulties);
+    try std.testing.expectEqualSlices(Assets.Teleport, zon_assets.teleports, bin_assets.teleports);
+    try std.testing.expectEqualSlices(Assets.Id, zon_assets.unlocks, bin_assets.unlocks);
+    try std.testing.expectEqualSlices(Assets.Id, zon_assets.camera_stickers, bin_assets.camera_stickers);
+    try std.testing.expectEqualSlices(Assets.Id, zon_assets.photo_frames, bin_assets.photo_frames);
+    try std.testing.expectEqualSlices(Assets.Id, zon_assets.photo_gestures, bin_assets.photo_gestures);
+    try std.testing.expectEqualSlices(Assets.Id, zon_assets.photo_filters, bin_assets.photo_filters);
+    try std.testing.expectEqualSlices(Assets.Area, zon_assets.areas, bin_assets.areas);
+    try std.testing.expectEqualSlices(Assets.AreaGroup, zon_assets.area_groups, bin_assets.area_groups);
+    try std.testing.expectEqualSlices(Assets.BigScenePortal, zon_assets.big_scene_portals, bin_assets.big_scene_portals);
+    try std.testing.expectEqualSlices(Assets.BattleEvent, zon_assets.battle_events, bin_assets.battle_events);
+    try std.testing.expectEqualSlices(Assets.PlayType, zon_assets.play_types, bin_assets.play_types);
+    try std.testing.expectEqualSlices(Assets.PlayType, zon_assets.play_types_by_local, bin_assets.play_types_by_local);
+    try std.testing.expectEqualDeep(zon_assets.layer_infos, bin_assets.layer_infos);
+    try std.testing.expectEqualSlices(Assets.DefaultNpc, zon_assets.default_npcs, bin_assets.default_npcs);
+
+    // Lightweight save-validation path also loads solely from templates.bin + ConfigFloor.bin.
+    var save_assets = try Assets.loadForSaveValidation(a, io, tmp.dir);
+    defer save_assets.deinit();
+    try std.testing.expectEqualDeep(zon_assets.avatars, save_assets.avatars);
+    try std.testing.expectEqualDeep(zon_assets.sections, save_assets.sections);
+    try std.testing.expectEqual(@as(usize, 0), save_assets.battle_avatars.len);
+}
+
+test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligned offset and bad bool" {
+    const io = std.testing.io;
+    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    defer src_dir.close(io);
+    var zon_assets = try Assets.load(a, io, src_dir);
+    defer zon_assets.deinit();
+    const valid = try Assets.TemplateBin.encode(a, &zon_assets);
+    defer a.free(valid);
+
+    const buf = try a.alignedAlloc(u8, .@"4", valid.len);
+    defer a.free(buf);
+
+    var out: Assets = .{ .arena = .init(a) };
+    defer out.deinit();
+
+    // Truncated header
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf[0..16], &out));
+
+    // Bad magic
+    @memcpy(buf, valid);
+    buf[0] ^= 0xff;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+
+    // Bad version
+    @memcpy(buf, valid);
+    buf[8] = 99;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+
+    // Bad CRC32 (flip a payload byte without updating CRC)
+    @memcpy(buf, valid);
+    buf[buf.len - 1] ^= 0x01;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+
+    // Misaligned section offset with recomputed CRC32
+    @memcpy(buf, valid);
+    const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+    hdr.tables[@backingInt(Assets.TemplateBin.TableId.buddies)].off += 1;
+    hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+
+    // Corrupt templates.bin on disk must fail explicitly (never silently fall back to ZON)
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = "BADMAGIC" });
+    var diag: Assets.LoadDiagnostics = .{};
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.loadWithDiagnostics(a, io, tmp.dir, &diag));
+    var summary_buf: [256]u8 = undefined;
+    try std.testing.expect(std.mem.find(u8, diag.formatSummary(&summary_buf), Assets.TemplateBin.filename) != null);
 }

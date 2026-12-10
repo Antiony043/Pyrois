@@ -24,6 +24,7 @@ fn serverText(comptime chinese: []const u8, comptime english: []const u8) []cons
 }
 
 pub const State = enum { stopped, starting, running, stopping, save_failed, failed };
+pub const default_idle_timeout_ms: u32 = 60_000;
 pub const schedule_nodes = game.Hadal.assault_nodes;
 pub const BackupRequest = struct { uid: ?u32 = null, label: []const u8 = "" };
 pub const ManagementCommand = union(enum) {
@@ -58,6 +59,7 @@ pub const Host = struct {
     allocator: std.mem.Allocator,
     config_path: []const u8,
     on_game_trace: ?GameTrace.Listener = null,
+    idle_timeout_ms: u32 = default_idle_timeout_ms,
     data_override: ?[]const u8 = null,
     running_data_dir: ?[]const u8 = null, // borrowed from the worker config under the mailbox mutex
     admin_path: ?[]const u8 = null,
@@ -431,6 +433,7 @@ pub const GameTrace = struct {
 const Connection = struct {
     address: Io.net.IpAddress,
     transport: kcp.Session,
+    last_rx_ms: u32,
     pad: protocol.Xorpad = protocol.Xorpad.initial,
     account: ?*Store.Record = null,
     session: game.Session = .{},
@@ -503,6 +506,7 @@ const Runtime = struct {
     unhandled_count: u64 = 0,
     unhandled_receipts: u64 = 0,
     packet_arena: std.heap.ArenaAllocator,
+    recv_buffer: std.ArrayList(u8) = .empty,
     send_buffer: std.ArrayList(u8) = .empty,
     kcp_output: kcp.Output,
 
@@ -510,6 +514,7 @@ const Runtime = struct {
         if (runtime.connection) |*connection| connection.transport.deinit();
         runtime.kcp_output.deinit();
         runtime.send_buffer.deinit(runtime.host.allocator);
+        runtime.recv_buffer.deinit(runtime.host.allocator);
         runtime.packet_arena.deinit();
     }
 
@@ -614,6 +619,7 @@ const Runtime = struct {
                     if (runtime.unsaved != null) return error.UnsavedAccount;
                     if (runtime.connection) |*existing| {
                         if (existing.account == null and existing.address.eql(&incoming.from)) {
+                            existing.last_rx_ms = now;
                             const reply = (kcp.Control{ .kind = .send_back_conv, .conv = existing.transport.conv, .token = existing.transport.token, .userdata = 0 }).encode();
                             try runtime.endpoints.game.send(io, &incoming.from, &reply);
                             return;
@@ -627,7 +633,12 @@ const Runtime = struct {
                     try io.randomSecure(&random);
                     const conv = std.mem.readInt(u32, random[0..4], .little) | 1;
                     const token = std.mem.readInt(u32, random[4..8], .little);
-                    runtime.connection = .{ .address = incoming.from, .transport = .init(runtime.host.allocator, conv, token), .on_trace = runtime.host.on_game_trace };
+                    runtime.connection = .{
+                        .address = incoming.from,
+                        .transport = .init(runtime.host.allocator, conv, token),
+                        .last_rx_ms = now,
+                        .on_trace = runtime.host.on_game_trace,
+                    };
                     runtime.connection.?.trace(.{ .kind = .begin });
                     const reply = (kcp.Control{ .kind = .send_back_conv, .conv = conv, .token = token, .userdata = 0 }).encode();
                     try runtime.endpoints.game.send(io, &incoming.from, &reply);
@@ -643,9 +654,28 @@ const Runtime = struct {
         const connection = if (runtime.connection) |*value| value else return error.NoSession;
         if (!connection.address.eql(&incoming.from)) return error.UnexpectedPeer;
         try connection.transport.input(incoming.data, now);
+        connection.last_rx_ms = now;
+        // Flush pending ACKs even if a packet handler exits early with an error.
+        var flushed = false;
+        defer if (!flushed and runtime.connection != null) {
+            runtime.flush(now) catch |flush_err|
+                std.log.warn("Deferred KCP flush failed: {t}", .{flush_err});
+        };
+        defer if (runtime.recv_buffer.capacity > 64 * 1024) {
+            runtime.recv_buffer.clearAndFree(runtime.host.allocator);
+        };
         var handled_game = false;
-        while (try connection.transport.receive()) |packet| {
-            defer runtime.host.allocator.free(packet);
+        while (true) {
+            const ready = connection.transport.receiveInto(&runtime.recv_buffer, runtime.host.allocator) catch |err| {
+                if (connection.account != null and err == error.InvalidFragment) {
+                    runtime.report(.running, serverText("游戏请求处理失败：{t}", "Game request failed ({t})"), .{err});
+                    std.log.warn("Game request rejected: {t}", .{err});
+                    continue;
+                }
+                return err;
+            };
+            if (!ready) break;
+            const packet = runtime.recv_buffer.items;
             defer _ = runtime.packet_arena.reset(.{ .retain_with_limit = 256 * 1024 });
             const a = runtime.packet_arena.allocator();
             if (connection.account == null) {
@@ -668,59 +698,23 @@ const Runtime = struct {
                 };
                 const reply = try protocol.handshake.Reply.init(&runtime.keys, io, server_random);
                 try runtime.host.registerPlayer(@backingInt(player.uid));
-                const body = try pb.encodeAlloc(.main, a, reply.message(@backingInt(player.uid)));
                 // Match the reference's explicit zero packet/ack fields (08 00 58 00).
-                try runtime.sendFrame(connection, &protocol.Xorpad.initial, pb.cmdId(pb.main.PlayerGetTokenScRsp).?, .init, body);
+                try runtime.sendDirect(connection, &protocol.Xorpad.initial, pb.cmdId(pb.main.PlayerGetTokenScRsp).?, .init, reply.message(@backingInt(player.uid)));
                 connection.pad = session_pad;
                 connection.account = account;
                 runtime.current = account;
                 runtime.report(.running, serverText("游戏认证完成", "Game authentication completed"), .{});
                 std.log.info("Player UID {d} connected", .{@backingInt(player.uid)});
             } else {
-                const decoded = try protocol.frame.decode(packet, &connection.pad);
-                if (decoded.consumed != packet.len) return error.TrailingFrameBytes;
-                var head_reader = Io.Reader.fixed(decoded.head);
-                const head = try pb.decode(.stable, pb.stable.PacketHead, a, &head_reader);
-                connection.trace(.{ .kind = .rx, .cmd = decoded.command, .packet = head.packet_id, .ack = head.ack_packet_id });
-                const account = connection.account.?;
-                const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar, &runtime.training_override) catch |err| switch (err) {
-                    error.UnsupportedCommand => {
-                        if (!runtime.unhandled_ids.isSet(decoded.command)) {
-                            if (runtime.host.on_game_trace != null) {
-                                const kind: []const u8 = if (head.packet_id == 0) "no reply requested" else "receipt only";
-                                if (game.Messages.requestName(decoded.command)) |name| {
-                                    std.log.warn("Unhandled {s} (cmd {d}, packet {d}, {s})", .{ name, decoded.command, head.packet_id, kind });
-                                } else {
-                                    std.log.debug("Unhandled cmd {d}, packet {d}, {s}", .{ decoded.command, head.packet_id, kind });
-                                }
-                            }
-                            runtime.unhandled_ids.set(decoded.command);
-                            runtime.recent_unhandled[runtime.recent_count] = decoded.command;
-                            runtime.recent_count += 1;
-                            if (runtime.recent_count == runtime.recent_unhandled.len) runtime.flushUnhandledContext();
-                        }
-                        runtime.unhandled_count += 1;
-                        // Acknowledge unhandled requests with an empty receipt; notifications need no reply.
-                        if (head.packet_id != 0) {
-                            try runtime.sendFrame(connection, &connection.pad, pb.main_desc.OHAIOINBLFK.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
-                            connection.next_packet +%= 1;
-                            runtime.unhandled_receipts += 1;
-                        }
-                        // Do not strand later messages from the same UDP batch.
+                const handled = runtime.handleAuthenticatedPacket(connection, packet, a, now) catch |err| switch (err) {
+                    error.OutOfMemory => return err,
+                    else => {
+                        runtime.report(.running, serverText("游戏请求处理失败：{t}", "Game request failed ({t})"), .{err});
+                        std.log.warn("Game request rejected: {t}", .{err});
                         continue;
                     },
-                    else => return err,
                 };
-                if (game.Messages.activity(decoded.command)) |action| {
-                    if (!std.mem.eql(u8, action, runtime.last_game_action)) {
-                        runtime.flushUnhandledContext();
-                        runtime.last_game_action = action;
-                    }
-                }
-                if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
-                    runtime.game_save_due = now +% 1000;
-                try runtime.queueMessages(connection, result);
-                handled_game = true;
+                if (handled) handled_game = true;
             }
         }
         if (handled_game) {
@@ -728,7 +722,54 @@ const Runtime = struct {
                 if (runtime.unsaved != account) runtime.report(.running, serverText("游戏服务运行中", "Game service running"), .{});
             }
         }
+        flushed = true;
         try runtime.flush(now);
+    }
+
+    fn handleAuthenticatedPacket(runtime: *Runtime, connection: *Connection, packet: []u8, a: std.mem.Allocator, now: u32) !bool {
+        const io = runtime.host.io;
+        const decoded = try protocol.frame.decode(packet, &connection.pad);
+        if (decoded.consumed != packet.len) return error.TrailingFrameBytes;
+        const head = try pb.decodeBorrowed(.stable, pb.stable.PacketHead, a, decoded.head);
+        connection.trace(.{ .kind = .rx, .cmd = decoded.command, .packet = head.packet_id, .ack = head.ack_packet_id });
+        const account = connection.account.?;
+        const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar, &runtime.training_override) catch |err| switch (err) {
+            error.UnsupportedCommand => {
+                if (!runtime.unhandled_ids.isSet(decoded.command)) {
+                    if (runtime.host.on_game_trace != null) {
+                        const kind: []const u8 = if (head.packet_id == 0) "no reply requested" else "receipt only";
+                        if (game.Messages.requestName(decoded.command)) |name| {
+                            std.log.warn("Unhandled {s} (cmd {d}, packet {d}, {s})", .{ name, decoded.command, head.packet_id, kind });
+                        } else {
+                            std.log.debug("Unhandled cmd {d}, packet {d}, {s}", .{ decoded.command, head.packet_id, kind });
+                        }
+                    }
+                    runtime.unhandled_ids.set(decoded.command);
+                    runtime.recent_unhandled[runtime.recent_count] = decoded.command;
+                    runtime.recent_count += 1;
+                    if (runtime.recent_count == runtime.recent_unhandled.len) runtime.flushUnhandledContext();
+                }
+                runtime.unhandled_count += 1;
+                // Acknowledge unhandled requests with an empty receipt; notifications need no reply.
+                if (head.packet_id != 0) {
+                    try runtime.sendFrame(connection, &connection.pad, pb.main_desc.OHAIOINBLFK.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
+                    connection.next_packet +%= 1;
+                    runtime.unhandled_receipts += 1;
+                }
+                return false;
+            },
+            else => return err,
+        };
+        if (game.Messages.activity(decoded.command)) |action| {
+            if (!std.mem.eql(u8, action, runtime.last_game_action)) {
+                runtime.flushUnhandledContext();
+                runtime.last_game_action = action;
+            }
+        }
+        if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
+            runtime.game_save_due = now +% 1000;
+        try runtime.queueMessages(connection, result);
+        return true;
     }
 
     fn online(runtime: *Runtime) ?*Connection {
@@ -848,12 +889,15 @@ const Runtime = struct {
     }
 
     fn sendKickNotice(runtime: *Runtime, connection: *Connection) !void {
-        var arena: std.heap.ArenaAllocator = .init(runtime.host.allocator);
-        defer arena.deinit();
-        const a = arena.allocator();
-        var result: game.Messages.Result = .{};
-        try result.emit(a, 0, pb.main.PlayerKickScNotify{ .reason = .PlayerKickReason_ServerClose });
-        try runtime.queueMessages(connection, result);
+        const packet_id = connection.next_packet;
+        try runtime.sendDirect(
+            connection,
+            &connection.pad,
+            pb.cmdId(pb.main.PlayerKickScNotify).?,
+            .{ .packet_id = packet_id, .ack_packet_id = 0 },
+            pb.main.PlayerKickScNotify{ .reason = .PlayerKickReason_ServerClose },
+        );
+        connection.next_packet +%= 1;
         // Flush the encrypted reason while the session pad and KCP queue still exist.
         try runtime.flush(milliseconds(runtime.host.io));
         if (connection.transport.send_queue.len != 0) return error.SendWindowFull;
@@ -927,9 +971,22 @@ const Runtime = struct {
 
     fn queueMessages(runtime: *Runtime, connection: *Connection, result: game.Messages.Result) !void {
         for (result.outgoing.items) |message| {
-            try runtime.sendFrame(connection, &connection.pad, message.command, .{ .packet_id = connection.next_packet, .ack_packet_id = message.reply_to }, message.body);
+            const head: pb.stable.PacketHead = .{ .packet_id = connection.next_packet, .ack_packet_id = message.reply_to };
+            if (message.preframed) |raw| {
+                const encoded = try protocol.frame.sealPreframed(raw, message.body.len, message.command, head, &connection.pad);
+                try connection.transport.send(encoded);
+                connection.trace(.{ .kind = .queued, .cmd = message.command, .packet = head.packet_id, .ack = head.ack_packet_id });
+            } else {
+                try runtime.sendFrame(connection, &connection.pad, message.command, head, message.body);
+            }
             connection.next_packet +%= 1;
         }
+    }
+
+    fn sendDirect(runtime: *Runtime, connection: *Connection, pad: *const protocol.Xorpad, command: u16, head: pb.stable.PacketHead, message: anytype) !void {
+        const encoded = try protocol.frame.encodeDirect(&runtime.send_buffer, runtime.host.allocator, .main, command, head, message, pad);
+        try connection.transport.send(encoded);
+        connection.trace(.{ .kind = .queued, .cmd = command, .packet = head.packet_id, .ack = head.ack_packet_id });
     }
 
     fn sendFrame(runtime: *Runtime, connection: *Connection, pad: *const protocol.Xorpad, command: u16, head: pb.stable.PacketHead, body: []const u8) !void {
@@ -1172,7 +1229,7 @@ fn serve(runtime: *Runtime) !void {
     var results: [4]Event = undefined;
     var select = Io.Select(Event).init(io, &results);
     defer while (select.cancel()) |event| releaseEvent(event, io);
-    try select.concurrent(.sdk, transport.readHttp, .{ io, gpa, &endpoints.sdk });
+    try select.concurrent(.sdk, transport.readHttpWithTimeout, .{ io, gpa, &endpoints.sdk, transport.default_http_timeout });
     try select.concurrent(.udp, Io.net.Socket.receive, .{ &endpoints.game, io, &buffer });
     try select.concurrent(.command, Host.awaitCommand, .{host});
     var tick_pending = false;
@@ -1193,18 +1250,24 @@ fn serve(runtime: *Runtime) !void {
                             std.log.warn("HTTP error response failed: {t}", .{write_err});
                     };
                 } else |err| std.log.warn("HTTP request rejected: {t}", .{err});
-                try select.concurrent(.sdk, transport.readHttp, .{ io, gpa, &endpoints.sdk });
+                try select.concurrent(.sdk, transport.readHttpWithTimeout, .{ io, gpa, &endpoints.sdk, transport.default_http_timeout });
             },
             .udp => |result| {
                 if (result) |message| runtime.processUdp(message) catch |err| {
-                    runtime.report(.running, serverText("游戏请求处理失败：{t}", "Game request failed ({t})"), .{err});
-                    std.log.warn("Game request rejected: {t}", .{err});
-                    if (runtime.connection) |connection| {
-                        if (connection.account == null and connection.address.eql(&message.from)) {
-                            // Handshake failure must release the pending KCP
-                            // state so the next login can establish a new one.
-                            runtime.disconnect(404) catch |save_err|
-                                std.log.err("Disconnect save failed: {t}", .{save_err});
+                    if (err == error.WrongSession or err == error.UnexpectedPeer) {
+                        // Drop late packets from previous sessions or unrelated peers without
+                        // tearing down an in-flight handshake or polluting the status bar.
+                        std.log.debug("Ignoring stale or foreign UDP packet: {t}", .{err});
+                    } else {
+                        runtime.report(.running, serverText("游戏请求处理失败：{t}", "Game request failed ({t})"), .{err});
+                        std.log.warn("Game request rejected: {t}", .{err});
+                        if (runtime.connection) |connection| {
+                            if (connection.account == null and connection.address.eql(&message.from)) {
+                                // Handshake failure must release the pending KCP
+                                // state so the next login can establish a new one.
+                                runtime.disconnect(404) catch |save_err|
+                                    std.log.err("Disconnect save failed: {t}", .{save_err});
+                            }
                         }
                     }
                 } else |err| std.log.warn("UDP receive failed: {t}", .{err});
@@ -1252,6 +1315,17 @@ fn serve(runtime: *Runtime) !void {
                     }
                 }
                 runtime.flush(now) catch |err| runtime.report(.running, serverText("KCP 发送失败：{t}", "KCP send failed ({t})"), .{err});
+                if (runtime.connection) |*conn| {
+                    const idle_ms: i32 = @bitCast(now -% conn.last_rx_ms);
+                    const idle_limit: i32 = @intCast(@min(host.idle_timeout_ms, std.math.maxInt(i32)));
+                    const idle_expired = host.idle_timeout_ms != 0 and idle_ms >= idle_limit;
+                    if (conn.transport.isDead() or idle_expired) {
+                        const reason_label: []const u8 = if (conn.transport.isDead()) "KCP dead link" else "idle timeout";
+                        std.log.info("Closing inactive game session ({s}, idle {d} ms)", .{ reason_label, idle_ms });
+                        runtime.disconnect(0) catch |err|
+                            std.log.err("Inactive session disconnect save failed: {t}", .{err});
+                    }
+                }
             },
         }
         if (!tick_pending and runtime.connection != null) {

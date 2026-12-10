@@ -66,6 +66,7 @@ pub const Endpoints = struct {
 const WinSock = struct {
     const ws = std.os.windows.ws2_32;
     const invalid_socket = std.math.maxInt(usize);
+    const sio_udp_connreset: u32 = 0x9800000C; // IOC_IN | IOC_VENDOR | 12
     const Data = extern struct {
         version: u16,
         high_version: u16,
@@ -81,6 +82,17 @@ const WinSock = struct {
     extern "ws2_32" fn WSAGetLastError() c_int;
     extern "ws2_32" fn WSASocketW(family: c_int, kind: c_int, protocol: c_int, protocol_info: ?*anyopaque, group: u32, flags: u32) usize;
     extern "ws2_32" fn setsockopt(socket: usize, level: c_int, option: c_int, value: [*]const u8, length: c_int) c_int;
+    extern "ws2_32" fn WSAIoctl(
+        socket: usize,
+        io_control_code: u32,
+        in_buffer: ?*const anyopaque,
+        in_buffer_len: u32,
+        out_buffer: ?*anyopaque,
+        out_buffer_len: u32,
+        bytes_returned: *u32,
+        overlapped: ?*anyopaque,
+        completion_routine: ?*anyopaque,
+    ) c_int;
     extern "ws2_32" fn bind(socket: usize, address: *const ws.sockaddr, length: c_int) c_int;
     extern "ws2_32" fn listen(socket: usize, backlog: c_int) c_int;
     extern "ws2_32" fn getsockname(socket: usize, address: *ws.sockaddr, length: *c_int) c_int;
@@ -105,6 +117,13 @@ const WinSock = struct {
         const exclusive: c_int = 1;
         if (setsockopt(socket, ws.SOL.SOCKET, ~@as(c_int, ws.SO.REUSEADDR), std.mem.asBytes(&exclusive).ptr, @sizeOf(c_int)) != 0)
             return translateError(WSAGetLastError());
+        if (protocol == .udp) {
+            // Suppress Windows ICMP port-unreachable WSAECONNRESET (10054) on subsequent recvfrom calls.
+            var disable: i32 = 0;
+            var returned: u32 = 0;
+            if (WSAIoctl(socket, sio_udp_connreset, &disable, @sizeOf(i32), null, 0, &returned, null, null) != 0)
+                return translateError(WSAGetLastError());
+        }
         var native: ws.sockaddr.in = .{
             .port = std.mem.nativeToBig(u16, address.ip4.port),
             .addr = @bitCast(address.ip4.bytes),
@@ -238,6 +257,9 @@ pub const ReadError = net.Server.AcceptError || Allocator.Error || std.http.Serv
     UnsupportedContentEncoding,
     AmbiguousBodyLength,
     HttpBodyTruncated,
+    HttpReadTimeout,
+    SystemResources,
+    Canceled,
 };
 
 /// Accepts one connection and reads one complete HTTP request. No business state
@@ -251,6 +273,35 @@ pub fn readHttp(io: Io, allocator: Allocator, server: *net.Server) ReadError!Req
     // Stable addresses are required by the Reader/Writer and HTTP interfaces.
     const http = try owned.create(HttpState);
     const parsed = try parseHttpStream(io, stream, http, owned);
+    return .{ .stream = stream, .method = parsed.method, .target = parsed.target, .body = parsed.body, .arena = arena, .http = http };
+}
+
+fn runParseHttp(io: Io, stream: net.Stream, http: *HttpState, owned: Allocator, outcome: *(ReadError!ParsedRequest), done: *Io.Event) void {
+    defer done.set(io);
+    outcome.* = parseHttpStream(io, stream, http, owned);
+}
+
+/// Accepts one connection (without timing out while idle) and bounds reading
+/// the complete HTTP request by `timeout`, closing the socket on stall/cancel.
+pub fn readHttpWithTimeout(io: Io, allocator: Allocator, server: *net.Server, timeout: Io.Duration) ReadError!Request {
+    const stream = try server.accept(io);
+    errdefer stream.close(io);
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    errdefer arena.deinit();
+    const owned = arena.allocator();
+    const http = try owned.create(HttpState);
+    var done: Io.Event = .unset;
+    var outcome: ReadError!ParsedRequest = error.HttpReadTimeout;
+    var work = io.concurrent(runParseHttp, .{ io, stream, http, owned, &outcome, &done }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SystemResources,
+    };
+    defer work.cancel(io);
+    done.waitTimeout(io, .{ .duration = .{ .raw = timeout, .clock = .awake } }) catch |err| switch (err) {
+        error.Timeout => return error.HttpReadTimeout,
+        error.Canceled => return error.Canceled,
+    };
+    work.await(io);
+    const parsed = try outcome;
     return .{ .stream = stream, .method = parsed.method, .target = parsed.target, .body = parsed.body, .arena = arena, .http = http };
 }
 

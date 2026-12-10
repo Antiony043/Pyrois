@@ -10,12 +10,13 @@ const Allocator = std.mem.Allocator;
 const max_asset_bytes: usize = 64 * 1024 * 1024;
 pub const Scene = @import("scene.zig");
 pub const World = @import("world.zig");
+pub const TemplateBin = @import("template_bin.zig");
 pub const LoadDiagnostics = @import("load_diagnostics.zig");
 
 pub const Avatar = struct { id: u32, camp: u32, audio_event_replace_param: []const u8 };
-pub const Id = struct { id: u32 };
-pub const Stat = struct { property: u32, value: i32 };
-pub const BattleAvatar = struct {
+pub const Id = extern struct { id: u32 };
+pub const Stat = extern struct { property: u32, value: i32 };
+pub const BattleAvatar = extern struct {
     id: u32,
     weapon_type: i32,
     hp_max: i32,
@@ -37,13 +38,13 @@ pub const BattleAvatar = struct {
     ep_max: i32,
     ep_recover: i32,
 };
-pub const Advance = struct { avatar_id: u32, id: u32, hp_max: i32, attack: i32, defence: i32 };
+pub const Advance = extern struct { avatar_id: u32, id: u32, hp_max: i32, attack: i32, defence: i32 };
 pub const Passive = struct { skill_id: u32, propertys: []const Stat };
-pub const WeaponLevel = struct { rarity: u32, level: u32, rate: i32 };
-pub const WeaponStar = struct { rarity: u32, star: u32, rand_rate: i32, star_rate: i32 };
-pub const DiscLevel = struct { rarity: u32, level: u32, property_rate: i32 };
+pub const WeaponLevel = extern struct { rarity: u32, level: u32, rate: i32 };
+pub const WeaponStar = extern struct { rarity: u32, star: u32, rand_rate: i32, star_rate: i32 };
+pub const DiscLevel = extern struct { rarity: u32, level: u32, property_rate: i32 };
 pub const Suit = struct { id: u32, primary_condition: u32, primary_suit_propertys: []const Stat };
-pub const Layer = struct {
+pub const Layer = extern struct {
     entrance_id: u32,
     zone_id: u32,
     layer_id: u32,
@@ -51,31 +52,44 @@ pub const Layer = struct {
     group_id: u32 = 0,
     sub_layer_index: u32 = 0,
 };
-pub const Form = struct { id: u32, avatar_id: u32 };
-pub const BigScenePortal = struct { id: u32, area_id: u32 };
-pub const BattleEvent = struct { id: u32, local_play_type: u32 };
-pub const PlayType = struct { id: u32, local_play_type: u32 };
+pub const Form = extern struct { id: u32, avatar_id: u32 };
+pub const BigScenePortal = extern struct { id: u32, area_id: u32 };
+pub const BattleEvent = extern struct { id: u32, local_play_type: u32 };
+pub const PlayType = extern struct { id: u32, local_play_type: u32 };
 pub const LayerInfo = struct { layer_id: u32, layer_room_ids: []const u32 };
-pub const DefaultNpc = struct { section_id: u32, tag_id: u32, interact_id: u32 };
+pub const DefaultNpc = extern struct { section_id: u32, tag_id: u32, interact_id: u32 };
 pub const Rotation = struct { entrance_id: u32, group_id: u32, zone_id: u32, last_layer: u32 };
-pub const ZoneQuest = struct { quest_id: u32, layer_id: u32 };
-pub const Training = struct { id: u32, battle_event_id: u32 };
-pub const BossBattleDifficulty = struct {
+pub const ZoneQuest = extern struct { quest_id: u32, layer_id: u32 };
+pub const Training = extern struct { id: u32, battle_event_id: u32, training_type: u32 = 0 };
+pub const BossBattleDifficulty = extern struct {
     id: u32,
     battle_type: u32,
 
     pub const boss_type: u32 = 1;
     pub const double_elite_type: u32 = 3;
 };
-pub const Weapon = struct { base_property: Stat, rand_property: Stat, item_id: u32, avatar_id: u32, star_limit: u32, refine_limit: u32 };
-pub const Equipment = struct { item_id: u32 };
-pub const Awakening = struct { id: u32, avatar_id: u32 };
-pub const Skin = struct { id: u32, avatar_id: u32 };
+pub const Weapon = extern struct { base_property: Stat, rand_property: Stat, item_id: u32, avatar_id: u32, star_limit: u32, refine_limit: u32 };
+pub const Equipment = extern struct { item_id: u32 };
+pub const Awakening = extern struct { id: u32, avatar_id: u32 };
+pub const Skin = extern struct { id: u32, avatar_id: u32 };
 pub const Section = struct { section_id: u32, name: []const u8, default_transform: []const u8 };
-pub const Teleport = struct { teleport_id: u32, section_id: u32, transform_id: u32, client_visible: u32 };
-pub const Level = struct { level: u32 };
-pub const Area = struct { area_id: u32 };
+pub const Teleport = extern struct { teleport_id: u32, section_id: u32, transform_id: u32, client_visible: u32 };
+pub const Level = extern struct { level: u32 };
+pub const Area = extern struct { area_id: u32 };
 pub const AreaGroup = struct { area_group_id: u32, is_map_visible: bool };
+
+comptime {
+    for ([_]type{
+        Id,                   Stat,      BattleAvatar, Advance,   WeaponLevel,
+        WeaponStar,           DiscLevel, Layer,        Form,      BigScenePortal,
+        BattleEvent,          PlayType,  DefaultNpc,   ZoneQuest, Training,
+        BossBattleDifficulty, Weapon,    Equipment,    Awakening, Skin,
+        Teleport,             Level,     Area,
+    }) |Pod| {
+        std.debug.assert(@alignOf(Pod) <= 4);
+        std.debug.assert(std.meta.hasUniqueRepresentation(Pod));
+    }
+}
 
 arena: std.heap.ArenaAllocator,
 avatars: []const Avatar = &.{},
@@ -119,6 +133,7 @@ forms: []const Form = &.{},
 big_scene_portals: []const BigScenePortal = &.{},
 battle_events: []const BattleEvent = &.{},
 play_types: []const PlayType = &.{},
+play_types_by_local: []const PlayType = &.{},
 layer_infos: []const LayerInfo = &.{},
 default_npcs: []const DefaultNpc = &.{},
 world: World = .{},
@@ -133,51 +148,19 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
     var assets: Assets = .{ .arena = .init(allocator) };
     errdefer assets.deinit();
     const arena = assets.arena.allocator();
-    try assets.loadSaveTables(allocator, arena, io, directory, diag);
 
-    assets.battle_avatars = try loadSortedTable(BattleAvatar, "id", allocator, arena, io, directory, "AvatarBattleTemplateTb", diag);
-    assets.advances = try loadSortedTable2(Advance, "avatar_id", "id", allocator, arena, io, directory, "AvatarLevelAdvanceTemplateTb", diag);
-    assets.passives = try loadSortedTable(Passive, "skill_id", allocator, arena, io, directory, "AvatarPassiveSkillTemplateTb", diag);
-    assets.weapon_levels = try loadSortedTable2(WeaponLevel, "rarity", "level", allocator, arena, io, directory, "WeaponLevelTemplateTb", diag);
-    assets.weapon_stars = try loadSortedTable2(WeaponStar, "rarity", "star", allocator, arena, io, directory, "WeaponStarTemplateTb", diag);
-    assets.disc_levels = try loadSortedTable2(DiscLevel, "rarity", "level", allocator, arena, io, directory, "EquipmentLevelTemplateTb", diag);
-    assets.suits = try loadSortedTable(Suit, "id", allocator, arena, io, directory, "EquipmentSuitTemplateTb", diag);
-    const zone_layers = try loadTableMutable(Layer, allocator, arena, io, directory, "ZoneInfoTemplateTb", diag);
-    // Deadly Assault options belong to group 1001 (trial) or 1002 (extreme),
-    // excluding entrance 901 (free training, which shares group 1001).
-    var rotations: std.ArrayList(Rotation) = .empty;
-    for (zone_layers) |layer| {
-        if ((layer.group_id != 1001 and layer.group_id != 1002) or layer.entrance_id == 901) continue;
-        for (rotations.items) |*rotation| {
-            if (rotation.group_id != layer.group_id or rotation.zone_id != layer.zone_id) continue;
-            rotation.last_layer = @max(rotation.last_layer, layer.layer_index);
-            break;
-        } else try rotations.append(arena, .{ .entrance_id = layer.entrance_id, .group_id = layer.group_id, .zone_id = layer.zone_id, .last_layer = layer.layer_index });
+    if (try readAlignedExactOptional(arena, io, directory, TemplateBin.filename, diag)) |bin_bytes| {
+        TemplateBin.decodeAllTables(arena, bin_bytes, &assets) catch |err| {
+            LoadDiagnostics.recordFile(diag, .asset_table, TemplateBin.filename, 0, 0, "binary template decode failed: {t}", .{err});
+            return err;
+        };
+    } else {
+        try assets.loadAllZonTables(allocator, arena, io, directory, diag);
     }
-    assets.rotations = rotations.items;
-    sortZoneLayers(zone_layers);
-    assets.zone_layers = zone_layers;
-    assets.zone_quests = try loadSortedTable2(ZoneQuest, "layer_id", "quest_id", allocator, arena, io, directory, "HadalZoneQuestTemplateTb", diag);
-    const training = try loadTableMutable(Training, allocator, arena, io, directory, "TrainingQuestTemplateTb", diag);
-    if (training.len == 0 or training[0].id == 0 or training[0].battle_event_id == 0) {
-        LoadDiagnostics.recordFile(diag, .asset_table, "TrainingQuestTemplateTb.zon", 0, 0, "missing default training entry", .{});
-        return error.MissingDefaultTemplate;
-    }
-    assets.free_training = training[0];
-    sortByKey(Training, training, "id");
-    assets.trainings = training;
-    assets.activity_battles = try loadSortedTable(Training, "id", allocator, arena, io, directory, "ActivityBattleQuestTemplateTb", diag);
-    assets.double_elite_quests = try loadSortedTable(Training, "id", allocator, arena, io, directory, "DoubleEliteQuestTemplateTb", diag);
-    assets.boss_battle_quests = try loadSortedTable(Training, "id", allocator, arena, io, directory, "BossBattleQuestTemplateTb", diag);
-    assets.boss_battle_difficulties = try loadSortedTable(BossBattleDifficulty, "id", allocator, arena, io, directory, "BossBattleDifficultyTemplateTb", diag);
-    assets.teleports = try loadSortedTable(Teleport, "teleport_id", allocator, arena, io, directory, "TeleportConfigTemplateTb", diag);
-    assets.unlocks = try loadSortedTable(Id, "id", allocator, arena, io, directory, "UnlockConfigTemplateTb", diag);
-    assets.camera_stickers = try loadSortedTable(Id, "id", allocator, arena, io, directory, "CameraStickersTemplateTb", diag);
-    assets.photo_frames = try loadSortedTable(Id, "id", allocator, arena, io, directory, "PhotoFrameTemplateTb", diag);
-    assets.photo_gestures = try loadSortedTable(Id, "id", allocator, arena, io, directory, "PhotoAvatarSpecialGestureTemplateTb", diag);
-    assets.photo_filters = try loadSortedTable(Id, "id", allocator, arena, io, directory, "PhotoFiltersCfgTemplateTb", diag);
-    assets.areas = try loadSortedTable(Area, "area_id", allocator, arena, io, directory, "UrbanAreaMapTemplateTb", diag);
-    assets.area_groups = try loadSortedTable(AreaGroup, "area_group_id", allocator, arena, io, directory, "UrbanAreaMapGroupTemplateTb", diag);
+    assets.rotations = try buildRotations(arena, assets.zone_layers);
+    assets.free_training = try findFreeTraining(assets.trainings, diag);
+    assets.play_types_by_local = try buildPlayTypesByLocal(arena, assets.play_types);
+
     // Scene strings borrow these bytes, all with the same Assets lifetime.
     const object_bytes = directory.readFileAlloc(io, "bincfg/main_city_object_template_tb.remi", arena, .limited(max_asset_bytes)) catch |err| {
         LoadDiagnostics.recordFile(diag, .asset_scene, "main_city_object_template_tb.remi", 0, 0, "read failed: {t}", .{err});
@@ -212,16 +195,25 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
         LoadDiagnostics.recordFile(diag, .asset_scene, "interacts.remi", 0, 0, "decode failed: {t}", .{err});
         return err;
     };
-    assets.big_scene_portals = try loadSortedTable(BigScenePortal, "id", allocator, arena, io, directory, "BigScenePortalTemplateTb", diag);
-    assets.battle_events = try loadSortedTable(BattleEvent, "id", allocator, arena, io, directory, "BattleEventConfigTemplateTb", diag);
-    assets.play_types = try loadSortedTable(PlayType, "id", allocator, arena, io, directory, "PlayTypeMappingTemplateTb", diag);
-    assets.layer_infos = try loadSortedTable(LayerInfo, "layer_id", allocator, arena, io, directory, "LayerInfoTemplateTb", diag);
-    assets.default_npcs = try loadTable(DefaultNpc, allocator, arena, io, directory, "MainCityDefaultNpcTb", diag);
     assets.world = World.load(allocator, arena, io, directory) catch |err| {
         LoadDiagnostics.recordFile(diag, .asset_world, "ConfigFloor_or_Group.bin", 0, 0, "world binary load failed: {t}", .{err});
         return err;
     };
     try assets.validateWithDiagnostics(diag);
+    return assets;
+}
+
+/// Parses and validates all 37 `.zon` template tables directly from `directory` (`filecfg/*.zon`)
+/// without loading scene graphs or world binaries. Used by `tools/compile_templates.zig`.
+pub fn loadZonTablesOnly(allocator: Allocator, io: std.Io, directory: std.Io.Dir) !Assets {
+    var assets: Assets = .{ .arena = .init(allocator) };
+    errdefer assets.deinit();
+    const arena = assets.arena.allocator();
+    try assets.loadAllZonTables(allocator, arena, io, directory, null);
+    assets.rotations = try buildRotations(arena, assets.zone_layers);
+    assets.free_training = try findFreeTraining(assets.trainings, null);
+    assets.play_types_by_local = try buildPlayTypesByLocal(arena, assets.play_types);
+    try assets.validateWithDiagnostics(null);
     return assets;
 }
 
@@ -234,13 +226,92 @@ pub fn loadForSaveValidationWithDiagnostics(allocator: Allocator, io: std.Io, di
     var assets: Assets = .{ .arena = .init(allocator) };
     errdefer assets.deinit();
     const arena = assets.arena.allocator();
-    try assets.loadSaveTables(allocator, arena, io, directory, diag);
+    if (try readAlignedExactOptional(arena, io, directory, TemplateBin.filename, diag)) |bin_bytes| {
+        TemplateBin.decodeSaveTables(arena, bin_bytes, &assets) catch |err| {
+            LoadDiagnostics.recordFile(diag, .asset_table, TemplateBin.filename, 0, 0, "binary template decode failed: {t}", .{err});
+            return err;
+        };
+    } else {
+        try assets.loadSaveTables(allocator, arena, io, directory, diag);
+    }
     assets.world = World.loadFloorsOnly(allocator, arena, io, directory) catch |err| {
         LoadDiagnostics.recordFile(diag, .asset_world, "ConfigFloor.bin", 0, 0, "world floor load failed: {t}", .{err});
         return err;
     };
     try assets.validateSaveTables(diag);
     return assets;
+}
+
+fn loadAllZonTables(assets: *Assets, allocator: Allocator, arena: Allocator, io: std.Io, directory: std.Io.Dir, diag: ?*LoadDiagnostics) !void {
+    try assets.loadSaveTables(allocator, arena, io, directory, diag);
+
+    assets.battle_avatars = try loadSortedTable(BattleAvatar, "id", allocator, arena, io, directory, "AvatarBattleTemplateTb", diag);
+    assets.advances = try loadSortedTable2(Advance, "avatar_id", "id", allocator, arena, io, directory, "AvatarLevelAdvanceTemplateTb", diag);
+    assets.passives = try loadSortedTable(Passive, "skill_id", allocator, arena, io, directory, "AvatarPassiveSkillTemplateTb", diag);
+    assets.weapon_levels = try loadSortedTable2(WeaponLevel, "rarity", "level", allocator, arena, io, directory, "WeaponLevelTemplateTb", diag);
+    assets.weapon_stars = try loadSortedTable2(WeaponStar, "rarity", "star", allocator, arena, io, directory, "WeaponStarTemplateTb", diag);
+    assets.disc_levels = try loadSortedTable2(DiscLevel, "rarity", "level", allocator, arena, io, directory, "EquipmentLevelTemplateTb", diag);
+    assets.suits = try loadSortedTable(Suit, "id", allocator, arena, io, directory, "EquipmentSuitTemplateTb", diag);
+    const zone_layers = try loadTableMutable(Layer, allocator, arena, io, directory, "ZoneInfoTemplateTb", diag);
+    sortZoneLayers(zone_layers);
+    assets.zone_layers = zone_layers;
+    assets.zone_quests = try loadSortedTable2(ZoneQuest, "layer_id", "quest_id", allocator, arena, io, directory, "HadalZoneQuestTemplateTb", diag);
+    assets.trainings = try loadSortedTable(Training, "id", allocator, arena, io, directory, "TrainingQuestTemplateTb", diag);
+    assets.activity_battles = try loadSortedTable(Training, "id", allocator, arena, io, directory, "ActivityBattleQuestTemplateTb", diag);
+    assets.double_elite_quests = try loadSortedTable(Training, "id", allocator, arena, io, directory, "DoubleEliteQuestTemplateTb", diag);
+    assets.boss_battle_quests = try loadSortedTable(Training, "id", allocator, arena, io, directory, "BossBattleQuestTemplateTb", diag);
+    assets.boss_battle_difficulties = try loadSortedTable(BossBattleDifficulty, "id", allocator, arena, io, directory, "BossBattleDifficultyTemplateTb", diag);
+    assets.teleports = try loadSortedTable(Teleport, "teleport_id", allocator, arena, io, directory, "TeleportConfigTemplateTb", diag);
+    assets.unlocks = try loadSortedTable(Id, "id", allocator, arena, io, directory, "UnlockConfigTemplateTb", diag);
+    assets.camera_stickers = try loadSortedTable(Id, "id", allocator, arena, io, directory, "CameraStickersTemplateTb", diag);
+    assets.photo_frames = try loadSortedTable(Id, "id", allocator, arena, io, directory, "PhotoFrameTemplateTb", diag);
+    assets.photo_gestures = try loadSortedTable(Id, "id", allocator, arena, io, directory, "PhotoAvatarSpecialGestureTemplateTb", diag);
+    assets.photo_filters = try loadSortedTable(Id, "id", allocator, arena, io, directory, "PhotoFiltersCfgTemplateTb", diag);
+    assets.areas = try loadSortedTable(Area, "area_id", allocator, arena, io, directory, "UrbanAreaMapTemplateTb", diag);
+    assets.area_groups = try loadSortedTable(AreaGroup, "area_group_id", allocator, arena, io, directory, "UrbanAreaMapGroupTemplateTb", diag);
+    assets.big_scene_portals = try loadSortedTable(BigScenePortal, "id", allocator, arena, io, directory, "BigScenePortalTemplateTb", diag);
+    assets.battle_events = try loadSortedTable(BattleEvent, "id", allocator, arena, io, directory, "BattleEventConfigTemplateTb", diag);
+    assets.play_types = try loadSortedTable(PlayType, "id", allocator, arena, io, directory, "PlayTypeMappingTemplateTb", diag);
+    assets.layer_infos = try loadSortedTable(LayerInfo, "layer_id", allocator, arena, io, directory, "LayerInfoTemplateTb", diag);
+    assets.default_npcs = try loadSortedTable2(DefaultNpc, "section_id", "tag_id", allocator, arena, io, directory, "MainCityDefaultNpcTb", diag);
+}
+
+fn findFreeTraining(trainings: []const Training, diag: ?*LoadDiagnostics) !Training {
+    var found_free: ?Training = null;
+    for (trainings) |entry| {
+        if (entry.training_type != 1) continue;
+        if (found_free != null or entry.id == 0 or entry.battle_event_id == 0) {
+            LoadDiagnostics.recordFile(diag, .asset_table, "TrainingQuestTemplateTb.zon", 0, 0, "invalid or duplicate default training entry", .{});
+            return error.MissingDefaultTemplate;
+        }
+        found_free = entry;
+    }
+    return found_free orelse {
+        LoadDiagnostics.recordFile(diag, .asset_table, "TrainingQuestTemplateTb.zon", 0, 0, "missing default training entry", .{});
+        return error.MissingDefaultTemplate;
+    };
+}
+
+fn readAlignedExactOptional(arena: Allocator, io: std.Io, dir: std.Io.Dir, sub_path: []const u8, diag: ?*LoadDiagnostics) !?[]align(4) u8 {
+    var file = dir.openFile(io, sub_path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => {
+            LoadDiagnostics.recordFile(diag, .asset_table, sub_path, 0, 0, "read failed: {t}", .{err});
+            return err;
+        },
+    };
+    defer file.close(io);
+    const stat = try file.stat(io);
+    if (stat.size > max_asset_bytes) return error.StreamTooLong;
+    const size: usize = @intCast(stat.size);
+    const buf = try arena.alignedAlloc(u8, .@"4", size);
+    var offset: usize = 0;
+    while (offset < size) {
+        const n = try file.readPositionalAll(io, buf[offset..], offset);
+        if (n == 0) return error.InvalidTemplateBinary;
+        offset += n;
+    }
+    return buf;
 }
 
 fn loadSaveTables(assets: *Assets, allocator: Allocator, arena: Allocator, io: std.Io, directory: std.Io.Dir, diag: ?*LoadDiagnostics) !void {
@@ -259,10 +330,6 @@ fn loadSaveTables(assets: *Assets, allocator: Allocator, arena: Allocator, io: s
 pub fn deinit(assets: *Assets) void {
     assets.arena.deinit();
     assets.* = undefined;
-}
-
-fn loadTable(comptime T: type, gpa: Allocator, arena: Allocator, io: std.Io, dir: std.Io.Dir, comptime name: []const u8, diag: ?*LoadDiagnostics) ![]const T {
-    return loadTableMutable(T, gpa, arena, io, dir, name, diag);
 }
 
 fn loadTableMutable(comptime T: type, gpa: Allocator, arena: Allocator, io: std.Io, dir: std.Io.Dir, comptime name: []const u8, diag: ?*LoadDiagnostics) ![]T {
@@ -300,6 +367,52 @@ fn sortByKey(comptime T: type, items: []T, comptime key: []const u8) void {
             return @field(a, key) < @field(b, key);
         }
     }.lessThan);
+}
+
+fn buildRotations(arena: Allocator, sorted_layers: []const Layer) ![]const Rotation {
+    // Deadly Assault options belong to group 1001 (trial) or 1002 (extreme),
+    // excluding entrance 901 (free training, which shares group 1001).
+    // `sorted_layers` is sorted by zone_id, so same-zone entries are contiguous.
+    var rotations: std.ArrayList(Rotation) = .empty;
+    var zone_start: usize = 0;
+    var current_zone: u32 = 0;
+    for (sorted_layers) |layer| {
+        if ((layer.group_id != 1001 and layer.group_id != 1002) or layer.entrance_id == 901) continue;
+        if (layer.zone_id != current_zone) {
+            current_zone = layer.zone_id;
+            zone_start = rotations.items.len;
+        }
+        for (rotations.items[zone_start..]) |*rotation| {
+            if (rotation.group_id != layer.group_id) continue;
+            rotation.last_layer = @max(rotation.last_layer, layer.layer_index);
+            break;
+        } else try rotations.append(arena, .{
+            .entrance_id = layer.entrance_id,
+            .group_id = layer.group_id,
+            .zone_id = layer.zone_id,
+            .last_layer = layer.layer_index,
+        });
+    }
+    return rotations.items;
+}
+
+fn buildPlayTypesByLocal(arena: Allocator, sorted_by_id: []const PlayType) ![]const PlayType {
+    const copy = try arena.dupe(PlayType, sorted_by_id);
+    std.sort.pdq(PlayType, copy, {}, struct {
+        fn lessThan(_: void, a: PlayType, b: PlayType) bool {
+            if (a.local_play_type != b.local_play_type) return a.local_play_type < b.local_play_type;
+            return a.id < b.id;
+        }
+    }.lessThan);
+    // Keep the lowest-id entry per local_play_type to match the original linear-scan semantics.
+    var write: usize = 0;
+    for (copy) |entry| {
+        if (write == 0 or copy[write - 1].local_play_type != entry.local_play_type) {
+            copy[write] = entry;
+            write += 1;
+        }
+    }
+    return copy[0..write];
 }
 
 fn sortZoneLayers(items: []Layer) void {
@@ -393,6 +506,15 @@ pub fn validate(assets: *const Assets) !void {
 
 pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !void {
     try assets.validateSaveTables(diag);
+    try unique(BattleAvatar, assets.battle_avatars, "id", "AvatarBattleTemplateTb.zon", diag);
+    try unique2(Advance, assets.advances, "avatar_id", "id", "AvatarLevelAdvanceTemplateTb.zon", diag);
+    try unique(Passive, assets.passives, "skill_id", "AvatarPassiveSkillTemplateTb.zon", diag);
+    try unique2(WeaponLevel, assets.weapon_levels, "rarity", "level", "WeaponLevelTemplateTb.zon", diag);
+    try unique2(WeaponStar, assets.weapon_stars, "rarity", "star", "WeaponStarTemplateTb.zon", diag);
+    try unique2(DiscLevel, assets.disc_levels, "rarity", "level", "EquipmentLevelTemplateTb.zon", diag);
+    try unique(Suit, assets.suits, "id", "EquipmentSuitTemplateTb.zon", diag);
+    try unique3(Layer, assets.zone_layers, "zone_id", "layer_index", "sub_layer_index", "ZoneInfoTemplateTb.zon", diag);
+    try unique2(ZoneQuest, assets.zone_quests, "layer_id", "quest_id", "HadalZoneQuestTemplateTb.zon", diag);
     try unique(Teleport, assets.teleports, "teleport_id", "TeleportConfigTemplateTb.zon", diag);
     try unique(Id, assets.unlocks, "id", "UnlockConfigTemplateTb.zon", diag);
     try unique(Id, assets.camera_stickers, "id", "CameraStickersTemplateTb.zon", diag);
@@ -477,6 +599,60 @@ fn unique(comptime T: type, items: []const T, comptime key: []const u8, table_na
 
 fn uniqueAllowZero(comptime T: type, items: []const T, comptime key: []const u8, table_name: []const u8, diag: ?*LoadDiagnostics) !void {
     return checkUnique(T, items, key, true, table_name, diag);
+}
+
+fn unique2(comptime T: type, items: []const T, comptime k1: []const u8, comptime k2: []const u8, table_name: []const u8, diag: ?*LoadDiagnostics) !void {
+    for (items, 0..) |item, i| {
+        const v1 = @field(item, k1);
+        const v2 = @field(item, k2);
+        if (v1 == 0) {
+            LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "zero template id", .{});
+            return error.InvalidTemplateId;
+        }
+        if (i == 0) continue;
+        const p1 = @field(items[i - 1], k1);
+        const p2 = @field(items[i - 1], k2);
+        if (p1 == v1 and p2 == v2) {
+            if (diag) |d| d.template_id = @intCast(v1);
+            LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "duplicate composite template id", .{});
+            return error.DuplicateTemplateId;
+        }
+        if (p1 > v1 or (p1 == v1 and p2 > v2)) {
+            for (items[0 .. i - 1]) |earlier| if (@field(earlier, k1) == v1 and @field(earlier, k2) == v2) {
+                if (diag) |d| d.template_id = @intCast(v1);
+                LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "duplicate composite template id", .{});
+                return error.DuplicateTemplateId;
+            };
+        }
+    }
+}
+
+fn unique3(comptime T: type, items: []const T, comptime k1: []const u8, comptime k2: []const u8, comptime k3: []const u8, table_name: []const u8, diag: ?*LoadDiagnostics) !void {
+    for (items, 0..) |item, i| {
+        const v1 = @field(item, k1);
+        const v2 = @field(item, k2);
+        const v3 = @field(item, k3);
+        if (v1 == 0) {
+            LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "zero template id", .{});
+            return error.InvalidTemplateId;
+        }
+        if (i == 0) continue;
+        const p1 = @field(items[i - 1], k1);
+        const p2 = @field(items[i - 1], k2);
+        const p3 = @field(items[i - 1], k3);
+        if (p1 == v1 and p2 == v2 and p3 == v3) {
+            if (diag) |d| d.template_id = @intCast(v1);
+            LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "duplicate composite template id", .{});
+            return error.DuplicateTemplateId;
+        }
+        if (p1 > v1 or (p1 == v1 and (p2 > v2 or (p2 == v2 and p3 > v3)))) {
+            for (items[0 .. i - 1]) |earlier| if (@field(earlier, k1) == v1 and @field(earlier, k2) == v2 and @field(earlier, k3) == v3) {
+                if (diag) |d| d.template_id = @intCast(v1);
+                LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "duplicate composite template id", .{});
+                return error.DuplicateTemplateId;
+            };
+        }
+    }
 }
 
 fn checkUnique(comptime T: type, items: []const T, comptime key: []const u8, comptime allow_zero: bool, table_name: []const u8, diag: ?*LoadDiagnostics) !void {
@@ -584,10 +760,17 @@ pub fn findBattleEvent(assets: *const Assets, id: u32) ?*const BattleEvent {
     return binaryFind(BattleEvent, assets.battle_events, "id", id);
 }
 pub fn findPlayTypeByLocal(assets: *const Assets, local_play_type: u32) ?*const PlayType {
-    for (assets.play_types) |*item| if (item.local_play_type == local_play_type) {
-        return item;
-    };
-    return null;
+    return binaryFind(PlayType, assets.play_types_by_local, "local_play_type", local_play_type);
+}
+pub fn defaultNpcsForSection(assets: *const Assets, section_id: u32) []const DefaultNpc {
+    const start = std.sort.lowerBound(DefaultNpc, assets.default_npcs, section_id, struct {
+        fn cmp(target: u32, item: DefaultNpc) std.math.Order {
+            return std.math.order(target, item.section_id);
+        }
+    }.cmp);
+    var end = start;
+    while (end < assets.default_npcs.len and assets.default_npcs[end].section_id == section_id) : (end += 1) {}
+    return assets.default_npcs[start..end];
 }
 pub fn findTraining(assets: *const Assets, id: u32) ?Training {
     return if (binaryFind(Training, assets.trainings, "id", id)) |ptr| ptr.* else null;
