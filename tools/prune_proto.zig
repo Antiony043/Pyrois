@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Build-time protocol subset pruner (M1): parses vendor/remielle/rmpb/src/pb.main.{zig,desc.zig}
+// Build-time protocol subset pruner: parses vendor/remielle/rmpb/src/pb.main.{zig,desc.zig}
 // via std.zig.Ast and emits minimal transitive-closure modules referenced by src/.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -62,8 +62,8 @@ pub fn main(init: std.process.Init) !void {
     defer desc_tree.deinit(gpa);
     if (desc_tree.errors.len != 0) return error.InvalidProtoDescAst;
 
-    const main_decls = try collectTopDecls(arena, &main_tree, main_src);
-    const desc_decls = try collectTopDecls(arena, &desc_tree, desc_src);
+    const main_decls = try collectTopDecls(arena, &main_tree);
+    const desc_decls = try collectTopDecls(arena, &desc_tree);
 
     var main_by_name: std.StringHashMapUnmanaged(usize) = .empty;
     try main_by_name.ensureTotalCapacity(arena, @intCast(main_decls.len));
@@ -241,7 +241,7 @@ fn isIdentLike(s: []const u8) bool {
     return true;
 }
 
-fn collectTopDecls(arena: Allocator, tree: *const std.zig.Ast, src: [:0]const u8) ![]DeclInfo {
+fn collectTopDecls(arena: Allocator, tree: *const std.zig.Ast) ![]DeclInfo {
     const root_decls = tree.rootDecls();
     const result = try arena.alloc(DeclInfo, root_decls.len);
     for (root_decls, 0..) |node, i| {
@@ -302,7 +302,6 @@ fn collectTopDecls(arena: Allocator, tree: *const std.zig.Ast, src: [:0]const u8
                 }
             }
         }
-        _ = src;
         result[i] = info;
     }
     return result;

@@ -409,35 +409,10 @@ pub const Session = struct {
     /// Returns one reassembled message owned by the caller, allocated with
     /// session.allocator. null means the next complete message is not yet ready.
     pub fn receive(session: *Session) !?[]u8 {
-        try session.promoteReceived();
-        const first = session.receive_queue.front() orelse return null;
-        const count = @as(usize, first.fragment) + 1;
-        if (session.receive_queue.len < count) return null;
-        var size: usize = 0;
-        for (0..count) |index| {
-            const segment = session.receive_queue.at(index);
-            if (segment.fragment != count - index - 1) {
-                const was_full = session.receive_queue.len == receive_window;
-                const drop_count = @max(1, index);
-                for (0..drop_count) |_| session.releaseSlab(session.receive_queue.popFront().?.slab);
-                if (was_full) session.tell_window = true;
-                return error.InvalidFragment;
-            }
-            size += segment.len;
-        }
-        const message = try session.allocator.alloc(u8, size);
-        const was_full = session.receive_queue.len == receive_window;
-        var offset: usize = 0;
-        for (0..count) |_| {
-            const segment = session.receive_queue.popFront().?;
-            @memcpy(message[offset..][0..segment.len], segment.slice());
-            offset += segment.len;
-            session.releaseSlab(segment.slab);
-        }
-        // The newly available queue space may consume buffered segments on the
-        // next input/receive. Announce space even when no further PUSH arrives.
-        if (was_full) session.tell_window = true;
-        return message;
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(session.allocator);
+        if (!try session.receiveInto(&out, session.allocator)) return null;
+        return try out.toOwnedSlice(session.allocator);
     }
 
     pub fn update(session: *Session, now_ms: u32, output: *Output) !void {

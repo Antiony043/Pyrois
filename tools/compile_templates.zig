@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Build-time template compiler (E1 / T6 / M2): compiles external CNBetaWin3.5.1
+// Build-time template compiler: compiles external CNBetaWin3.5.1
 // `filecfg/*.zon` tables into a compact 4-byte-aligned CRC-32 checked `templates.bin`
 // for fast external runtime loading (never `@embedFile`).
 const std = @import("std");

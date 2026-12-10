@@ -230,7 +230,7 @@ pub fn build(b: *std.Build) void {
         .{ .path = "src/storage/tests.zig", .protocol = true, .game = true },
         .{ .path = "src/server/tests.zig", .protocol = true, .game = true, .store = true, .logging = true, .release = true, .net_libs = true },
         .{ .path = "src/logging_test.zig" },
-        .{ .path = "src/gui/tests.zig", .protocol = true, .game = true, .store = true, .phaethon = true, .logging = true, .release = true, .client_base = true, .client_patch = true, .client_public = true, .client_fixtures = true, .patch_paths = true },
+        .{ .path = "src/gui/tests.zig", .protocol = true, .game = true, .store = true, .phaethon = true, .logging = true, .client_base = true, .client_patch = true, .client_public = true, .client_fixtures = true, .patch_paths = true },
         .{ .path = "src/client/process.zig" },
         .{ .path = "src/client/patch.zig", .client_base = true },
         .{ .path = "src/client/tests.zig", .client_base = true, .client_patch = true, .client_fixtures = true, .patch_paths = true },

@@ -352,6 +352,7 @@ void pyrois_gui_close() {
         icon.hWnd = host.window;
         icon.uID = 1;
         Shell_NotifyIconW(NIM_DELETE, &icon);
+        host.tray_visible = false;
     }
     if (host.renderer_ready) ImGui_ImplDX11_Shutdown();
     if (host.platform_ready) ImGui_ImplWin32_Shutdown();

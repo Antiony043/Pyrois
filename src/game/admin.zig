@@ -9,7 +9,6 @@ const Player = @import("player.zig");
 const Change = @import("avatar_change.zig");
 const Messages = @import("messages.zig");
 const ext = @import("ext_proto.zig");
-const pb = @import("protocol").pb.main;
 const Allocator = std.mem.Allocator;
 
 pub const Request = struct { uid: u32, operation: Operation };

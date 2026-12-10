@@ -436,10 +436,7 @@ pub fn isLoopbackUrl(url: []const u8) bool {
         .raw => |s| s,
         .percent_encoded => |s| s,
     };
-    return std.ascii.eqlIgnoreCase(raw, "localhost") or
-        std.mem.eql(u8, raw, "127.0.0.1") or
-        std.mem.eql(u8, raw, "::1") or
-        std.mem.eql(u8, raw, "[::1]");
+    return isLoopbackHost(raw);
 }
 
 /// Normalizes an `HTTP_PROXY` / `HTTPS_PROXY` environment variable value into a

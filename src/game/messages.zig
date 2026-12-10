@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Comptime command registry, O(1) router, and public game messaging entry points.
+//! Comptime command registry, sorted binary-search router, and public game messaging entry points.
 // Message handlers adapted from Remielle 7491865 gamesv/src/messaging/handlers/ and 3.5.1 protocol flows.
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois). See ../../vendor/remielle/LICENSE.
 

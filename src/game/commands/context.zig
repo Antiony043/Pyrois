@@ -121,7 +121,7 @@ pub fn minimalResponder(comptime Request: type) MinimalResponder {
     return &defaultMinimalResponder;
 }
 
-/// Non-generic handler context shared across all command routes (L2 type erasure).
+/// Non-generic handler context shared across all command routes.
 pub const Context = struct {
     env: *DispatchEnv,
     result: Result = .{},

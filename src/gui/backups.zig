@@ -939,7 +939,7 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
                 return;
             }
         } else if (dialog == .create_preset) {
-            const desc = tr("新建一个预制满配账号：解锁全部 66 名可游玩角色（全员 60 级 / 核心 F / 技能满级），并为全员配置对应专武（限定 S 与沛洛伊斯 0+1、常驻 S 2+1、A 级 6+5）及 396 张 15 级 S 级已锁定定制驱动盘。", "Creates a pre-built starter account with all 66 playable agents (Lv.60 / Core F / Max skills), signature W-Engines & Mindscapes (Limited S & Pelois 0+1, Standard S 2+1, A-rank 6+5), and 396 locked custom S+15 Drive Discs.");
+            const desc = tr("新建一个预制满配账号：解锁全部 66 名可游玩角色（全员 60 级 / 核心 F / 技能满级），并为全员配置对应专武（限定 S 与佩洛伊斯 0+1、常驻 S 2+1、A 级 6+5）及 396 张 15 级 S 级已锁定定制驱动盘。", "Creates a pre-built starter account with all 66 playable agents (Lv.60 / Core F / Max skills), signature W-Engines & Mindscapes (Limited S & Pelois 0+1, Standard S 2+1, A-rank 6+5), and 396 locked custom S+15 Drive Discs.");
             gui.pyrois_gui_text_wrapped(desc.ptr, desc.len);
             gui.pyrois_gui_control_gap(4);
             _ = gui.pyrois_gui_input_text(tr("登录账号名", "Login name"), &panel.preset_name, panel.preset_name.len + 1);

@@ -1,6 +1,6 @@
 # Protobuf Test Vectors
 
-Reference encodings matching the `CNBetaWin3.5.1` descriptors from `CovenantOfDayat/zinni` `8d5790ec7f6b4da6d1774ec730e882529ac59de9` (`beta-3.5.1`) and compared byte-for-byte against the local Zig `0.17.0` codec ([`protobuf.zig`](../../protobuf.zig)); protocol inputs are pinned in [SOURCE.json](../../../../vendor/remielle/SOURCE.json).
+Reference encodings matching the `CNBetaWin3.5.1` descriptors from upstream `beta-3.5.1` (`8d5790ec7f6b4da6d1774ec730e882529ac59de9`, see [SOURCE.json](../../../../vendor/remielle/SOURCE.json)) and compared byte-for-byte against the local Zig `0.17.1` codec ([`protobuf.zig`](../../protobuf.zig)).
 
 Vectors are derived independently of this implementation: field order follows `vendor/remielle/rmpb/src/pb.main.zig`, field numbers and XOR keys come from the upstream `beta-3.5.1` descriptors, and the encoder follows the wire rules documented in `protobuf.zig`.
 

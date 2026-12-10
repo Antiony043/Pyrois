@@ -6,10 +6,7 @@
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 // See ../../vendor/remielle/LICENSE.
 
-const std = @import("std");
 const World = @import("world.zig");
-
-const Session = @This();
 
 cur_battle: ?ActiveBattle = null,
 view_objects: ?ViewObjects = null,
