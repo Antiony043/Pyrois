@@ -145,7 +145,6 @@ history_page_only: bool = true,
 history_uid_only: bool = false,
 notification: ?Entry = null,
 page: Page = .avatar,
-node_index: usize = 0,
 rotation_ids: [nodes.len][32:0]u8 = @splat(@splat(0)),
 rotations: []game.Assets.Rotation = &.{},
 rotations_loaded: bool = false,
@@ -489,37 +488,6 @@ pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: b
                 }
             }
         }
-        if (panel.page == .schedule) {
-            gui.pyrois_gui_control_gap(10);
-            panel.drawScheduleOverview(snapshot);
-        }
-    }
-}
-
-fn drawScheduleOverview(panel: *Panel, snapshot: core.Snapshot) void {
-    const visible = gui.pyrois_gui_begin_control_card("schedule-overview", 0, 18, 14);
-    defer gui.pyrois_gui_end_control_card();
-    if (!visible) return;
-    gui.pyrois_gui_section_title(tr("危局入口列表", "Deadly Assault entrances"));
-    gui.pyrois_gui_control_gap(2);
-    if (!gui.pyrois_gui_begin_roster_list("schedule-overview-list", 200)) {
-        gui.pyrois_gui_end_child();
-        return;
-    }
-    defer gui.pyrois_gui_end_child();
-    var buf: [256]u8 = undefined;
-    var cur_buf: [24]u8 = undefined;
-    for (nodes, 0..) |node, i| {
-        const cur_text = if (snapshot.state == .running and snapshot.schedule_zones[i] != 0)
-            std.fmt.bufPrint(&cur_buf, "{d}", .{snapshot.schedule_zones[i]}) catch "—"
-        else
-            "—";
-        const draft = std.mem.sliceTo(&panel.rotation_ids[i], 0);
-        const row = if (draft.len != 0)
-            format(&buf, "{s}  ·  当前: {s}  ·  默认: {d}  ·  草稿: {s}###sched-row-{d}", "{s}  ·  Current: {s}  ·  Default: {d}  ·  Draft: {s}###sched-row-{d}", .{ nodeName(node.entrance.id), cur_text, node.entrance.zone, draft, node.entrance.id }) catch unreachable
-        else
-            format(&buf, "{s}  ·  当前: {s}  ·  默认: {d}###sched-row-{d}", "{s}  ·  Current: {s}  ·  Default: {d}###sched-row-{d}", .{ nodeName(node.entrance.id), cur_text, node.entrance.zone, node.entrance.id }) catch unreachable;
-        if (gui.pyrois_gui_selectable(row, panel.node_index == i)) panel.node_index = i;
     }
 }
 
@@ -1148,12 +1116,7 @@ fn drawFreeDisc(p: *PlayerDraft, properties: *[5]Property) ?game.Admin.DiscSpec 
 fn nodeName(id: u32) [:0]const u8 {
     return switch (id) {
         9 => tr("危局试炼 1", "Deadly Assault Trial 1"),
-        10 => tr("危局试炼 2", "Deadly Assault Trial 2"),
-        11 => tr("危局试炼 3", "Deadly Assault Trial 3"),
         16 => tr("危局绝境 1", "Deadly Assault Extreme 1"),
-        17 => tr("危局绝境 2", "Deadly Assault Extreme 2"),
-        18 => tr("危局绝境 3", "Deadly Assault Extreme 3"),
-        19 => tr("危局绝境 4", "Deadly Assault Extreme 4"),
         else => tr("未知入口", "Unknown entrance"),
     };
 }
@@ -1163,17 +1126,54 @@ fn hasScheduleDraft(panel: *const Panel) bool {
     return false;
 }
 
-const ScheduleChanges = union(enum) { invalid: usize, valid: []const game.Hadal.Change };
+const ScheduleIssue = struct {
+    slot: usize,
+    zone_id: u32 = 0,
+    kind: enum { syntax, wrong_group, no_extreme_for_period, unknown_zone },
+};
+const ScheduleSlot = union(enum) {
+    empty,
+    invalid: ScheduleIssue,
+    exact: u32,
+    completed_seven_digit: u32,
+    mapped_extreme: u32,
+
+    fn resolvedZone(slot: ScheduleSlot) ?u32 {
+        return switch (slot) {
+            .exact, .completed_seven_digit, .mapped_extreme => |z| z,
+            .empty, .invalid => null,
+        };
+    }
+};
+const ScheduleChanges = union(enum) { invalid: ScheduleIssue, valid: []const game.Hadal.Change };
+
+fn evaluateScheduleSlot(panel: *const Panel, slot: usize) ScheduleSlot {
+    const text = std.mem.sliceTo(&panel.rotation_ids[slot], 0);
+    if (text.len == 0) return .empty;
+    if (text.len > 10) return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
+    for (text) |digit| if (!std.ascii.isDigit(digit)) return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
+    const zone = std.fmt.parseInt(u32, text, 10) catch return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
+    if (zone == 0) return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
+    if (!panel.rotations_loaded) return .{ .exact = zone };
+    return switch (game.Hadal.resolveRotation(panel.rotations, nodes[slot].entrance.id, zone)) {
+        .exact => |z| .{ .exact = z },
+        .completed_seven_digit => |z| .{ .completed_seven_digit = z },
+        .mapped_extreme => |z| .{ .mapped_extreme = z },
+        .wrong_group => .{ .invalid = .{ .slot = slot, .zone_id = zone, .kind = .wrong_group } },
+        .no_extreme_for_period => .{ .invalid = .{ .slot = slot, .zone_id = zone, .kind = .no_extreme_for_period } },
+        .unknown_zone => .{ .invalid = .{ .slot = slot, .zone_id = zone, .kind = .unknown_zone } },
+    };
+}
 
 fn scheduleChanges(panel: *const Panel, current: [nodes.len]u32, changes: *[nodes.len]game.Hadal.Change) ScheduleChanges {
     var count: usize = 0;
-    for (&panel.rotation_ids, current, nodes, 0..) |*buffer, active, node, i| {
-        const text = std.mem.sliceTo(buffer, 0);
-        if (text.len == 0) continue;
-        if (text.len > 10) return .{ .invalid = i };
-        for (text) |digit| if (!std.ascii.isDigit(digit)) return .{ .invalid = i };
-        const zone = std.fmt.parseInt(u32, text, 10) catch return .{ .invalid = i };
-        if (zone == 0) return .{ .invalid = i };
+    for (current, nodes, 0..) |active, node, i| {
+        const slot_state = panel.evaluateScheduleSlot(i);
+        const zone = switch (slot_state) {
+            .empty => continue,
+            .invalid => |issue| return .{ .invalid = issue },
+            .exact, .completed_seven_digit, .mapped_extreme => |z| z,
+        };
         if (zone == active) continue;
         changes[count] = .{ .entrance_id = node.entrance.id, .zone_id = zone };
         count += 1;
@@ -1189,21 +1189,7 @@ fn submitSchedule(panel: *Panel, host: *core.Host, changes: []const game.Hadal.C
 }
 
 fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready: bool) !void {
-    var buf: [256]u8 = undefined;
-    if (gui.pyrois_gui_control_combo(tr("活动入口", "Entrance"), nodeName(nodes[panel.node_index].entrance.id), 182, false)) {
-        defer gui.pyrois_gui_end_control_combo();
-        for (nodes, 0..) |node, i| {
-            const label = std.fmt.bufPrintSentinel(&buf, "{s}###entrance{d}", .{ nodeName(node.entrance.id), node.entrance.id }, 0) catch unreachable;
-            if (gui.pyrois_gui_selectable(label, i == panel.node_index)) panel.node_index = i;
-        }
-    }
-    const i = panel.node_index;
-    const entrance = nodes[i].entrance;
-    const label = format(&buf, "新期号 ID###rotation{d}", "New rotation ID###rotation{d}", .{entrance.id}) catch unreachable;
-    gui.pyrois_gui_begin_disabled(!ready);
-    gui.pyrois_gui_control_decimal_text(label, &panel.rotation_ids[i], panel.rotation_ids[i].len + 1, 160, true);
-    gui.pyrois_gui_end_disabled();
-    if (!ready) {
+    if (snapshot.state != .running) {
         if (panel.rotations_loaded) {
             host.allocator.free(panel.rotations);
             panel.rotations = &.{};
@@ -1213,47 +1199,89 @@ fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready:
         panel.rotations = try host.rotationOptions(host.allocator);
         panel.rotations_loaded = true;
     }
-    if (panel.rotations_loaded) {
-        var pick_buf: [64]u8 = undefined;
-        var item_buf: [64]u8 = undefined;
-        const group_id = game.Hadal.entranceGroup(entrance.id) orelse 0;
-        const pick_label = format(&pick_buf, "可用期号###rotation_pick{d}", "Available rotations###rotation_pick{d}", .{entrance.id}) catch unreachable;
-        if (gui.pyrois_gui_control_combo(pick_label, tr("选择期号…", "Pick a rotation…"), 182, false)) {
-            defer gui.pyrois_gui_end_control_combo();
-            for (panel.rotations) |rotation| {
-                if (rotation.group_id != group_id) continue;
-                const item = std.fmt.bufPrintSentinel(&item_buf, "{d}###zone{d}", .{ rotation.zone_id, rotation.zone_id }, 0) catch unreachable;
-                if (gui.pyrois_gui_selectable(item, false)) {
-                    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[i], "{d}", .{rotation.zone_id}, 0);
-                }
+
+    gui.pyrois_gui_muted(tr(
+        "直接输入想挑战的危局期号（如 690571、690541）；修改危局绝境 1 时也可直接填对应试炼期号。",
+        "Enter the Deadly Assault rotation ID you want to play (e.g. 690571 or 690541). Extreme 1 also accepts the matching Trial ID.",
+    ));
+    gui.pyrois_gui_control_gap(4);
+
+    var buf: [256]u8 = undefined;
+    var label_buf: [128]u8 = undefined;
+    var val_buf: [64]u8 = undefined;
+    for (nodes, 0..) |node, i| {
+        if (i != 0) {
+            gui.pyrois_gui_control_gap(4);
+            gui.pyrois_gui_separator();
+            gui.pyrois_gui_control_gap(4);
+        }
+        const entrance = node.entrance;
+        const input_label = format(&label_buf, "{s} · 新期号 ID###rotation{d}", "{s} · New rotation ID###rotation{d}", .{ nodeName(entrance.id), entrance.id }) catch unreachable;
+        gui.pyrois_gui_begin_disabled(!ready);
+        gui.pyrois_gui_control_decimal_text(input_label, &panel.rotation_ids[i], panel.rotation_ids[i].len + 1, 182, false);
+        gui.pyrois_gui_end_disabled();
+
+        const current = if (snapshot.state == .running and snapshot.schedule_zones[i] != 0)
+            std.fmt.bufPrintSentinel(&val_buf, "{d}", .{game.Hadal.displayZoneId(snapshot.schedule_zones[i])}, 0) catch unreachable
+        else
+            "—";
+        const same_row = gui.pyrois_gui_control_fits_beside(110 + 12 + 110);
+        const cur_label = format(&label_buf, "当前期号###cur{d}", "Current###cur{d}", .{entrance.id}) catch unreachable;
+        gui.pyrois_gui_control_value(cur_label, current, 110, same_row, .neutral);
+        const def_label = format(&label_buf, "默认期号###def{d}", "Default###def{d}", .{entrance.id}) catch unreachable;
+        const default_display = game.Hadal.displayZoneId(entrance.zone);
+        const default_text = std.fmt.bufPrintSentinel(&val_buf, "{d}", .{default_display}, 0) catch unreachable;
+        gui.pyrois_gui_control_value(def_label, default_text, 110, true, .neutral);
+
+        const slot_state = panel.evaluateScheduleSlot(i);
+        const active = if (snapshot.state == .running) snapshot.schedule_zones[i] else 0;
+        switch (slot_state) {
+            .empty => {},
+            .invalid => |issue| {
+                const msg = switch (issue.kind) {
+                    .syntax => tr("期号须为 1–10 位数字，范围 1–4294967295。", "Enter 1–10 digits, from 1 to 4294967295."),
+                    .wrong_group => blk: {
+                        const is_trial = game.Hadal.entranceGroup(entrance.id) == 1001;
+                        const other = if (is_trial) tr("危局绝境", "Deadly Assault Extreme") else tr("危局试炼", "Deadly Assault Trial");
+                        break :blk format(&buf, "期号 {d} 属于{s}，不能填到当前入口。", "Rotation {d} belongs to {s} and cannot be used here.", .{ issue.zone_id, other }) catch unreachable;
+                    },
+                    .no_extreme_for_period => format(&buf, "期号 {d} 仅有危局试炼，没有对应的危局绝境。", "Rotation {d} has only a Trial stage and no matching Extreme stage.", .{issue.zone_id}) catch unreachable,
+                    .unknown_zone => format(&buf, "当前版本不存在期号 {d}，请核对期号 ID。", "Rotation {d} does not exist in the current templates.", .{issue.zone_id}) catch unreachable,
+                };
+                gui.pyrois_gui_status_text(msg.ptr, msg.len, .failure);
+            },
+            .exact, .completed_seven_digit => |z| {
+                if (active != 0 and z == active)
+                    gui.pyrois_gui_muted(tr("所填期号已是当前期号。", "The entered rotation is already active."));
+            },
+            .mapped_extreme => |z| {
+                const shown = game.Hadal.displayZoneId(z);
+                if (active != 0 and z == active)
+                    gui.pyrois_gui_muted(format(&buf, "同期绝境 {d} 已是当前期号。", "Matching Extreme rotation {d} is already active.", .{shown}) catch unreachable)
+                else
+                    gui.pyrois_gui_muted(format(&buf, "将按同期绝境 {d} 提交。", "Will apply matching Extreme rotation {d}.", .{shown}) catch unreachable);
+            },
+        }
+
+        if (ready and snapshot.schedule_zones[i] != entrance.zone and slot_state.resolvedZone() != entrance.zone) {
+            const btn_label = format(&label_buf, "填入默认期号###default_rotation{d}", "Use default ID###default_rotation{d}", .{entrance.id}) catch unreachable;
+            if (gui.pyrois_gui_form_button(btn_label, 100, .ghost, false)) {
+                _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[i], "{d}", .{default_display}, 0);
             }
         }
     }
-    const current = if (snapshot.state == .running and snapshot.schedule_zones[i] != 0)
-        std.fmt.bufPrintSentinel(&buf, "{d}", .{snapshot.schedule_zones[i]}, 0) catch unreachable
-    else
-        "—";
-    const same_row = gui.pyrois_gui_control_fits_beside(110 + 12 + 110);
-    gui.pyrois_gui_control_value(tr("当前期号", "Current rotation"), current, 110, same_row, .neutral);
-    gui.pyrois_gui_control_value(tr("默认期号", "Default rotation"), std.fmt.bufPrintSentinel(&buf, "{d}", .{entrance.zone}, 0) catch unreachable, 110, true, .neutral);
-    var buffer: [nodes.len]game.Hadal.Change = undefined;
-    const changes = panel.scheduleChanges(snapshot.schedule_zones, &buffer);
-    switch (changes) {
-        .invalid => |slot| gui.pyrois_gui_text(format(&buf, "{s}：期号须为 1–10 位数字，范围 1–4294967295。", "{s}: enter 1–10 digits, from 1 to 4294967295.", .{nodeName(nodes[slot].entrance.id)}) catch unreachable),
-        .valid => |items| {
-            if (items.len == 0 and panel.hasScheduleDraft())
-                gui.pyrois_gui_muted(tr("所填期号已是当前期号。", "The entered rotation is already active."));
-            for (items) |change| {
-                if (change.entrance_id != entrance.id)
-                    gui.pyrois_gui_muted(format(&buf, "一并提交 · {s}：{d}", "Also pending · {s}: {d}", .{ nodeName(change.entrance_id), change.zone_id }) catch unreachable);
-            }
-        },
-    }
+
+    gui.pyrois_gui_control_gap(4);
+    gui.pyrois_gui_separator();
+    gui.pyrois_gui_control_gap(4);
     gui.pyrois_gui_muted(if (snapshot.state == .running)
         tr("修改后重新登录游戏生效。", "Sign back into the game after saving.")
     else
         tr("启动服务后可查看和修改当前期号。", "Start the service to view and change the current rotation."));
     gui.pyrois_gui_control_gap(0);
+
+    var buffer: [nodes.len]game.Hadal.Change = undefined;
+    const changes = panel.scheduleChanges(snapshot.schedule_zones, &buffer);
     gui.pyrois_gui_begin_disabled(!ready or changes == .invalid or changes.valid.len == 0);
     const submit_changes = gui.pyrois_gui_action_button(tr("提交修改###apply_rotation", "Apply changes###apply_rotation"), .primary, 100, 32);
     gui.pyrois_gui_end_disabled();
@@ -1262,12 +1290,6 @@ fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready:
         gui.pyrois_gui_inline_muted(tr("服务器未运行", "Server stopped"));
     }
     if (submit_changes) try panel.submitSchedule(host, changes.valid);
-    const default_text = std.fmt.bufPrintSentinel(&buf, "{d}", .{entrance.zone}, 0) catch unreachable;
-    if (ready and snapshot.schedule_zones[i] != entrance.zone and !std.mem.eql(u8, std.mem.sliceTo(&panel.rotation_ids[i], 0), default_text)) {
-        if (gui.pyrois_gui_form_button(tr("填入默认期号", "Use default ID"), 100, .ghost, true)) {
-            _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[i], "{d}", .{entrance.zone}, 0);
-        }
-    }
     if (panel.hasScheduleDraft()) {
         if (gui.pyrois_gui_form_button(tr("撤销草稿###discard_schedule", "Discard draft###discard_schedule"), 96, .ghost, true)) panel.rotation_ids = @splat(@splat(0));
     }
@@ -1282,19 +1304,62 @@ test "manual rotation IDs keep entrance drafts independent and reject an invalid
     _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "{d}", .{active[0]}, 0);
     try std.testing.expectEqual(0, panel.scheduleChanges(active, &changes).valid.len);
     _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690431", .{}, 0);
-    panel.node_index = 3;
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[3], "690432", .{}, 0);
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690432", .{}, 0);
     try std.testing.expectEqualSlices(game.Hadal.Change, &.{
         .{ .entrance_id = 9, .zone_id = 690431 },
         .{ .entrance_id = 16, .zone_id = 690432 },
     }, panel.scheduleChanges(active, &changes).valid);
     for ([_][]const u8{ "0", "-1", "1.2", "1_23", "4294967296", "1234567890000000" }) |bad| {
-        _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[3], "{s}", .{bad}, 0);
-        try std.testing.expectEqual(3, panel.scheduleChanges(active, &changes).invalid);
+        _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "{s}", .{bad}, 0);
+        try std.testing.expectEqual(ScheduleIssue{ .slot = 1, .kind = .syntax }, panel.scheduleChanges(active, &changes).invalid);
     }
     var host: core.Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
     panel.update(&host, host.snapshot(), false);
     try std.testing.expect(!panel.hasScheduleDraft());
+}
+
+test "schedule draft resolves wiki 6-digit IDs and Extreme mappings while rejecting mismatches" {
+    const allocator = std.testing.allocator;
+    var panel: Panel = .{ .page = .schedule };
+    defer panel.deinit(allocator);
+    panel.rotations = try allocator.dupe(game.Assets.Rotation, &.{
+        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 690531, .last_layer = 3 },
+        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 6905411, .last_layer = 3 },
+        .{ .entrance_id = 21, .group_id = 1001, .zone_id = 6905711, .last_layer = 3 },
+        .{ .entrance_id = 16, .group_id = 1002, .zone_id = 690532, .last_layer = 1 },
+        .{ .entrance_id = 17, .group_id = 1002, .zone_id = 6905421, .last_layer = 1 },
+    });
+    panel.rotations_loaded = true;
+    const active = (game.Hadal.Calendar{}).zones; // { 6905411, 690502 }
+    var changes: [nodes.len]game.Hadal.Change = undefined;
+
+    // Entering 690541 in Trial 1 resolves to active 6905411 -> no-op.
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690541", .{}, 0);
+    try std.testing.expectEqual(ScheduleSlot{ .completed_seven_digit = 6905411 }, panel.evaluateScheduleSlot(0));
+    try std.testing.expectEqual(0, panel.scheduleChanges(active, &changes).valid.len);
+
+    // Entering 690571 (Trial 1) + 690541 (Extreme 1) resolves to 6905711 and 6905421.
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690571", .{}, 0);
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690541", .{}, 0);
+    try std.testing.expectEqual(ScheduleSlot{ .completed_seven_digit = 6905711 }, panel.evaluateScheduleSlot(0));
+    try std.testing.expectEqual(ScheduleSlot{ .mapped_extreme = 6905421 }, panel.evaluateScheduleSlot(1));
+    try std.testing.expectEqualSlices(game.Hadal.Change, &.{
+        .{ .entrance_id = 9, .zone_id = 6905711 },
+        .{ .entrance_id = 16, .zone_id = 6905421 },
+    }, panel.scheduleChanges(active, &changes).valid);
+
+    // Entering 690531 in Extreme 1 maps to 690532.
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690531", .{}, 0);
+    try std.testing.expectEqual(ScheduleSlot{ .mapped_extreme = 690532 }, panel.evaluateScheduleSlot(1));
+
+    // Trial-only period 690571 in Extreme 1 reports no_extreme_for_period.
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690571", .{}, 0);
+    try std.testing.expectEqual(ScheduleIssue{ .slot = 1, .zone_id = 690571, .kind = .no_extreme_for_period }, panel.scheduleChanges(active, &changes).invalid);
+
+    // Extreme ID 690532 in Trial 1 reports wrong_group.
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690532", .{}, 0);
+    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "", .{}, 0);
+    try std.testing.expectEqual(ScheduleIssue{ .slot = 0, .zone_id = 690532, .kind = .wrong_group }, panel.scheduleChanges(active, &changes).invalid);
 }
 
 test "manual rotation request survives rejection and clears only after confirmed success" {

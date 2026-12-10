@@ -97,7 +97,6 @@ pub extern fn pyrois_gui_begin_control_card(id: [*:0]const u8, min_height: f32, 
 pub extern fn pyrois_gui_end_control_card() void;
 pub extern fn pyrois_gui_control_toolbar_combo(label: [*:0]const u8, preview: [*:0]const u8, width: f32) bool;
 pub extern fn pyrois_gui_end_control_toolbar_combo() void;
-pub extern fn pyrois_gui_begin_roster_list(id: [*:0]const u8, min_height: f32) bool;
 pub extern fn pyrois_gui_control_combo(label: [*:0]const u8, preview: [*:0]const u8, width: f32, beside: bool) bool;
 pub extern fn pyrois_gui_control_checkbox(label: [*:0]const u8, value: *bool, beside: bool) bool;
 pub extern fn pyrois_gui_control_value(label: [*:0]const u8, value: [*:0]const u8, width: f32, beside: bool, tone: StatusTone) void;

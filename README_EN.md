@@ -26,7 +26,7 @@ Download `Pyrois-0.2.3-win-x64.zip` from the **[Releases page](https://github.co
 
 - Local login & multi-account saves (including cross-user import as new UID & pre-built full-gear starter accounts)
 - Overworld with main-city NPCs and exploration zones
-- Training room (with live VR Photo Event toggle), Routine Cleanup, Notorious Hunt, Shiyu Defense & Deadly Assault (including retry & group-based rotation selection)
+- Training room (with live VR Photo Event toggle), Routine Cleanup, Notorious Hunt, Shiyu Defense & Deadly Assault (including retry & Trial/Extreme rotation switching)
 - Agents, W-Engines, Drive Discs (in-game lock/discard/batch dismantle & fixed-slot random roll), Skins, Awakenings, Dynamic Wallpapers & Quick Teams
 - Full Photo Mode unlocks & master mode persistence, keyboard/mouse keybind storage, 3-option voice pack overlay (keep current / latest / off, with pre-launch local cache mismatch warning & one-click align) & close-up camera dither removal
 - External resource hotfix (`hotfix.zon`): manually check and apply one-click hotfixes or restore defaults from Settings without waiting for a full release rebuild

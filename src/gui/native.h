@@ -107,7 +107,6 @@ bool pyrois_gui_begin_control_card(const char* id, float min_height, float paddi
 void pyrois_gui_end_control_card(void);
 bool pyrois_gui_control_toolbar_combo(const char* label, const char* preview, float width);
 void pyrois_gui_end_control_toolbar_combo(void);
-bool pyrois_gui_begin_roster_list(const char* id, float min_height);
 bool pyrois_gui_control_combo(const char* label, const char* preview, float width, bool beside);
 bool pyrois_gui_control_checkbox(const char* label, bool* value, bool beside);
 void pyrois_gui_control_value(const char* label, const char* value, float width, bool beside, enum PyroisStatusTone tone);

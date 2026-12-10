@@ -892,15 +892,15 @@ test "shared calendar rejects a partial batch, survives replacement and refuses 
     try initial.save(io, tmp.dir);
     const first: Hadal.Change = .{ .entrance_id = 9, .zone_id = 690431 };
     var current = initial;
-    for ([_]u32{ 0, 1, 2, 3, 4, 12, 13, 14, 15, 900, 901 }) |fixed| {
+    for ([_]u32{ 0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 17, 18, 19, 900, 901 }) |fixed| {
         try std.testing.expectError(error.NotAssaultEntrance, current.updated(&f.assets, &.{ first, .{ .entrance_id = fixed, .zone_id = 690431 } }));
     }
     for ([_]u32{ 0, 61001, 700001, 890011, 62001, 690512 }) |zone| {
-        try std.testing.expectError(error.ZoneEntranceMismatch, current.updated(&f.assets, &.{ first, .{ .entrance_id = 10, .zone_id = zone } }));
+        try std.testing.expectError(error.ZoneEntranceMismatch, current.updated(&f.assets, &.{ first, .{ .entrance_id = 9, .zone_id = zone } }));
     }
     try std.testing.expectEqual(initial, current);
     current = try current.updated(&f.assets, &.{ first, .{ .entrance_id = 16, .zone_id = 690432 } });
-    try std.testing.expectEqual([7]u32{ 690431, 6905511, 6905611, 690432, 6905421, 6905521, 6905621 }, current.zones);
+    try std.testing.expectEqual([2]u32{ 690431, 690432 }, current.zones);
     try current.save(io, tmp.dir);
     try std.testing.expectEqual(current, try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
     const bytes = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
@@ -930,7 +930,7 @@ test "legacy calendar preserves owned Assault settings and restores fixed entran
     for (old_zones, 0..) |zone, i| std.mem.writeInt(u32, bytes[8 + i * 4 ..][0..4], zone, .little);
     try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &bytes });
     const restored = try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets);
-    try std.testing.expectEqual([7]u32{ 690431, 6905511, 6905611, 690502, 6905421, 6905521, 6905621 }, restored.zones);
+    try std.testing.expectEqual([2]u32{ 690431, 690502 }, restored.zones);
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     const schedule = try restored.schedule(arena.allocator(), &f.assets, 0);

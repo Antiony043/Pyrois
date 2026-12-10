@@ -565,8 +565,23 @@ test "management targets online and offline players, retries only the save and s
 
         const rejected = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 9, .zone_id = 690441 }, .{ .entrance_id = 1, .zone_id = 620661 } }" }, false);
         try std.testing.expectEqual(690431, rejected.schedule_zones[0]);
-        // Compare Assault period and its battles in pushes and subsequent queries.
-        for ([_]u32{ 6905411, 690431 }, [_][]const u32{ &.{ 1, 2, 3 }, &.{ 1, 2, 3 } }) |zone, indices| {
+        try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&rejected.admin_result, 0), "入口 1") != null);
+
+        const wrong_group = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 16, .zone_id = 690531 } }" }, false);
+        const wrong_group_msg = std.mem.sliceTo(&wrong_group.admin_result, 0);
+        try std.testing.expect(std.mem.find(u8, wrong_group_msg, "危局绝境 1") != null);
+        try std.testing.expect(std.mem.find(u8, wrong_group_msg, "690531") != null);
+        try std.testing.expect(std.mem.find(u8, wrong_group_msg, "危局试炼") != null);
+        try std.testing.expect(std.mem.find(u8, wrong_group_msg, "status") == null);
+
+        const unknown_zone = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 9, .zone_id = 690571 } }" }, false);
+        const unknown_zone_msg = std.mem.sliceTo(&unknown_zone.admin_result, 0);
+        try std.testing.expect(std.mem.find(u8, unknown_zone_msg, "危局试炼 1") != null);
+        try std.testing.expect(std.mem.find(u8, unknown_zone_msg, "690571") != null);
+        try std.testing.expect(std.mem.find(u8, unknown_zone_msg, "不存在") != null);
+
+        // Compare Assault period and its battles in pushes and subsequent queries (including entrance 21 rotation 6905711).
+        for ([_]u32{ 6905411, 6905711, 690431 }, [_][]const u32{ &.{ 1, 2, 3 }, &.{ 1, 2, 3 }, &.{ 1, 2, 3 } }) |zone, indices| {
             const source = try std.fmt.allocPrint(a, ".{{ .{{ .entrance_id = 9, .zone_id = {d} }} }}", .{zone});
             _ = try manage(&f, .{ .schedule = source }, true);
             const calendar = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);

@@ -24,7 +24,7 @@ test "fixed inputs load consumed tables and main city graphs" {
     try std.testing.expectEqual(23667, assets.objects.len);
     try std.testing.expectEqual(4, assets.main_city.events.len);
     try std.testing.expectEqual(15, assets.interacts.events.len);
-    try std.testing.expectEqual(75, assets.rotations.len);
+    try std.testing.expectEqual(77, assets.rotations.len);
     try std.testing.expectEqual(@as(usize, 16), assets.double_elite_quests.len);
     try std.testing.expectEqual(@as(usize, 94), assets.boss_battle_quests.len);
     try std.testing.expectEqual(@as(usize, 13), assets.boss_battle_difficulties.len);
@@ -41,14 +41,14 @@ test "fixed inputs load consumed tables and main city graphs" {
             else => return error.UnexpectedRotation,
         };
         switch (rotation.entrance_id) {
-            9, 10, 11 => try std.testing.expectEqual(@as(u32, 1001), rotation.group_id),
+            9, 10, 11, 12, 21 => try std.testing.expectEqual(@as(u32, 1001), rotation.group_id),
             16, 17, 18, 19 => try std.testing.expectEqual(@as(u32, 1002), rotation.group_id),
             else => return error.UnexpectedRotation,
         }
         counts[index] += 1;
         try std.testing.expectEqual(@as(u32, if (index == 0) 3 else 1), rotation.last_layer);
     }
-    try std.testing.expectEqual([2]usize{ 60, 15 }, counts);
+    try std.testing.expectEqual([2]usize{ 62, 15 }, counts);
     try std.testing.expectEqualStrings("Street_PlayerPos_Default", assets.findSection(1).?.default_transform);
     for (assets.main_city.find(1).?.actions) |action| switch (action) {
         .create_npc => |id| try std.testing.expect(assets.findObject(id) != null),

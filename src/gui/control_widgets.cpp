@@ -104,13 +104,6 @@ void pyrois_gui_end_control_toolbar_combo() {
     ImGui::PopID();
     ImGui::EndGroup();
 }
-bool pyrois_gui_begin_roster_list(const char* id, float min_height) {
-    const float avail = ImGui::GetContentRegionAvail().y - pyrois_px(8);
-    const float height = std::max(pyrois_px(min_height), avail);
-    const bool visible = ImGui::BeginChild(id, {0, height}, ImGuiChildFlags_Borders);
-    ImGui::PushTextWrapPos(0);
-    return visible;
-}
 bool pyrois_gui_control_combo(const char* label, const char* preview, float width, bool beside) {
     field(label, width, beside);
     if (ImGui::BeginCombo("##value", preview)) return true;

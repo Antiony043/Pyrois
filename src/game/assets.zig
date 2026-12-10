@@ -143,13 +143,11 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
     assets.disc_levels = try loadSortedTable2(DiscLevel, "rarity", "level", allocator, arena, io, directory, "EquipmentLevelTemplateTb", diag);
     assets.suits = try loadSortedTable(Suit, "id", allocator, arena, io, directory, "EquipmentSuitTemplateTb", diag);
     const zone_layers = try loadTableMutable(Layer, allocator, arena, io, directory, "ZoneInfoTemplateTb", diag);
-    // Deadly Assault options retain their template entrance ownership.
+    // Deadly Assault options belong to group 1001 (trial) or 1002 (extreme),
+    // excluding entrance 901 (free training, which shares group 1001).
     var rotations: std.ArrayList(Rotation) = .empty;
     for (zone_layers) |layer| {
-        switch (layer.entrance_id) {
-            9, 10, 11, 16, 17, 18, 19 => {},
-            else => continue,
-        }
+        if ((layer.group_id != 1001 and layer.group_id != 1002) or layer.entrance_id == 901) continue;
         for (rotations.items) |*rotation| {
             if (rotation.group_id != layer.group_id or rotation.zone_id != layer.zone_id) continue;
             rotation.last_layer = @max(rotation.last_layer, layer.layer_index);

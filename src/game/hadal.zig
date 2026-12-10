@@ -12,17 +12,27 @@ const Entrance = struct { id: u32, zone: u32, kind: pb.EntranceType = .SCHEDULED
 const AssaultNode = struct { entrance: Entrance, name: [:0]const u8 };
 pub const assault_nodes = [_]AssaultNode{
     .{ .entrance = .{ .id = 9, .zone = 6905411 }, .name = "危局试炼 1" },
-    .{ .entrance = .{ .id = 10, .zone = 6905511 }, .name = "危局试炼 2" },
-    .{ .entrance = .{ .id = 11, .zone = 6905611 }, .name = "危局试炼 3" },
     .{ .entrance = .{ .id = 16, .zone = 690502 }, .name = "危局绝境 1" },
-    .{ .entrance = .{ .id = 17, .zone = 6905421 }, .name = "危局绝境 2" },
-    .{ .entrance = .{ .id = 18, .zone = 6905521 }, .name = "危局绝境 3" },
-    .{ .entrance = .{ .id = 19, .zone = 6905621 }, .name = "危局绝境 4" },
+};
+
+// Fixed on-disk slot order for PYROISC3 compatibility (7 Deadly Assault entrances).
+const c3_entrances = [_]Entrance{
+    assault_nodes[0].entrance,
+    .{ .id = 10, .zone = 6905511 },
+    .{ .id = 11, .zone = 6905611 },
+    assault_nodes[1].entrance,
+    .{ .id = 17, .zone = 6905421 },
+    .{ .id = 18, .zone = 6905521 },
+    .{ .id = 19, .zone = 6905621 },
 };
 
 fn assaultNodeIndex(entrance_id: u32) ?usize {
     for (assault_nodes, 0..) |node, i| if (node.entrance.id == entrance_id) return i;
     return null;
+}
+
+pub fn assaultNodeName(entrance_id: u32) ?[:0]const u8 {
+    return if (assaultNodeIndex(entrance_id)) |index| assault_nodes[index].name else null;
 }
 
 pub const defaults = [_]Entrance{
@@ -31,18 +41,32 @@ pub const defaults = [_]Entrance{
     .{ .id = 2, .zone = 61001, .kind = .CONSTANT },
     .{ .id = 3, .zone = 61002, .kind = .CONSTANT },
     .{ .id = 4, .zone = 61003 },
-    assault_nodes[0].entrance,
-    assault_nodes[1].entrance,
-    assault_nodes[2].entrance,
+    c3_entrances[0],
+    c3_entrances[1],
+    c3_entrances[2],
     .{ .id = 13, .zone = 620671 },
     .{ .id = 14, .zone = 620681 },
-    assault_nodes[3].entrance,
-    assault_nodes[4].entrance,
-    assault_nodes[5].entrance,
-    assault_nodes[6].entrance,
+    c3_entrances[3],
+    c3_entrances[4],
+    c3_entrances[5],
+    c3_entrances[6],
 };
 
 pub const Change = struct { entrance_id: u32, zone_id: u32 };
+pub const ZoneMatch = enum { valid, wrong_group, unknown_zone };
+pub const RotationResolution = union(enum) {
+    exact: u32,
+    completed_seven_digit: u32,
+    mapped_extreme: u32,
+    wrong_group,
+    no_extreme_for_period,
+    unknown_zone,
+};
+pub const UpdateIssue = struct {
+    entrance_id: u32,
+    zone_id: u32,
+    kind: enum { not_assault_entrance, wrong_group, unknown_zone },
+};
 
 pub const Calendar = struct {
     zones: [assault_nodes.len]u32 = blk: {
@@ -53,10 +77,10 @@ pub const Calendar = struct {
 
     const CalendarHeader = extern struct {
         magic: [8]u8,
-        zones: [assault_nodes.len]u32,
+        zones: [c3_entrances.len]u32,
 
         comptime {
-            std.debug.assert(@sizeOf(@This()) == 8 + assault_nodes.len * @sizeOf(u32));
+            std.debug.assert(@sizeOf(@This()) == 8 + c3_entrances.len * @sizeOf(u32));
             std.debug.assert(std.meta.hasUniqueRepresentation(@This()));
         }
     };
@@ -67,11 +91,27 @@ pub const Calendar = struct {
     pub const filename = "calendar.pyrois";
 
     pub fn updated(self: Calendar, assets: *const Assets, changes: []const Change) !Calendar {
+        return self.updatedWithIssue(assets, changes, null);
+    }
+
+    pub fn updatedWithIssue(self: Calendar, assets: *const Assets, changes: []const Change, issue: ?*UpdateIssue) !Calendar {
         var next = self;
         for (changes) |change| {
-            const index = assaultNodeIndex(change.entrance_id) orelse return error.NotAssaultEntrance;
-            if (!isRotation(assets, change.entrance_id, change.zone_id)) return error.ZoneEntranceMismatch;
-            next.zones[index] = change.zone_id;
+            const index = assaultNodeIndex(change.entrance_id) orelse {
+                if (issue) |out| out.* = .{ .entrance_id = change.entrance_id, .zone_id = change.zone_id, .kind = .not_assault_entrance };
+                return error.NotAssaultEntrance;
+            };
+            switch (checkRotation(assets.rotations, change.entrance_id, change.zone_id)) {
+                .valid => next.zones[index] = change.zone_id,
+                .wrong_group => {
+                    if (issue) |out| out.* = .{ .entrance_id = change.entrance_id, .zone_id = change.zone_id, .kind = .wrong_group };
+                    return error.ZoneEntranceMismatch;
+                },
+                .unknown_zone => {
+                    if (issue) |out| out.* = .{ .entrance_id = change.entrance_id, .zone_id = change.zone_id, .kind = .unknown_zone };
+                    return error.ZoneEntranceMismatch;
+                },
+            }
         }
         return next;
     }
@@ -108,17 +148,22 @@ pub const Calendar = struct {
             return calendar;
         }
         if (bytes.len != file_size or !std.mem.startsWith(u8, bytes, header)) return error.InvalidCalendarFile;
-        var changes: [assault_nodes.len]Change = undefined;
-        for (assault_nodes, &changes, 0..) |node, *change, i| {
-            change.* = .{ .entrance_id = node.entrance.id, .zone_id = std.mem.readInt(u32, bytes[header.len + i * 4 ..][0..4], .little) };
+        // Validate all 7 PYROISC3 slots for corruption, but apply only the editable
+        // entrances (9 and 16); the other 5 entrances stay on their fixed defaults.
+        for (c3_entrances, 0..) |entry, i| {
+            const zone = std.mem.readInt(u32, bytes[header.len + i * 4 ..][0..4], .little);
+            if (!isRotation(assets, entry.id, zone)) return error.ZoneEntranceMismatch;
+            if (assaultNodeIndex(entry.id)) |slot| calendar.zones[slot] = zone;
         }
-        return calendar.updated(assets, &changes);
+        return calendar;
     }
 
     pub fn save(self: *const Calendar, io: std.Io, dir: std.Io.Dir) !void {
         var bytes: [file_size]u8 = undefined;
         @memcpy(bytes[0..header.len], header);
-        for (self.zones, 0..) |zone, i| std.mem.writeInt(u32, bytes[header.len + i * 4 ..][0..4], zone, .little);
+        for (c3_entrances, 0..) |entry, i| {
+            std.mem.writeInt(u32, bytes[header.len + i * 4 ..][0..4], self.zoneFor(entry), .little);
+        }
         var atomic = try dir.createFileAtomic(io, filename, .{ .replace = true });
         defer atomic.deinit(io);
         try atomic.file.writePositionalAll(io, &bytes, 0);
@@ -163,12 +208,60 @@ pub fn entranceGroup(entrance_id: u32) ?u32 {
     };
 }
 
-fn isRotation(assets: *const Assets, entrance_id: u32, zone_id: u32) bool {
-    const group_id = entranceGroup(entrance_id) orelse return false;
-    for (assets.rotations) |rotation| {
+fn hasZoneInGroup(rotations: []const Assets.Rotation, group_id: u32, zone_id: u32) bool {
+    for (rotations) |rotation| {
         if (rotation.group_id == group_id and rotation.zone_id == zone_id) return true;
     }
     return false;
+}
+
+pub fn checkRotation(rotations: []const Assets.Rotation, entrance_id: u32, zone_id: u32) ZoneMatch {
+    const group_id = entranceGroup(entrance_id) orelse return .unknown_zone;
+    var other_group = false;
+    for (rotations) |rotation| {
+        if (rotation.zone_id != zone_id) continue;
+        if (rotation.group_id == group_id) return .valid;
+        other_group = true;
+    }
+    return if (other_group) .wrong_group else .unknown_zone;
+}
+
+/// Resolves user-entered Deadly Assault IDs against loaded templates:
+/// 1. Exact match in the target entrance's group always wins first.
+/// 2. 6-digit shorthand auto-completes to 7-digit `id * 10 + 1` (e.g. 690541 -> 6905411, 690542 -> 6905421).
+/// 3. Extreme entrances (group 1002) also accept 6-digit Trial-style wiki period IDs ending in `1`
+///    and map them to the same period's Extreme rotation (`id + 1` or `(id + 1) * 10 + 1`).
+pub fn resolveRotation(rotations: []const Assets.Rotation, entrance_id: u32, input_id: u32) RotationResolution {
+    const group_id = entranceGroup(entrance_id) orelse return .unknown_zone;
+    if (hasZoneInGroup(rotations, group_id, input_id)) return .{ .exact = input_id };
+    const is_six_digit = input_id >= 100_000 and input_id <= 999_999;
+    if (is_six_digit) {
+        const seven_digit = input_id * 10 + 1;
+        if (hasZoneInGroup(rotations, group_id, seven_digit)) return .{ .completed_seven_digit = seven_digit };
+    }
+    if (group_id == 1002) {
+        if (is_six_digit and input_id % 10 == 1) {
+            const extreme_6 = input_id + 1;
+            if (hasZoneInGroup(rotations, 1002, extreme_6)) return .{ .mapped_extreme = extreme_6 };
+            const extreme_7 = extreme_6 * 10 + 1;
+            if (hasZoneInGroup(rotations, 1002, extreme_7)) return .{ .mapped_extreme = extreme_7 };
+        }
+        const exists_in_trial = hasZoneInGroup(rotations, 1001, input_id) or (is_six_digit and hasZoneInGroup(rotations, 1001, input_id * 10 + 1));
+        if (exists_in_trial) return if (input_id >= 1_000_000) .wrong_group else .no_extreme_for_period;
+        return .unknown_zone;
+    }
+    const exists_in_extreme = hasZoneInGroup(rotations, 1002, input_id) or (is_six_digit and hasZoneInGroup(rotations, 1002, input_id * 10 + 1));
+    return if (exists_in_extreme) .wrong_group else .unknown_zone;
+}
+
+/// Converts internal 7-digit Deadly Assault IDs (e.g. 6905411 -> 690541, 6905421 -> 690542)
+/// to the standard 6-digit display form familiar to players; 5/6-digit IDs remain unchanged.
+pub fn displayZoneId(zone_id: u32) u32 {
+    return if (zone_id >= 1_000_000 and zone_id % 10 == 1) zone_id / 10 else zone_id;
+}
+
+fn isRotation(assets: *const Assets, entrance_id: u32, zone_id: u32) bool {
+    return checkRotation(assets.rotations, entrance_id, zone_id) == .valid;
 }
 
 fn validateZone(assets: *const Assets, zone_id: u32) !void {
@@ -242,28 +335,75 @@ test "entrance groups map the Deadly Assault trial and desperation entrances" {
     try std.testing.expectEqual(@as(?u32, null), entranceGroup(13));
 }
 
-test "same-group entrances share rotations while cross-group zones stay rejected" {
+test "only Trial 1 (9) and Extreme 1 (16) are editable while fixed entrances stay rejected" {
     var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
     defer assets.deinit();
     const calendar: Calendar = .{};
 
-    // 危局绝境 1-4 may each take any desperation rotation.
-    for ([_]u32{ 16, 17, 18, 19 }) |entrance_id| {
-        for ([_]u32{ 690432, 6905421, 6905521, 6905621 }) |zone_id| {
-            const next = try calendar.updated(&assets, &.{.{ .entrance_id = entrance_id, .zone_id = zone_id }});
-            try std.testing.expectEqual(zone_id, next.zones[assaultNodeIndex(entrance_id).?]);
-        }
+    // 危局绝境 1 (16) accepts any extreme rotation.
+    for ([_]u32{ 690432, 6905421, 6905521, 6905621 }) |zone_id| {
+        const next = try calendar.updated(&assets, &.{.{ .entrance_id = 16, .zone_id = zone_id }});
+        try std.testing.expectEqual(zone_id, next.zones[assaultNodeIndex(16).?]);
     }
-    // 危局试炼 1-3 may each take any trial rotation.
-    for ([_]u32{ 9, 10, 11 }) |entrance_id| {
-        for ([_]u32{ 690431, 6905411 }) |zone_id| {
-            const next = try calendar.updated(&assets, &.{.{ .entrance_id = entrance_id, .zone_id = zone_id }});
-            try std.testing.expectEqual(zone_id, next.zones[assaultNodeIndex(entrance_id).?]);
-        }
+    // 危局试炼 1 (9) accepts any trial rotation, including entrance 21 (6905711).
+    for ([_]u32{ 690431, 6905411, 6905711 }) |zone_id| {
+        const next = try calendar.updated(&assets, &.{.{ .entrance_id = 9, .zone_id = zone_id }});
+        try std.testing.expectEqual(zone_id, next.zones[assaultNodeIndex(9).?]);
     }
-    // Cross-group submissions stay rejected.
-    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updated(&assets, &.{.{ .entrance_id = 17, .zone_id = 690431 }}));
-    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updated(&assets, &.{.{ .entrance_id = 9, .zone_id = 6905421 }}));
+    // Non-editable secondary entrances (10, 11, 17, 18, 19) stay on fixed defaults.
+    var issue: UpdateIssue = undefined;
+    for ([_]u32{ 1, 10, 11, 17, 18, 19 }) |fixed_id| {
+        try std.testing.expectError(error.NotAssaultEntrance, calendar.updatedWithIssue(&assets, &.{.{ .entrance_id = fixed_id, .zone_id = 690431 }}, &issue));
+        try std.testing.expectEqual(UpdateIssue{ .entrance_id = fixed_id, .zone_id = 690431, .kind = .not_assault_entrance }, issue);
+    }
+    // Cross-group submissions and nonexistent IDs report distinct diagnostics.
+    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updatedWithIssue(&assets, &.{.{ .entrance_id = 16, .zone_id = 690431 }}, &issue));
+    try std.testing.expectEqual(UpdateIssue{ .entrance_id = 16, .zone_id = 690431, .kind = .wrong_group }, issue);
+    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updatedWithIssue(&assets, &.{.{ .entrance_id = 9, .zone_id = 6905421 }}, &issue));
+    try std.testing.expectEqual(UpdateIssue{ .entrance_id = 9, .zone_id = 6905421, .kind = .wrong_group }, issue);
+    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updatedWithIssue(&assets, &.{.{ .entrance_id = 9, .zone_id = 690571 }}, &issue));
+    try std.testing.expectEqual(UpdateIssue{ .entrance_id = 9, .zone_id = 690571, .kind = .unknown_zone }, issue);
+    try std.testing.expectError(error.ZoneEntranceMismatch, calendar.updatedWithIssue(&assets, &.{.{ .entrance_id = 16, .zone_id = 690541 }}, &issue));
+    try std.testing.expectEqual(UpdateIssue{ .entrance_id = 16, .zone_id = 690541, .kind = .unknown_zone }, issue);
+}
+
+test "resolveRotation supports exact IDs, 6-digit shorthand and wiki Extreme mapping without ambiguity" {
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
+    defer assets.deinit();
+
+    // Trial 1: exact matches win first (no 69003 -> 690031 collision), 6-digit shorthand completes to 7-digit.
+    try std.testing.expectEqual(RotationResolution{ .exact = 69003 }, resolveRotation(assets.rotations, 9, 69003));
+    try std.testing.expectEqual(RotationResolution{ .exact = 690531 }, resolveRotation(assets.rotations, 9, 690531));
+    try std.testing.expectEqual(RotationResolution{ .exact = 6905711 }, resolveRotation(assets.rotations, 9, 6905711));
+    try std.testing.expectEqual(RotationResolution{ .completed_seven_digit = 6905411 }, resolveRotation(assets.rotations, 9, 690541));
+    try std.testing.expectEqual(RotationResolution{ .completed_seven_digit = 6905711 }, resolveRotation(assets.rotations, 9, 690571));
+    try std.testing.expectEqual(RotationResolution.wrong_group, resolveRotation(assets.rotations, 9, 690532));
+    try std.testing.expectEqual(RotationResolution.wrong_group, resolveRotation(assets.rotations, 9, 690542));
+    try std.testing.expectEqual(RotationResolution.wrong_group, resolveRotation(assets.rotations, 9, 6905421));
+    try std.testing.expectEqual(RotationResolution.unknown_zone, resolveRotation(assets.rotations, 9, 999999));
+
+    // Extreme 1: exact IDs, 6-digit Extreme shorthand, and wiki 6-digit Trial IDs map cleanly; Trial-only periods report no_extreme_for_period.
+    try std.testing.expectEqual(RotationResolution{ .exact = 690432 }, resolveRotation(assets.rotations, 16, 690432));
+    try std.testing.expectEqual(RotationResolution{ .exact = 6905421 }, resolveRotation(assets.rotations, 16, 6905421));
+    try std.testing.expectEqual(RotationResolution{ .completed_seven_digit = 6905421 }, resolveRotation(assets.rotations, 16, 690542));
+    try std.testing.expectEqual(RotationResolution{ .mapped_extreme = 690532 }, resolveRotation(assets.rotations, 16, 690531));
+    try std.testing.expectEqual(RotationResolution{ .mapped_extreme = 6905421 }, resolveRotation(assets.rotations, 16, 690541));
+    try std.testing.expectEqual(RotationResolution{ .mapped_extreme = 6905621 }, resolveRotation(assets.rotations, 16, 690561));
+    try std.testing.expectEqual(RotationResolution.no_extreme_for_period, resolveRotation(assets.rotations, 16, 690571));
+    try std.testing.expectEqual(RotationResolution.no_extreme_for_period, resolveRotation(assets.rotations, 16, 69041));
+    try std.testing.expectEqual(RotationResolution.wrong_group, resolveRotation(assets.rotations, 16, 6905411));
+    try std.testing.expectEqual(RotationResolution.unknown_zone, resolveRotation(assets.rotations, 16, 999999));
+
+    // Display form drops the trailing 7th-digit `1` while round-tripping cleanly.
+    try std.testing.expectEqual(@as(u32, 69003), displayZoneId(69003));
+    try std.testing.expectEqual(@as(u32, 690502), displayZoneId(690502));
+    try std.testing.expectEqual(@as(u32, 690541), displayZoneId(6905411));
+    try std.testing.expectEqual(@as(u32, 690571), displayZoneId(6905711));
+    try std.testing.expectEqual(@as(u32, 690542), displayZoneId(6905421));
+    try std.testing.expectEqual(RotationResolution{ .completed_seven_digit = 6905411 }, resolveRotation(assets.rotations, 9, displayZoneId(6905411)));
+    try std.testing.expectEqual(RotationResolution{ .completed_seven_digit = 6905421 }, resolveRotation(assets.rotations, 16, displayZoneId(6905421)));
 }

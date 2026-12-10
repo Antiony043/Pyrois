@@ -14,9 +14,13 @@ const Io = std.Io;
 const pb = protocol.pb;
 const kcp = protocol.kcp;
 
+fn isEnglishConsole() bool {
+    return @hasDecl(@import("root"), "english_server_console") and @import("root").english_server_console;
+}
+
 // Standalone console messages use English; desktop status and management text use Chinese.
 fn serverText(comptime chinese: []const u8, comptime english: []const u8) []const u8 {
-    return if (@hasDecl(@import("root"), "english_server_console") and @import("root").english_server_console) english else chinese;
+    return if (isEnglishConsole()) english else chinese;
 }
 
 pub const State = enum { stopped, starting, running, stopping, save_failed, failed };
@@ -307,6 +311,31 @@ pub const Host = struct {
         host.view.hotfix = summary;
         host.mutex.unlock(host.io);
         if (host.on_update) |notify| notify();
+    }
+
+    fn finishScheduleIssue(host: *Host, issue: game.Hadal.UpdateIssue) void {
+        switch (issue.kind) {
+            .not_assault_entrance => host.finishAdmin(false, serverText("危局日程未修改：仅支持修改危局试炼 1 与危局绝境 1（入口 {d} 使用固定默认期号）。", "Schedule unchanged: only entrances 9 and 16 are editable (entrance {d} is fixed)."), .{issue.entrance_id}),
+            .wrong_group => {
+                const entrance_name = game.Hadal.assaultNodeName(issue.entrance_id) orelse "危局入口";
+                const is_trial = game.Hadal.entranceGroup(issue.entrance_id) == 1001;
+                if (isEnglishConsole()) {
+                    const other = if (is_trial) "Deadly Assault Extreme" else "Deadly Assault Trial";
+                    host.finishAdmin(false, "Schedule unchanged: entrance {d} cannot use zone {d} (belongs to {s}). Use status to list available zones.", .{ issue.entrance_id, issue.zone_id, other });
+                } else {
+                    const other = if (is_trial) "危局绝境" else "危局试炼";
+                    host.finishAdmin(false, "危局日程未修改：{s} 不能使用期号 {d}（属于{s}）。", .{ entrance_name, issue.zone_id, other });
+                }
+            },
+            .unknown_zone => {
+                const entrance_name = game.Hadal.assaultNodeName(issue.entrance_id) orelse "危局入口";
+                if (isEnglishConsole()) {
+                    host.finishAdmin(false, "Schedule unchanged: entrance {d} zone {d} does not exist in current templates. Use status to list available zones.", .{ issue.entrance_id, issue.zone_id });
+                } else {
+                    host.finishAdmin(false, "危局日程未修改：{s} 的期号 {d} 不存在于当前版本模板中。", .{ entrance_name, issue.zone_id });
+                }
+            },
+        }
     }
 
     fn finishAdmin(host: *Host, ok: bool, comptime fmt: []const u8, args: anytype) void {
@@ -781,7 +810,11 @@ const Runtime = struct {
                 var diag: std.zon.parse.Diagnostics = undefined;
                 const changes = try std.zon.parse.fromSlice([]const game.Hadal.Change, .{ .gpa = host.allocator, .arena = a, .source = try a.dupeSentinel(u8, source, 0), .diagnostics = &diag });
                 if (changes.len == 0) return error.EmptyScheduleChange;
-                const next = try runtime.calendar.updated(runtime.assets, changes);
+                var issue: game.Hadal.UpdateIssue = undefined;
+                const next = runtime.calendar.updatedWithIssue(runtime.assets, changes, &issue) catch {
+                    host.finishScheduleIssue(issue);
+                    return;
+                };
                 var result: game.Messages.Result = .{};
                 if (active != null) {
                     const unix_ms: i64 = @intCast(@divTrunc(Io.Timestamp.now(host.io, .real).nanoseconds, std.time.ns_per_ms));
@@ -1183,11 +1216,7 @@ fn serve(runtime: *Runtime) !void {
                 if (bits & 4 != 0) {
                     runtime.manage() catch |err| {
                         if (host.pending_command != null and host.pending_command.? == .schedule) {
-                            switch (err) {
-                                error.NotAssaultEntrance => host.finishAdmin(false, serverText("危局日程未修改。请选择危局试炼或绝境入口。", "Schedule unchanged. Select a Deadly Assault entrance."), .{}),
-                                error.ZoneEntranceMismatch => host.finishAdmin(false, serverText("危局日程未修改。请核对入口和期号 ID。独立服务器可用 status 查看该入口支持的期号。", "Schedule unchanged. Check entrance and zone IDs. Use status to list available zones."), .{}),
-                                else => host.finishAdmin(false, serverText("全局日程未修改（{t}）。", "Global schedule unchanged ({t})."), .{err}),
-                            }
+                            host.finishAdmin(false, serverText("全局日程未修改（{t}）。", "Global schedule unchanged ({t})."), .{err});
                         } else if (host.pending_command != null and host.pending_command.? == .backup) {
                             host.finishAdmin(false, serverText("备份未全部完成（{t}）。已完成的账号包保留在 backups；请检查写入条件后重试。", "Backup incomplete ({t}). Completed account packages remain in backups. Restore write access and retry."), .{err});
                         } else if (host.pending_command != null and host.pending_command.? == .delete_account) {
@@ -1258,4 +1287,25 @@ fn releaseEvent(event: Event, io: Io) void {
 
 fn milliseconds(io: Io) u32 {
     return @truncate(@as(u64, @intCast(@divTrunc(Io.Timestamp.now(io, .awake).nanoseconds, std.time.ns_per_ms))));
+}
+
+test "schedule rejection messages identify entrance, zone ID and mismatch kind" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+
+    host.finishScheduleIssue(.{ .entrance_id = 16, .zone_id = 690531, .kind = .wrong_group });
+    const wrong_group = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(!host.view.admin_ok);
+    try std.testing.expect(std.mem.find(u8, wrong_group, "危局绝境 1") != null);
+    try std.testing.expect(std.mem.find(u8, wrong_group, "690531") != null);
+    try std.testing.expect(std.mem.find(u8, wrong_group, "危局试炼") != null);
+    try std.testing.expect(std.mem.find(u8, wrong_group, "status") == null);
+
+    host.finishScheduleIssue(.{ .entrance_id = 9, .zone_id = 690571, .kind = .unknown_zone });
+    const unknown_zone = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(std.mem.find(u8, unknown_zone, "危局试炼 1") != null);
+    try std.testing.expect(std.mem.find(u8, unknown_zone, "690571") != null);
+    try std.testing.expect(std.mem.find(u8, unknown_zone, "不存在") != null);
+
+    host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 620661, .kind = .not_assault_entrance });
+    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&host.view.admin_result, 0), "入口 1") != null);
 }
