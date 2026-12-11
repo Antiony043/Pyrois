@@ -246,7 +246,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     var notifications: Notifications = .{};
     var pending: ?LeaveAction = null;
     var service_request: ?ServiceRequest = null;
-    var audio_guard_action: ?AudioGuardAction = null;
+    var audio_guard: AudioGuardPrompt = .{};
     var workspace: Workspace = .{
         .host = host,
         .navigation = &navigation,
@@ -260,7 +260,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         .notifications = &notifications,
         .pending = &pending,
         .service_request = &service_request,
-        .audio_guard_action = &audio_guard_action,
+        .audio_guard = &audio_guard,
     };
     var exit_prompt = false;
     var previous_state: phaethon.State = .stopped;
@@ -285,6 +285,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         const exit_requested = gui.pyrois_gui_take_exit_request();
         if ((close_requested or exit_requested) and !closing) {
             backups.dismissDialog();
+            audio_guard.dismiss();
             pending = .close;
         }
         const snapshot = host.snapshot();
@@ -374,6 +375,26 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
 pub const LeaveAction = union(enum) { page: Navigation.Page, child: Management.Page, close };
 pub const ServiceRequest = enum { start, retry_save };
 pub const AudioGuardAction = enum { start_server, launch_game };
+pub const AudioGuardPrompt = struct {
+    action: ?AudioGuardAction = null,
+    open_requested: bool = false,
+
+    pub fn request(self: *AudioGuardPrompt, action: AudioGuardAction) void {
+        self.action = action;
+        self.open_requested = true;
+    }
+
+    pub fn takeOpenRequest(self: *AudioGuardPrompt) bool {
+        if (!self.open_requested) return false;
+        self.open_requested = false;
+        return self.action != null;
+    }
+
+    pub fn dismiss(self: *AudioGuardPrompt) void {
+        self.action = null;
+        self.open_requested = false;
+    }
+};
 
 pub const Workspace = struct {
     host: *phaethon.Host,
@@ -388,7 +409,7 @@ pub const Workspace = struct {
     notifications: *Notifications,
     pending: *?LeaveAction,
     service_request: *?ServiceRequest,
-    audio_guard_action: *?AudioGuardAction,
+    audio_guard: *AudioGuardPrompt,
 
     pub fn drawService(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool, now_ms: i64) void {
         const about_id = tr("关于 Pyrois###about_pyrois", "About Pyrois###about_pyrois");
@@ -573,10 +594,14 @@ pub const Workspace = struct {
 
     fn drawAudioCacheGuardPopup(w: *Workspace) void {
         const guard_id = tr("语音包缓存不一致警告###AudioCacheGuard", "Voice pack cache mismatch###AudioCacheGuard");
+        if (w.audio_guard.takeOpenRequest()) {
+            gui.pyrois_gui_open_popup(guard_id);
+        }
         if (!gui.pyrois_gui_begin_popup(guard_id)) return;
         defer gui.pyrois_gui_end_popup();
 
-        const action = w.audio_guard_action.* orelse {
+        const action = w.audio_guard.action orelse {
+            w.audio_guard.dismiss();
             gui.pyrois_gui_close_popup();
             return;
         };
@@ -609,7 +634,7 @@ pub const Workspace = struct {
             if (gui.pyrois_gui_form_button(align_label, 196, .primary, false)) {
                 w.settings.alignAudioOverlayToCached(w.host, cached_kind);
                 w.setup.refresh(w.host, w.launcher.path);
-                w.audio_guard_action.* = null;
+                w.audio_guard.dismiss();
                 gui.pyrois_gui_close_popup();
                 if (!w.setup.hasAudioCacheMismatch()) w.beginServerStart();
                 return;
@@ -619,7 +644,7 @@ pub const Workspace = struct {
             gui.pyrois_gui_muted(tr("建议先停止服务器，在「运行」或「设置」页一键对齐本地语音包后再启动游戏。", "Stop the server first, then align to the local voice pack in Run or Settings before launching."));
         }
         if (gui.pyrois_gui_form_button(tr("仍然直接启动", "Launch anyway"), 112, .danger_ghost, inline_btn)) {
-            w.audio_guard_action.* = null;
+            w.audio_guard.dismiss();
             gui.pyrois_gui_close_popup();
             switch (action) {
                 .start_server => w.beginServerStart(),
@@ -628,7 +653,7 @@ pub const Workspace = struct {
             return;
         }
         if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, true)) {
-            w.audio_guard_action.* = null;
+            w.audio_guard.dismiss();
             gui.pyrois_gui_close_popup();
         }
     }
@@ -723,8 +748,7 @@ pub const Workspace = struct {
         if (clicked) switch (snapshot.state) {
             .stopped, .failed => {
                 if (w.setup.hasAudioCacheMismatch()) {
-                    w.audio_guard_action.* = .start_server;
-                    gui.pyrois_gui_open_popup(tr("语音包缓存不一致警告###AudioCacheGuard", "Voice pack cache mismatch###AudioCacheGuard"));
+                    w.audio_guard.request(.start_server);
                 } else {
                     w.beginServerStart();
                 }
@@ -738,8 +762,7 @@ pub const Workspace = struct {
         };
         if (launch_clicked) {
             if (w.setup.hasAudioCacheMismatch()) {
-                w.audio_guard_action.* = .launch_game;
-                gui.pyrois_gui_open_popup(tr("语音包缓存不一致警告###AudioCacheGuard", "Voice pack cache mismatch###AudioCacheGuard"));
+                w.audio_guard.request(.launch_game);
             } else {
                 w.beginGameLaunch();
             }
@@ -1110,4 +1133,23 @@ fn guiFailure(smoke: bool) error{GuiFailure} {
     std.log.err("GUI: {s}", .{std.mem.span(gui.pyrois_gui_last_error())});
     if (!smoke) gui.pyrois_gui_show_error();
     return error.GuiFailure;
+}
+
+test "audio cache guard prompt defers popup open to workspace scope and clears on dismiss" {
+    var prompt: AudioGuardPrompt = .{};
+    try std.testing.expect(!prompt.takeOpenRequest());
+    try std.testing.expect(prompt.action == null);
+
+    prompt.request(.start_server);
+    try std.testing.expect(prompt.takeOpenRequest());
+    try std.testing.expect(!prompt.takeOpenRequest());
+    try std.testing.expectEqual(@as(?AudioGuardAction, .start_server), prompt.action);
+
+    prompt.request(.launch_game);
+    try std.testing.expect(prompt.takeOpenRequest());
+    try std.testing.expectEqual(@as(?AudioGuardAction, .launch_game), prompt.action);
+
+    prompt.dismiss();
+    try std.testing.expect(!prompt.takeOpenRequest());
+    try std.testing.expect(prompt.action == null);
 }
