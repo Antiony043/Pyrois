@@ -2,7 +2,8 @@ const gui = @import("native.zig");
 const std = @import("std");
 const Navigation = @This();
 const Management = @import("management.zig");
-const tr = @import("i18n.zig").tr;
+const i18n = @import("i18n.zig");
+const tr = i18n.tr;
 
 pub const Page = enum {
     run,
@@ -39,14 +40,14 @@ pub fn draw(self: *Navigation, management: *const Management) ?Request {
         const parent = page == .control;
         const kind: gui.NavRow = if (!parent) .page else if (self.control_expanded) .open else .closed;
         var label_buf: [96]u8 = undefined;
-        const label = std.fmt.bufPrintSentinel(&label_buf, "{s}###nav_{s}", .{ page.label(), @tagName(page) }, 0) catch unreachable;
+        const label = i18n.bufPrintTruncateZ(&label_buf, "{s}###nav_{s}", .{ page.label(), @tagName(page) });
         if (gui.pyrois_gui_navigation_item(label, self.page == page and !(parent and self.control_expanded), kind)) {
             if (parent) self.control_expanded = !self.control_expanded;
             request = .{ .page = page };
         }
         if (parent and self.control_expanded) {
             for (children) |child| {
-                const row = std.fmt.bufPrintSentinel(&label_buf, "{s}###nav_{s}", .{ child.label(), @tagName(child) }, 0) catch unreachable;
+                const row = i18n.bufPrintTruncateZ(&label_buf, "{s}###nav_{s}", .{ child.label(), @tagName(child) });
                 if (gui.pyrois_gui_navigation_item(row, self.page == .control and management.page == child, .child)) request = .{ .child = child };
             }
         }

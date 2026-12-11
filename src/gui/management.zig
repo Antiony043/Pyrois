@@ -159,7 +159,7 @@ pub fn deinit(panel: *Panel, allocator: std.mem.Allocator) void {
     panel.rotations_loaded = false;
 }
 
-const format = i18n.format;
+const format = i18n.formatTruncate;
 
 fn refreshAccounts(panel: *Panel, host: *core.Host, active: u32) void {
     const ids = host.accountIds(host.allocator) catch |err| {
@@ -286,19 +286,19 @@ pub fn flushNotification(panel: *Panel, notifications: *Notifications, now_ms: i
             .backup => .{ "账号已备份", "Account backed up" },
             .operation_file => .{ "操作已应用", "Changes applied" },
         };
-        const zh = if (target) |uid| std.fmt.bufPrint(&chinese, "{s} · UID {d}", .{ result[0], uid }) catch unreachable else result[0];
-        const en = if (target) |uid| std.fmt.bufPrint(&english, "{s} / UID {d}", .{ result[1], uid }) catch unreachable else result[1];
+        const zh = if (target) |uid| i18n.bufPrintTruncate(&chinese, "{s} · UID {d}", .{ result[0], uid }) else result[0];
+        const en = if (target) |uid| i18n.bufPrintTruncate(&english, "{s} / UID {d}", .{ result[1], uid }) else result[1];
         notifications.publish(.management, true, zh, en, now_ms);
         return;
     }
     const zh = if (target) |uid|
-        std.fmt.bufPrint(&chinese, "UID {d} · {s}\n{s}{s}", .{ uid, entry.context.kind.chinese(), if (entry.original) "服务原文：" else "", std.mem.sliceTo(&entry.chinese, 0) }) catch unreachable
+        i18n.bufPrintTruncate(&chinese, "UID {d} · {s}\n{s}{s}", .{ uid, entry.context.kind.chinese(), if (entry.original) "服务原文：" else "", std.mem.sliceTo(&entry.chinese, 0) })
     else
-        std.fmt.bufPrint(&chinese, "全局 · {s}\n{s}{s}", .{ entry.context.kind.chinese(), if (entry.original) "服务原文：" else "", std.mem.sliceTo(&entry.chinese, 0) }) catch unreachable;
+        i18n.bufPrintTruncate(&chinese, "全局 · {s}\n{s}{s}", .{ entry.context.kind.chinese(), if (entry.original) "服务原文：" else "", std.mem.sliceTo(&entry.chinese, 0) });
     const en = if (target) |uid|
-        std.fmt.bufPrint(&english, "UID {d} / {s}\n{s}{s}", .{ uid, entry.context.kind.english(), if (entry.original) "Original service message: " else "", std.mem.sliceTo(&entry.english, 0) }) catch unreachable
+        i18n.bufPrintTruncate(&english, "UID {d} / {s}\n{s}{s}", .{ uid, entry.context.kind.english(), if (entry.original) "Original service message: " else "", std.mem.sliceTo(&entry.english, 0) })
     else
-        std.fmt.bufPrint(&english, "Global / {s}\n{s}{s}", .{ entry.context.kind.english(), if (entry.original) "Original service message: " else "", std.mem.sliceTo(&entry.english, 0) }) catch unreachable;
+        i18n.bufPrintTruncate(&english, "Global / {s}\n{s}{s}", .{ entry.context.kind.english(), if (entry.original) "Original service message: " else "", std.mem.sliceTo(&entry.english, 0) });
     notifications.publish(.management, entry.ok, zh, en, now_ms);
 }
 
@@ -307,9 +307,9 @@ fn drawEntry(entry: *const Entry) void {
     var time: [40]u8 = undefined;
     const status = if (entry.ok) tr("已完成", "Completed") else tr("失败", "Failed");
     const title = if (entry.context.uid) |uid|
-        std.fmt.bufPrintSentinel(&buffer, "{s} / UID {d} / {s} / {s}", .{ logging.formatTime(&time, entry.when_ms), uid, entry.context.kind.label(), status }, 0) catch unreachable
+        i18n.bufPrintTruncateZ(&buffer, "{s} / UID {d} / {s} / {s}", .{ logging.formatTime(&time, entry.when_ms), uid, entry.context.kind.label(), status })
     else
-        std.fmt.bufPrintSentinel(&buffer, "{s} / {s} / {s} / {s}", .{ logging.formatTime(&time, entry.when_ms), tr("全局", "Global"), entry.context.kind.label(), status }, 0) catch unreachable;
+        i18n.bufPrintTruncateZ(&buffer, "{s} / {s} / {s} / {s}", .{ logging.formatTime(&time, entry.when_ms), tr("全局", "Global"), entry.context.kind.label(), status });
     gui.pyrois_gui_text_wrapped(title.ptr, title.len);
     if (entry.original) gui.pyrois_gui_text(tr("详情：", "Details:"));
     const message = std.mem.sliceTo(if (i18n.current == .en) &entry.english else &entry.chinese, 0);
@@ -330,7 +330,7 @@ fn drawHistoryModal(panel: *Panel, trigger_open: bool) void {
         gui.pyrois_gui_checkbox(tr("仅当前子页###history_page", "Current subpage only###history_page"), &panel.history_page_only);
         gui.pyrois_gui_same_line();
         gui.pyrois_gui_checkbox(tr("仅当前 UID###history_uid", "Current UID only###history_uid"), &panel.history_uid_only);
-        const summary = format(&buffer, "保留最近 {d} 条（已淘汰 {d} 条）", "Showing {d} recent entries ({d} older dropped)", .{ panel.history.len, panel.history.dropped }) catch unreachable;
+        const summary = format(&buffer, "保留最近 {d} 条（已淘汰 {d} 条）", "Showing {d} recent entries ({d} older dropped)", .{ panel.history.len, panel.history.dropped });
         gui.pyrois_gui_muted(summary);
         const visible = gui.pyrois_gui_begin_details_body();
         defer gui.pyrois_gui_end_child();
@@ -402,7 +402,7 @@ pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: b
     }
     panel.drawHistoryModal(open_history);
     if (panel.list_error) |err| {
-        gui.pyrois_gui_muted(format(&header_buf, "玩家名单读取失败（{t}），请点「刷新」重试。", "Could not read player list ({t}). Click Refresh.", .{err}) catch unreachable);
+        gui.pyrois_gui_muted(format(&header_buf, "玩家名单读取失败（{t}），请点「刷新」重试。", "Could not read player list ({t}). Click Refresh.", .{err}));
     } else if (panel.local_error[0] != 0) {
         const err_text = std.mem.sliceTo(if (i18n.current == .en) &panel.local_error_en else &panel.local_error, 0);
         gui.pyrois_gui_status_text(err_text.ptr, err_text.len, .failure);
@@ -507,16 +507,16 @@ pub fn selectPage(panel: *Panel, page: Page) void {
 
 fn uidLabel(buffer: []u8, uid: u32, snapshot: core.Snapshot) [:0]const u8 {
     const status = if (snapshot.online and uid == snapshot.player_uid) tr("在线", "Online") else tr("离线", "Offline");
-    return std.fmt.bufPrintSentinel(buffer, "UID {d} · {s}###uid{d}", .{ uid, status, uid }, 0) catch unreachable;
+    return i18n.bufPrintTruncateZ(buffer, "UID {d} · {s}###uid{d}", .{ uid, status, uid });
 }
 
 fn reportError(panel: *Panel, host: *core.Host, kind: ?Kind, comptime chinese: []const u8, comptime english: []const u8, err: anyerror) void {
     if (panel.page != .schedule) {
-        _ = std.fmt.bufPrintSentinel(&panel.local_error, "UID {d} " ++ chinese ++ "未提交：{t}", .{ panel.data.uid, err }, 0) catch unreachable;
-        _ = std.fmt.bufPrintSentinel(&panel.local_error_en, "UID {d}: " ++ english ++ " was not submitted: {t}", .{ panel.data.uid, err }, 0) catch unreachable;
+        _ = i18n.bufPrintTruncateZ(&panel.local_error, "UID {d} " ++ chinese ++ "未提交：{t}", .{ panel.data.uid, err });
+        _ = i18n.bufPrintTruncateZ(&panel.local_error_en, "UID {d}: " ++ english ++ " was not submitted: {t}", .{ panel.data.uid, err });
     } else {
-        _ = std.fmt.bufPrintSentinel(&panel.local_error, chinese ++ "未提交：{t}", .{err}, 0) catch unreachable;
-        _ = std.fmt.bufPrintSentinel(&panel.local_error_en, english ++ " was not submitted: {t}", .{err}, 0) catch unreachable;
+        _ = i18n.bufPrintTruncateZ(&panel.local_error, chinese ++ "未提交：{t}", .{err});
+        _ = i18n.bufPrintTruncateZ(&panel.local_error_en, english ++ " was not submitted: {t}", .{err});
     }
     if (kind) |operation| panel.record(std.Io.Clock.real.now(host.io).toMilliseconds(), .{
         .page = panel.page,
@@ -614,11 +614,11 @@ fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, runn
                 };
                 if (editor.field == .favorite) {
                     const fav_state = if (item.favorite) tr("当前已收藏", "Currently favorite") else tr("当前未收藏", "Not favorite");
-                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  {s}", "{s}  ·  {s}", .{ name, fav_state }) catch unreachable);
+                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  {s}", "{s}  ·  {s}", .{ name, fav_state }));
                 } else if (range.len != 0) {
-                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  {s}  ·  当前值：{d}", "{s}  ·  {s}  ·  Current: {d}", .{ name, range, editor.current(item) }) catch unreachable);
+                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  {s}  ·  当前值：{d}", "{s}  ·  {s}  ·  Current: {d}", .{ name, range, editor.current(item) }));
                 } else {
-                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  当前值：{d}", "{s}  ·  Current: {d}", .{ name, editor.current(item) }) catch unreachable);
+                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  当前值：{d}", "{s}  ·  Current: {d}", .{ name, editor.current(item) }));
                 }
             } else {
                 gui.pyrois_gui_muted(tr("范围：等级 1–60 · 影画 0–6 · 技能 1–12（核心技 1–7）。", "Ranges: Level 1–60 · Mindscapes 0–6 · Skills 1–12 (Core 1–7)."));
@@ -661,7 +661,7 @@ fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, runn
                 gui.pyrois_gui_muted(tr("请选择 A 级或 S 级音擎模板。", "Choose an A-Rank or S-Rank W-Engine template."));
             } else {
                 const wname = Names.lookup(.weapon, p.weapon.id) orelse tr("未知音擎", "Unknown W-Engine");
-                gui.pyrois_gui_muted(format(&wbuf, "{s}  (模板 ID {d})", "{s}  (Template ID {d})", .{ wname, p.weapon.id }) catch unreachable);
+                gui.pyrois_gui_muted(format(&wbuf, "{s}  (模板 ID {d})", "{s}  (Template ID {d})", .{ wname, p.weapon.id }));
             }
             gui.pyrois_gui_control_gap(2);
             const count = weaponBatchCount(p);
@@ -711,7 +711,7 @@ fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, runn
             gui.pyrois_gui_control_gap(2);
             var desc_buf: [256]u8 = undefined;
             if (p.random_slot) |slot| {
-                gui.pyrois_gui_text(format(&desc_buf, "每张为所选套装的 {d} 号位 15 级 S 级盘，主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank slot {d} disc from this set, with random stats and 4–5 total substat upgrades.", .{slot}) catch unreachable);
+                gui.pyrois_gui_text(format(&desc_buf, "每张为所选套装的 {d} 号位 15 级 S 级盘，主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank slot {d} disc from this set, with random stats and 4–5 total substat upgrades.", .{slot}));
             } else {
                 gui.pyrois_gui_text(tr("每张为所选套装的 15 级 S 级盘，槽位、主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank disc from this set, with random slot, stats, and 4–5 total substat upgrades."));
             }
@@ -739,12 +739,12 @@ fn matchesEntry(search: []const u8, name: ?[:0]const u8, id: u32) bool {
     if (search.len == 0) return true;
     if (name) |n| if (std.ascii.findIgnoreCase(n, search) != null) return true;
     var buffer: [32]u8 = undefined;
-    const digits = std.fmt.bufPrint(&buffer, "{d}", .{id}) catch unreachable;
+    const digits = i18n.bufPrintTruncate(&buffer, "{d}", .{id});
     return std.mem.find(u8, digits, search) != null;
 }
 
 fn entryLabel(buffer: []u8, name: ?[:0]const u8, id: u32) [:0]const u8 {
-    return std.fmt.bufPrintSentinel(buffer, "{s} · ID {d}###template{d}", .{ name orelse tr("未知名称", "Unknown name"), id, id }, 0) catch unreachable;
+    return i18n.bufPrintTruncateZ(buffer, "{s} · ID {d}###template{d}", .{ name orelse tr("未知名称", "Unknown name"), id, id });
 }
 
 fn chooseField(label: [:0]const u8, selected: anytype, names: std.enums.EnumFieldStruct(@TypeOf(selected.*), [:0]const u8, null), width: f32, beside: bool) void {
@@ -869,7 +869,7 @@ fn chooseAvatar(panel: *Panel) void {
             const name = Names.lookup(.avatar, owned_id);
             if (!matchesEntry(search, name, owned_id)) continue;
             found = true;
-            const label = format(&buffer, "{s} · ID {d} · 等级 {d}###agent-{d}", "{s} · ID {d} · Level {d}###agent-{d}", .{ name orelse tr("未知名称", "Unknown name"), owned_id, item.level, owned_id }) catch unreachable;
+            const label = format(&buffer, "{s} · ID {d} · 等级 {d}###agent-{d}", "{s} · ID {d} · Level {d}###agent-{d}", .{ name orelse tr("未知名称", "Unknown name"), owned_id, item.level, owned_id });
             if (gui.pyrois_gui_selectable(label, id == owned_id)) {
                 editor.fill(item.*);
                 draft.avatar_input = null;
@@ -884,7 +884,7 @@ fn chooseAvatar(panel: *Panel) void {
 
 fn chooseSet(suit: *u32) void {
     var buffer: [256]u8 = undefined;
-    const preview = if (suit.* == 0) tr("请选择套装", "Choose a set") else Names.lookup(.disc, suit.*) orelse std.fmt.bufPrintSentinel(&buffer, "ID {d}", .{suit.*}, 0) catch unreachable;
+    const preview = if (suit.* == 0) tr("请选择套装", "Choose a set") else Names.lookup(.disc, suit.*) orelse i18n.bufPrintTruncateZ(&buffer, "ID {d}", .{suit.*});
     if (!gui.pyrois_gui_control_combo(tr("驱动盘套装", "Drive Disc set"), preview, 300, false)) return;
     defer gui.pyrois_gui_end_control_combo();
     var choices = Names.byDescendingId(.disc);
@@ -932,7 +932,7 @@ fn subLabel(i: usize) [:0]const u8 {
 
 fn stepRoll(i: usize, current: u32, free: bool, can_add: bool) c_int {
     var buf: [96]u8 = undefined;
-    const label = std.fmt.bufPrintSentinel(&buf, "{s}###roll-{d}", .{ if (free) tr("额外强化次数 (0–14)", "Extra rolls (0–14)") else tr("额外强化次数 (0–5)", "Extra rolls (0–5)"), i }, 0) catch unreachable;
+    const label = i18n.bufPrintTruncateZ(&buf, "{s}###roll-{d}", .{ if (free) tr("额外强化次数 (0–14)", "Extra rolls (0–14)") else tr("额外强化次数 (0–5)", "Extra rolls (0–5)"), i });
     return gui.pyrois_gui_control_roll(label, current, if (free) 14 else 5, can_add);
 }
 
@@ -1028,7 +1028,7 @@ fn chooseFreeStat(label: [*:0]const u8, p: *PlayerDraft, row: usize) void {
     const preview = if (Disc.statByKey(key)) |stat| stat.label() else if (key == 0)
         tr("不添加", "None")
     else
-        format(&buffer, "高级属性 ID {d}", "Advanced stat ID {d}", .{key}) catch unreachable;
+        format(&buffer, "高级属性 ID {d}", "Advanced stat ID {d}", .{key});
     if (!gui.pyrois_gui_control_combo(label, preview, 300, false)) return;
     defer gui.pyrois_gui_end_control_combo();
     if (row != 0 and gui.pyrois_gui_selectable(tr("不添加", "None"), key == 0)) selectFreeRow(p, row, null);
@@ -1075,7 +1075,7 @@ fn drawFreeDisc(p: *PlayerDraft, properties: *[5]Property) ?game.Admin.DiscSpec 
         .a => "A",
         .b => "B",
     };
-    gui.pyrois_gui_muted(format(&buffer, "{s} 级 {d} 级 · 属性可重复，单项额外强化 ≤ 14。", "{s}-Rank Lv.{d} · Stats may repeat (<= 14 extra rolls each).", .{ quality, draft.level }) catch unreachable);
+    gui.pyrois_gui_muted(format(&buffer, "{s} 级 {d} 级 · 属性可重复，单项额外强化 ≤ 14。", "{s}-Rank Lv.{d} · Stats may repeat (<= 14 extra rolls each).", .{ quality, draft.level }));
     if (p.disc_advanced) {
         chooseField(tr("品质", "Quality"), &draft.quality, .{ .b = "B", .a = "A", .s = "S" }, 80, false);
         gui.pyrois_gui_slider_u8(tr("驱动盘等级", "Drive Disc level"), &draft.level, 0, 15);
@@ -1087,15 +1087,15 @@ fn drawFreeDisc(p: *PlayerDraft, properties: *[5]Property) ?game.Admin.DiscSpec 
         for (draft.properties[0 .. 1 + draft.sub_count], 0..) |*prop, row| {
             const name = if (row == 0) tr("主属性", "Main stat") else subLabel(row - 1);
             gui.pyrois_gui_text(name);
-            const key = std.fmt.bufPrintSentinel(&buffer, "{s}###free-key-{d}", .{ tr("属性 ID", "Stat ID"), row }, 0) catch unreachable;
+            const key = i18n.bufPrintTruncateZ(&buffer, "{s}###free-key-{d}", .{ tr("属性 ID", "Stat ID"), row });
             if (gui.pyrois_gui_control_number(key, &prop.key, 120, false, false) and row > 0) p.free_omitted[row - 1] = false;
-            const base = std.fmt.bufPrintSentinel(&buffer, "{s}###free-base-{d}", .{ tr("基础值", "Base value"), row }, 0) catch unreachable;
+            const base = i18n.bufPrintTruncateZ(&buffer, "{s}###free-base-{d}", .{ tr("基础值", "Base value"), row });
             _ = gui.pyrois_gui_control_number(base, &prop.base_value, 120, true, false);
-            const add = std.fmt.bufPrintSentinel(&buffer, "{s}###free-mult-{d}", .{ if (row == 0) tr("主属性 add_value", "Main add_value") else tr("倍率", "Multiplier"), row }, 0) catch unreachable;
+            const add = i18n.bufPrintTruncateZ(&buffer, "{s}###free-mult-{d}", .{ if (row == 0) tr("主属性 add_value", "Main add_value") else tr("倍率", "Multiplier"), row });
             _ = gui.pyrois_gui_control_number(add, &prop.add_value, 140, true, false);
-            if (row != 0) gui.pyrois_gui_muted(format(&buffer, "合计 {d} × {d} = {d}", "Total {d} × {d} = {d}", .{ prop.base_value, prop.add_value, @as(u64, prop.base_value) * prop.add_value }) catch unreachable);
+            if (row != 0) gui.pyrois_gui_muted(format(&buffer, "合计 {d} × {d} = {d}", "Total {d} × {d} = {d}", .{ prop.base_value, prop.add_value, @as(u64, prop.base_value) * prop.add_value }));
             if (Disc.statByKey(prop.key)) |stat| {
-                const reset = format(&buffer, "填入参考基础值 {d}###free-reference-{d}", "Use reference base {d}###free-reference-{d}", .{ stat.referenceBase(row == 0), row }) catch unreachable;
+                const reset = format(&buffer, "填入参考基础值 {d}###free-reference-{d}", "Use reference base {d}###free-reference-{d}", .{ stat.referenceBase(row == 0), row });
                 if (gui.pyrois_gui_form_button(reset, 140, .ghost, false)) prop.base_value = stat.referenceBase(row == 0);
             }
         }
@@ -1216,21 +1216,21 @@ fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready:
             gui.pyrois_gui_control_gap(4);
         }
         const entrance = node.entrance;
-        const input_label = format(&label_buf, "{s} · 新期号 ID###rotation{d}", "{s} · New rotation ID###rotation{d}", .{ nodeName(entrance.id), entrance.id }) catch unreachable;
+        const input_label = format(&label_buf, "{s} · 新期号 ID###rotation{d}", "{s} · New rotation ID###rotation{d}", .{ nodeName(entrance.id), entrance.id });
         gui.pyrois_gui_begin_disabled(!ready);
         gui.pyrois_gui_control_decimal_text(input_label, &panel.rotation_ids[i], panel.rotation_ids[i].len + 1, 182, false);
         gui.pyrois_gui_end_disabled();
 
         const current = if (snapshot.state == .running and snapshot.schedule_zones[i] != 0)
-            std.fmt.bufPrintSentinel(&val_buf, "{d}", .{game.Hadal.displayZoneId(snapshot.schedule_zones[i])}, 0) catch unreachable
+            i18n.bufPrintTruncateZ(&val_buf, "{d}", .{game.Hadal.displayZoneId(snapshot.schedule_zones[i])})
         else
             "—";
         const same_row = gui.pyrois_gui_control_fits_beside(110 + 12 + 110);
-        const cur_label = format(&label_buf, "当前期号###cur{d}", "Current###cur{d}", .{entrance.id}) catch unreachable;
+        const cur_label = format(&label_buf, "当前期号###cur{d}", "Current###cur{d}", .{entrance.id});
         gui.pyrois_gui_control_value(cur_label, current, 110, same_row, .neutral);
-        const def_label = format(&label_buf, "默认期号###def{d}", "Default###def{d}", .{entrance.id}) catch unreachable;
+        const def_label = format(&label_buf, "默认期号###def{d}", "Default###def{d}", .{entrance.id});
         const default_display = game.Hadal.displayZoneId(entrance.zone);
-        const default_text = std.fmt.bufPrintSentinel(&val_buf, "{d}", .{default_display}, 0) catch unreachable;
+        const default_text = i18n.bufPrintTruncateZ(&val_buf, "{d}", .{default_display});
         gui.pyrois_gui_control_value(def_label, default_text, 110, true, .neutral);
 
         const slot_state = panel.evaluateScheduleSlot(i);
@@ -1243,10 +1243,10 @@ fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready:
                     .wrong_group => blk: {
                         const is_trial = game.Hadal.entranceGroup(entrance.id) == 1001;
                         const other = if (is_trial) tr("危局绝境", "Deadly Assault Extreme") else tr("危局试炼", "Deadly Assault Trial");
-                        break :blk format(&buf, "期号 {d} 属于{s}，不能填到当前入口。", "Rotation {d} belongs to {s} and cannot be used here.", .{ issue.zone_id, other }) catch unreachable;
+                        break :blk format(&buf, "期号 {d} 属于{s}，不能填到当前入口。", "Rotation {d} belongs to {s} and cannot be used here.", .{ issue.zone_id, other });
                     },
-                    .no_extreme_for_period => format(&buf, "期号 {d} 仅有危局试炼，没有对应的危局绝境。", "Rotation {d} has only a Trial stage and no matching Extreme stage.", .{issue.zone_id}) catch unreachable,
-                    .unknown_zone => format(&buf, "当前版本不存在期号 {d}，请核对期号 ID。", "Rotation {d} does not exist in the current templates.", .{issue.zone_id}) catch unreachable,
+                    .no_extreme_for_period => format(&buf, "期号 {d} 仅有危局试炼，没有对应的危局绝境。", "Rotation {d} has only a Trial stage and no matching Extreme stage.", .{issue.zone_id}),
+                    .unknown_zone => format(&buf, "当前版本不存在期号 {d}，请核对期号 ID。", "Rotation {d} does not exist in the current templates.", .{issue.zone_id}),
                 };
                 gui.pyrois_gui_status_text(msg.ptr, msg.len, .failure);
             },
@@ -1257,14 +1257,14 @@ fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready:
             .mapped_extreme => |z| {
                 const shown = game.Hadal.displayZoneId(z);
                 if (active != 0 and z == active)
-                    gui.pyrois_gui_muted(format(&buf, "同期绝境 {d} 已是当前期号。", "Matching Extreme rotation {d} is already active.", .{shown}) catch unreachable)
+                    gui.pyrois_gui_muted(format(&buf, "同期绝境 {d} 已是当前期号。", "Matching Extreme rotation {d} is already active.", .{shown}))
                 else
-                    gui.pyrois_gui_muted(format(&buf, "将按同期绝境 {d} 提交。", "Will apply matching Extreme rotation {d}.", .{shown}) catch unreachable);
+                    gui.pyrois_gui_muted(format(&buf, "将按同期绝境 {d} 提交。", "Will apply matching Extreme rotation {d}.", .{shown}));
             },
         }
 
         if (ready and snapshot.schedule_zones[i] != entrance.zone and slot_state.resolvedZone() != entrance.zone) {
-            const btn_label = format(&label_buf, "填入默认期号###default_rotation{d}", "Use default ID###default_rotation{d}", .{entrance.id}) catch unreachable;
+            const btn_label = format(&label_buf, "填入默认期号###default_rotation{d}", "Use default ID###default_rotation{d}", .{entrance.id});
             if (gui.pyrois_gui_form_button(btn_label, 100, .ghost, false)) {
                 _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[i], "{d}", .{default_display}, 0);
             }

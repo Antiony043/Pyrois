@@ -112,6 +112,8 @@ pub const Journal = struct {
         var self: Journal = .{ .allocator = allocator, .io = io, .options = options, .entries = try allocator.alloc(Entry, options.max_entries) };
         var random: [8]u8 = undefined;
         io.random(&random);
+        // Max 37 bytes: signed i64 ms (<=20) + '-' + u64 hex (<=16).
+        comptime std.debug.assert(@sizeOf(@TypeOf(self.session)) >= 37);
         const name = std.fmt.bufPrint(&self.session, "{d}-{x}", .{ Io.Clock.real.now(io).toMilliseconds(), std.mem.readInt(u64, &random, .little) }) catch unreachable;
         self.session_len = name.len;
         return self;
@@ -347,6 +349,7 @@ pub fn levelText(level: std.log.Level) []const u8 {
 }
 
 pub fn formatTime(buffer: *[40]u8, milliseconds: i64) []const u8 {
+    // Max 29 bytes for either negative epoch-ms or UTC timestamp.
     if (milliseconds < 0) return std.fmt.bufPrint(buffer, "epoch-ms={d}", .{milliseconds}) catch unreachable;
     const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(milliseconds, 1000)) };
     const year_day = epoch.getEpochDay().calculateYearDay();
@@ -381,8 +384,14 @@ pub fn logFn(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
     var writer: Io.Writer = .fixed(&buffer);
     writer.print(prefix ++ format, args) catch {
         const suffix = " [truncated]";
-        var end = @min(writer.end, buffer.len - suffix.len);
-        while (end > 0 and end < writer.end and buffer[end] & 0xc0 == 0x80) end -= 1;
+        const limit = @min(writer.end, buffer.len - suffix.len);
+        var end = limit;
+        while (end > 0 and (buffer[end - 1] & 0xc0) == 0x80) end -= 1;
+        if (end > 0) {
+            const start = end - 1;
+            const expected = std.unicode.utf8ByteSequenceLength(buffer[start]) catch 0;
+            end = if (expected != 0 and limit - start >= expected) limit else start;
+        }
         @memcpy(buffer[end..][0..suffix.len], suffix);
         writer.end = end + suffix.len;
     };
@@ -401,7 +410,12 @@ pub fn logFn(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
         sink.mutex.lockUncancelable(sink.io);
         defer sink.mutex.unlock(sink.io);
         var line_buffer: [1700]u8 = undefined;
-        const line = std.fmt.bufPrint(&line_buffer, "{s}: {s}\n", .{ level.asText(), message }) catch unreachable;
+        comptime std.debug.assert(line_buffer.len >= buffer.len + 16);
+        var line_writer: Io.Writer = .fixed(&line_buffer);
+        line_writer.print("{s}: {s}\n", .{ level.asText(), message }) catch {
+            if (line_writer.end > 0) line_buffer[@min(line_writer.end, line_buffer.len - 1)] = '\n';
+        };
+        const line = line_writer.buffered();
         sink.file.writePositionalAll(sink.io, line, sink.position) catch |err| {
             std.log.defaultLog(.err, .default, "Could not write the service log ({t}). Console output continues.", .{err});
             return;

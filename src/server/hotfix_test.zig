@@ -332,6 +332,104 @@ test "checkUrlList falls back past HTTP errors and untrusted CDN hosts" {
     try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
 }
 
+test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisions while allowing custom URLs" {
+    var candidate: Hotfix.Data = .{
+        .client_version = profile.version,
+        .design_data = profile.cdn.design_data,
+        .game_res = profile.cdn.game_res,
+        .silence_data = profile.cdn.silence_data,
+    };
+    try std.testing.expect(!Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
+    candidate.game_res.res_revision = "21000000";
+    try std.testing.expect(Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
+    candidate.game_res.res_revision = "21099999";
+    try std.testing.expect(!Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
+    candidate.design_data.data_revision = "21000000";
+    try std.testing.expect(Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
+    candidate.design_data.data_revision = "non_numeric_tag";
+    try std.testing.expect(!Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
+
+    const stale_json =
+        \\{
+        \\  "client_version": "CNBetaWin3.5.1",
+        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21000000_1111111111/client/","data_revision":"21000000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
+        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21000000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21000000"},
+        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21000000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21000000"}
+        \\}
+    ;
+
+    const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
+    // Built-in mirror list (require_official_hosts = true) skips stale revision and falls back to newer mirror.
+    {
+        var stale_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = stale_json,
+        };
+        defer stale_stub.server.deinit(io);
+        var fresh_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = sample_upstream_zon,
+        };
+        defer fresh_stub.server.deinit(io);
+
+        var t1 = try io.concurrent(StubServer.serveOne, .{&stale_stub});
+        defer t1.await(io);
+        var t2 = try io.concurrent(StubServer.serveOne, .{&fresh_stub});
+        defer t2.await(io);
+
+        var b1: [96]u8 = undefined;
+        var b2: [96]u8 = undefined;
+        const stale_url = try std.fmt.bufPrint(&b1, "http://127.0.0.1:{d}/stale", .{stale_stub.server.socket.address.getPort()});
+        const fresh_url = try std.fmt.bufPrint(&b2, "http://127.0.0.1:{d}/fresh", .{fresh_stub.server.socket.address.getPort()});
+
+        var res = Hotfix.checkUrlList(allocator, io, &.{ stale_url, fresh_url }, true, Hotfix.mirror_timeouts);
+        defer res.deinit();
+        try std.testing.expect(res.manifest != null);
+        try std.testing.expectEqualStrings(fresh_url, res.source_url.?);
+        try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
+    }
+
+    // If all built-in mirrors are stale, surfaces error.StaleHotfixRevision.
+    {
+        var stale_only: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = stale_json,
+        };
+        defer stale_only.server.deinit(io);
+        var t = try io.concurrent(StubServer.serveOne, .{&stale_only});
+        defer t.await(io);
+
+        var b: [96]u8 = undefined;
+        const u = try std.fmt.bufPrint(&b, "http://127.0.0.1:{d}/stale-only", .{stale_only.server.socket.address.getPort()});
+        var res = Hotfix.checkUrlList(allocator, io, &.{u}, true, Hotfix.mirror_timeouts);
+        defer res.deinit();
+        try std.testing.expect(res.manifest == null);
+        try std.testing.expectEqual(@as(?anyerror, error.StaleHotfixRevision), res.manifest_err);
+    }
+
+    // Custom URL (require_official_hosts = false) is still allowed to fetch older revisions for manual inspection.
+    {
+        var custom_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = stale_json,
+        };
+        defer custom_stub.server.deinit(io);
+        var t = try io.concurrent(StubServer.serveOne, .{&custom_stub});
+        defer t.await(io);
+
+        var b: [96]u8 = undefined;
+        const u = try std.fmt.bufPrint(&b, "http://127.0.0.1:{d}/custom", .{custom_stub.server.socket.address.getPort()});
+        var res = Hotfix.checkUrlList(allocator, io, &.{u}, false, Hotfix.mirror_timeouts);
+        defer res.deinit();
+        try std.testing.expect(res.manifest != null);
+        try std.testing.expectEqualStrings("21000000", res.manifest.?.data.game_res.res_revision);
+    }
+}
+
 test "resolveAudioOverlay never silently downgrades keep_current and cache mismatch guard flags destructive switches" {
     const custom_3_5: profile.AudioOverlayProfile = .{
         .upstream_url_overlay = "https://autopatchos.zenlesszonezero.com/game_res/3.5_live",

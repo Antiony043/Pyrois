@@ -121,7 +121,7 @@ fn writeMessage(buffer: *[2048:0]u8, comptime fmt: []const u8, args: anytype, fa
     };
 }
 
-const format = i18n.format;
+const format = i18n.formatTruncate;
 
 /// Called independently of visibility; completion cannot be lost on page change.
 pub fn poll(panel: *Panel, host: *core.Host) void {
@@ -687,10 +687,10 @@ fn timestamp(ms: u64, buffer: *[32]u8) [:0]const u8 {
     const year = epoch.getEpochDay().calculateYearDay();
     const date = year.calculateMonthDay();
     const time = epoch.getDaySeconds();
-    return std.fmt.bufPrintSentinel(buffer, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
+    return i18n.bufPrintTruncateZ(buffer, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
         year.year,              date.month.numeric(),      @as(u8, date.day_index) + 1,
         time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(),
-    }, 0) catch unreachable;
+    });
 }
 
 pub fn draw(panel: *Panel, host: *core.Host) void {
@@ -710,7 +710,7 @@ pub fn draw(panel: *Panel, host: *core.Host) void {
     }
     const entries = if (panel.listing) |listing| listing.entries else &.{};
     var tab_buf: [64]u8 = undefined;
-    const files_tab = format(&tab_buf, "备份文件 ({d})", "Backup files ({d})", .{entries.len}) catch unreachable;
+    const files_tab = format(&tab_buf, "备份文件 ({d})", "Backup files ({d})", .{entries.len});
     if (gui.pyrois_gui_tab_button(tr("账号列表", "Accounts"), !panel.more_files, false)) panel.more_files = false;
     if (gui.pyrois_gui_tab_button(files_tab, panel.more_files, true)) panel.more_files = true;
     gui.pyrois_gui_control_gap(2);
@@ -778,15 +778,15 @@ fn backupKindLabel(filename: []const u8) [:0]const u8 {
 fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry) bool {
     if (entry.summary) |summary| return panel.drawRow(host, summary, entry, true);
     var id_buffer: [32]u8 = undefined;
-    const id = std.fmt.bufPrintSentinel(&id_buffer, "bad-{x}", .{std.hash.Wyhash.hash(0, entry.filename)}, 0) catch unreachable;
+    const id = i18n.bufPrintTruncateZ(&id_buffer, "bad-{x}", .{std.hash.Wyhash.hash(0, entry.filename)});
     var title_buffer: [Io.Dir.max_name_bytes + 1]u8 = undefined;
-    const title = std.fmt.bufPrintSentinel(&title_buffer, "{s}", .{entry.filename}, 0) catch unreachable;
+    const title = i18n.bufPrintTruncateZ(&title_buffer, "{s}", .{entry.filename});
     var detail_buffer: [320]u8 = undefined;
     const diag_text = entry.diagnostic();
     const detail = if (diag_text.len != 0)
-        format(&detail_buffer, "备份文件损坏（{t} · {s}）", "Corrupted backup ({t} · {s})", .{ entry.failure.?, diag_text }) catch unreachable
+        format(&detail_buffer, "备份文件损坏（{t} · {s}）", "Corrupted backup ({t} · {s})", .{ entry.failure.?, diag_text })
     else
-        format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?}) catch unreachable;
+        format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?});
     const action = gui.pyrois_gui_backup_row(id, title, detail, "", "", tr("导出", "Export"), tr("恢复", "Restore"), tr("删除", "Delete"), false, false, host.done.load(.acquire));
     if (action == .delete_item) {
         @memcpy(panel.delete_filename[0..entry.filename.len], entry.filename);
@@ -799,30 +799,30 @@ fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry) bool {
 fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Backups.Entry, file_row: bool) bool {
     var id_buffer: [32]u8 = undefined;
     const id = if (file_row)
-        std.fmt.bufPrintSentinel(&id_buffer, "file-{x}", .{std.hash.Wyhash.hash(0, entry.?.filename)}, 0) catch unreachable
+        i18n.bufPrintTruncateZ(&id_buffer, "file-{x}", .{std.hash.Wyhash.hash(0, entry.?.filename)})
     else
-        std.fmt.bufPrintSentinel(&id_buffer, "account-{d}", .{account.uid}, 0) catch unreachable;
+        i18n.bufPrintTruncateZ(&id_buffer, "account-{d}", .{account.uid});
     var title_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     const title = if (file_row) (if (Backups.extractLabel(entry.?.filename)) |label|
-        format(&title_buffer, "手动备份 [{s}] · {s} (UID {d})", "Manual [{s}] · {s} (UID {d})", .{ label, std.mem.sliceTo(&account.name, 0), account.uid }) catch unreachable
+        format(&title_buffer, "手动备份 [{s}] · {s} (UID {d})", "Manual [{s}] · {s} (UID {d})", .{ label, std.mem.sliceTo(&account.name, 0), account.uid })
     else
-        format(&title_buffer, "{s} · {s} (UID {d})", "{s} · {s} (UID {d})", .{ backupKindLabel(entry.?.filename), std.mem.sliceTo(&account.name, 0), account.uid }) catch unreachable) else format(&title_buffer, "{s}  (UID {d})", "{s}  (UID {d})", .{ std.mem.sliceTo(&account.name, 0), account.uid }) catch unreachable;
+        format(&title_buffer, "{s} · {s} (UID {d})", "{s} · {s} (UID {d})", .{ backupKindLabel(entry.?.filename), std.mem.sliceTo(&account.name, 0), account.uid })) else format(&title_buffer, "{s}  (UID {d})", "{s}  (UID {d})", .{ std.mem.sliceTo(&account.name, 0), account.uid });
     var detail_buffer: [Io.Dir.max_name_bytes + 128]u8 = undefined;
     const detail = if (file_row) (if (account.has_player)
-        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 驱动盘 · {s}", "{d} agents · {d} W-Engines · {d} Drive Discs · {s}", .{ account.avatars, account.weapons, account.discs, entry.?.filename }) catch unreachable
+        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 驱动盘 · {s}", "{d} agents · {d} W-Engines · {d} Drive Discs · {s}", .{ account.avatars, account.weapons, account.discs, entry.?.filename })
     else
-        format(&detail_buffer, "尚未进入游戏 · {s}", "Not in game yet · {s}", .{entry.?.filename}) catch unreachable) else (if (account.has_player)
-        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 驱动盘", "{d} agents · {d} W-Engines · {d} Drive Discs", .{ account.avatars, account.weapons, account.discs }) catch unreachable
+        format(&detail_buffer, "尚未进入游戏 · {s}", "Not in game yet · {s}", .{entry.?.filename})) else (if (account.has_player)
+        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 驱动盘", "{d} agents · {d} W-Engines · {d} Drive Discs", .{ account.avatars, account.weapons, account.discs })
     else
         tr("尚未进入游戏", "Not in game yet"));
     var time_buffer: [32]u8 = undefined;
     var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     const date = if (entry) |file| (if (file_row)
-        format(&date_buffer, "备份时间 (UTC)：{s}", "Backed up (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)}) catch unreachable
+        format(&date_buffer, "备份时间 (UTC)：{s}", "Backed up (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)})
     else if (Backups.extractLabel(file.filename)) |label|
-        format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{ timestamp(file.summary.?.created_ms, &time_buffer), label }) catch unreachable
+        format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{ timestamp(file.summary.?.created_ms, &time_buffer), label })
     else
-        format(&date_buffer, "最近备份 (UTC)：{s}", "Latest backup (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)}) catch unreachable) else tr("尚未备份", "No backup yet");
+        format(&date_buffer, "最近备份 (UTC)：{s}", "Latest backup (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)})) else tr("尚未备份", "No backup yet");
     const action = gui.pyrois_gui_backup_row(id, title, detail, date, tr("立即备份", "Back up"), tr("导出", "Export"), tr("恢复", "Restore"), if (file_row) tr("删除", "Delete") else tr("删除账号", "Delete"), entry != null, !file_row, host.done.load(.acquire));
     switch (action) {
         .none => return false,
@@ -872,11 +872,11 @@ fn drawDetails(package: *const Backups.Package) void {
     const summary = package.summary;
     gui.pyrois_gui_heading(&summary.name);
     gui.pyrois_gui_muted(if (summary.has_player)
-        format(&buffer, "UID {d} · 已有玩家存档", "UID {d} · player save included", .{summary.uid}) catch unreachable
+        format(&buffer, "UID {d} · 已有玩家存档", "UID {d} · player save included", .{summary.uid})
     else
-        format(&buffer, "账号 ID {d} · 尚无玩家存档", "Account ID {d} · no player save yet", .{summary.uid}) catch unreachable);
+        format(&buffer, "账号 ID {d} · 尚无玩家存档", "Account ID {d} · no player save yet", .{summary.uid}));
     var time_buffer: [32]u8 = undefined;
-    gui.pyrois_gui_muted(format(&buffer, "备份时间（UTC）  {s}", "Backed up (UTC)  {s}", .{timestamp(summary.created_ms, &time_buffer)}) catch unreachable);
+    gui.pyrois_gui_muted(format(&buffer, "备份时间（UTC）  {s}", "Backed up (UTC)  {s}", .{timestamp(summary.created_ms, &time_buffer)}));
     gui.pyrois_gui_success_text(tr("完整性校验通过", "Integrity check passed"));
     gui.pyrois_gui_control_gap(4);
     gui.pyrois_gui_separator();
@@ -884,14 +884,14 @@ fn drawDetails(package: *const Backups.Package) void {
     const labels = [_][:0]const u8{ tr("角色", "Agents"), tr("音擎", "W-Engines"), tr("驱动盘", "Drive Discs"), tr("邦布", "Bangboo"), tr("快速配队", "Quick teams") };
     const counts = [_]usize{ summary.avatars, summary.weapons, summary.discs, summary.buddies, summary.teams };
     for (labels, counts, 0..) |label, count, i| {
-        const value = std.fmt.bufPrintSentinel(&buffer, "{d}", .{count}, 0) catch unreachable;
+        const value = i18n.bufPrintTruncateZ(&buffer, "{d}", .{count});
         gui.pyrois_gui_control_value(label, value, 82, i != 0, .neutral);
     }
     gui.pyrois_gui_separator();
     gui.pyrois_gui_section_title(tr("文件信息", "File information"));
-    gui.pyrois_gui_muted(format(&buffer, "账号包  ·  Pyrois v{d}  ·  {d} 字节", "Package  ·  Pyrois v{d}  ·  {d} bytes", .{ Backups.version, package.bytes.len }) catch unreachable);
+    gui.pyrois_gui_muted(format(&buffer, "账号包  ·  Pyrois v{d}  ·  {d} 字节", "Package  ·  Pyrois v{d}  ·  {d} bytes", .{ Backups.version, package.bytes.len }));
     var name_buffer: [32]u8 = undefined;
-    gui.pyrois_gui_muted(format(&buffer, "存档  ·  {s}  ·  v{d}  ·  {d} 字节", "Save  ·  {s}  ·  v{d}  ·  {d} bytes", .{ core.Store.filename(summary.uid, &name_buffer), core.Store.schema_version, package.bytes.len - Backups.header_size }) catch unreachable);
+    gui.pyrois_gui_muted(format(&buffer, "存档  ·  {s}  ·  v{d}  ·  {d} 字节", "Save  ·  {s}  ·  v{d}  ·  {d} bytes", .{ core.Store.filename(summary.uid, &name_buffer), core.Store.schema_version, package.bytes.len - Backups.header_size }));
 }
 
 fn drawDialog(panel: *Panel, host: *core.Host) void {
@@ -917,14 +917,14 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
         if (dialog == .create_backup) {
             var target_buf: [128]u8 = undefined;
             if (panel.uid == 0) {
-                gui.pyrois_gui_text(format(&target_buf, "备份目标：全部账号（共 {d} 个）", "Target: All accounts ({d})", .{panel.accounts.len}) catch unreachable);
+                gui.pyrois_gui_text(format(&target_buf, "备份目标：全部账号（共 {d} 个）", "Target: All accounts ({d})", .{panel.accounts.len}));
             } else {
                 var acc_name: []const u8 = "";
                 for (panel.accounts) |acc| if (acc.uid == panel.uid) {
                     acc_name = std.mem.sliceTo(&acc.name, 0);
                     break;
                 };
-                gui.pyrois_gui_text(format(&target_buf, "备份目标：{s} (UID {d})", "Target: {s} (UID {d})", .{ acc_name, panel.uid }) catch unreachable);
+                gui.pyrois_gui_text(format(&target_buf, "备份目标：{s} (UID {d})", "Target: {s} (UID {d})", .{ acc_name, panel.uid }));
             }
             gui.pyrois_gui_control_gap(4);
             _ = gui.pyrois_gui_input_text(tr("备份名称（可选）", "Backup name (optional)"), &panel.backup_name, panel.backup_name.len + 1);
@@ -988,7 +988,7 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
         } else if (dialog == .delete_backup) {
             const name = std.mem.sliceTo(&panel.delete_filename, 0);
             var buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
-            gui.pyrois_gui_text(format(&buffer, "备份文件：{s}", "Backup file: {s}", .{name}) catch unreachable);
+            gui.pyrois_gui_text(format(&buffer, "备份文件：{s}", "Backup file: {s}", .{name}));
             if (panel.backup_dir) |dir| {
                 gui.pyrois_gui_muted(tr("所在目录", "Backup folder"));
                 gui.pyrois_gui_text_wrapped(dir.ptr, dir.len);
@@ -1005,7 +1005,7 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
         } else if (dialog == .delete_account) {
             const account = panel.deletion.?.account;
             var buffer: [256]u8 = undefined;
-            gui.pyrois_gui_text(format(&buffer, "登录账号：{s} · UID {d}", "Login: {s} / UID {d}", .{ std.mem.sliceTo(&account.name, 0), account.uid }) catch unreachable);
+            gui.pyrois_gui_text(format(&buffer, "登录账号：{s} · UID {d}", "Login: {s} / UID {d}", .{ std.mem.sliceTo(&account.name, 0), account.uid }));
             const directory = panel.listedDataDir().?;
             gui.pyrois_gui_muted(tr("目标数据目录", "Target data directory"));
             gui.pyrois_gui_text_wrapped(directory.ptr, directory.len);
@@ -1047,7 +1047,7 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
 
 fn drawConfirmation(panel: *Panel, host: *core.Host, package: *const Backups.Package) void {
     var buffer: [512]u8 = undefined;
-    gui.pyrois_gui_text(format(&buffer, "来源账号：{s} · UID：{d}", "Source account: {s} · UID: {d}", .{ std.mem.sliceTo(&package.summary.name, 0), package.summary.uid }) catch unreachable);
+    gui.pyrois_gui_text(format(&buffer, "来源账号：{s} · UID：{d}", "Source account: {s} · UID: {d}", .{ std.mem.sliceTo(&package.summary.name, 0), package.summary.uid }));
     const source = std.mem.sliceTo(&panel.path, 0);
     gui.pyrois_gui_text_wrapped(source.ptr, source.len);
     if (gui.pyrois_gui_disclosure(tr("账号包详情", "Package details"))) {
@@ -1065,20 +1065,20 @@ fn drawConfirmation(panel: *Panel, host: *core.Host, package: *const Backups.Pac
                 if (target.import_new) |info| {
                     panel.import_as_new = true;
                     const reason = switch (err) {
-                        error.AccountUidConflict => format(&buffer, "本地已有其他账号占用 UID {d}，无法覆盖原账号。可改为作为新账号导入：", "Another local account uses UID {d}, so overwriting is blocked. Import as a new account instead:", .{package.summary.uid}) catch unreachable,
-                        error.AccountNameConflict => format(&buffer, "本地已存在同名账号「{s}」，无法直接恢复。请指定新账号名后作为新账号导入：", "An account named \"{s}\" already exists here. Enter a new login name to import as a new account:", .{std.mem.sliceTo(&package.summary.name, 0)}) catch unreachable,
-                        else => format(&buffer, "无法恢复到原账号（{t}）。可改为作为新账号导入：", "Cannot restore to the original slot ({t}). Import as a new account instead:", .{err}) catch unreachable,
+                        error.AccountUidConflict => format(&buffer, "本地已有其他账号占用 UID {d}，无法覆盖原账号。可改为作为新账号导入：", "Another local account uses UID {d}, so overwriting is blocked. Import as a new account instead:", .{package.summary.uid}),
+                        error.AccountNameConflict => format(&buffer, "本地已存在同名账号「{s}」，无法直接恢复。请指定新账号名后作为新账号导入：", "An account named \"{s}\" already exists here. Enter a new login name to import as a new account:", .{std.mem.sliceTo(&package.summary.name, 0)}),
+                        else => format(&buffer, "无法恢复到原账号（{t}）。可改为作为新账号导入：", "Cannot restore to the original slot ({t}). Import as a new account instead:", .{err}),
                     };
                     gui.pyrois_gui_text_wrapped(reason.ptr, reason.len);
                     panel.drawImportAsNewSection(host, package, info);
                 } else {
-                    const warning = format(&buffer, "无法恢复到此目录（{t}）。", "Cannot restore to this folder ({t}).", .{err}) catch unreachable;
+                    const warning = format(&buffer, "无法恢复到此目录（{t}）。", "Cannot restore to this folder ({t}).", .{err});
                     gui.pyrois_gui_text_wrapped(warning.ptr, warning.len);
                 }
             },
             .ready => |preview| {
                 if (preview.target_damaged) |reason| {
-                    const warning = format(&buffer, "目标文件已损坏（{t}），无法保留其登录凭据。", "The target file is damaged ({t}); its credentials cannot be preserved.", .{reason}) catch unreachable;
+                    const warning = format(&buffer, "目标文件已损坏（{t}），无法保留其登录凭据。", "The target file is damaged ({t}); its credentials cannot be preserved.", .{reason});
                     gui.pyrois_gui_text(warning);
                 }
                 if (target.import_new != null) {
@@ -1148,7 +1148,7 @@ fn validateImportAsNewDraft(panel: *const Panel, package: *const Backups.Package
 
 fn drawImportAsNewSection(panel: *Panel, host: *core.Host, package: *const Backups.Package, info: Backups.ImportAsNewPreview) void {
     var buffer: [512]u8 = undefined;
-    const summary = format(&buffer, "将分配新 UID：{d}（原 UID {d}；同步重映射账号与玩家 UID，不覆盖现有账号）。", "Will allocate new UID {d} (source UID {d}; remaps account and player UIDs without overwriting existing saves).", .{ info.next_uid, package.summary.uid }) catch unreachable;
+    const summary = format(&buffer, "将分配新 UID：{d}（原 UID {d}；同步重映射账号与玩家 UID，不覆盖现有账号）。", "Will allocate new UID {d} (source UID {d}; remaps account and player UIDs without overwriting existing saves).", .{ info.next_uid, package.summary.uid });
     gui.pyrois_gui_text_wrapped(summary.ptr, summary.len);
     _ = gui.pyrois_gui_input_text(if (info.package_name_conflict)
         tr("新账号名（必填）", "New login name (required)")
@@ -1503,7 +1503,7 @@ test "long pbackup label formats latest backup date line without buffer overflow
     var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     for ([_]i18n.Language{ .zh_cn, .en }) |lang| {
         i18n.current = lang;
-        const formatted = try format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{
+        const formatted = try i18n.format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{
             timestamp(1764288000000, &time_buffer),
             extracted,
         });
@@ -1511,7 +1511,7 @@ test "long pbackup label formats latest backup date line without buffer overflow
 
         var max_name: [Io.Dir.max_name_bytes]u8 = @splat('a');
         var delete_buf: [Io.Dir.max_name_bytes + 96]u8 = undefined;
-        const del_text = try format(&delete_buf, "备份文件：{s}", "Backup file: {s}", .{&max_name});
+        const del_text = try i18n.format(&delete_buf, "备份文件：{s}", "Backup file: {s}", .{&max_name});
         try std.testing.expect(std.mem.endsWith(u8, del_text, &max_name));
     }
 }
@@ -1624,4 +1624,24 @@ test "panel importAsNew resolves UID and name conflicts with next UID allocation
     const alice_two = try reopened.createOrLogin("AliceTwo", "custom-secret");
     try std.testing.expectEqual(@as(u32, 3), alice_two.data.id);
     try std.testing.expectEqual(@as(u32, 55), alice_two.data.player.?.avatars.items[0].level);
+}
+
+test "backup dialog state requests popup open once, replaces cleanly, and clears on dismiss" {
+    var panel: Panel = .{};
+    try std.testing.expect(panel.dialog == null);
+    try std.testing.expect(!panel.open_requested);
+
+    panel.requestDialog(.create_backup);
+    try std.testing.expectEqual(@as(?Dialog, .create_backup), panel.dialog);
+    try std.testing.expect(panel.open_requested);
+
+    // Simulates drawDialog consuming open_requested once before BeginPopupModal.
+    panel.open_requested = false;
+    panel.requestDialog(.delete_backup);
+    try std.testing.expectEqual(@as(?Dialog, .delete_backup), panel.dialog);
+    try std.testing.expect(panel.open_requested);
+
+    panel.dismissDialog();
+    try std.testing.expect(panel.dialog == null);
+    try std.testing.expect(!panel.open_requested);
 }

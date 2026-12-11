@@ -57,7 +57,7 @@ pub fn deinit(self: *Self) void {
 }
 
 fn fail(self: *Self, err: anyerror) void {
-    _ = std.fmt.bufPrintSentinel(&self.feedback, "{s}: {t}", .{ tr("日志操作失败", "Log operation failed"), err }, 0) catch unreachable;
+    _ = i18n.bufPrintTruncateZ(&self.feedback, "{s}: {t}", .{ tr("日志操作失败", "Log operation failed"), err });
     self.feedback_seq +%= 1;
 }
 
@@ -182,11 +182,11 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
     const health = self.journal.status();
     if (health.failure) |err| {
         var buffer: [256]u8 = undefined;
-        gui.pyrois_gui_muted(std.fmt.bufPrintSentinel(&buffer, "{s}: {t}", .{ tr("日志写入已停止，仍可查看当前会话", "Disk logging stopped. Current logs remain available"), err }, 0) catch unreachable);
+        gui.pyrois_gui_muted(i18n.bufPrintTruncateZ(&buffer, "{s}: {t}", .{ tr("日志写入已停止，仍可查看当前会话", "Disk logging stopped. Current logs remain available"), err }));
     }
     if (health.dropped != 0) {
         var buffer: [160]u8 = undefined;
-        gui.pyrois_gui_muted(std.fmt.bufPrintSentinel(&buffer, "{s}: {d}", .{ tr("写入前被淘汰的记录", "Entries lost before persistence"), health.dropped }, 0) catch unreachable);
+        gui.pyrois_gui_muted(i18n.bufPrintTruncateZ(&buffer, "{s}: {d}", .{ tr("写入前被淘汰的记录", "Entries lost before persistence"), health.dropped }));
     }
     if (self.feedback[0] != 0) gui.pyrois_gui_text(&self.feedback);
     gui.pyrois_gui_separator();
@@ -346,7 +346,7 @@ fn formatLiveLine(buffer: *[1700]u8, entry: *const logging.Entry) []const u8 {
         .err => "ERR  ",
         .debug => "DEBUG",
     };
-    return std.fmt.bufPrint(buffer, "{d:0>2}:{d:0>2}:{d:0>2} {s} {s}", .{ time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), kind, entry.text() }) catch unreachable;
+    return i18n.bufPrintTruncate(buffer, "{d:0>2}:{d:0>2}:{d:0>2} {s} {s}", .{ time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), kind, entry.text() });
 }
 
 fn copySlice(dest: *[64]u8, src: []const u8) []const u8 {
@@ -471,7 +471,7 @@ fn drawHistory(self: *Self) void {
             gui.pyrois_gui_muted(tr("这份日志没有内容。", "This log is empty."));
         } else {
             gui.pyrois_gui_same_line();
-            gui.pyrois_gui_muted(std.fmt.bufPrintSentinel(&buffer, "{s} {d} / {d}", .{ tr("页", "Page"), self.page + 1, self.pages.len }, 0) catch unreachable);
+            gui.pyrois_gui_muted(i18n.bufPrintTruncateZ(&buffer, "{s} {d} / {d}", .{ tr("页", "Page"), self.page + 1, self.pages.len }));
             gui.pyrois_gui_same_line();
             if (gui.pyrois_gui_action_button(tr("复制本页", "Copy page"), .ghost, 0, 28)) self.copyHistoryPage();
         }
@@ -522,7 +522,7 @@ fn segmentLabel(buffer: *[192]u8, name: [:0]const u8) [:0]const u8 {
     const part = parts.next() orelse return name;
     if (parts.next() != null or milliseconds < 0 or milliseconds > 253_402_300_799_999) return name;
     var time: [40]u8 = undefined;
-    return std.fmt.bufPrintSentinel(buffer, "{s}  ({s})###{s}", .{ logging.formatTime(&time, milliseconds), part, name }, 0) catch unreachable;
+    return i18n.bufPrintTruncateZ(buffer, "{s}  ({s})###{s}", .{ logging.formatTime(&time, milliseconds), part, name });
 }
 
 pub fn drawExport(self: *Self, state: logging.Diagnostics, updates_page: bool) void {

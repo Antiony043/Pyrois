@@ -318,6 +318,7 @@ pub fn generateKeys(self: *Setup, host: *const core.Host, launcher_path: ?[]cons
     var mod_b64: [std.base64.standard.Encoder.calcSize(128)]u8 = undefined;
     const encoded = std.base64.standard.Encoder.encode(&mod_b64, keys_blob[256..384]);
     var xml_buf: [512]u8 = undefined;
+    comptime std.debug.assert(mod_b64.len + "<RSAKeyValue><Modulus></Modulus><Exponent>AQAB</Exponent></RSAKeyValue>".len <= xml_buf.len);
     const xml = std.fmt.bufPrint(&xml_buf, "<RSAKeyValue><Modulus>{s}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>", .{encoded}) catch unreachable;
 
     try Io.Dir.cwd().createDirPath(io, keys_dir);

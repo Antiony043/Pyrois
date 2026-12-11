@@ -161,6 +161,24 @@ pub fn dataChangesCdn(candidate: Data, current_cdn: profile.CdnConfig) bool {
         !std.mem.eql(u8, candidate.silence_data.md5_files, current_cdn.silence_data.md5_files);
 }
 
+pub fn parseRevisionNumber(text: []const u8) ?u64 {
+    if (text.len == 0) return null;
+    return std.fmt.parseInt(u64, text, 10) catch null;
+}
+
+fn isOlderRevision(candidate_rev: []const u8, baseline_rev: []const u8) bool {
+    const cand = parseRevisionNumber(candidate_rev) orelse return false;
+    const base = parseRevisionNumber(baseline_rev) orelse return false;
+    return cand < base;
+}
+
+/// Returns true when any numeric revision in `candidate` is strictly older than `baseline`.
+pub fn isDowngradeRelativeTo(candidate: Data, baseline: profile.CdnConfig) bool {
+    return isOlderRevision(candidate.game_res.res_revision, baseline.game_res.res_revision) or
+        isOlderRevision(candidate.design_data.data_revision, baseline.design_data.data_revision) or
+        isOlderRevision(candidate.silence_data.silence_revision, baseline.silence_data.silence_revision);
+}
+
 fn optStrEql(a: ?[]const u8, b: ?[]const u8) bool {
     if (a == null and b == null) return true;
     if (a == null or b == null) return false;
@@ -478,6 +496,8 @@ const winhttp = struct {
     const FLAG_SECURE: u32 = 0x00800000;
     const QUERY_STATUS_CODE: u32 = 19;
     const QUERY_FLAG_NUMBER: u32 = 0x20000000;
+    const OPTION_REDIRECT_POLICY: u32 = 88;
+    const OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP: u32 = 1;
     const OPTION_DECOMPRESSION: u32 = 118;
     const DECOMPRESSION_FLAG_GZIP: u32 = 0x00000001;
     const DECOMPRESSION_FLAG_DEFLATE: u32 = 0x00000002;
@@ -687,6 +707,10 @@ fn httpGetBytes(
 
     var decomp: u32 = winhttp.DECOMPRESSION_FLAG_GZIP | winhttp.DECOMPRESSION_FLAG_DEFLATE;
     _ = winhttp.WinHttpSetOption(h_request, winhttp.OPTION_DECOMPRESSION, &decomp, @sizeOf(u32));
+    var redirect_policy: u32 = winhttp.OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    if (winhttp.WinHttpSetOption(h_request, winhttp.OPTION_REDIRECT_POLICY, &redirect_policy, @sizeOf(u32)) == 0) {
+        return mapWinHttpError();
+    }
 
     if (winhttp.WinHttpSendRequest(h_request, headers_w, @intCast(headers_w.len), null, 0, 0, 0) == 0) {
         return mapWinHttpError();
@@ -766,6 +790,12 @@ pub fn checkUrlList(
                     result.manifest_http_status = null;
                     continue;
                 };
+                if (owned.data.versionMatches() and isDowngradeRelativeTo(owned.data, profile.cdn)) {
+                    owned.deinit();
+                    result.manifest_err = error.StaleHotfixRevision;
+                    result.manifest_http_status = null;
+                    continue;
+                }
             }
             result.manifest = owned;
             result.manifest_err = null;

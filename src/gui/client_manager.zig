@@ -30,6 +30,11 @@ pub fn busy(self: *const Panel) bool {
     return self.future != null;
 }
 
+pub fn dismissConfirmation(self: *Panel) void {
+    self.confirmation_ready = false;
+    self.show_confirmation = false;
+}
+
 pub fn deinit(self: *Panel, host: *core.Host) void {
     if (self.future) |*future| future.await(host.io);
 }
@@ -78,7 +83,7 @@ fn pick(self: *Panel, a: std.mem.Allocator) !void {
     const path = try std.unicode.utf16LeToUtf8Alloc(a, std.mem.sliceTo(wide, 0));
     defer a.free(path);
     try copy(&self.package, path);
-    self.confirmation_ready = false;
+    self.dismissConfirmation();
     self.message[0] = 0;
     self.progress_len = 0;
 }
@@ -104,7 +109,7 @@ fn begin(self: *Panel, host: *core.Host, launcher: *Launcher, job: Job) !void {
     }
     try host.beginStoppedOperation();
     errdefer host.endStoppedOperation();
-    self.confirmation_ready = false;
+    self.dismissConfirmation();
     self.job = job;
     self.io = host.io;
     self.ok = false;
@@ -341,10 +346,30 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
             }
             gui.pyrois_gui_end_disabled();
         } else if (open) {
-            self.confirmation_ready = false;
+            self.dismissConfirmation();
         }
-        if (!open) self.confirmation_ready = false;
+        if (!open) self.dismissConfirmation();
     }
 
     return open_settings;
+}
+
+test "client update confirmation popup state arms once and clears on dismiss" {
+    var panel: Panel = .{};
+    try std.testing.expect(!panel.confirmation_ready);
+    try std.testing.expect(!panel.show_confirmation);
+
+    panel.confirmation_ready = true;
+    panel.show_confirmation = true;
+    try std.testing.expect(panel.confirmation_ready and panel.show_confirmation);
+
+    // Opening consumes show_confirmation while keeping modal ready.
+    panel.show_confirmation = false;
+    try std.testing.expect(panel.confirmation_ready and !panel.show_confirmation);
+
+    // Dismissing clears both flags (even if dismissed before open was consumed).
+    panel.show_confirmation = true;
+    panel.dismissConfirmation();
+    try std.testing.expect(!panel.confirmation_ready);
+    try std.testing.expect(!panel.show_confirmation);
 }

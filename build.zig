@@ -126,7 +126,10 @@ pub fn build(b: *std.Build) void {
     const server = b.addExecutable(.{ .name = "Phaethon", .root_module = server_module });
     unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_module })).step);
     const install_server = b.addInstallArtifact(server, .{});
-    const install_assets = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350"), .install_dir = .bin, .install_subdir = "assets/cnbeta350" });
+    const install_assets_bincfg = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/bincfg"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/bincfg" });
+    const install_assets_graphs = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/graphs"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/graphs" });
+    const install_assets_world = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/world"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/world" });
+    const install_assets_xorpad = b.addInstallFile(b.path("assets/cnbeta350/initial_xorpad.bytes"), "bin/assets/cnbeta350/initial_xorpad.bytes");
     const install_presets = b.addInstallDirectory(.{ .source_dir = b.path("assets/presets"), .install_dir = .bin, .install_subdir = "assets/presets" });
     const template_compiler = b.addExecutable(.{
         .name = "compile-templates",
@@ -151,7 +154,10 @@ pub fn build(b: *std.Build) void {
     const install_templates = b.addInstallFile(compiled_templates, "bin/assets/cnbeta350/templates.bin");
     const build_server = b.step("build-server", "Build and install Phaethon and assets without the GUI");
     build_server.dependOn(&install_server.step);
-    build_server.dependOn(&install_assets.step);
+    build_server.dependOn(&install_assets_bincfg.step);
+    build_server.dependOn(&install_assets_graphs.step);
+    build_server.dependOn(&install_assets_world.step);
+    build_server.dependOn(&install_assets_xorpad.step);
     build_server.dependOn(&install_templates.step);
     build_server.dependOn(&install_presets.step);
     b.getInstallStep().dependOn(build_server);

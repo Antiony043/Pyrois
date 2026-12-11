@@ -443,7 +443,7 @@ pub const Workspace = struct {
             .control => @tagName(w.management.page),
             else => "main",
         };
-        const id = std.fmt.bufPrintSentinel(&content_id, "page_{s}_{s}", .{ @tagName(w.navigation.page), subpage }, 0) catch unreachable;
+        const id = i18n.bufPrintTruncateZ(&content_id, "page_{s}_{s}", .{ @tagName(w.navigation.page), subpage });
         const visible = gui.pyrois_gui_begin_content(id);
         defer gui.pyrois_gui_end_child();
         if (!visible) return;
@@ -769,11 +769,11 @@ pub const Workspace = struct {
         }
         if (!done and snapshot.player_uid != 0) {
             var info: [160]u8 = undefined;
-            const summary = std.fmt.bufPrintSentinel(&info, "UID {d} · {s} · {s}", .{
+            const summary = i18n.bufPrintTruncateZ(&info, "UID {d} · {s} · {s}", .{
                 snapshot.player_uid,
                 if (snapshot.online) tr("在线", "Online") else tr("离线", "Offline"),
                 if (snapshot.dirty) tr("有未保存的更改", "Unsaved changes") else tr("已保存", "Saved"),
-            }, 0) catch unreachable;
+            });
             gui.pyrois_gui_text(summary);
         }
         if (snapshot.save_pending) gui.pyrois_gui_text(tr("正在保存，请稍候。", "Saving your progress…"));
@@ -836,8 +836,8 @@ fn publishLogResult(notifications: *Notifications, request: @FieldType(Logs, "re
     if (result_error) |err| {
         var chinese: [160]u8 = undefined;
         var english: [160]u8 = undefined;
-        const zh = std.fmt.bufPrint(&chinese, "日志文件操作失败：{t}。请在「运行」页查看日志。", .{err}) catch unreachable;
-        const en = std.fmt.bufPrint(&english, "Log file operation failed: {t}. See the log on Run.", .{err}) catch unreachable;
+        const zh = i18n.bufPrintTruncate(&chinese, "日志文件操作失败：{t}。请在「运行」页查看日志。", .{err});
+        const en = i18n.bufPrintTruncate(&english, "Log file operation failed: {t}. See the log on Run.", .{err});
         notifications.publish(.logs, false, zh, en, now_ms);
     } else if (request == .export_report) {
         notifications.publish(.logs, true, "诊断报告已导出（敏感信息已省略）。", "Diagnostics report exported (sensitive lines omitted).", now_ms);

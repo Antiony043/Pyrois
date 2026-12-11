@@ -61,10 +61,10 @@ pub fn dismiss(self: *Notifications) void {
 pub fn draw(self: *Notifications) void {
     const notice = if (self.current) |*notice| notice else return;
     var buffer: [160]u8 = undefined;
-    const title = std.fmt.bufPrintSentinel(&buffer, "{s} / {s}", .{
+    const title = i18n.bufPrintTruncateZ(&buffer, "{s} / {s}", .{
         notice.source.label(),
         if (notice.ok) tr("操作完成", "Completed") else tr("未完成", "Incomplete"),
-    }, 0) catch unreachable;
+    });
     const message = if (i18n.current == .en) &notice.english else &notice.chinese;
     if (gui.pyrois_gui_notification(title, message, notice.ok, &notice.first_draw, tr("滚动查看详情", "Scroll for details"), tr("关闭", "Dismiss"))) self.dismiss();
 }

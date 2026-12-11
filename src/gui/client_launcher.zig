@@ -78,8 +78,8 @@ pub fn hasRun(self: *const Launcher) bool {
 
 fn report(self: *Launcher, completed: ?bool, comptime chinese: []const u8, comptime english: []const u8, args: anytype) void {
     // Only static messages, error names and Win32 status codes are formatted here.
-    _ = std.fmt.bufPrintSentinel(&self.message, chinese, args, 0) catch unreachable;
-    _ = std.fmt.bufPrintSentinel(&self.message_en, english, args, 0) catch unreachable;
+    _ = i18n.bufPrintTruncateZ(&self.message, chinese, args);
+    _ = i18n.bufPrintTruncateZ(&self.message_en, english, args);
     self.pending_result = completed;
 }
 

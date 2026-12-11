@@ -186,12 +186,16 @@ test "long generic log formatting is bounded and remains valid UTF8" {
     defer logging.detach();
     var content: [3000]u8 = undefined;
     for (0..1000) |index| @memcpy(content[index * 3 ..][0..3], "中");
-    logging.logFn(.debug, .test_scope, "{s}", .{&content});
+    for ([_][]const u8{ "", "a", "ab" }) |pad| {
+        logging.logFn(.debug, .test_scope, "{s}{s}", .{ pad, &content });
+    }
     const entries = try journal.snapshot(a, .all, 0);
     defer a.free(entries);
-    try std.testing.expectEqual(1, entries.len);
-    try std.testing.expect(std.unicode.utf8ValidateSlice(entries[0].text()));
-    try std.testing.expect(std.mem.endsWith(u8, entries[0].text(), " [truncated]"));
+    try std.testing.expectEqual(3, entries.len);
+    for (entries) |entry| {
+        try std.testing.expect(std.unicode.utf8ValidateSlice(entry.text()));
+        try std.testing.expect(std.mem.endsWith(u8, entry.text(), " [truncated]"));
+    }
 }
 
 test "timestamps expose readable UTC milliseconds" {

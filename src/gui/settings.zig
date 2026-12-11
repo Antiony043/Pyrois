@@ -126,6 +126,16 @@ fn receiveCheckedHotfix(self: *Settings, host: *core.Host, doc: core.Hotfix.Docu
     else
         .{};
     defer current_eff.deinit();
+    if (core.Hotfix.isDowngradeRelativeTo(doc.data, current_eff.cdn)) {
+        var owned_doc = doc;
+        defer owned_doc.deinit();
+        self.clearAvailableHotfix();
+        self.setMessage(.{
+            "在线镜像返回的版本（{s}）旧于当前配置（{s}），已忽略。",
+            "Online mirror returned an older revision ({s}) than current ({s}); ignored.",
+        }, .{ owned_doc.data.game_res.res_revision, current_eff.cdn.game_res.res_revision });
+        return;
+    }
     const current_ov = core.Profile.resolveAudioOverlay(self.server_audio_overlay_mode, current_eff.custom_overlay);
     const cdn_changed = core.Hotfix.dataChangesCdn(doc.data, current_eff.cdn);
     const audio_changed = self.server_audio_overlay_mode == .latest and core.Hotfix.overlayChanges(doc.data.audio_overlay, current_ov);
@@ -1540,6 +1550,19 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, sample_json));
     try std.testing.expect(settings.hotfix_available_doc == null);
     try std.testing.expect(settings.result_ok);
+
+    // Receiving an older revision from a lagging mirror is rejected and never overwrites newer local hotfix.
+    const older_json =
+        \\{
+        \\  "client_version": "CNBetaWin3.5.1",
+        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1234567890/client/","data_revision":"21080000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
+        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21080000_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21080000"},
+        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21080000"}
+        \\}
+    ;
+    settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, older_json));
+    try std.testing.expect(settings.hotfix_available_doc == null);
+    try std.testing.expect(!settings.result_ok);
 
     // Switching to latest and re-checking detects the newer voice pack (3.5_live), then one-click apply adopts it.
     settings.switchAudioOverlayMode(&host, .latest);
