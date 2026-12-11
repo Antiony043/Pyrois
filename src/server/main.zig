@@ -339,7 +339,10 @@ fn runHotfixCli(arena: std.mem.Allocator, io: std.Io, config_path: []const u8, o
     var incoming: core.Hotfix.Document = if (options.import_hotfix_path) |src_path|
         try core.Hotfix.loadFile(arena, io, src_path)
     else blk: {
-        var check = core.Hotfix.checkUpdates(arena, io, options.fetch_hotfix_url);
+        var current_eff: core.Hotfix.Effective = core.Hotfix.resolveEffective(arena, io, hotfix_path, false) catch .{};
+        defer current_eff.deinit();
+        const baseline = core.Hotfix.RevisionBaseline.fromCdn(current_eff.cdn, current_eff.custom_overlay);
+        var check = core.Hotfix.checkUpdates(arena, io, options.fetch_hotfix_url, baseline);
         if (check.manifest) |manifest_doc| {
             check.manifest = null;
             if (check.source_url) |src_url| {

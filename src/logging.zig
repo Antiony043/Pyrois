@@ -413,7 +413,12 @@ pub fn logFn(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
         comptime std.debug.assert(line_buffer.len >= buffer.len + 16);
         var line_writer: Io.Writer = .fixed(&line_buffer);
         line_writer.print("{s}: {s}\n", .{ level.asText(), message }) catch {
-            if (line_writer.end > 0) line_buffer[@min(line_writer.end, line_buffer.len - 1)] = '\n';
+            if (line_writer.end < line_buffer.len) {
+                line_buffer[line_writer.end] = '\n';
+                line_writer.end += 1;
+            } else {
+                line_buffer[line_buffer.len - 1] = '\n';
+            }
         };
         const line = line_writer.buffered();
         sink.file.writePositionalAll(sink.io, line, sink.position) catch |err| {

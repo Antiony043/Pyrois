@@ -163,20 +163,127 @@ pub fn dataChangesCdn(candidate: Data, current_cdn: profile.CdnConfig) bool {
 
 pub fn parseRevisionNumber(text: []const u8) ?u64 {
     if (text.len == 0) return null;
-    return std.fmt.parseInt(u64, text, 10) catch null;
+    var value: u64 = 0;
+    for (text) |c| {
+        if (c < '0' or c > '9') return null;
+        value = std.math.mul(u64, value, 10) catch return null;
+        value = std.math.add(u64, value, c - '0') catch return null;
+    }
+    return value;
 }
 
-fn isOlderRevision(candidate_rev: []const u8, baseline_rev: []const u8) bool {
-    const cand = parseRevisionNumber(candidate_rev) orelse return false;
-    const base = parseRevisionNumber(baseline_rev) orelse return false;
-    return cand < base;
+/// Extracts the decimal revision number from an `output_<digits>_<hash>` segment.
+pub fn parseOutputRevisionNumber(segment: []const u8) ?u64 {
+    const rest = std.mem.cutPrefix(u8, segment, "output_") orelse return null;
+    const end = std.mem.findScalar(u8, rest, '_') orelse rest.len;
+    return parseRevisionNumber(rest[0..end]);
 }
 
-/// Returns true when any numeric revision in `candidate` is strictly older than `baseline`.
+fn maxOpt(a: ?u64, b: ?u64) ?u64 {
+    if (a == null) return b;
+    if (b == null) return a;
+    return @max(a.?, b.?);
+}
+
+pub const RevisionBaseline = struct {
+    res_revision: u64 = parseRevisionNumber(profile.cdn.game_res.res_revision) orelse 0,
+    data_revision: u64 = parseRevisionNumber(profile.cdn.design_data.data_revision) orelse 0,
+    silence_revision: u64 = parseRevisionNumber(profile.cdn.silence_data.silence_revision) orelse 0,
+    audio_revision: u64 = parseRevisionNumber(profile.cdn.game_res.audio_revision) orelse 0,
+    overlay_base_revision: ?u64 = parseOutputRevisionNumber(profile.audio_overlay_default.base_revision_overlayed),
+    overlay_last_revision: ?u64 = parseOutputRevisionNumber(profile.audio_overlay_default.last_revision_overlayed),
+
+    pub const builtin: RevisionBaseline = .{};
+
+    pub fn fromCdn(cdn: profile.CdnConfig, overlay: ?profile.AudioOverlayProfile) RevisionBaseline {
+        return .{
+            .res_revision = parseRevisionNumber(cdn.game_res.res_revision) orelse 0,
+            .data_revision = parseRevisionNumber(cdn.design_data.data_revision) orelse 0,
+            .silence_revision = parseRevisionNumber(cdn.silence_data.silence_revision) orelse 0,
+            .audio_revision = parseRevisionNumber(cdn.game_res.audio_revision) orelse 0,
+            .overlay_base_revision = if (overlay) |ov| parseOutputRevisionNumber(ov.base_revision_overlayed) else null,
+            .overlay_last_revision = if (overlay) |ov| parseOutputRevisionNumber(ov.last_revision_overlayed) else null,
+        };
+    }
+
+    pub fn mergedMax(a: RevisionBaseline, b: RevisionBaseline) RevisionBaseline {
+        return .{
+            .res_revision = @max(a.res_revision, b.res_revision),
+            .data_revision = @max(a.data_revision, b.data_revision),
+            .silence_revision = @max(a.silence_revision, b.silence_revision),
+            .audio_revision = @max(a.audio_revision, b.audio_revision),
+            .overlay_base_revision = maxOpt(a.overlay_base_revision, b.overlay_base_revision),
+            .overlay_last_revision = maxOpt(a.overlay_last_revision, b.overlay_last_revision),
+        };
+    }
+};
+
+pub const DowngradeField = enum {
+    res_revision,
+    data_revision,
+    silence_revision,
+    audio_revision,
+    audio_overlay,
+
+    pub fn chinese(self: DowngradeField) []const u8 {
+        return switch (self) {
+            .res_revision => "资源版本",
+            .data_revision => "数据版本",
+            .silence_revision => "静默数据版本",
+            .audio_revision => "音频版本",
+            .audio_overlay => "语音包版本",
+        };
+    }
+
+    pub fn english(self: DowngradeField) []const u8 {
+        return switch (self) {
+            .res_revision => "resource revision",
+            .data_revision => "data revision",
+            .silence_revision => "silence revision",
+            .audio_revision => "audio revision",
+            .audio_overlay => "voice pack revision",
+        };
+    }
+};
+
+pub const DowngradeDetail = struct {
+    field: DowngradeField,
+    candidate: []const u8,
+    baseline: u64,
+};
+
+fn checkNumericField(field: DowngradeField, candidate_rev: []const u8, baseline_rev: u64, strict_numeric: bool) ?DowngradeDetail {
+    const cand = parseRevisionNumber(candidate_rev) orelse {
+        return if (strict_numeric) .{ .field = field, .candidate = candidate_rev, .baseline = baseline_rev } else null;
+    };
+    return if (cand < baseline_rev) .{ .field = field, .candidate = candidate_rev, .baseline = baseline_rev } else null;
+}
+
+fn checkOutputField(candidate_seg: []const u8, baseline_rev: ?u64, strict_numeric: bool) ?DowngradeDetail {
+    const base = baseline_rev orelse return null;
+    const cand = parseOutputRevisionNumber(candidate_seg) orelse {
+        return if (strict_numeric) .{ .field = .audio_overlay, .candidate = candidate_seg, .baseline = base } else null;
+    };
+    return if (cand < base) .{ .field = .audio_overlay, .candidate = candidate_seg, .baseline = base } else null;
+}
+
+/// Checks whether any CDN or audio-overlay revision in `candidate` is older than `baseline`.
+/// When `strict_numeric` is true (used for built-in public mirrors), non-numeric revisions are also rejected.
+pub fn detectDowngrade(candidate: Data, baseline: RevisionBaseline, strict_numeric: bool) ?DowngradeDetail {
+    if (checkNumericField(.res_revision, candidate.game_res.res_revision, baseline.res_revision, strict_numeric)) |d| return d;
+    if (checkNumericField(.data_revision, candidate.design_data.data_revision, baseline.data_revision, strict_numeric)) |d| return d;
+    if (checkNumericField(.silence_revision, candidate.silence_data.silence_revision, baseline.silence_revision, strict_numeric)) |d| return d;
+    if (checkNumericField(.audio_revision, candidate.game_res.audio_revision, baseline.audio_revision, strict_numeric)) |d| return d;
+    if (candidate.audio_overlay) |ov| {
+        if (checkOutputField(ov.last_revision_overlayed, baseline.overlay_last_revision, strict_numeric)) |d| return d;
+        if (checkOutputField(ov.base_revision_overlayed, baseline.overlay_base_revision, strict_numeric)) |d| return d;
+    }
+    return null;
+}
+
+/// Returns true when any numeric CDN revision in `candidate` is strictly older than `baseline`.
 pub fn isDowngradeRelativeTo(candidate: Data, baseline: profile.CdnConfig) bool {
-    return isOlderRevision(candidate.game_res.res_revision, baseline.game_res.res_revision) or
-        isOlderRevision(candidate.design_data.data_revision, baseline.design_data.data_revision) or
-        isOlderRevision(candidate.silence_data.silence_revision, baseline.silence_data.silence_revision);
+    return detectDowngrade(candidate, RevisionBaseline.fromCdn(baseline, null), false) != null;
 }
 
 fn optStrEql(a: ?[]const u8, b: ?[]const u8) bool {
@@ -770,15 +877,18 @@ pub fn fetchRemote(gpa: Allocator, io: std.Io, url: []const u8, diag: ?*FetchDia
 
 /// Tries each URL in order and returns the first valid hotfix manifest.
 /// When `require_official_hosts` is true (used for built-in public mirrors), any manifest whose
-/// CDN URLs point outside official HoYoverse CDN hosts is rejected and skipped.
+/// CDN URLs point outside official HoYoverse CDN hosts or whose revisions are stale/non-numeric
+/// relative to `max(RevisionBaseline.builtin, baseline)` is rejected and skipped.
 pub fn checkUrlList(
     gpa: Allocator,
     io: std.Io,
     urls: []const []const u8,
     require_official_hosts: bool,
     timeouts: HttpTimeouts,
+    baseline: ?RevisionBaseline,
 ) UpdateCheckResult {
     var result: UpdateCheckResult = .{};
+    const floor = if (baseline) |b| RevisionBaseline.builtin.mergedMax(b) else RevisionBaseline.builtin;
     for (urls) |url| {
         var diag: FetchDiagnostics = .{};
         if (fetchRemoteWithTimeouts(gpa, io, url, timeouts, &diag)) |doc| {
@@ -790,7 +900,7 @@ pub fn checkUrlList(
                     result.manifest_http_status = null;
                     continue;
                 };
-                if (owned.data.versionMatches() and isDowngradeRelativeTo(owned.data, profile.cdn)) {
+                if (owned.data.versionMatches() and detectDowngrade(owned.data, floor, true) != null) {
                     owned.deinit();
                     result.manifest_err = error.StaleHotfixRevision;
                     result.manifest_http_status = null;
@@ -812,12 +922,17 @@ pub fn checkUrlList(
 
 /// Performs a manual read-only check against either a custom URL (if provided) or the
 /// built-in Pyrois repository hotfix mirrors (`profile.default_hotfix_urls`).
-pub fn checkUpdates(gpa: Allocator, io: std.Io, custom_url_opt: ?[]const u8) UpdateCheckResult {
+pub fn checkUpdates(
+    gpa: Allocator,
+    io: std.Io,
+    custom_url_opt: ?[]const u8,
+    baseline: ?RevisionBaseline,
+) UpdateCheckResult {
     if (custom_url_opt) |u| {
         const trimmed = std.mem.trim(u8, u, " \t\r\n");
         if (trimmed.len != 0) {
-            return checkUrlList(gpa, io, &.{trimmed}, false, .{});
+            return checkUrlList(gpa, io, &.{trimmed}, false, .{}, null);
         }
     }
-    return checkUrlList(gpa, io, &profile.default_hotfix_urls, true, mirror_timeouts);
+    return checkUrlList(gpa, io, &profile.default_hotfix_urls, true, mirror_timeouts, baseline);
 }

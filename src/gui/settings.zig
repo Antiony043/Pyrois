@@ -39,6 +39,7 @@ hotfix_fetch_done: std.atomic.Value(bool) = .init(false),
 hotfix_fetch_io: ?std.Io = null,
 hotfix_fetch_allocator: ?std.mem.Allocator = null,
 hotfix_fetch_wake: ?*const fn () void = null,
+hotfix_fetch_baseline: core.Hotfix.RevisionBaseline = .builtin,
 hotfix_fetch_result: ?core.Hotfix.UpdateCheckResult = null,
 hotfix_available_doc: ?core.Hotfix.Document = null,
 server_training_saved: game_mod.Training.TrainingOverride = .none,
@@ -126,17 +127,22 @@ fn receiveCheckedHotfix(self: *Settings, host: *core.Host, doc: core.Hotfix.Docu
     else
         .{};
     defer current_eff.deinit();
-    if (core.Hotfix.isDowngradeRelativeTo(doc.data, current_eff.cdn)) {
+    const current_ov = core.Profile.resolveAudioOverlay(self.server_audio_overlay_mode, current_eff.custom_overlay);
+    const current_baseline = core.Hotfix.RevisionBaseline.fromCdn(
+        current_eff.cdn,
+        if (self.server_audio_overlay_mode == .latest) current_ov else null,
+    );
+    if (core.Hotfix.detectDowngrade(doc.data, current_baseline, true)) |dg| {
         var owned_doc = doc;
         defer owned_doc.deinit();
         self.clearAvailableHotfix();
-        self.setMessage(.{
-            "在线镜像返回的版本（{s}）旧于当前配置（{s}），已忽略。",
-            "Online mirror returned an older revision ({s}) than current ({s}); ignored.",
-        }, .{ owned_doc.data.game_res.res_revision, current_eff.cdn.game_res.res_revision });
+        var zh_buf: [256]u8 = undefined;
+        var en_buf: [256]u8 = undefined;
+        const zh = i18n.bufPrintTruncate(&zh_buf, "在线镜像返回的{s}（{s}）旧于当前配置（{d}），已忽略。", .{ dg.field.chinese(), dg.candidate, dg.baseline });
+        const en = i18n.bufPrintTruncate(&en_buf, "Online mirror returned an older {s} ({s}) than current ({d}); ignored.", .{ dg.field.english(), dg.candidate, dg.baseline });
+        self.setRawResult(false, zh, en);
         return;
     }
-    const current_ov = core.Profile.resolveAudioOverlay(self.server_audio_overlay_mode, current_eff.custom_overlay);
     const cdn_changed = core.Hotfix.dataChangesCdn(doc.data, current_eff.cdn);
     const audio_changed = self.server_audio_overlay_mode == .latest and core.Hotfix.overlayChanges(doc.data.audio_overlay, current_ov);
     if (!cdn_changed and !audio_changed) {
@@ -540,6 +546,7 @@ fn hotfixFetchWorker(self: *Settings) void {
         self.hotfix_fetch_allocator.?,
         self.hotfix_fetch_io.?,
         null,
+        self.hotfix_fetch_baseline,
     );
 }
 
@@ -548,6 +555,16 @@ fn beginHotfixCheck(self: *Settings, host: *core.Host) void {
     self.hotfix_fetch_io = host.io;
     self.hotfix_fetch_allocator = host.allocator;
     self.hotfix_fetch_wake = host.on_update;
+    var current_eff: core.Hotfix.Effective = if (self.server_hotfix_path) |hp|
+        core.Hotfix.resolveEffective(host.allocator, host.io, hp, self.server_hotfix_path_explicit) catch .{}
+    else
+        .{};
+    defer current_eff.deinit();
+    const current_ov = if (self.server_audio_overlay_mode == .latest)
+        core.Profile.resolveAudioOverlay(.latest, current_eff.custom_overlay)
+    else
+        null;
+    self.hotfix_fetch_baseline = core.Hotfix.RevisionBaseline.fromCdn(current_eff.cdn, current_ov);
     if (self.hotfix_fetch_result) |*res| res.deinit();
     self.hotfix_fetch_result = null;
     self.hotfix_fetch_done.store(false, .release);
@@ -1564,6 +1581,21 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     try std.testing.expect(settings.hotfix_available_doc == null);
     try std.testing.expect(!settings.result_ok);
 
+    // Same res_revision but older data_revision is rejected with an accurate field-specific message.
+    const older_data_json =
+        \\{
+        \\  "client_version": "CNBetaWin3.5.1",
+        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1234567890/client/","data_revision":"21090000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
+        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21095555_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21095555"},
+        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21095555"}
+        \\}
+    ;
+    settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, older_data_json));
+    try std.testing.expect(settings.hotfix_available_doc == null);
+    try std.testing.expect(!settings.result_ok);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&settings.message, 0), "数据版本") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&settings.message_en, 0), "data revision") != null);
+
     // Switching to latest and re-checking detects the newer voice pack (3.5_live), then one-click apply adopts it.
     settings.switchAudioOverlayMode(&host, .latest);
     try std.testing.expectEqual(core.Profile.AudioOverlayMode.latest, settings.server_audio_overlay_mode);
@@ -1574,6 +1606,22 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     try std.testing.expect(settings.hotfix_available_doc == null);
     try std.testing.expect(settings.hotfix_summary.has_custom_overlay);
     try std.testing.expectEqualStrings("3.5_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
+
+    // In latest mode, receiving same res_revision with an older audio_overlay (3.4_live < 3.5_live) is rejected.
+    const older_overlay_json =
+        \\{
+        \\  "client_version": "CNBetaWin3.5.1",
+        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client/","data_revision":"21095555","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
+        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21095555_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21095555"},
+        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21095555"},
+        \\  "audio_overlay": {"upstream_url_overlay":"https://autopatchos.zenlesszonezero.com/game_res/3.4_live","base_revision_overlayed":"output_20542020_ad7e38a145","last_revision_overlayed":"output_21075048_00ca3a58cf","audio_version_size":110279,"audio_version_md5":"6833618617740022306"}
+        \\}
+    ;
+    settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, older_overlay_json));
+    try std.testing.expect(settings.hotfix_available_doc == null);
+    try std.testing.expect(!settings.result_ok);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&settings.message, 0), "语音包版本") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&settings.message_en, 0), "voice pack revision") != null);
 
     // Switching from latest back to keep_current preserves the active 3.5_live voice pack in hotfix.zon.
     settings.switchAudioOverlayMode(&host, .keep_current);

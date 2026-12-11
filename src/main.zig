@@ -285,6 +285,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         const exit_requested = gui.pyrois_gui_take_exit_request();
         if ((close_requested or exit_requested) and !closing) {
             backups.dismissDialog();
+            clients.dismissConfirmation();
             audio_guard.dismiss();
             pending = .close;
         }

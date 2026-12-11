@@ -325,7 +325,7 @@ test "checkUrlList falls back past HTTP errors and untrusted CDN hosts" {
     const url2 = try std.fmt.bufPrint(&b2, "http://127.0.0.1:{d}/m2", .{stub2.server.socket.address.getPort()});
     const url3 = try std.fmt.bufPrint(&b3, "http://127.0.0.1:{d}/m3", .{stub3.server.socket.address.getPort()});
 
-    var res = Hotfix.checkUrlList(allocator, io, &.{ url1, url2, url3 }, true, Hotfix.mirror_timeouts);
+    var res = Hotfix.checkUrlList(allocator, io, &.{ url1, url2, url3 }, true, Hotfix.mirror_timeouts, null);
     defer res.deinit();
     try std.testing.expect(res.manifest != null);
     try std.testing.expectEqualStrings(url3, res.source_url.?);
@@ -384,7 +384,7 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
         const stale_url = try std.fmt.bufPrint(&b1, "http://127.0.0.1:{d}/stale", .{stale_stub.server.socket.address.getPort()});
         const fresh_url = try std.fmt.bufPrint(&b2, "http://127.0.0.1:{d}/fresh", .{fresh_stub.server.socket.address.getPort()});
 
-        var res = Hotfix.checkUrlList(allocator, io, &.{ stale_url, fresh_url }, true, Hotfix.mirror_timeouts);
+        var res = Hotfix.checkUrlList(allocator, io, &.{ stale_url, fresh_url }, true, Hotfix.mirror_timeouts, null);
         defer res.deinit();
         try std.testing.expect(res.manifest != null);
         try std.testing.expectEqualStrings(fresh_url, res.source_url.?);
@@ -404,7 +404,7 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
 
         var b: [96]u8 = undefined;
         const u = try std.fmt.bufPrint(&b, "http://127.0.0.1:{d}/stale-only", .{stale_only.server.socket.address.getPort()});
-        var res = Hotfix.checkUrlList(allocator, io, &.{u}, true, Hotfix.mirror_timeouts);
+        var res = Hotfix.checkUrlList(allocator, io, &.{u}, true, Hotfix.mirror_timeouts, null);
         defer res.deinit();
         try std.testing.expect(res.manifest == null);
         try std.testing.expectEqual(@as(?anyerror, error.StaleHotfixRevision), res.manifest_err);
@@ -423,10 +423,104 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
 
         var b: [96]u8 = undefined;
         const u = try std.fmt.bufPrint(&b, "http://127.0.0.1:{d}/custom", .{custom_stub.server.socket.address.getPort()});
-        var res = Hotfix.checkUrlList(allocator, io, &.{u}, false, Hotfix.mirror_timeouts);
+        var res = Hotfix.checkUrlList(allocator, io, &.{u}, false, Hotfix.mirror_timeouts, null);
         defer res.deinit();
         try std.testing.expect(res.manifest != null);
         try std.testing.expectEqualStrings("21000000", res.manifest.?.data.game_res.res_revision);
+    }
+
+    // detectDowngrade covers audio_revision, audio_overlay, and strict_numeric rejection.
+    {
+        var d: Hotfix.Data = .{
+            .client_version = profile.version,
+            .design_data = profile.cdn.design_data,
+            .game_res = profile.cdn.game_res,
+            .silence_data = profile.cdn.silence_data,
+            .audio_overlay = profile.audio_overlay_default,
+        };
+        try std.testing.expect(Hotfix.detectDowngrade(d, .builtin, true) == null);
+
+        d.game_res.audio_revision = "21000000";
+        const audio_dg = Hotfix.detectDowngrade(d, .builtin, true).?;
+        try std.testing.expectEqual(Hotfix.DowngradeField.audio_revision, audio_dg.field);
+        d.game_res.audio_revision = profile.cdn.game_res.audio_revision;
+
+        d.audio_overlay = profile.audio_overlay_legacy_3_3;
+        const ov_dg = Hotfix.detectDowngrade(d, .builtin, true).?;
+        try std.testing.expectEqual(Hotfix.DowngradeField.audio_overlay, ov_dg.field);
+        d.audio_overlay = profile.audio_overlay_default;
+
+        d.design_data.data_revision = "non_numeric_tag";
+        try std.testing.expect(Hotfix.detectDowngrade(d, .builtin, false) == null);
+        const non_num = Hotfix.detectDowngrade(d, .builtin, true).?;
+        try std.testing.expectEqual(Hotfix.DowngradeField.data_revision, non_num.field);
+    }
+
+    // Caller baseline (21088888 > built-in 21079778) causes lagging mirror (21080000) and non-numeric mirror
+    // to be skipped in favor of a fresher mirror (21090000).
+    {
+        const lagging_json =
+            \\{
+            \\  "client_version": "CNBetaWin3.5.1",
+            \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1111111111/client/","data_revision":"21080000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
+            \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21080000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21080000"},
+            \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21080000"}
+            \\}
+        ;
+        const non_numeric_json =
+            \\{
+            \\  "client_version": "CNBetaWin3.5.1",
+            \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client/","data_revision":"badrev","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
+            \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21090000"},
+            \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21090000"}
+            \\}
+        ;
+        var lag_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = lagging_json,
+        };
+        defer lag_stub.server.deinit(io);
+        var bad_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = non_numeric_json,
+        };
+        defer bad_stub.server.deinit(io);
+        var newest_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = sample_gateway_json,
+        };
+        defer newest_stub.server.deinit(io);
+
+        var t1 = try io.concurrent(StubServer.serveOne, .{&lag_stub});
+        defer t1.await(io);
+        var t2 = try io.concurrent(StubServer.serveOne, .{&bad_stub});
+        defer t2.await(io);
+        var t3 = try io.concurrent(StubServer.serveOne, .{&newest_stub});
+        defer t3.await(io);
+
+        var b1: [96]u8 = undefined;
+        var b2: [96]u8 = undefined;
+        var b3: [96]u8 = undefined;
+        const lag_url = try std.fmt.bufPrint(&b1, "http://127.0.0.1:{d}/lag", .{lag_stub.server.socket.address.getPort()});
+        const bad_url = try std.fmt.bufPrint(&b2, "http://127.0.0.1:{d}/bad", .{bad_stub.server.socket.address.getPort()});
+        const new_url = try std.fmt.bufPrint(&b3, "http://127.0.0.1:{d}/new", .{newest_stub.server.socket.address.getPort()});
+
+        const caller_baseline: Hotfix.RevisionBaseline = .{
+            .res_revision = 21088888,
+            .data_revision = 21088888,
+            .silence_revision = 21088888,
+            .audio_revision = 21038323,
+            .overlay_base_revision = null,
+            .overlay_last_revision = null,
+        };
+        var res = Hotfix.checkUrlList(allocator, io, &.{ lag_url, bad_url, new_url }, true, Hotfix.mirror_timeouts, caller_baseline);
+        defer res.deinit();
+        try std.testing.expect(res.manifest != null);
+        try std.testing.expectEqualStrings(new_url, res.source_url.?);
+        try std.testing.expectEqualStrings("21090000", res.manifest.?.data.game_res.res_revision);
     }
 }
 
