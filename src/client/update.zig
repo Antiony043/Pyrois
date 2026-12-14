@@ -123,7 +123,7 @@ pub fn run(a: std.mem.Allocator, io: Io, helper_exe: []const u8, package: []cons
     var nonce: [4]u8 = undefined;
     io.random(&nonce);
     const now_ms = @max(0, Io.Clock.real.now(io).toMilliseconds());
-    const log_path = try std.fmt.allocPrint(a, "{s}/logs/zift-{d}-{x}.log", .{ exe_dir, now_ms, nonce });
+    const log_path = try a.print("{s}/logs/zift-{d}-{x}.log", .{ exe_dir, now_ms, nonce });
     defer a.free(log_path);
     callback(ctx, log_path);
     try runTool(a, io, &.{ helper_exe, helper_arg, package, directory }, directory, log_path, callback, ctx);
@@ -137,7 +137,7 @@ pub fn run(a: std.mem.Allocator, io: Io, helper_exe: []const u8, package: []cons
 extern "kernel32" fn WaitForSingleObject(std.os.windows.HANDLE, u32) callconv(.winapi) u32;
 
 fn runTool(a: std.mem.Allocator, io: Io, argv: []const []const u8, directory: []const u8, log_path: []const u8, callback: LineFn, ctx: *anyopaque) !void {
-    const stderr_path = try std.fmt.allocPrint(a, "{s}.stderr", .{log_path});
+    const stderr_path = try a.print("{s}.stderr", .{log_path});
     defer a.free(stderr_path);
     const stdout_file = try Io.Dir.cwd().createFile(io, log_path, .{ .exclusive = true });
     defer stdout_file.close(io);
@@ -235,7 +235,7 @@ test "hidden stub updater drains output and reports failure" {
         }
     };
     for ([_][]const u8{ "good", "empty", "fail" }) |mode| {
-        const log = try std.fmt.allocPrint(a, "{s}/{s}.log", .{ root, mode });
+        const log = try a.print("{s}/{s}.log", .{ root, mode });
         defer a.free(log);
         var capture: Capture = .{};
         const result = runTool(a, io, &.{ tool, mode, "中文 包.ziff", "-y", "-v" }, root, log, Capture.line, &capture);

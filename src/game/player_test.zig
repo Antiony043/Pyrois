@@ -273,3 +273,44 @@ test "camera master mode, system settings and disc flags keep schema 1 backward 
     decoded_up.equipment.items[0].trashed = true;
     try std.testing.expectError(error.InvalidItem, decoded_up.validate(&assets));
 }
+
+test "big_scene.buddy validates ownership and keeps schema 1 compatibility" {
+    const allocator = std.testing.allocator;
+    const protocol = @import("protocol").pb;
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(allocator, std.testing.io, directory);
+    defer assets.deinit();
+
+    var player = try Player.initNew(allocator, &assets, @fromBackingInt(@as(u32, 11)));
+    defer player.deinit(allocator);
+    try std.testing.expectEqual(Player.TemplateId.none, player.big_scene.buddy);
+
+    // Encode legacy-equivalent payload (buddy == .none omits field #7) and decode back as .none.
+    const legacy_bytes = try protocol.encodeAlloc(.stable, allocator, player);
+    defer allocator.free(legacy_bytes);
+    var legacy_reader = std.Io.Reader.fixed(legacy_bytes);
+    var decoded_legacy = try protocol.decode(.stable, Player, allocator, &legacy_reader);
+    defer decoded_legacy.deinit(allocator);
+    try decoded_legacy.validate(&assets);
+    try std.testing.expectEqual(Player.TemplateId.none, decoded_legacy.big_scene.buddy);
+
+    // Owned buddy lookup succeeds; unowned returns null and fails validation.
+    const owned_id = player.buddies.items[0].id;
+    try std.testing.expect(player.buddy(owned_id) != null);
+    try std.testing.expect(player.buddy(@fromBackingInt(@as(u32, 999999))) == null);
+
+    player.big_scene.buddy = @fromBackingInt(@as(u32, 999999));
+    try std.testing.expectError(error.InvalidReference, player.validate(&assets));
+
+    player.big_scene.buddy = owned_id;
+    try player.validate(&assets);
+
+    const bytes = try protocol.encodeAlloc(.stable, allocator, player);
+    defer allocator.free(bytes);
+    var reader = std.Io.Reader.fixed(bytes);
+    var decoded_player = try protocol.decode(.stable, Player, allocator, &reader);
+    defer decoded_player.deinit(allocator);
+    try decoded_player.validate(&assets);
+    try std.testing.expectEqual(owned_id, decoded_player.big_scene.buddy);
+}

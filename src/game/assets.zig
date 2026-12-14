@@ -157,9 +157,6 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
     } else {
         try assets.loadAllZonTables(allocator, arena, io, directory, diag);
     }
-    assets.rotations = try buildRotations(arena, assets.zone_layers);
-    assets.free_training = try findFreeTraining(assets.trainings, diag);
-    assets.play_types_by_local = try buildPlayTypesByLocal(arena, assets.play_types);
 
     // Scene strings borrow these bytes, all with the same Assets lifetime.
     const object_bytes = directory.readFileAlloc(io, "bincfg/main_city_object_template_tb.remi", arena, .limited(max_asset_bytes)) catch |err| {
@@ -200,6 +197,9 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
         return err;
     };
     try assets.validateWithDiagnostics(diag);
+    assets.rotations = try buildRotations(arena, assets.zone_layers);
+    assets.free_training = try findFreeTraining(assets.trainings, diag);
+    assets.play_types_by_local = try buildPlayTypesByLocal(arena, assets.play_types);
     return assets;
 }
 
@@ -210,10 +210,10 @@ pub fn loadZonTablesOnly(allocator: Allocator, io: std.Io, directory: std.Io.Dir
     errdefer assets.deinit();
     const arena = assets.arena.allocator();
     try assets.loadAllZonTables(allocator, arena, io, directory, null);
+    try assets.validateWithDiagnostics(null);
     assets.rotations = try buildRotations(arena, assets.zone_layers);
     assets.free_training = try findFreeTraining(assets.trainings, null);
     assets.play_types_by_local = try buildPlayTypesByLocal(arena, assets.play_types);
-    try assets.validateWithDiagnostics(null);
     return assets;
 }
 
@@ -546,6 +546,17 @@ pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !
     try unique(BattleEvent, assets.battle_events, "id", "BattleEventConfigTemplateTb.zon", diag);
     try unique(PlayType, assets.play_types, "id", "PlayTypeMappingTemplateTb.zon", diag);
     try unique(LayerInfo, assets.layer_infos, "layer_id", "LayerInfoTemplateTb.zon", diag);
+    try unique2(DefaultNpc, assets.default_npcs, "section_id", "tag_id", "MainCityDefaultNpcTb.zon", diag);
+    for (assets.default_npcs) |entry| {
+        if (assets.findSection(entry.section_id) == null) {
+            LoadDiagnostics.record(diag, .asset_validate, null, entry.section_id, null, "default npc references missing section", .{});
+            return error.InvalidReference;
+        }
+        if (assets.objects.len != 0 and assets.findObject(entry.tag_id) == null) {
+            LoadDiagnostics.record(diag, .asset_validate, null, entry.tag_id, null, "default npc references missing object", .{});
+            return error.InvalidReference;
+        }
+    }
     for (assets.activity_battles) |entry| if (assets.findBattleEvent(entry.battle_event_id) == null) {
         LoadDiagnostics.record(diag, .asset_validate, null, entry.battle_event_id, null, "activity battle references missing battle event", .{});
         return error.InvalidReference;
@@ -618,11 +629,9 @@ fn unique2(comptime T: type, items: []const T, comptime k1: []const u8, comptime
             return error.DuplicateTemplateId;
         }
         if (p1 > v1 or (p1 == v1 and p2 > v2)) {
-            for (items[0 .. i - 1]) |earlier| if (@field(earlier, k1) == v1 and @field(earlier, k2) == v2) {
-                if (diag) |d| d.template_id = @intCast(v1);
-                LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "duplicate composite template id", .{});
-                return error.DuplicateTemplateId;
-            };
+            if (diag) |d| d.template_id = @intCast(v1);
+            LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "unsorted template table", .{});
+            return error.UnsortedTemplateTable;
         }
     }
 }
@@ -646,11 +655,9 @@ fn unique3(comptime T: type, items: []const T, comptime k1: []const u8, comptime
             return error.DuplicateTemplateId;
         }
         if (p1 > v1 or (p1 == v1 and (p2 > v2 or (p2 == v2 and p3 > v3)))) {
-            for (items[0 .. i - 1]) |earlier| if (@field(earlier, k1) == v1 and @field(earlier, k2) == v2 and @field(earlier, k3) == v3) {
-                if (diag) |d| d.template_id = @intCast(v1);
-                LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "duplicate composite template id", .{});
-                return error.DuplicateTemplateId;
-            };
+            if (diag) |d| d.template_id = @intCast(v1);
+            LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "unsorted template table", .{});
+            return error.UnsortedTemplateTable;
         }
     }
 }
@@ -670,11 +677,9 @@ fn checkUnique(comptime T: type, items: []const T, comptime key: []const u8, com
             return error.DuplicateTemplateId;
         }
         if (prev > val) {
-            for (items[0 .. i - 1]) |earlier| if (@field(earlier, key) == val) {
-                if (diag) |d| d.template_id = @intCast(val);
-                LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "duplicate template id", .{});
-                return error.DuplicateTemplateId;
-            };
+            if (diag) |d| d.template_id = @intCast(val);
+            LoadDiagnostics.recordFile(diag, .asset_validate, table_name, 0, 0, "unsorted template table", .{});
+            return error.UnsortedTemplateTable;
         }
     }
 }

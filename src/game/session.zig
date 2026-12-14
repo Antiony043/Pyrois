@@ -11,6 +11,21 @@ const World = @import("world.zig");
 cur_battle: ?ActiveBattle = null,
 view_objects: ?ViewObjects = null,
 
+pub fn enterHall(session: *@This()) void {
+    session.view_objects = null;
+    session.cur_battle = null;
+}
+
+pub fn enterFloor(session: *@This()) void {
+    session.view_objects = null;
+    session.cur_battle = null;
+}
+
+pub fn enterBattle(session: *@This(), battle: ?ActiveBattle) void {
+    session.view_objects = null;
+    session.cur_battle = battle;
+}
+
 pub const ActiveBattle = union(enum) {
     hadal: HadalBattle,
     boss: BossBattle,

@@ -234,12 +234,21 @@ fn editTeams(ctx: anytype, request: anytype) !void {
         if (@TypeOf(request) == pb.QuickTeamEditCsReq) {
             if (entry.avatar_list.items.len > 3 or entry.buddy_list.items.len > 1) return error.InvalidTeam;
             var ids: [3]Player.AvatarId = @splat(.none);
-            for (entry.avatar_list.items, 0..) |avatar, i| ids[i] = @fromBackingInt(avatar.avatar_id);
+            for (entry.avatar_list.items, 0..) |avatar, i| {
+                const id: Player.AvatarId = @fromBackingInt(avatar.avatar_id);
+                if (id != .none) {
+                    if (player.avatar(id) == null) return error.InvalidTeam;
+                    for (ids[0..i]) |prev| if (prev == id) return error.InvalidTeam;
+                }
+                ids[i] = id;
+            }
+            const buddy: Player.TemplateId = if (entry.buddy_list.items.len == 1) @fromBackingInt(entry.buddy_list.items[0].buddy_id) else .none;
+            if (buddy != .none and !player.hasBuddy(buddy)) return error.InvalidTeam;
             next = .{
                 .first = ids[0],
                 .second = ids[1],
                 .third = ids[2],
-                .buddy = if (entry.buddy_list.items.len == 1) @fromBackingInt(entry.buddy_list.items[0].buddy_id) else .none,
+                .buddy = buddy,
             };
         }
         next.name = entry.name;

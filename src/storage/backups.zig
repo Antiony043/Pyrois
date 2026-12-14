@@ -172,8 +172,7 @@ fn writePayload(io: Io, destination: Io.Dir, path: []const u8, payload: []const 
     var atomic = try destination.createFileAtomic(io, path, .{ .replace = publish == .replace });
     defer atomic.deinit(io);
     try Store.writeHeaderAndPayload(io, atomic.file, &header, payload);
-    if (publish == .protect_deletion) try atomic.file.sync(io);
-    if (publish == .replace) try atomic.replace(io) else try atomic.link(io);
+    try Store.commitAtomic(io, &atomic, .{ .replace = publish == .replace, .sync = true });
 }
 
 pub fn sanitizeLabel(raw: []const u8, out: *[64]u8) []const u8 {
@@ -355,7 +354,7 @@ pub fn exportBytes(io: Io, destination: Io.Dir, path: []const u8, bytes: []const
     var atomic = try target_dir.createFileAtomic(io, target_name, .{ .replace = false });
     defer atomic.deinit(io);
     try atomic.file.writePositionalAll(io, bytes, 0);
-    try atomic.link(io);
+    try Store.commitAtomic(io, &atomic, .{ .replace = false, .sync = true });
 }
 
 /// Export never silently overwrites an existing user-selected file.
@@ -457,7 +456,7 @@ pub fn restore(target: *Target, package: *const Package, options: RestoreOptions
             var atomic = try directory.createFileAtomic(store.io, safety_name, .{});
             defer atomic.deinit(store.io);
             try atomic.file.writePositionalAll(store.io, original, 0);
-            try atomic.link(store.io);
+            try Store.commitAtomic(store.io, &atomic, .{ .replace = false, .sync = true });
             result.safety_raw = true;
         } else try writePayload(store.io, directory, safety_name, original, .create);
         @memcpy(result.safety_name[0..safety_name.len], safety_name);

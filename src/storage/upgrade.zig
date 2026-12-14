@@ -29,7 +29,7 @@ pub fn protect(io: Io, dir: Io.Dir, comptime identity: []const u8) !void {
     var version_file = try dir.createFileAtomic(io, marker, .{ .replace = true });
     defer version_file.deinit(io);
     try version_file.file.writePositionalAll(io, identity, 0);
-    try version_file.replace(io);
+    try Store.commitAtomic(io, &version_file, .{ .replace = true, .sync = true });
 }
 
 fn isSave(name: []const u8) bool {
@@ -58,8 +58,16 @@ fn snapshot(io: Io, dir: Io.Dir) !void {
             if (!isSave(entry.name)) continue;
             if (entry.kind != .file) return error.InvalidUpgradeDataFile;
             try dir.copyFile(entry.name, dst, entry.name, io, .{});
+            const copied = try dst.openFile(io, entry.name, .{ .mode = .read_write });
+            defer copied.close(io);
+            try copied.sync(io);
         }
     }
-    try snapshots.renamePreserve(pending, snapshots, published, io);
+    const RenameCtx = struct { dir: Io.Dir, io: Io, from: []const u8, to: []const u8 };
+    try Store.retryTransientCommit(io, RenameCtx{ .dir = snapshots, .io = io, .from = pending, .to = published }, struct {
+        fn run(c: RenameCtx) !void {
+            try c.dir.renamePreserve(c.from, c.dir, c.to, c.io);
+        }
+    }.run);
     std.log.info("Created pre-upgrade data snapshot in " ++ snapshots_dir ++ "/{s}", .{published});
 }

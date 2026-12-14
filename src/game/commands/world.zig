@@ -63,11 +63,12 @@ pub fn handleEnterWorld(comptime Request: type) fn (*Context, Request) anyerror!
             if (player.big_scene.cur_floor_id != 0) if (assets.world.findFloor(player.big_scene.cur_floor_id)) |floor| {
                 try ctx.notify(pack.packEnterFloor(player, floor));
                 try ctx.respondMinimal();
-                ctx.session().view_objects = null;
+                ctx.session().enterFloor();
                 return;
             };
             try ctx.notify(try packScene(arena, assets, player, &player.hall));
             try ctx.respondMinimal();
+            ctx.session().enterHall();
         }
     }.call;
 }
@@ -98,7 +99,7 @@ pub fn handleEnterSection(ctx: *Context, request: pb.EnterSectionCsReq) !void {
     owner.free(player.hall.transform_id);
     player.hall = next;
     player.big_scene.cur_floor_id = 0;
-    ctx.session().view_objects = null;
+    ctx.session().enterHall();
 }
 
 pub fn handleEnterSectionComplete(ctx: *Context, _: pb.EnterSectionCompleteCsReq) !void {
@@ -168,7 +169,7 @@ pub fn handleModCityTime(ctx: *Context, request: pb.ModMainCityTimeCsReq) !void 
     if (player.big_scene.cur_floor_id != 0) if (assets.world.findFloor(player.big_scene.cur_floor_id)) |floor| {
         try ctx.notify(pack.packEnterFloor(&draft, floor));
         try ctx.respondMinimal();
-        ctx.session().view_objects = null;
+        ctx.session().enterFloor();
         player.city_time = next;
         ctx.edit().needs_save.* = true;
         return;

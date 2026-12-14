@@ -68,6 +68,44 @@ next_id: u64 = 1,
 
 pub const uid_watermark = "last-account-uid.v1";
 
+pub const AtomicCommitOptions = struct {
+    replace: bool = true,
+    sync: bool = false,
+};
+
+const transient_retry_delays_ms = [_]u32{ 10, 20, 40, 80 };
+
+pub fn isTransientCommitError(err: anyerror) bool {
+    return err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
+}
+
+/// Retries a Windows rename/link closure up to 4 times (10 -> 20 -> 40 -> 80 ms, <= 150 ms total)
+/// on transient antivirus/indexer/sharing-violation errors.
+pub fn retryTransientCommit(io: Io, ctx: anytype, comptime op: anytype) !void {
+    var attempt: usize = 0;
+    while (true) {
+        op(ctx) catch |err| {
+            if (!isTransientCommitError(err) or attempt >= transient_retry_delays_ms.len) return err;
+            io.sleep(Io.Duration.fromMilliseconds(transient_retry_delays_ms[attempt]), .awake) catch {};
+            attempt += 1;
+            continue;
+        };
+        return;
+    }
+}
+
+/// Optionally flushes file data to disk before atomically publishing via `replace` or `link`,
+/// retrying transient Windows sharing-violation / access-denied errors with short backoff.
+pub fn commitAtomic(io: Io, atomic: *Io.File.Atomic, options: AtomicCommitOptions) !void {
+    if (options.sync) try atomic.file.sync(io);
+    const Ctx = struct { io: Io, atomic: *Io.File.Atomic, replace: bool };
+    try retryTransientCommit(io, Ctx{ .io = io, .atomic = atomic, .replace = options.replace }, struct {
+        fn run(c: Ctx) !void {
+            if (c.replace) try c.atomic.replace(c.io) else try c.atomic.link(c.io);
+        }
+    }.run);
+}
+
 /// The caller holds the data-directory lease. Persist the maximum allocated UID
 /// before unlinking a save, including when that save is the highest remaining UID.
 pub fn preserveAllocatedUids(store: *const Store) !void {
@@ -76,8 +114,7 @@ pub fn preserveAllocatedUids(store: *const Store) !void {
     var atomic = try store.dir.createFileAtomic(store.io, uid_watermark, .{ .replace = true });
     defer atomic.deinit(store.io);
     try atomic.file.writePositionalAll(store.io, &bytes, 0);
-    try atomic.file.sync(store.io);
-    try atomic.replace(store.io);
+    try commitAtomic(store.io, &atomic, .{ .replace = true, .sync = true });
 }
 
 /// dir is borrowed and must allow iteration; it and assets outlive Store.
@@ -266,13 +303,19 @@ pub fn ensurePlayer(store: *Store, record: *Record) !*Player {
 
 /// Always writes the current object; errors leave it owned, dirty and retryable.
 /// Atomic.replace closes the temporary file before renaming over the old file.
+/// Does not call `FlushFileBuffers` so coalesced runtime autosaves stay responsive.
 pub fn save(store: *Store, record: *Record) !void {
-    return store.writeRecord(record, true);
+    return store.writeRecord(record, true, false);
+}
+
+/// Durable variant for low-frequency critical writes (manual save, admin edit, disconnect, shutdown).
+pub fn saveSynced(store: *Store, record: *Record) !void {
+    return store.writeRecord(record, true, true);
 }
 
 /// Creating or importing an identity must leave any existing account file intact.
 pub fn saveNew(store: *Store, record: *Record) !void {
-    return store.writeRecord(record, false);
+    return store.writeRecord(record, false, true);
 }
 
 /// Writes fixed header and payload through an 8 KiB stack-buffered writer so
@@ -289,7 +332,7 @@ pub fn writeHeaderAndPayload(io: Io, file: Io.File, header: []const u8, payload:
     };
 }
 
-fn writeRecord(store: *Store, record: *Record, replace: bool) !void {
+fn writeRecord(store: *Store, record: *Record, replace: bool, sync: bool) !void {
     record.dirty = true;
     const payload = try pb.encodeAlloc(.stable, store.gpa, record.data);
     defer store.gpa.free(payload);
@@ -302,12 +345,12 @@ fn writeRecord(store: *Store, record: *Record, replace: bool) !void {
     var atomic = try store.dir.createFileAtomic(store.io, filename(record.data.id, &filename_buffer), .{ .replace = replace });
     defer atomic.deinit(store.io);
     try writeHeaderAndPayload(store.io, atomic.file, &header, payload);
-    if (replace) try atomic.replace(store.io) else try atomic.link(store.io);
+    try commitAtomic(store.io, &atomic, .{ .replace = replace, .sync = sync });
     record.dirty = false;
 }
 
 pub fn saveAll(store: *Store) !void {
-    for (store.records.items) |record| if (record.dirty) try store.save(record);
+    for (store.records.items) |record| if (record.dirty) try store.saveSynced(record);
 }
 
 pub fn filename(id: u32, buffer: *[32]u8) []const u8 {
@@ -507,6 +550,7 @@ const ZonBigScene = struct {
     lineup_1: u32 = 0,
     lineup_2: u32 = 0,
     lineup_3: u32 = 0,
+    buddy: u32 = 0,
 };
 
 const ZonPostGirl = struct {
@@ -577,6 +621,7 @@ fn cloneZonPlayer(allocator: Allocator, uid: u32, raw: ZonPlayer, diag: ?*LoadDi
             .lineup_1 = @fromBackingInt(raw.big_scene.lineup_1),
             .lineup_2 = @fromBackingInt(raw.big_scene.lineup_2),
             .lineup_3 = @fromBackingInt(raw.big_scene.lineup_3),
+            .buddy = @fromBackingInt(raw.big_scene.buddy),
         },
         .camera_master_mode = raw.camera_master_mode,
     };

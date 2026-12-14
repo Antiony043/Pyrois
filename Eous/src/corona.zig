@@ -22,7 +22,7 @@ var server_public_key: [:0]const u8 = undefined;
 var crypto_string: [:0]const u8 = undefined;
 const dither_replacement: [:0]const u8 = "InvalidProperty";
 var login_hook: patch.Hook = undefined;
-var device_original: *const fn (*anyopaque) callconv(.c) *ManagedString = undefined;
+var device_original: *const fn (*anyopaque, ?*const anyopaque) callconv(.c) *ManagedString = undefined;
 
 // Read as data by Eous, without executing DLL code in the launcher.
 pub export const CoronaClientVersion: u32 = profile.client_version;
@@ -376,11 +376,11 @@ fn loadSdkFile(_: *anyopaque, path: ?*const ManagedString) callconv(.c) *Managed
     return ManagedString.from("");
 }
 
-fn deviceFingerprint(instance: *anyopaque) callconv(.c) *ManagedString {
+fn deviceFingerprint(instance: *anyopaque, method: ?*const anyopaque) callconv(.c) *ManagedString {
     var diag: Diagnostics = .{ .stage = "refresh server public key" };
     game_assembly.setServerRsaKey(server_public_key) catch |err| fatalAt(&diag, err);
     logInfo("server public key refreshed for SDK device query", .{});
-    return device_original(instance);
+    return device_original(instance, method);
 }
 
 test "GameAssembly computes typed offsets and SDK key slots" {

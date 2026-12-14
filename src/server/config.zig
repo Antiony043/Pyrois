@@ -1,5 +1,6 @@
 const std = @import("std");
 const game = @import("game");
+const Store = @import("store");
 const profile = @import("profile.zig");
 const Config = @This();
 
@@ -59,6 +60,14 @@ const DiskAudioOverlayMode = enum {
             .off => .off,
         };
     }
+
+    fn fromMode(mode: profile.AudioOverlayMode) DiskAudioOverlayMode {
+        return switch (mode) {
+            .keep_current => .keep_current,
+            .latest => .latest,
+            .off => .off,
+        };
+    }
 };
 
 const DiskPaths = struct {
@@ -79,7 +88,7 @@ const SavedPaths = struct {
     client_secret_path: ?[]const u8 = null,
     hotfix_path: ?[]const u8 = null,
     audio_overlay: bool = false,
-    audio_overlay_mode: profile.AudioOverlayMode = .off,
+    audio_overlay_mode: ?DiskAudioOverlayMode = null,
     training_override: game.Training.TrainingOverride = .none,
 };
 
@@ -151,22 +160,39 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     };
 }
 
+pub const SaveOptions = struct {
+    /// When true, `paths.audio_overlay_mode` was explicitly set by the caller:
+    /// writes an explicit `audio_overlay_mode` and exits any legacy `.legacy_3_3` alias.
+    /// When false, preserves an existing `.legacy_3_3` alias (if mode stays `.keep_current`)
+    /// and preserves an unset `audio_overlay_explicit == false` state (if mode stays `.off`).
+    explicit_audio_overlay: bool = false,
+};
+
 /// Explicit path-only save. A malformed/unknown existing file is never replaced.
 pub fn savePaths(gpa: std.mem.Allocator, io: std.Io, path: []const u8, paths: Paths) !void {
+    return savePathsWithOptions(gpa, io, path, paths, .{});
+}
+
+pub fn savePathsWithOptions(gpa: std.mem.Allocator, io: std.Io, path: []const u8, paths: Paths, options: SaveOptions) !void {
     const cwd = try std.process.currentPathAlloc(io, gpa);
     defer gpa.free(cwd);
     try validatePath(cwd, path);
     const absolute = try std.fs.path.resolve(gpa, &.{ cwd, path });
     defer gpa.free(absolute);
     try paths.validate(absolute);
-    const existing: ?Document = readDocument(gpa, io, absolute) catch |err| switch (err) {
+    var existing: ?Document = readDocument(gpa, io, absolute) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
     };
-    if (existing) |value| {
-        var document = value;
-        document.deinit();
-    }
+    defer if (existing) |*document| document.deinit();
+    const disk_audio_mode: ?DiskAudioOverlayMode = if (options.explicit_audio_overlay or existing == null)
+        DiskAudioOverlayMode.fromMode(paths.audio_overlay_mode)
+    else if (existing.?.legacy_audio_3_3_fallback and paths.audio_overlay_mode == .keep_current)
+        .legacy_3_3
+    else if (!existing.?.audio_overlay_explicit and paths.audio_overlay_mode == .off)
+        null
+    else
+        DiskAudioOverlayMode.fromMode(paths.audio_overlay_mode);
     const saved: SavedPaths = .{
         .data_dir = paths.data_dir,
         .assets_dir = paths.assets_dir,
@@ -174,7 +200,7 @@ pub fn savePaths(gpa: std.mem.Allocator, io: std.Io, path: []const u8, paths: Pa
         .client_secret_path = paths.client_secret_path,
         .hotfix_path = paths.hotfix_path,
         .audio_overlay = paths.audio_overlay_mode != .off,
-        .audio_overlay_mode = paths.audio_overlay_mode,
+        .audio_overlay_mode = disk_audio_mode,
         .training_override = paths.training_override,
     };
     var bytes = std.Io.Writer.Allocating.init(gpa);
@@ -185,7 +211,7 @@ pub fn savePaths(gpa: std.mem.Allocator, io: std.Io, path: []const u8, paths: Pa
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, absolute, .{ .replace = existing != null });
     defer atomic.deinit(io);
     try atomic.file.writePositionalAll(io, bytes.written(), 0);
-    if (existing != null) try atomic.replace(io) else try atomic.link(io);
+    try Store.commitAtomic(io, &atomic, .{ .replace = existing != null, .sync = true });
 }
 
 /// Resolves the target hotfix.zon path anchored to `config_path` (explicit `hotfix_path` if configured,

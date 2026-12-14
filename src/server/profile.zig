@@ -184,8 +184,12 @@ pub fn isValidHttpUrl(url: []const u8) bool {
 
 pub fn isValidOutputSegment(segment: []const u8) bool {
     if (segment.len <= "output_".len or segment.len > 128) return false;
-    if (!std.mem.startsWith(u8, segment, "output_")) return false;
-    for (segment) |c| {
+    const rest = std.mem.cutPrefix(u8, segment, "output_") orelse return false;
+    var digits: usize = 0;
+    while (digits < rest.len and std.ascii.isDigit(rest[digits])) : (digits += 1) {}
+    if (digits == 0) return false;
+    if (digits < rest.len and rest[digits] != '_') return false;
+    for (rest[digits..]) |c| {
         if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return false;
     }
     return true;
@@ -325,13 +329,13 @@ pub fn rewriteAudioVersionMd5Files(
 /// Rewrites `https://<host>/game_res/...` to `http://127.0.0.1:12401/game_res/...` for local 301 audio overlay proxying.
 pub fn buildOverlayGameResBaseUrl(allocator: Allocator, original_base_url: []const u8) error{ InvalidHotfixMetadata, OutOfMemory }![]u8 {
     const idx = std.mem.indexOf(u8, original_base_url, "/game_res/") orelse return error.InvalidHotfixMetadata;
-    return try std.fmt.allocPrint(allocator, "http://127.0.0.1:12401{s}", .{original_base_url[idx..]});
+    return try allocator.print("http://127.0.0.1:12401{s}", .{original_base_url[idx..]});
 }
 
 pub fn buildOverlayVersionUrl(allocator: Allocator, overlay: AudioOverlayProfile) Allocator.Error![]u8 {
     const base = std.mem.trimEnd(u8, overlay.upstream_url_overlay, "/");
     const dir = std.mem.trim(u8, overlay.directory_overlayed, "/");
-    return try std.fmt.allocPrint(allocator, "{s}/{s}/{s}/audio_version", .{
+    return try allocator.print("{s}/{s}/{s}/audio_version", .{
         base,
         overlay.last_revision_overlayed,
         dir,

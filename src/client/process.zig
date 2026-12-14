@@ -266,7 +266,7 @@ pub fn requestElevatedClose(a: std.mem.Allocator, io: std.Io, game: win.HANDLE, 
     defer a.free(exe);
     const file = try std.unicode.utf8ToUtf16LeAllocZ(a, exe);
     defer a.free(file);
-    const parameters = try std.fmt.allocPrint(a, "{s} {d} {d} {d} {d} {d} \"{s}\"", .{ close_helper_arg, win.GetCurrentProcessId(), (try lifetime(win.GetCurrentProcess())).born, @intFromPtr(game), GetProcessId(game), (try lifetime(game)).born, actual_path });
+    const parameters = try a.print("{s} {d} {d} {d} {d} {d} \"{s}\"", .{ close_helper_arg, win.GetCurrentProcessId(), (try lifetime(win.GetCurrentProcess())).born, @intFromPtr(game), GetProcessId(game), (try lifetime(game)).born, actual_path });
     defer a.free(parameters);
     const wide = try std.unicode.utf8ToUtf16LeAllocZ(a, parameters);
     defer a.free(wide);
@@ -320,15 +320,15 @@ pub fn testCloseHelperForOwnedGame(a: std.mem.Allocator, game: win.HANDLE, expec
     const scratch = arena.allocator();
     const made = (try lifetime(game)).born;
     var args = [_][]const u8{
-        try std.fmt.allocPrint(scratch, "{d}", .{win.GetCurrentProcessId()}),
-        try std.fmt.allocPrint(scratch, "{d}", .{(try lifetime(win.GetCurrentProcess())).born}),
-        try std.fmt.allocPrint(scratch, "{d}", .{@intFromPtr(game)}),
-        try std.fmt.allocPrint(scratch, "{d}", .{GetProcessId(game)}),
-        try std.fmt.allocPrint(scratch, "{d}", .{made + 1}),
+        try scratch.print("{d}", .{win.GetCurrentProcessId()}),
+        try scratch.print("{d}", .{(try lifetime(win.GetCurrentProcess())).born}),
+        try scratch.print("{d}", .{@intFromPtr(game)}),
+        try scratch.print("{d}", .{GetProcessId(game)}),
+        try scratch.print("{d}", .{made + 1}),
         expected,
     };
     try std.testing.expectError(error.InvalidCloseIdentity, runCloseHelper(a, &args));
-    args[4] = try std.fmt.allocPrint(scratch, "{d}", .{made});
+    args[4] = try scratch.print("{d}", .{made});
     const correct_pid = args[3];
     args[3] = "0";
     try std.testing.expectError(error.InvalidCloseIdentity, runCloseHelper(a, &args));

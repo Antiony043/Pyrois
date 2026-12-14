@@ -784,3 +784,82 @@ test "exportSaved and importZon round-trip edits, preserve credentials, and reje
     try std.testing.expectEqual(reopened.getById(1).?, try reopened.createOrLogin("alice", "pass-alice"));
     try std.testing.expectEqual(reopened.getById(2).?, try reopened.createOrLogin("bob", "pass-bob"));
 }
+
+test "retryTransientCommit retries transient Windows lock errors and fails fast on permanent errors" {
+    const State = struct {
+        calls: usize = 0,
+        fail_until: usize = 0,
+        err: anyerror = error.Unexpected,
+
+        fn op(self: *@This()) !void {
+            self.calls += 1;
+            if (self.calls <= self.fail_until) return self.err;
+        }
+    };
+
+    // Recovers after 2 transient AccessDenied / Unexpected failures.
+    var recovering: State = .{ .fail_until = 2, .err = error.AccessDenied };
+    try Store.retryTransientCommit(io, &recovering, State.op);
+    try std.testing.expectEqual(@as(usize, 3), recovering.calls);
+
+    // Exhausts all 4 retries (5 attempts total) and surfaces the original error.
+    var permanent_lock: State = .{ .fail_until = 99, .err = error.Unexpected };
+    try std.testing.expectError(error.Unexpected, Store.retryTransientCommit(io, &permanent_lock, State.op));
+    try std.testing.expectEqual(@as(usize, 5), permanent_lock.calls);
+
+    // Non-transient errors fail immediately on attempt 1 without retrying.
+    var non_transient: State = .{ .fail_until = 99, .err = error.PathAlreadyExists };
+    try std.testing.expectError(error.PathAlreadyExists, Store.retryTransientCommit(io, &non_transient, State.op));
+    try std.testing.expectEqual(@as(usize, 1), non_transient.calls);
+}
+
+test "big_scene.buddy persists across binary schema 1 save and ZON export/import round-trip" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+
+    var store = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createOrLogin("bs-buddy", "pass-buddy");
+    const player = try store.ensurePlayer(record);
+    const owned_buddy = player.buddies.items[0].id;
+    player.big_scene.buddy = owned_buddy;
+    try store.save(record);
+
+    // Binary schema 1 reload preserves big_scene.buddy.
+    {
+        var reopened = try Store.open(std.testing.allocator, io, tmp.dir, &assets);
+        defer reopened.deinit();
+        try std.testing.expectEqual(owned_buddy, reopened.getById(1).?.data.player.?.big_scene.buddy);
+    }
+
+    // ZON export and import round-trip preserves big_scene.buddy.
+    var exported = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer exported.deinit();
+    try Store.exportSaved(io, tmp.dir, 1, &assets, std.testing.allocator, &exported.writer);
+    const exported_z = try std.testing.allocator.dupeSentinel(u8, exported.written(), 0);
+    defer std.testing.allocator.free(exported_z);
+
+    var diag: game.LoadDiagnostics = .{};
+    try std.testing.expectEqual(@as(u32, 1), try store.importZonWithDiagnostics(exported_z, null, &diag));
+    try std.testing.expectEqual(owned_buddy, store.getById(1).?.data.player.?.big_scene.buddy);
+
+    // Reject unowned big_scene.buddy in ZON without modifying disk save.
+    const buddy_needle = try std.testing.allocator.print(".buddy = {d},", .{@backingInt(owned_buddy)});
+    defer std.testing.allocator.free(buddy_needle);
+    const bad_zon = try std.mem.replaceOwned(u8, std.testing.allocator, exported.written(), buddy_needle, ".buddy = 999999,");
+    defer std.testing.allocator.free(bad_zon);
+    const bad_zon_z = try std.testing.allocator.dupeSentinel(u8, bad_zon, 0);
+    defer std.testing.allocator.free(bad_zon_z);
+    try std.testing.expectError(error.InvalidReference, store.importZonWithDiagnostics(bad_zon_z, null, &diag));
+    try std.testing.expectEqual(owned_buddy, store.getById(1).?.data.player.?.big_scene.buddy);
+
+    // Legacy ZON without .buddy in big_scene imports cleanly with .none.
+    const legacy_zon = try std.mem.replaceOwned(u8, std.testing.allocator, exported.written(), buddy_needle, "");
+    defer std.testing.allocator.free(legacy_zon);
+    const legacy_zon_z = try std.testing.allocator.dupeSentinel(u8, legacy_zon, 0);
+    defer std.testing.allocator.free(legacy_zon_z);
+    try std.testing.expectEqual(@as(u32, 1), try store.importZonWithDiagnostics(legacy_zon_z, null, &diag));
+    try std.testing.expectEqual(game.Player.TemplateId.none, store.getById(1).?.data.player.?.big_scene.buddy);
+}

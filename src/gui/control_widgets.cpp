@@ -33,6 +33,10 @@ void end_field() {
     ImGui::PopID();
     ImGui::EndGroup();
 }
+bool fits_beside_px(float width_px, float gap_px) {
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    return ImGui::GetItemRectMax().x + gap_px + width_px <= right;
+}
 }
 bool pyrois_gui_begin_control_scroll() {
     const bool visible = ImGui::BeginChild("ControlScroll", {0, 0});
@@ -42,8 +46,7 @@ bool pyrois_gui_begin_control_scroll() {
 void pyrois_gui_control_gap(float extra_height) { ImGui::Dummy({0, pyrois_px(extra_height)}); }
 void pyrois_gui_control_inline(float gap) { ImGui::SameLine(0, pyrois_px(gap)); }
 bool pyrois_gui_control_fits_beside(float width) {
-    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    return ImGui::GetItemRectMax().x + pyrois_px(12 + width) <= right;
+    return fits_beside_px(pyrois_px(width), pyrois_px(12));
 }
 void pyrois_gui_control_field_hint(const char* hint) {
     const auto bounds = ImGui::GetItemRectMax();
@@ -81,7 +84,7 @@ bool pyrois_gui_control_toolbar_combo(const char* label, const char* preview, fl
     const char* suffix = std::strstr(label, "##");
     const float text_w = (suffix == label) ? 0.f : ImGui::CalcTextSize(label, suffix).x + pyrois_px(8);
     const float combo_w = pyrois_px(width);
-    if (pyrois_gui_control_fits_beside(text_w + combo_w)) {
+    if (fits_beside_px(text_w + combo_w, pyrois_px(14))) {
         ImGui::SameLine(0, pyrois_px(14));
     }
     ImGui::BeginGroup();
@@ -173,6 +176,7 @@ void pyrois_gui_control_decimal_text(const char* label, char* buffer, size_t cap
     end_field();
 }
 void pyrois_gui_weapon_count(const char* label, uint8_t* value, uint8_t maximum) {
+    const int max_count = std::max(1, static_cast<int>(maximum));
     field(label, 140, true);
     const float button = ImGui::GetFrameHeight();
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
@@ -184,9 +188,9 @@ void pyrois_gui_weapon_count(const char* label, uint8_t* value, uint8_t maximum)
     ImGui::SetNextItemWidth(input_width);
     int count = *value;
     if (ImGui::InputInt("##value", &count, 0, 0))
-        *value = static_cast<uint8_t>(std::clamp(count, 1, static_cast<int>(maximum)));
+        *value = static_cast<uint8_t>(std::clamp(count, 1, max_count));
     ImGui::SameLine(0, gap);
-    ImGui::BeginDisabled(*value >= maximum);
+    ImGui::BeginDisabled(static_cast<int>(*value) >= max_count);
     if (ImGui::Button("+", {button, button})) ++*value;
     ImGui::EndDisabled();
     end_field();

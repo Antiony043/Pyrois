@@ -30,6 +30,7 @@ bridge: ?win.HANDLE = null,
 bridge_pipe: ?win.HANDLE = null,
 bridge_buf: [64]u8 = undefined,
 bridge_len: usize = 0,
+bridge_discard_line: bool = false,
 game: ?win.HANDLE = null,
 close_helper: ?win.HANDLE = null,
 stop: enum { idle, waiting, elevation, manual } = .idle,
@@ -66,6 +67,7 @@ fn releaseRun(self: *Launcher) void {
         @field(self, field) = null;
     }
     self.bridge_len = 0;
+    self.bridge_discard_line = false;
     self.game_close_sent = false;
     self.origin_close_sent = false;
     self.bridge_close_sent = false;
@@ -192,38 +194,80 @@ fn closeBridgePipe(self: *Launcher) void {
     if (self.bridge_pipe) |pipe| win.CloseHandle(pipe);
     self.bridge_pipe = null;
     self.bridge_len = 0;
+    self.bridge_discard_line = false;
+}
+
+fn parseBridgeLine(raw: []const u8) ?u32 {
+    const line = std.mem.trim(u8, raw, "\r \t");
+    if (!std.mem.startsWith(u8, line, pipe_prefix)) return null;
+    const pid = std.fmt.parseInt(u32, line[pipe_prefix.len..], 10) catch return null;
+    return if (pid == 0) null else pid;
+}
+
+fn parseBridgeChunk(self: *Launcher, eof: bool) ?u32 {
+    while (self.bridge_len > 0) {
+        const data = self.bridge_buf[0..self.bridge_len];
+        if (std.mem.indexOfScalar(u8, data, '\n')) |line_end| {
+            var line_copy: [64]u8 = undefined;
+            @memcpy(line_copy[0..line_end], data[0..line_end]);
+            const remaining = self.bridge_len - (line_end + 1);
+            if (remaining > 0) std.mem.copyForwards(u8, self.bridge_buf[0..remaining], data[line_end + 1 ..]);
+            self.bridge_len = remaining;
+            if (self.bridge_discard_line) {
+                self.bridge_discard_line = false;
+                continue;
+            }
+            if (parseBridgeLine(line_copy[0..line_end])) |pid| {
+                self.closeBridgePipe();
+                return pid;
+            }
+            continue;
+        }
+        if (eof) {
+            const pid = if (!self.bridge_discard_line) parseBridgeLine(data) else null;
+            self.bridge_len = 0;
+            self.bridge_discard_line = false;
+            if (pid) |found| {
+                self.closeBridgePipe();
+                return found;
+            }
+            return null;
+        }
+        if (self.bridge_len == self.bridge_buf.len) {
+            self.bridge_len = 0;
+            self.bridge_discard_line = true;
+        }
+        return null;
+    }
+    return null;
 }
 
 fn takeBridgePid(self: *Launcher) ?u32 {
-    if (self.bridge_pipe) |pipe| {
-        while (self.bridge_len < self.bridge_buf.len) {
-            var avail: u32 = 0;
-            if (PeekNamedPipe(pipe, null, 0, null, &avail, null) == .FALSE) {
-                win.CloseHandle(pipe);
-                self.bridge_pipe = null;
-                break;
+    while (true) {
+        var avail: u32 = 0;
+        if (self.bridge_pipe) |pipe| {
+            while (self.bridge_len < self.bridge_buf.len) {
+                avail = 0;
+                if (PeekNamedPipe(pipe, null, 0, null, &avail, null) == .FALSE) {
+                    win.CloseHandle(pipe);
+                    self.bridge_pipe = null;
+                    break;
+                }
+                if (avail == 0) break;
+                const wanted: u32 = @intCast(@min(@as(usize, avail), self.bridge_buf.len - self.bridge_len));
+                var read: u32 = 0;
+                if (ReadFile(pipe, self.bridge_buf[self.bridge_len..].ptr, wanted, &read, null) == .FALSE or read == 0) {
+                    win.CloseHandle(pipe);
+                    self.bridge_pipe = null;
+                    break;
+                }
+                self.bridge_len += read;
             }
-            if (avail == 0) break;
-            const wanted: u32 = @intCast(@min(@as(usize, avail), self.bridge_buf.len - self.bridge_len));
-            var read: u32 = 0;
-            if (ReadFile(pipe, self.bridge_buf[self.bridge_len..].ptr, wanted, &read, null) == .FALSE or read == 0) {
-                win.CloseHandle(pipe);
-                self.bridge_pipe = null;
-                break;
-            }
-            self.bridge_len += read;
         }
+        const eof = self.bridge_pipe == null;
+        if (self.parseBridgeChunk(eof)) |pid| return pid;
+        if (eof or avail == 0) return null;
     }
-    if (self.bridge_len == 0) return null;
-    const data = self.bridge_buf[0..self.bridge_len];
-    const line_end = std.mem.indexOfScalar(u8, data, '\n') orelse {
-        if (self.bridge_pipe == null or self.bridge_len == self.bridge_buf.len) self.bridge_len = 0;
-        return null;
-    };
-    const line = std.mem.trim(u8, data[0..line_end], "\r \t");
-    self.closeBridgePipe();
-    if (!std.mem.startsWith(u8, line, pipe_prefix)) return null;
-    return std.fmt.parseInt(u32, line[pipe_prefix.len..], 10) catch null;
 }
 
 fn pollRun(self: *Launcher, now: u64, io: std.Io, comptime closeWindows: anytype, comptime elevate: anytype) !void {
@@ -241,9 +285,12 @@ fn pollRun(self: *Launcher, now: u64, io: std.Io, comptime closeWindows: anytype
             }
             if (self.bridge) |bridge| self.game = try tracking.childAt(a, bridge, game_path);
         }
+        if (self.game != null or self.bridge != null) self.closeBridgePipe();
         // The user may still be deciding a launch UAC prompt at the deadline.
         // Keep their stop intent if a verifiable game subsequently appears.
         if (self.game != null and self.stop == .manual) self.beginStop();
+    } else if (self.bridge_pipe != null) {
+        self.closeBridgePipe();
     }
     const root_alive = try tracking.alive(root);
     const bridge_alive = if (self.bridge) |h| try tracking.alive(h) else false;
@@ -293,8 +340,12 @@ fn pollRun(self: *Launcher, now: u64, io: std.Io, comptime closeWindows: anytype
     }
     // A windowless launcher can be creating or resuming the game. Keep watching it
     // and catch the verified game window as soon as it appears.
-    if (root_alive and !self.origin_close_sent) self.origin_close_sent = try closeWindows(root);
-    if (bridge_alive and !self.bridge_close_sent) self.bridge_close_sent = try closeWindows(self.bridge.?);
+    if (root_alive and !self.origin_close_sent) {
+        self.origin_close_sent = closeWindows(root) catch |err| if (err == error.CloseAccessDenied) true else return err;
+    }
+    if (bridge_alive and !self.bridge_close_sent) {
+        self.bridge_close_sent = closeWindows(self.bridge.?) catch |err| if (err == error.CloseAccessDenied) true else return err;
+    }
 }
 
 fn stopFailure(self: *Launcher, err: anyerror) void {
@@ -678,4 +729,72 @@ test "previous launcher error feedback matches current server profile version" {
     try std.testing.expect(std.mem.indexOf(u8, en, profile.version) != null);
     try std.testing.expect(std.mem.indexOf(u8, zh, "3.4.2") == null);
     try std.testing.expect(std.mem.indexOf(u8, en, "3.4.2") == null);
+}
+
+test "A16 parseBridgeChunk handles multi-line noise, EOF trailing line, and overlong lines" {
+    // 1. Multi-line output with noise before PYROIS_BRIDGE_PID=12345\n
+    {
+        var l: Launcher = .{};
+        const msg = "info: starting\r\nPYROIS_BRIDGE_PID=12345\r\n";
+        @memcpy(l.bridge_buf[0..msg.len], msg);
+        l.bridge_len = msg.len;
+        try std.testing.expectEqual(@as(?u32, 12345), l.parseBridgeChunk(false));
+    }
+
+    // 2. Trailing line at EOF without newline
+    {
+        var l: Launcher = .{};
+        const msg = "PYROIS_BRIDGE_PID=67890";
+        @memcpy(l.bridge_buf[0..msg.len], msg);
+        l.bridge_len = msg.len;
+        try std.testing.expectEqual(@as(?u32, null), l.parseBridgeChunk(false));
+        try std.testing.expectEqual(@as(?u32, 67890), l.parseBridgeChunk(true));
+    }
+
+    // 3. Overlong noise line (> 64 bytes) is discarded up to '\n', then next line PID is parsed
+    {
+        var l: Launcher = .{};
+        @memset(&l.bridge_buf, 'x');
+        l.bridge_len = l.bridge_buf.len;
+        try std.testing.expectEqual(@as(?u32, null), l.parseBridgeChunk(false));
+        try std.testing.expect(l.bridge_discard_line);
+        const tail = "remaining_noise\nPYROIS_BRIDGE_PID=54321\n";
+        @memcpy(l.bridge_buf[0..tail.len], tail);
+        l.bridge_len = tail.len;
+        try std.testing.expectEqual(@as(?u32, 54321), l.parseBridgeChunk(false));
+        try std.testing.expect(!l.bridge_discard_line);
+    }
+}
+
+test "A16 pollRun degrades CloseAccessDenied on root launcher without aborting stop wait" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const selected = try std.fs.path.join(a, &.{ root, "Eous.exe" });
+    defer a.free(selected);
+
+    var l: Launcher = .{};
+    defer l.deinit(a);
+    try l.setPath(a, selected);
+    // Use the current process pseudo-handle as a live `origin` and clear it before `deinit`.
+    l.origin = win.GetCurrentProcess();
+    defer l.origin = null;
+    l.game = null;
+    l.stop = .waiting;
+    l.stop_since = 1000;
+
+    const Stub = struct {
+        fn closeDenied(_: win.HANDLE) !bool {
+            return error.CloseAccessDenied;
+        }
+        fn elevateNoop(_: std.mem.Allocator, _: std.Io, _: win.HANDLE, _: []const u8) !win.HANDLE {
+            return error.Unexpected;
+        }
+    };
+    try l.pollRun(1100, io, Stub.closeDenied, Stub.elevateNoop);
+    try std.testing.expect(l.origin_close_sent);
+    try std.testing.expectEqual(@as(@TypeOf(l.stop), .waiting), l.stop);
 }

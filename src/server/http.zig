@@ -117,7 +117,7 @@ pub fn sdkSuccess(arena: Allocator, kind: SuccessKind, account: AccountView) !Re
                     .aid = id,
                     .mid = id,
                     .account_name = "",
-                    .email = try std.fmt.allocPrint(arena, "{s}@pyrois.local", .{account.name}),
+                    .email = try arena.print("{s}@pyrois.local", .{account.name}),
                     .is_email_verify = 0,
                     .area_code = "**",
                     .mobile = "",
@@ -304,7 +304,7 @@ pub const Dispatch = struct {
                     ov.last_revision_overlayed
                 else
                     rev;
-                const loc = std.fmt.allocPrint(arena, "{s}/{s}/{s}/{s}", .{
+                const loc = arena.print("{s}/{s}/{s}/{s}", .{
                     ov.upstream_url_overlay,
                     mapped_rev,
                     ov.directory_overlayed,
@@ -317,7 +317,7 @@ pub const Dispatch = struct {
                     .location = loc,
                 };
             }
-            const loc = std.fmt.allocPrint(arena, "{s}{s}", .{ ov.upstream_url_prefix_original, path }) catch
+            const loc = arena.print("{s}{s}", .{ ov.upstream_url_prefix_original, path }) catch
                 return .{ .status = 500, .body = "{\"error\":\"Out of memory\"}" };
             return .{
                 .status = 301,

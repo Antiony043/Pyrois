@@ -26,6 +26,7 @@ pub const Outgoing = struct {
 
 pub const Result = struct {
     outgoing: std.ArrayList(Outgoing) = .empty,
+    logout_requested: bool = false,
 
     pub fn emit(result: *Result, arena: Allocator, reply_to: u32, message: anytype) !void {
         const body_len = std.math.cast(usize, codec.encodingLength(.main, message)) orelse return error.OutOfMemory;

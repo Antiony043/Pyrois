@@ -11,6 +11,7 @@ const ext = @import("../ext_proto.zig");
 const pack = @import("pack.zig");
 const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
+const pb = @import("protocol").pb.main;
 const Allocator = std.mem.Allocator;
 
 pub fn handleFloorBlockedGroups(ctx: *Context, _: ext.GetFloorBlockedGroupListCsReq) !void {
@@ -73,6 +74,17 @@ pub fn handleGetBigSceneData(ctx: *Context, _: ext.GetBigSceneDataCsReq) !void {
             .unit = unit,
         });
     }
+    if (player.big_scene.buddy != .none) {
+        if (player.buddy(player.big_scene.buddy)) |owned_buddy| {
+            const id = @backingInt(owned_buddy.id);
+            team.cur_buddy = .{
+                .buddy_id = id,
+                .source = 1,
+                .operation = 0,
+                .unit = .{ .buddy_id = id, .type = .FIGHTING },
+            };
+        }
+    }
     try ctx.respond(ext.GetBigSceneDataScRsp{ .big_scene_team = team });
 }
 
@@ -97,9 +109,30 @@ pub fn handleBigSceneTeamReplace(ctx: *Context, request: ext.BigSceneTeamReplace
         };
         new_ids[i] = id;
     }
+    const next_buddy: Player.TemplateId = if (request.buddy_id == 0) .none else blk: {
+        const bid: Player.TemplateId = @fromBackingInt(request.buddy_id);
+        if (player.buddy(bid) == null) {
+            try ctx.fail(.avatar_param_error);
+            return;
+        }
+        break :blk bid;
+    };
 
     const prev_ids = player.bigSceneLineup();
-    var bs_sync: ext.BigSceneSync = .{ .is_team_replaced = true };
+    var bs_sync: ext.BigSceneSync = .{
+        .cur_buddy = if (next_buddy != .none) .{
+            .buddy_id = @backingInt(next_buddy),
+            .source = 1,
+            .operation = 0,
+            .unit = .{ .buddy_id = @backingInt(next_buddy), .type = .FIGHTING },
+        } else .{
+            .buddy_id = 0,
+            .source = 0,
+            .operation = 0,
+            .unit = null,
+        },
+        .is_team_replaced = true,
+    };
     for (prev_ids) |id_opt| {
         const id = id_opt orelse continue;
         try bs_sync.scene_avatar_list.append(arena, .{
@@ -158,6 +191,7 @@ pub fn handleBigSceneTeamReplace(ctx: *Context, request: ext.BigSceneTeamReplace
         .lineup_1 = if (new_ids[0]) |id| @fromBackingInt(id) else .none,
         .lineup_2 = if (new_ids[1]) |id| @fromBackingInt(id) else .none,
         .lineup_3 = if (new_ids[2]) |id| @fromBackingInt(id) else .none,
+        .buddy = next_buddy,
     };
     if (!std.meta.eql(player.big_scene, next_bs)) {
         player.big_scene = next_bs;
@@ -194,7 +228,7 @@ pub fn handleEnterFloor(ctx: *Context, request: ext.EnterFloorCsReq) !void {
 
     if (!std.meta.eql(player.big_scene, draft.big_scene)) ctx.edit().needs_save.* = true;
     player.big_scene = draft.big_scene;
-    ctx.session().view_objects = null;
+    ctx.session().enterFloor();
 }
 
 pub fn handleEnterFloorDone(ctx: *Context, _: ext.EnterFloorDoneCsReq) !void {

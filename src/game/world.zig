@@ -10,7 +10,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 comptime {
-    std.debug.assert(builtin.cpu.arch.endian() == .little);
+    std.debug.assert(builtin.target.cpu.arch.endian() == .little);
 }
 
 pub const max_floor_groups = 2048;

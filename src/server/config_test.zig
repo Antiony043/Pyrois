@@ -63,7 +63,7 @@ test "a drive-relative directory must resolve against its own drive" {
 
     // A fully qualified path on another drive requires no drive-local cwd.
     // A drive-relative path on the config's own drive uses the config's parent.
-    const qualified = try std.fmt.allocPrint(allocator, "{c}:\\relative", .{other[0]});
+    const qualified = try allocator.print("{c}:\\relative", .{other[0]});
     defer allocator.free(qualified);
     var valid = values;
     valid.assets_dir = qualified;
@@ -318,10 +318,34 @@ test "legacy audio_overlay bool and older mode names migrate cleanly to 3-option
     try Config.savePaths(allocator, io, path, .{
         .audio_overlay_mode = .keep_current,
         .hotfix_path = "custom-hotfix.zon",
+        .training_override = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 2 } },
     });
     var updated = try Config.load(allocator, io, path, null);
     defer updated.deinit();
     try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.keep_current, updated.audio_overlay_mode);
+    try std.testing.expect(updated.legacy_audio_3_3_fallback);
     try std.testing.expect(updated.hotfix_path_explicit);
     try std.testing.expect(std.mem.endsWith(u8, updated.hotfix_path, "custom-hotfix.zon"));
+
+    // Explicit audio overlay save exits the legacy_3_3 alias cleanly.
+    try Config.savePathsWithOptions(allocator, io, path, .{
+        .audio_overlay_mode = .keep_current,
+        .hotfix_path = "custom-hotfix.zon",
+    }, .{ .explicit_audio_overlay = true });
+    var migrated = try Config.load(allocator, io, path, null);
+    defer migrated.deinit();
+    try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.keep_current, migrated.audio_overlay_mode);
+    try std.testing.expect(!migrated.legacy_audio_3_3_fallback);
+
+    // Non-audio save on a fresh unset phaethon.zon preserves audio_overlay_explicit == false.
+    try Config.savePaths(allocator, io, fresh_path, .{
+        .data_dir = "data",
+        .assets_dir = "assets/cnbeta350",
+        .audio_overlay_mode = .off,
+        .training_override = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 1 } },
+    });
+    var fresh_after = try Config.readDocument(allocator, io, fresh_path);
+    defer fresh_after.deinit();
+    try std.testing.expect(!fresh_after.audio_overlay_explicit);
+    try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.off, fresh_after.paths.audio_overlay_mode);
 }

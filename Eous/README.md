@@ -1,6 +1,6 @@
 # Eous
 
-![version](https://img.shields.io/badge/version-0.2.4-blue)
+![version](https://img.shields.io/badge/version-0.2.5-blue)
 ![license](https://img.shields.io/badge/license-AGPL--3.0--only-green)
 
 面向 Windows x64 的客户端配套补丁（`Eous.exe` + `Corona.dll`），当前支持客户端版本 `CNBetaWin3.5.1`（默认禁用近距/低角度自由视角角色虚化）。客户端连接机制与偏移基于 **ReversedRooms** 开源项目的研究成果（上游仓库与固定提交见 [THIRD_PARTY.md](THIRD_PARTY.md)），配合 Pyrois 与 Phaethon 构建使用。
@@ -29,7 +29,7 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 
 ## 可选外置覆盖（`eous/`）
 
-默认连接参数（`http://127.0.0.1:20100`）已编译进 [src/defaults.zig](src/defaults.zig)。仅在需要自定义端点或 RSA 公钥时创建 `<game_dir>/eous/` 目录（`server_pc.json`、`sdk_public_key.xml`、`server_public_key.xml`、`crypto-string.txt`）。目标客户端哈希与 Hook 偏移维护在 [src/cnbeta350.zig](src/cnbeta350.zig)。
+默认连接参数（`http://127.0.0.1:20100`）已编译进 [src/defaults.zig](src/defaults.zig)。仅在需要自定义 RSA 公钥或附加参数时创建 `<game_dir>/eous/` 目录（`server_pc.json`、`sdk_public_key.xml`、`server_public_key.xml`、`crypto-string.txt`；`server_pc.json` 中的端点仍强制锁定 `http://127.0.0.1:20100`）。目标客户端哈希与 Hook 偏移维护在 [src/cnbeta350.zig](src/cnbeta350.zig)。
 
 ## 开源许可
 

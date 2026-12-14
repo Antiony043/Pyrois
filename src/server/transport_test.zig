@@ -327,11 +327,11 @@ fn poolEchoHandler(ctx_ptr: *const anyopaque, arena: std.mem.Allocator, method: 
     _ = body;
     if (method != .GET) return .{ .status = .method_not_allowed, .content_type = "text/plain", .body = "" };
     if (std.mem.startsWith(u8, target, "/redirect/")) {
-        const loc = std.fmt.allocPrint(arena, "https://cdn.example/{s}", .{target[10..]}) catch
+        const loc = arena.print("https://cdn.example/{s}", .{target[10..]}) catch
             return .{ .status = .internal_server_error, .content_type = "text/plain", .body = "oom" };
         return .{ .status = .moved_permanently, .content_type = "text/plain", .body = "", .location = loc };
     }
-    const reply_body = std.fmt.allocPrint(arena, "ok:{s}", .{target}) catch
+    const reply_body = arena.print("ok:{s}", .{target}) catch
         return .{ .status = .internal_server_error, .content_type = "text/plain", .body = "oom" };
     return .{ .status = .ok, .content_type = "text/plain", .body = reply_body };
 }

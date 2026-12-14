@@ -23,7 +23,7 @@ pub fn main(init: std.process.Init) !void {
         }
         const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, "bridge.pid", a, .limited(64));
         const trimmed = std.mem.trim(u8, raw, " \t\r\n");
-        const msg = try std.fmt.allocPrint(a, "PYROIS_BRIDGE_PID={s}\n", .{trimmed});
+        const msg = try a.print("PYROIS_BRIDGE_PID={s}\n", .{trimmed});
         if (stub.GetStdHandle(@bitCast(@as(i32, -11)))) |stdout| {
             if (stdout != win.INVALID_HANDLE_VALUE) {
                 var written: u32 = 0;
@@ -47,7 +47,7 @@ pub fn main(init: std.process.Init) !void {
         const pid = stub.GetProcessId(child.id.?);
         const tmp_path = try std.fs.path.join(a, &.{ parent_dir, "bridge.pid.tmp" });
         const pid_path = try std.fs.path.join(a, &.{ parent_dir, "bridge.pid" });
-        const pid_str = try std.fmt.allocPrint(a, "{d}", .{pid});
+        const pid_str = try a.print("{d}", .{pid});
         try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = tmp_path, .data = pid_str });
         try std.Io.Dir.cwd().rename(tmp_path, std.Io.Dir.cwd(), pid_path, init.io);
         _ = try child.wait(init.io);

@@ -1,5 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("std");
+const Store = @import("store");
 const profile = @import("profile.zig");
 const release = @import("release");
 const Allocator = std.mem.Allocator;
@@ -121,11 +122,15 @@ pub const FetchDiagnostics = struct {
     http_status: ?u16 = null,
 };
 
+pub const default_check_budget_ms: i64 = 25_000;
+
 pub const HttpTimeouts = struct {
     resolve_ms: i32 = 4000,
     connect_ms: i32 = 6000,
     send_ms: i32 = 6000,
     receive_ms: i32 = 10000,
+    /// Total wall-clock budget for a full `checkUrlList` / `httpGetBytes` run (0 disables).
+    total_budget_ms: i64 = default_check_budget_ms,
 };
 
 pub const mirror_timeouts: HttpTimeouts = .{
@@ -133,6 +138,72 @@ pub const mirror_timeouts: HttpTimeouts = .{
     .connect_ms = 3000,
     .send_ms = 4000,
     .receive_ms = 5000,
+    .total_budget_ms = default_check_budget_ms,
+};
+
+/// Thread-safe cancellation controller for in-flight WinHTTP hotfix fetches.
+/// Owns the active `h_request` slot under `mutex` so exactly one of `cancel()`
+/// or the worker's `defer` closes `h_request`, preventing double-close and
+/// recycled-handle hazards.
+pub const CancelControl = struct {
+    mutex: std.Io.Mutex = .init,
+    cancelled: bool = false,
+    active_request: ?winhttp.HINTERNET = null,
+
+    pub fn reset(self: *CancelControl, io: std.Io) void {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        self.cancelled = false;
+        self.active_request = null;
+    }
+
+    pub fn isCancelled(self: *CancelControl, io: std.Io) bool {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        return self.cancelled;
+    }
+
+    /// Marks the request cancelled and, if a WinHTTP request handle is currently
+    /// registered, takes exclusive ownership of it and closes it outside the lock
+    /// to unblock WinHttpSendRequest / WinHttpReceiveResponse / WinHttpReadData.
+    pub fn cancel(self: *CancelControl, io: std.Io) void {
+        const handle: ?winhttp.HINTERNET = blk: {
+            self.mutex.lockUncancelable(io);
+            defer self.mutex.unlock(io);
+            self.cancelled = true;
+            const h = self.active_request;
+            self.active_request = null;
+            break :blk h;
+        };
+        if (builtin.target.os.tag == .windows) {
+            if (handle) |h| _ = winhttp.WinHttpCloseHandle(h);
+        }
+    }
+
+    fn registerRequest(self: *CancelControl, io: std.Io, handle: winhttp.HINTERNET) error{Cancelled}!void {
+        self.mutex.lockUncancelable(io);
+        if (self.cancelled) {
+            self.mutex.unlock(io);
+            if (builtin.target.os.tag == .windows) _ = winhttp.WinHttpCloseHandle(handle);
+            return error.Cancelled;
+        }
+        std.debug.assert(self.active_request == null);
+        self.active_request = handle;
+        self.mutex.unlock(io);
+    }
+
+    fn releaseRequest(self: *CancelControl, io: std.Io) void {
+        const handle: ?winhttp.HINTERNET = blk: {
+            self.mutex.lockUncancelable(io);
+            defer self.mutex.unlock(io);
+            const h = self.active_request;
+            self.active_request = null;
+            break :blk h;
+        };
+        if (builtin.target.os.tag == .windows) {
+            if (handle) |h| _ = winhttp.WinHttpCloseHandle(h);
+        }
+    }
 };
 
 pub const UpdateCheckResult = struct {
@@ -179,6 +250,12 @@ pub fn parseOutputRevisionNumber(segment: []const u8) ?u64 {
     return parseRevisionNumber(rest[0..end]);
 }
 
+pub fn parseUrlOutputNumber(url: []const u8) ?u64 {
+    @setEvalBranchQuota(4000);
+    const seg = profile.extractOutputRevision(url) orelse return null;
+    return parseOutputRevisionNumber(seg);
+}
+
 fn maxOpt(a: ?u64, b: ?u64) ?u64 {
     if (a == null) return b;
     if (b == null) return a;
@@ -190,6 +267,9 @@ pub const RevisionBaseline = struct {
     data_revision: u64 = parseRevisionNumber(profile.cdn.design_data.data_revision) orelse 0,
     silence_revision: u64 = parseRevisionNumber(profile.cdn.silence_data.silence_revision) orelse 0,
     audio_revision: u64 = parseRevisionNumber(profile.cdn.game_res.audio_revision) orelse 0,
+    res_url_revision: ?u64 = parseUrlOutputNumber(profile.cdn.game_res.base_url),
+    data_url_revision: ?u64 = parseUrlOutputNumber(profile.cdn.design_data.base_url),
+    silence_url_revision: ?u64 = parseUrlOutputNumber(profile.cdn.silence_data.base_url),
     overlay_base_revision: ?u64 = parseOutputRevisionNumber(profile.audio_overlay_default.base_revision_overlayed),
     overlay_last_revision: ?u64 = parseOutputRevisionNumber(profile.audio_overlay_default.last_revision_overlayed),
 
@@ -201,6 +281,9 @@ pub const RevisionBaseline = struct {
             .data_revision = parseRevisionNumber(cdn.design_data.data_revision) orelse 0,
             .silence_revision = parseRevisionNumber(cdn.silence_data.silence_revision) orelse 0,
             .audio_revision = parseRevisionNumber(cdn.game_res.audio_revision) orelse 0,
+            .res_url_revision = parseUrlOutputNumber(cdn.game_res.base_url),
+            .data_url_revision = parseUrlOutputNumber(cdn.design_data.base_url),
+            .silence_url_revision = parseUrlOutputNumber(cdn.silence_data.base_url),
             .overlay_base_revision = if (overlay) |ov| parseOutputRevisionNumber(ov.base_revision_overlayed) else null,
             .overlay_last_revision = if (overlay) |ov| parseOutputRevisionNumber(ov.last_revision_overlayed) else null,
         };
@@ -212,6 +295,9 @@ pub const RevisionBaseline = struct {
             .data_revision = @max(a.data_revision, b.data_revision),
             .silence_revision = @max(a.silence_revision, b.silence_revision),
             .audio_revision = @max(a.audio_revision, b.audio_revision),
+            .res_url_revision = maxOpt(a.res_url_revision, b.res_url_revision),
+            .data_url_revision = maxOpt(a.data_url_revision, b.data_url_revision),
+            .silence_url_revision = maxOpt(a.silence_url_revision, b.silence_url_revision),
             .overlay_base_revision = maxOpt(a.overlay_base_revision, b.overlay_base_revision),
             .overlay_last_revision = maxOpt(a.overlay_last_revision, b.overlay_last_revision),
         };
@@ -267,13 +353,44 @@ fn checkOutputField(candidate_seg: []const u8, baseline_rev: ?u64, strict_numeri
     return if (cand < base) .{ .field = .audio_overlay, .candidate = candidate_seg, .baseline = base } else null;
 }
 
+fn checkChannelUrlBound(
+    field: DowngradeField,
+    candidate_rev: []const u8,
+    base_url: []const u8,
+    baseline_rev: u64,
+    baseline_url_rev: ?u64,
+) ?DowngradeDetail {
+    const parsed_rev = parseRevisionNumber(candidate_rev) orelse return .{ .field = field, .candidate = candidate_rev, .baseline = baseline_rev };
+    const url_digits = parseUrlOutputNumber(base_url) orelse return .{ .field = field, .candidate = base_url, .baseline = baseline_rev };
+    // Text revision must never exceed the URL's output_<digits>_ segment (prevents inflating text
+    // revisions above a stale URL), while allowing channels like silence_revision / audio_revision
+    // to stay below a shared higher output_<digits>_ directory as in real packaging/hotfix.zon.
+    if (parsed_rev > url_digits) return .{ .field = field, .candidate = candidate_rev, .baseline = url_digits };
+    const url_floor = @max(baseline_rev, baseline_url_rev orelse 0);
+    if (url_digits < url_floor) return .{ .field = field, .candidate = base_url, .baseline = url_floor };
+    return null;
+}
+
 /// Checks whether any CDN or audio-overlay revision in `candidate` is older than `baseline`.
-/// When `strict_numeric` is true (used for built-in public mirrors), non-numeric revisions are also rejected.
+/// When `strict_numeric` is true (used for built-in public mirrors), non-numeric revisions and
+/// URL `output_<digits>_` upper/lower bound violations are also rejected.
 pub fn detectDowngrade(candidate: Data, baseline: RevisionBaseline, strict_numeric: bool) ?DowngradeDetail {
     if (checkNumericField(.res_revision, candidate.game_res.res_revision, baseline.res_revision, strict_numeric)) |d| return d;
     if (checkNumericField(.data_revision, candidate.design_data.data_revision, baseline.data_revision, strict_numeric)) |d| return d;
     if (checkNumericField(.silence_revision, candidate.silence_data.silence_revision, baseline.silence_revision, strict_numeric)) |d| return d;
     if (checkNumericField(.audio_revision, candidate.game_res.audio_revision, baseline.audio_revision, strict_numeric)) |d| return d;
+    if (strict_numeric) {
+        if (checkChannelUrlBound(.res_revision, candidate.game_res.res_revision, candidate.game_res.base_url, baseline.res_revision, baseline.res_url_revision)) |d| return d;
+        if (checkChannelUrlBound(.data_revision, candidate.design_data.data_revision, candidate.design_data.base_url, baseline.data_revision, baseline.data_url_revision)) |d| return d;
+        if (checkChannelUrlBound(.silence_revision, candidate.silence_data.silence_revision, candidate.silence_data.base_url, baseline.silence_revision, baseline.silence_url_revision)) |d| return d;
+        if (parseRevisionNumber(candidate.game_res.audio_revision)) |audio_rev| {
+            if (parseUrlOutputNumber(candidate.game_res.base_url)) |game_res_url_digits| {
+                if (audio_rev > game_res_url_digits) {
+                    return .{ .field = .audio_revision, .candidate = candidate.game_res.audio_revision, .baseline = game_res_url_digits };
+                }
+            }
+        }
+    }
     if (candidate.audio_overlay) |ov| {
         if (checkOutputField(ov.last_revision_overlayed, baseline.overlay_last_revision, strict_numeric)) |d| return d;
         if (checkOutputField(ov.base_revision_overlayed, baseline.overlay_base_revision, strict_numeric)) |d| return d;
@@ -475,7 +592,7 @@ pub fn saveFile(gpa: Allocator, io: std.Io, path: []const u8, data: Data) !void 
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, absolute, .{ .replace = true });
     defer atomic.deinit(io);
     try atomic.file.writePositionalAll(io, out.written(), 0);
-    try atomic.replace(io);
+    try Store.commitAtomic(io, &atomic, .{ .replace = true, .sync = true });
 }
 
 pub fn removeFile(io: std.Io, path: []const u8) !bool {
@@ -589,9 +706,9 @@ pub fn normalizeEnvProxyForWinHttp(gpa: Allocator, raw: []const u8) ?[]u8 {
     if (host.len == 0 or profile.hasUnsafeChars(host)) return null;
     const port: u16 = uri.port orelse if (is_https) 443 else 80;
     if (std.mem.findScalar(u8, host, ':') != null and host[0] != '[') {
-        return std.fmt.allocPrint(gpa, "[{s}]:{d}", .{ host, port }) catch null;
+        return gpa.print("[{s}]:{d}", .{ host, port }) catch null;
     }
-    return std.fmt.allocPrint(gpa, "{s}:{d}", .{ host, port }) catch null;
+    return gpa.print("{s}:{d}", .{ host, port }) catch null;
 }
 
 const winhttp = struct {
@@ -702,7 +819,7 @@ fn mapWinHttpError() anyerror {
 }
 
 fn resolveEnvProxyForWinHttp(gpa: Allocator, is_https: bool) ?[]u8 {
-    if (builtin.os.tag != .windows) return null;
+    if (builtin.target.os.tag != .windows) return null;
     const keys: []const [*:0]const u16 = if (is_https)
         &.{
             std.unicode.utf8ToUtf16LeStringLiteral("HTTPS_PROXY"),
@@ -731,6 +848,23 @@ fn isLoopbackHost(host_slice: []const u8) bool {
         std.mem.eql(u8, host_slice, "[::1]");
 }
 
+fn mapWinHttpOrCancelled(io: std.Io, cancel: ?*CancelControl) anyerror {
+    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    return mapWinHttpError();
+}
+
+fn remainingBudgetMs(io: std.Io, deadline_ms: ?i64) ?i64 {
+    const dl = deadline_ms orelse return null;
+    return dl - std.Io.Clock.awake.now(io).toMilliseconds();
+}
+
+fn clampTimeout(orig: i32, remaining: ?i64) i32 {
+    const rem = remaining orelse return orig;
+    if (rem <= 0) return 1;
+    const capped: i32 = @intCast(@min(rem, std.math.maxInt(i32)));
+    return @max(@as(i32, 1), @min(orig, capped));
+}
+
 fn httpGetBytes(
     gpa: Allocator,
     io: std.Io,
@@ -738,13 +872,16 @@ fn httpGetBytes(
     max_bytes: usize,
     timeouts: HttpTimeouts,
     diag: ?*FetchDiagnostics,
+    deadline_ms: ?i64,
+    cancel: ?*CancelControl,
 ) ![]u8 {
     if (diag) |d| d.* = .{};
+    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
     const trimmed_url = std.mem.trim(u8, url, " \t\r\n");
     if (!profile.isValidHttpUrl(trimmed_url)) return error.InvalidHotfixUrl;
-    _ = io;
 
-    if (builtin.os.tag != .windows) return error.UnsupportedPlatform;
+    if (builtin.target.os.tag != .windows) return error.UnsupportedPlatform;
 
     const uri = std.Uri.parse(trimmed_url) catch return error.InvalidHotfixUrl;
     const is_https = std.ascii.eqlIgnoreCase(uri.scheme, "https");
@@ -766,7 +903,7 @@ fn httpGetBytes(
     } else null;
 
     const object_utf8 = if (query_slice) |q|
-        try std.fmt.allocPrint(gpa, "{s}?{s}", .{ if (path_slice.len == 0) "/" else path_slice, q })
+        try gpa.print("{s}?{s}", .{ if (path_slice.len == 0) "/" else path_slice, q })
     else
         try gpa.dupe(u8, if (path_slice.len == 0) "/" else path_slice);
     defer gpa.free(object_utf8);
@@ -787,6 +924,10 @@ fn httpGetBytes(
     const proxy_w: ?[:0]u16 = if (env_proxy) |p| try std.unicode.utf8ToUtf16LeAllocZ(gpa, p) else null;
     defer if (proxy_w) |pw| gpa.free(pw);
 
+    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    const rem_before_open = remainingBudgetMs(io, deadline_ms);
+    if (rem_before_open) |rem| if (rem <= 0) return error.HttpTimeout;
+
     const session = if (loopback)
         winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_NO_PROXY, null, null, 0)
     else if (proxy_w) |pw|
@@ -794,36 +935,41 @@ fn httpGetBytes(
     else
         winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_AUTOMATIC_PROXY, null, null, 0) orelse
             winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_DEFAULT_PROXY, null, null, 0);
-    const h_session = session orelse return mapWinHttpError();
+    const h_session = session orelse return mapWinHttpOrCancelled(io, cancel);
     defer _ = winhttp.WinHttpCloseHandle(h_session);
 
     _ = winhttp.WinHttpSetTimeouts(
         h_session,
-        timeouts.resolve_ms,
-        timeouts.connect_ms,
-        timeouts.send_ms,
-        timeouts.receive_ms,
+        clampTimeout(timeouts.resolve_ms, rem_before_open),
+        clampTimeout(timeouts.connect_ms, rem_before_open),
+        clampTimeout(timeouts.send_ms, rem_before_open),
+        clampTimeout(timeouts.receive_ms, rem_before_open),
     );
 
-    const h_connect = winhttp.WinHttpConnect(h_session, host_w.ptr, port, 0) orelse return mapWinHttpError();
+    const h_connect = winhttp.WinHttpConnect(h_session, host_w.ptr, port, 0) orelse return mapWinHttpOrCancelled(io, cancel);
     defer _ = winhttp.WinHttpCloseHandle(h_connect);
 
     const flags: u32 = if (is_https) winhttp.FLAG_SECURE else 0;
-    const h_request = winhttp.WinHttpOpenRequest(h_connect, get_w, object_w.ptr, null, null, null, flags) orelse return mapWinHttpError();
-    defer _ = winhttp.WinHttpCloseHandle(h_request);
+    const h_request = winhttp.WinHttpOpenRequest(h_connect, get_w, object_w.ptr, null, null, null, flags) orelse return mapWinHttpOrCancelled(io, cancel);
+    if (cancel) |c| {
+        try c.registerRequest(io, h_request);
+    }
+    defer if (cancel) |c| c.releaseRequest(io) else {
+        _ = winhttp.WinHttpCloseHandle(h_request);
+    };
 
     var decomp: u32 = winhttp.DECOMPRESSION_FLAG_GZIP | winhttp.DECOMPRESSION_FLAG_DEFLATE;
     _ = winhttp.WinHttpSetOption(h_request, winhttp.OPTION_DECOMPRESSION, &decomp, @sizeOf(u32));
     var redirect_policy: u32 = winhttp.OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     if (winhttp.WinHttpSetOption(h_request, winhttp.OPTION_REDIRECT_POLICY, &redirect_policy, @sizeOf(u32)) == 0) {
-        return mapWinHttpError();
+        return mapWinHttpOrCancelled(io, cancel);
     }
 
     if (winhttp.WinHttpSendRequest(h_request, headers_w, @intCast(headers_w.len), null, 0, 0, 0) == 0) {
-        return mapWinHttpError();
+        return mapWinHttpOrCancelled(io, cancel);
     }
     if (winhttp.WinHttpReceiveResponse(h_request, null) == 0) {
-        return mapWinHttpError();
+        return mapWinHttpOrCancelled(io, cancel);
     }
 
     var status_code: u32 = 0;
@@ -836,7 +982,7 @@ fn httpGetBytes(
         &status_size,
         null,
     ) == 0) {
-        return mapWinHttpError();
+        return mapWinHttpOrCancelled(io, cancel);
     }
     if (diag) |d| d.http_status = @intCast(@min(status_code, std.math.maxInt(u16)));
     if (status_code != 200) return error.HttpStatusNotOk;
@@ -845,9 +991,11 @@ fn httpGetBytes(
     errdefer out.deinit(gpa);
     var chunk: [8192]u8 = undefined;
     while (true) {
+        if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+        if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
         var read_now: u32 = 0;
         if (winhttp.WinHttpReadData(h_request, &chunk, @intCast(chunk.len), &read_now) == 0) {
-            return mapWinHttpError();
+            return mapWinHttpOrCancelled(io, cancel);
         }
         if (read_now == 0) break;
         const slice = chunk[0..read_now];
@@ -863,8 +1011,10 @@ fn fetchRemoteWithTimeouts(
     url: []const u8,
     timeouts: HttpTimeouts,
     diag: ?*FetchDiagnostics,
+    deadline_ms: ?i64,
+    cancel: ?*CancelControl,
 ) !Document {
-    const body = try httpGetBytes(gpa, io, url, max_source_bytes, timeouts, diag);
+    const body = try httpGetBytes(gpa, io, url, max_source_bytes, timeouts, diag, deadline_ms, cancel);
     defer gpa.free(body);
     return try parseSource(gpa, body);
 }
@@ -872,13 +1022,19 @@ fn fetchRemoteWithTimeouts(
 /// Manual, user-initiated read-only HTTP(S) fetch of a hotfix configuration URL.
 /// Never writes to disk; caller applies explicitly via `saveFile`.
 pub fn fetchRemote(gpa: Allocator, io: std.Io, url: []const u8, diag: ?*FetchDiagnostics) !Document {
-    return try fetchRemoteWithTimeouts(gpa, io, url, .{}, diag);
+    const timeouts: HttpTimeouts = .{};
+    const deadline_ms: ?i64 = if (timeouts.total_budget_ms > 0)
+        std.Io.Clock.awake.now(io).toMilliseconds() + timeouts.total_budget_ms
+    else
+        null;
+    return try fetchRemoteWithTimeouts(gpa, io, url, timeouts, diag, deadline_ms, null);
 }
 
 /// Tries each URL in order and returns the first valid hotfix manifest.
 /// When `require_official_hosts` is true (used for built-in public mirrors), any manifest whose
-/// CDN URLs point outside official HoYoverse CDN hosts or whose revisions are stale/non-numeric
-/// relative to `max(RevisionBaseline.builtin, baseline)` is rejected and skipped.
+/// CDN URLs point outside official HoYoverse CDN hosts, lacks an explicit client version, or whose
+/// revisions/URL segments are stale/inconsistent relative to `max(RevisionBaseline.builtin, baseline)`
+/// is rejected and skipped.
 pub fn checkUrlList(
     gpa: Allocator,
     io: std.Io,
@@ -887,25 +1043,73 @@ pub fn checkUrlList(
     timeouts: HttpTimeouts,
     baseline: ?RevisionBaseline,
 ) UpdateCheckResult {
+    return checkUrlListWithCancel(gpa, io, urls, require_official_hosts, timeouts, baseline, null);
+}
+
+pub fn checkUrlListWithCancel(
+    gpa: Allocator,
+    io: std.Io,
+    urls: []const []const u8,
+    require_official_hosts: bool,
+    timeouts: HttpTimeouts,
+    baseline: ?RevisionBaseline,
+    cancel: ?*CancelControl,
+) UpdateCheckResult {
     var result: UpdateCheckResult = .{};
+    var stashed_mismatch: ?Document = null;
+    var stashed_mismatch_url: ?[]const u8 = null;
+    defer if (stashed_mismatch) |*doc| doc.deinit();
+
     const floor = if (baseline) |b| RevisionBaseline.builtin.mergedMax(b) else RevisionBaseline.builtin;
+    const deadline_ms: ?i64 = if (timeouts.total_budget_ms > 0)
+        std.Io.Clock.awake.now(io).toMilliseconds() + timeouts.total_budget_ms
+    else
+        null;
+
     for (urls) |url| {
+        if (cancel) |c| if (c.isCancelled(io)) {
+            result.manifest_err = error.Cancelled;
+            result.manifest_http_status = null;
+            return result;
+        };
+        if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) {
+            if (stashed_mismatch == null) {
+                result.manifest_err = error.HttpTimeout;
+                result.manifest_http_status = null;
+            }
+            break;
+        };
         var diag: FetchDiagnostics = .{};
-        if (fetchRemoteWithTimeouts(gpa, io, url, timeouts, &diag)) |doc| {
+        if (fetchRemoteWithTimeouts(gpa, io, url, timeouts, &diag, deadline_ms, cancel)) |doc| {
             var owned = doc;
             if (require_official_hosts) {
+                if (owned.version_inferred) {
+                    owned.deinit();
+                    result.manifest_err = error.MissingClientVersion;
+                    result.manifest_http_status = null;
+                    continue;
+                }
                 profile.validateOfficialCdnHosts(owned.data.cdn(), owned.data.audio_overlay) catch |err| {
                     owned.deinit();
                     result.manifest_err = err;
                     result.manifest_http_status = null;
                     continue;
                 };
-                if (owned.data.versionMatches() and detectDowngrade(owned.data, floor, true) != null) {
+            }
+            if (!owned.data.versionMatches()) {
+                if (stashed_mismatch == null) {
+                    stashed_mismatch = owned;
+                    stashed_mismatch_url = url;
+                } else {
                     owned.deinit();
-                    result.manifest_err = error.StaleHotfixRevision;
-                    result.manifest_http_status = null;
-                    continue;
                 }
+                continue;
+            }
+            if (require_official_hosts and detectDowngrade(owned.data, floor, true) != null) {
+                owned.deinit();
+                result.manifest_err = error.StaleHotfixRevision;
+                result.manifest_http_status = null;
+                continue;
             }
             result.manifest = owned;
             result.manifest_err = null;
@@ -913,9 +1117,21 @@ pub fn checkUrlList(
             result.source_url = url;
             return result;
         } else |err| {
+            if (err == error.Cancelled) {
+                result.manifest_err = error.Cancelled;
+                result.manifest_http_status = null;
+                return result;
+            }
             result.manifest_err = err;
             result.manifest_http_status = diag.http_status;
         }
+    }
+    if (stashed_mismatch) |doc| {
+        stashed_mismatch = null;
+        result.manifest = doc;
+        result.manifest_err = null;
+        result.manifest_http_status = 200;
+        result.source_url = stashed_mismatch_url;
     }
     return result;
 }
@@ -928,11 +1144,21 @@ pub fn checkUpdates(
     custom_url_opt: ?[]const u8,
     baseline: ?RevisionBaseline,
 ) UpdateCheckResult {
+    return checkUpdatesWithCancel(gpa, io, custom_url_opt, baseline, null);
+}
+
+pub fn checkUpdatesWithCancel(
+    gpa: Allocator,
+    io: std.Io,
+    custom_url_opt: ?[]const u8,
+    baseline: ?RevisionBaseline,
+    cancel: ?*CancelControl,
+) UpdateCheckResult {
     if (custom_url_opt) |u| {
         const trimmed = std.mem.trim(u8, u, " \t\r\n");
         if (trimmed.len != 0) {
-            return checkUrlList(gpa, io, &.{trimmed}, false, .{}, null);
+            return checkUrlListWithCancel(gpa, io, &.{trimmed}, false, .{}, null, cancel);
         }
     }
-    return checkUrlList(gpa, io, &profile.default_hotfix_urls, true, mirror_timeouts, baseline);
+    return checkUrlListWithCancel(gpa, io, &profile.default_hotfix_urls, true, mirror_timeouts, baseline, cancel);
 }

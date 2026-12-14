@@ -141,6 +141,7 @@ pub const BigScene = struct {
     lineup_1: AvatarId = .none,
     lineup_2: AvatarId = .none,
     lineup_3: AvatarId = .none,
+    buddy: TemplateId = .none,
 
     pub const cur_floor_id_field_desc: Field = .{ .number = 1 };
     pub const position_field_desc: Field = .{ .number = 2 };
@@ -148,6 +149,7 @@ pub const BigScene = struct {
     pub const lineup_1_field_desc: Field = .{ .number = 4 };
     pub const lineup_2_field_desc: Field = .{ .number = 5 };
     pub const lineup_3_field_desc: Field = .{ .number = 6 };
+    pub const buddy_field_desc: Field = .{ .number = 7 };
 
     pub fn lineupValues(bs: BigScene) [3]AvatarId {
         return .{ bs.lineup_1, bs.lineup_2, bs.lineup_3 };
@@ -168,6 +170,9 @@ pub const QuickTeam = struct {
     pub const buddy_field_desc: Field = .{ .number = 5 };
     pub fn validName(name: []const u8) bool {
         return name.len <= 14 and std.mem.findScalar(u8, name, 0) == null and std.unicode.utf8ValidateSlice(name);
+    }
+    pub fn members(team: QuickTeam) [3]AvatarId {
+        return .{ team.first, team.second, team.third };
     }
 };
 pub fn teamAt(player: *const Player, index: usize) QuickTeam {
@@ -524,10 +529,28 @@ pub fn validateWithDiagnostics(player: *const Player, assets: *const Assets, dia
         LoadDiagnostics.record(diag, .player_validate, uid_val, null, null, "quick_teams count={d}", .{player.quick_teams.items.len});
         return error.InvalidTeam;
     }
-    for (player.quick_teams.items, 0..) |team, idx| if (!QuickTeam.validName(team.name)) {
-        LoadDiagnostics.record(diag, .player_validate, uid_val, @intCast(idx + 1), null, "quick_teams invalid slot name", .{});
-        return error.InvalidTeam;
-    };
+    for (player.quick_teams.items, 0..) |team, idx| {
+        if (!QuickTeam.validName(team.name)) {
+            LoadDiagnostics.record(diag, .player_validate, uid_val, @intCast(idx + 1), null, "quick_teams invalid slot name", .{});
+            return error.InvalidTeam;
+        }
+        const members = team.members();
+        for (members, 0..) |id, m_idx| {
+            if (id == .none) continue;
+            if (player.avatar(id) == null) {
+                LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(id), null, "quick_teams unowned avatar", .{});
+                return error.InvalidReference;
+            }
+            for (members[0..m_idx]) |prev| if (prev == id) {
+                LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(id), null, "quick_teams duplicate avatar", .{});
+                return error.DuplicateIdentity;
+            };
+        }
+        if (team.buddy != .none and !player.hasBuddy(team.buddy)) {
+            LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(team.buddy), null, "quick_teams unowned buddy", .{});
+            return error.InvalidReference;
+        }
+    }
     if (player.uid == .none or player.nickname.len == 0 or !std.unicode.utf8ValidateSlice(player.nickname)) {
         LoadDiagnostics.record(diag, .player_validate, uid_val, null, null, "player uid or nickname invalid", .{});
         return error.InvalidPlayer;
@@ -609,6 +632,10 @@ pub fn validateWithDiagnostics(player: *const Player, assets: *const Assets, dia
             LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(id), null, "big_scene.lineup duplicate avatar", .{});
             return error.DuplicateIdentity;
         };
+    }
+    if (player.big_scene.buddy != .none and !player.hasBuddy(player.big_scene.buddy)) {
+        LoadDiagnostics.record(diag, .player_validate, uid_val, @backingInt(player.big_scene.buddy), null, "big_scene.buddy unowned buddy", .{});
+        return error.InvalidReference;
     }
     for (player.post_girl.show_ids.items, 0..) |id, idx| {
         if (assets.findPostGirl(id) == null) {
@@ -793,6 +820,15 @@ pub fn avatar(player: *const Player, id: AvatarId) ?*const Avatar {
         return item;
     };
     return null;
+}
+pub fn buddy(player: *const Player, id: TemplateId) ?*const Buddy {
+    for (player.buddies.items) |*item| if (item.id == id) {
+        return item;
+    };
+    return null;
+}
+pub fn hasBuddy(player: *const Player, id: TemplateId) bool {
+    return player.buddy(id) != null;
 }
 pub fn effectiveGuiseId(player: *const Player) u32 {
     const id = @backingInt(player.basic.guise_id);

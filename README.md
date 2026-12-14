@@ -3,7 +3,7 @@
   <h1>Pyrois</h1>
   <p>简体中文 | <a href="README_EN.md">English</a></p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.4-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.5-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
@@ -12,7 +12,7 @@
 
 ## 下载与快速开始
 
-新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.2.4-win-x64.zip`）。
+新手请直接 **[点击此处前往 Releases 页面下载](https://github.com/Antiony043/Pyrois/releases)** 最新桌面包（`Pyrois-0.2.5-win-x64.zip`）。
 
 1. 提前准备好 `CNBetaWin3.5.1` 客户端（仓库与发布包均不含游戏本体）。
 2. 将压缩包**完整解压**到任意可写目录（不要直接在压缩软件内双击），运行 `Pyrois.exe`。
@@ -24,9 +24,9 @@
 
 ## 已实现的功能
 
-- 本地登录与多账号存档（含跨用户「作为新账号导入」与一键预制满配账号）
-- 主城 NPC 与大世界探索
-- 自由训练（支持 VR 拍照活动重玩热切换）、定期清扫、恶名狩猎、式舆防卫战与危局强袭战（含重开与试炼/绝境改期）
+- 本地登录、主动退出登录即时落盘与多账号存档（含跨用户「作为新账号导入」与一键预制满配账号）
+- 主城 NPC 与大世界探索（支持大世界编队携带邦布）
+- 自由训练（支持 VR 拍照活动重玩热切换）、定期清扫与恶名狩猎（支持携带邦布进战）、式舆防卫战与危局强袭战（含重开与试炼/绝境改期）
 - 角色、音擎、驱动盘（支持游戏内锁定/弃置/批量拆解与批量随机固定位置）、时装、觉醒、动态壁纸与快捷配队
 - 拍照模式全解锁与大师模式、鼠键键位持久化、简洁三档语音包设置（保持当前 / 获取最新 / 关闭覆盖，含本地缓存错配启动前告警与一键对齐）与近距角色去虚化
 - 外置资源热更新（`hotfix.zon`）：支持在设置页手动检查热更并一键更新或恢复默认，版本内小热更无需等待整包发版

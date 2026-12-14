@@ -3,8 +3,10 @@ const validate = @import("validate.zig");
 const parameters = @import("parameters.zig");
 const win32 = @import("win32.zig");
 
+const launcher = @import("launcher.zig");
+
 comptime {
-    _ = @import("launcher.zig");
+    _ = launcher;
 }
 
 test "only the exact supported command lines are accepted" {
@@ -172,4 +174,29 @@ test "optional eous parameter validation accepts absent files and enforces size 
 
     try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "" });
     try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(wide, &status));
+}
+
+test "joinPath handles drive root and subdirectory paths without double separators" {
+    const a = std.testing.allocator;
+
+    const root_dir = std.fs.path.dirname("C:\\Eous.exe").?;
+    try std.testing.expectEqualStrings("C:\\", root_dir);
+
+    const root_corona = try launcher.joinPath(a, root_dir, "Corona.dll");
+    defer a.free(root_corona);
+    try std.testing.expectEqualStrings("C:\\Corona.dll", root_corona);
+    try std.testing.expect(std.mem.indexOf(u8, root_corona, "\\\\") == null);
+
+    const root_override = try launcher.joinPath(a, root_dir, "eous\\server_pc.json");
+    defer a.free(root_override);
+    try std.testing.expectEqualStrings("C:\\eous\\server_pc.json", root_override);
+    try std.testing.expect(std.mem.indexOf(u8, root_override, "\\\\") == null);
+
+    const sub_corona = try launcher.joinPath(a, "D:\\ZZZBeta", "Corona.dll");
+    defer a.free(sub_corona);
+    try std.testing.expectEqualStrings("D:\\ZZZBeta\\Corona.dll", sub_corona);
+
+    const sub_override = try launcher.joinPath(a, "D:\\ZZZBeta", "eous\\server_pc.json");
+    defer a.free(sub_override);
+    try std.testing.expectEqualStrings("D:\\ZZZBeta\\eous\\server_pc.json", sub_override);
 }

@@ -118,7 +118,7 @@ fn httpExchange(a: std.mem.Allocator, port: u16, method: []const u8, target: []c
     var read_buffer: [4096]u8 = undefined;
     var reader = stream.reader(io, &read_buffer);
     const response = try reader.interface.allocRemaining(a, .limited(128 * 1024));
-    const status_line = try std.fmt.allocPrint(a, "HTTP/1.1 {d} {s}\r\n", .{ @backingInt(expected), expected.phrase().? });
+    const status_line = try a.print("HTTP/1.1 {d} {s}\r\n", .{ @backingInt(expected), expected.phrase().? });
     try std.testing.expect(std.mem.startsWith(u8, response, status_line));
     const split = std.mem.find(u8, response, "\r\n\r\n") orelse return error.InvalidHttpResponse;
     return response[split + 4 ..];
@@ -258,6 +258,14 @@ const Client = struct {
         return id;
     }
 
+    fn sendNotify(client: *Client, a: std.mem.Allocator, command: u16, body: []const u8) !void {
+        const head = try codec.encodeAlloc(.stable, a, codec.stable.PacketHead{ .packet_id = 0 });
+        var frame = Io.Writer.Allocating.init(a);
+        try protocol.frame.encode(&frame.writer, command, head, body, &client.pad);
+        try client.session.send(frame.written());
+        try client.flush();
+    }
+
     fn receive(client: *Client, a: std.mem.Allocator) !Incoming {
         return client.readIncoming(a, true);
     }
@@ -305,7 +313,7 @@ const Client = struct {
         var random: [8]u8 = undefined;
         std.mem.writeInt(u64, &random, client_random, .little);
         _ = try client.send(a, pb.PlayerGetTokenCsReq{
-            .account_uid = try std.fmt.allocPrint(a, "{d}", .{account.id}),
+            .account_uid = try a.print("{d}", .{account.id}),
             .token = account.token,
             .rsa_ver = 1,
             .client_rand_key = try encrypted(a, &random),
@@ -582,7 +590,7 @@ test "management targets online and offline players, retries only the save and s
 
         // Compare Assault period and its battles in pushes and subsequent queries (including entrance 21 rotation 6905711).
         for ([_]u32{ 6905411, 6905711, 690431 }, [_][]const u32{ &.{ 1, 2, 3 }, &.{ 1, 2, 3 }, &.{ 1, 2, 3 } }) |zone, indices| {
-            const source = try std.fmt.allocPrint(a, ".{{ .{{ .entrance_id = 9, .zone_id = {d} }} }}", .{zone});
+            const source = try a.print(".{{ .{{ .entrance_id = 9, .zone_id = {d} }} }}", .{zone});
             _ = try manage(&f, .{ .schedule = source }, true);
             const calendar = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
             const change = calendar.hadal_zone.?.sync_entrance_list.items[5];
@@ -1675,5 +1683,195 @@ test "D2 KCP edges: rapid reconnect saves old account, over-MTU multi-fragment p
         };
         try std.testing.expect(fav);
     }
+    try stopHost(&f.host);
+}
+
+test "offline edit save failure surfaces Snapshot.dirty and recovers via requestSave" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = f.arena.allocator();
+    try f.start();
+
+    // Create account 1 and initialize its Player once, then disconnect so runtime.current == null on restart.
+    const account = try accountFrom(try login(a, "offline-dirty-test", "test-password"));
+    {
+        var client = try Client.connect();
+        defer client.deinit();
+        try client.authenticate(a, account);
+        _ = try client.enterWorld(a);
+    }
+    try stopHost(&f.host);
+
+    // Restart cleanly: no player is logged in (runtime.current == null).
+    try f.start();
+    try std.testing.expectEqual(@as(u32, 0), f.host.snapshot().player_uid);
+    try std.testing.expect(!f.host.snapshot().dirty);
+
+    const before = try f.tmp.dir.readFileAlloc(io, "data/account-1.pyrois", a, .unlimited);
+    var lock = try FileLock.open(a, f.tmp.dir, "data/account-1.pyrois");
+    defer lock.close();
+
+    const edit_source =
+        \\.{
+        \\  .uid = 1,
+        \\  .operation = .{ .weapons = .{ .{ .id = 14001, .level = 20, .star = 2, .refine = 2 } } },
+        \\}
+    ;
+
+    // 1. Offline edit fails to save while file is locked: admin_ok == false AND Snapshot.dirty == true.
+    try f.host.submit(.{ .edit = .{ .uid = 1, .source = edit_source } });
+    const deadline1 = nowMs() + 5000;
+    while (f.host.snapshot().admin_pending) {
+        if (nowMs() >= deadline1) return error.AdminTimeout;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    const failed_snap = f.host.snapshot();
+    try std.testing.expect(!failed_snap.admin_ok);
+    try std.testing.expect(failed_snap.dirty);
+
+    // 2. Second offline edit on the same dirty account is rejected with RetrySaveFirst.
+    try f.host.submit(.{ .edit = .{ .uid = 1, .source = edit_source } });
+    const deadline2 = nowMs() + 5000;
+    while (f.host.snapshot().admin_pending) {
+        if (nowMs() >= deadline2) return error.AdminTimeout;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    try std.testing.expect(!f.host.snapshot().admin_ok);
+    try std.testing.expect(f.host.snapshot().dirty);
+
+    // 3. Unlock file and call Host.requestSave(): saveAllDirty flushes the offline record and clears Snapshot.dirty.
+    lock.close();
+    f.host.requestSave();
+    const deadline3 = nowMs() + 5000;
+    while (f.host.snapshot().save_pending) {
+        if (nowMs() >= deadline3) return error.Timeout;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    try std.testing.expect(!f.host.snapshot().dirty);
+    const after = try f.tmp.dir.readFileAlloc(io, "data/account-1.pyrois", a, .unlimited);
+    try std.testing.expect(!std.mem.eql(u8, before, after));
+
+    // 4. Subsequent offline edit succeeds now that the record is clean.
+    try f.host.submit(.{ .edit = .{ .uid = 1, .source = edit_source } });
+    const deadline4 = nowMs() + 5000;
+    while (f.host.snapshot().admin_pending) {
+        if (nowMs() >= deadline4) return error.AdminTimeout;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    try std.testing.expect(f.host.snapshot().admin_ok);
+    try std.testing.expect(!f.host.snapshot().dirty);
+
+    try stopHost(&f.host);
+}
+
+test "D5 PlayerLogoutNotify saves dirty state immediately, frees session for relogin, and preserves unsaved on save failure" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.start();
+    const a = f.arena.allocator();
+
+    const account = try accountFrom(try login(a, "logout-immediate-save", "secret123"));
+
+    // 1. Dirty mutation within 1s debounce window + one-way PlayerLogoutNotify (cmd=5808, packet_id=0)
+    //    must disconnect immediately, flush save, tolerate trailing UDP KCP disconnect, and allow immediate relogin.
+    {
+        var client = try Client.connect();
+        defer client.deinit();
+        try client.authenticate(a, account);
+        _ = try client.enterWorld(a);
+        _ = try client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1011, .is_favorite = true });
+        try std.testing.expect(f.host.snapshot().online);
+
+        try client.sendNotify(a, game.ext_proto.PlayerLogoutNotify.cmd_id, "");
+        try std.testing.expectError(error.Disconnected, client.receive(a));
+        try std.testing.expectEqual(@as(?u32, 0), client.disconnect_code);
+
+        // Redundant client UDP KCP disconnect arriving right after logout must be safely ignored.
+        const redundant_disc = (kcp.Control{
+            .kind = .disconnect,
+            .conv = client.session.conv,
+            .token = client.session.token,
+            .userdata = 0,
+        }).encode();
+        try sendDatagram(&client.socket, &redundant_disc);
+        try io.sleep(.fromMilliseconds(30), .awake);
+
+        const snap = f.host.snapshot();
+        try std.testing.expect(!snap.online);
+        try std.testing.expect(!snap.dirty);
+        try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&snap.detail, 0), "游戏已离线，状态已保存") != null);
+    }
+
+    // Immediate relogin succeeds without waiting for idle timeout.
+    {
+        var relogin = try Client.connect();
+        defer relogin.deinit();
+        try relogin.authenticate(a, account);
+        _ = try relogin.enterWorld(a);
+    }
+
+    // Restart Host and verify the favorite change was durably saved by logout.
+    try stopHost(&f.host);
+    try f.start();
+    {
+        var verify_client = try Client.connect();
+        defer verify_client.deinit();
+        try verify_client.authenticate(a, account);
+        _ = try verify_client.enterWorld(a);
+        _ = try verify_client.send(a, pb.GetAvatarDataCsReq{});
+        const roster = try (try verify_client.receive(a)).decode(pb.GetAvatarDataScRsp, a);
+        var found = false;
+        for (roster.avatar_list.items) |av| if (av.id == 1011) {
+            try std.testing.expect(av.is_favorite);
+            found = true;
+        };
+        try std.testing.expect(found);
+
+        // 2. Logout save failure preserves runtime.unsaved protection and recovers via requestSave.
+        var lock = try FileLock.open(a, f.tmp.dir, "data/account-1.pyrois");
+        defer lock.close();
+        _ = try verify_client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1011, .is_favorite = false });
+        try verify_client.sendNotify(a, game.ext_proto.PlayerLogoutNotify.cmd_id, "");
+        try std.testing.expectError(error.Disconnected, verify_client.receive(a));
+
+        const deadline_off = nowMs() + 3000;
+        while (f.host.snapshot().online) {
+            if (nowMs() >= deadline_off) return error.Timeout;
+            try io.sleep(.fromMilliseconds(10), .awake);
+        }
+        const fail_snap = f.host.snapshot();
+        try std.testing.expect(!fail_snap.online);
+        try std.testing.expect(fail_snap.dirty);
+        try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&fail_snap.detail, 0), "离线保存失败") != null);
+
+        // New connections must be blocked while unsaved progress is held in memory.
+        try std.testing.expectError(error.Timeout, Client.connect());
+
+        // Unlock and recover via requestSave().
+        lock.close();
+        f.host.requestSave();
+        const deadline_save = nowMs() + 5000;
+        while (f.host.snapshot().save_pending) {
+            if (nowMs() >= deadline_save) return error.Timeout;
+            try io.sleep(.fromMilliseconds(10), .awake);
+        }
+        try std.testing.expect(!f.host.snapshot().dirty);
+    }
+
+    // Confirm recovered state persisted after unlock + requestSave.
+    try stopHost(&f.host);
+    try f.start();
+    var after_client = try Client.connect();
+    defer after_client.deinit();
+    try after_client.authenticate(a, account);
+    _ = try after_client.enterWorld(a);
+    _ = try after_client.send(a, pb.GetAvatarDataCsReq{});
+    const roster_after = try (try after_client.receive(a)).decode(pb.GetAvatarDataScRsp, a);
+    var verified_false = false;
+    for (roster_after.avatar_list.items) |av| if (av.id == 1011) {
+        try std.testing.expect(!av.is_favorite);
+        verified_false = true;
+    };
+    try std.testing.expect(verified_false);
     try stopHost(&f.host);
 }

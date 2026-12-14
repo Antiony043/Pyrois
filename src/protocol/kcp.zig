@@ -202,6 +202,7 @@ pub const Session = struct {
     send_next: u32 = 0,
     receive_next: u32 = 0,
     remote_window: u16 = send_window,
+    has_rtt: bool = false,
     smoothed_rtt: u32 = 0,
     rtt_variance: u32 = 0,
     rto: u32 = 200,
@@ -297,13 +298,6 @@ pub const Session = struct {
             const data = remaining[0..header.length];
             remaining = remaining[header.length..];
             session.remote_window = header.window;
-            // UNA is cumulative, but cannot acknowledge data never assigned a SN.
-            if (difference(header.unacknowledged, session.send_next) <= 0) {
-                while (session.send_buffer.front()) |front| {
-                    if (difference(header.unacknowledged, front.sequence) <= 0) break;
-                    session.releaseSlab(session.send_buffer.popFront().?.slab);
-                }
-            }
             switch (header.command) {
                 .ack => {
                     var matched = false;
@@ -360,6 +354,14 @@ pub const Session = struct {
                 },
                 .wask => session.tell_window = true,
                 .wins => {},
+            }
+            // UNA is cumulative, but cannot acknowledge data never assigned a SN.
+            // Run after `.ack` matching so in-order ACKs still update RTT before UNA pops them.
+            if (difference(header.unacknowledged, session.send_next) <= 0) {
+                while (session.send_buffer.front()) |front| {
+                    if (difference(header.unacknowledged, front.sequence) <= 0) break;
+                    session.releaseSlab(session.send_buffer.popFront().?.slab);
+                }
             }
         }
         if (latest_ack) |ack| {
@@ -500,7 +502,8 @@ pub const Session = struct {
     }
 
     fn updateRtt(session: *Session, measured: u32) void {
-        if (session.smoothed_rtt == 0) {
+        if (!session.has_rtt) {
+            session.has_rtt = true;
             session.smoothed_rtt = measured;
             session.rtt_variance = measured / 2;
         } else {

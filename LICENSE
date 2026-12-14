@@ -223,8 +223,8 @@ To do so, attach the following notices to the program.  It is safest to attach t
      Copyright (C) 2026 Antiony043
 
      Pyrois is licensed under the GNU Affero General Public License
-     version 3 only (AGPL-3.0-only). See docs/third-party.md and vendor/
-     for third-party notices and verbatim upstream licenses.
+     version 3 only (AGPL-3.0-only). See THIRD_PARTY.md for third-party
+     notices and verbatim upstream licenses.
 
      This program is free software: you can redistribute it and/or modify
      it under the terms of the GNU Affero General Public License as

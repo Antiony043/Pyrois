@@ -77,6 +77,11 @@ pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !
             return;
         };
     }
+    const buddies = request.buddy_id_list.items;
+    if (buddies.len > 1) {
+        try ctx.fail(.avatar_param_error);
+        return;
+    }
 
     var double_elite_dungeon: ?ext.DoubleEliteDungeonInfo = null;
     var boss_battle_dungeon: ?ext.BossBattleDungeonInfo = null;
@@ -135,6 +140,20 @@ pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !
         };
         try avatar_units.append(arena, unit);
     }
+    var buddy_units: std.ArrayList(pb.BuddyUnitInfo) = .empty;
+    if (buddies.len == 1) {
+        const buddy_id = buddies[0];
+        const added = appendPackageBuddy(arena, &package, player, buddy_id) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                try ctx.fail(.avatar_param_error);
+                return;
+            },
+        };
+        if (added) {
+            try buddy_units.append(arena, .{ .buddy_id = buddy_id, .type = .FIGHTING });
+        }
+    }
 
     try ctx.notify(ext.ExtEnterSceneScNotify{
         .scene = .{
@@ -149,15 +168,16 @@ pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !
             .quest_type = quest_type,
             .dungeon_package_info = package,
             .avatar_list = avatar_units,
+            .buddy_list = buddy_units,
             .double_elite_dungeon = double_elite_dungeon,
             .boss_battle_dungeon = boss_battle_dungeon,
         },
     });
     try ctx.respondMinimal();
-    ctx.session().cur_battle = .{ .boss = .{
+    ctx.session().enterBattle(.{ .boss = .{
         .quest_id = request.quest_id,
         .avatars = .fromSlice(party),
-    } };
+    } });
 }
 
 pub fn handleTraining(ctx: *Context, request: pb.StartTrainingQuestCsReq) !void {
@@ -177,7 +197,7 @@ pub fn handleTraining(ctx: *Context, request: pb.StartTrainingQuestCsReq) !void 
     };
     try ctx.notify(scene);
     try ctx.respondMinimal();
-    ctx.session().cur_battle = null;
+    ctx.session().enterBattle(null);
 }
 
 fn hadalStageRetcode(err: anyerror) i32 {
@@ -232,7 +252,7 @@ pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !v
     };
     try ctx.notify(notify);
     try ctx.respondMinimal();
-    ctx.session().cur_battle = .{ .hadal = .init(options) };
+    ctx.session().enterBattle(.{ .hadal = .init(options) });
 }
 
 pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void {
@@ -255,7 +275,7 @@ pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void 
     };
     try ctx.notify(notify);
     try ctx.respondMinimal();
-    ctx.session().cur_battle = .{ .hadal = .init(current.options) };
+    ctx.session().enterBattle(.{ .hadal = .init(current.options) });
 }
 
 fn summaryFromRecord(record: ext.BattleDataRecord) error{TooManyMembers}!Session.RoomSummary {
@@ -307,7 +327,12 @@ pub fn handleHadalStatEndRoom(ctx: *Context, request: ext.HadalStatEndRoomCsReq)
         try ctx.fail(.avatar_param_error);
         return;
     };
-    if (current.room_count >= current.rooms.len) {
+    const layer_info = ctx.assets().findLayerInfo(current.options.layer_id) orelse {
+        try ctx.fail(.scene_not_right);
+        return;
+    };
+    const room_limit = @min(current.rooms.len, layer_info.layer_room_ids.len);
+    if (current.room_count >= room_limit) {
         try ctx.fail(.scene_not_right);
         return;
     }
@@ -399,13 +424,11 @@ fn appendPartyMember(a: Allocator, package: *pb.DungeonPackageInfo, player: *con
 
 fn appendPackageBuddy(a: Allocator, package: *pb.DungeonPackageInfo, player: *const Player, buddy_id: u32) !bool {
     if (buddy_id == 0) return false;
-    const owned = for (player.buddies.items) |b| {
-        if (@backingInt(b.id) == buddy_id) break b;
-    } else return error.BuddyNotOwned;
+    const owned = player.buddy(@fromBackingInt(buddy_id)) orelse return error.BuddyNotOwned;
     for (package.buddy_list.items) |existing| {
         if (existing.id == buddy_id) return true;
     }
-    try package.buddy_list.append(a, try pack.packBuddy(a, owned));
+    try package.buddy_list.append(a, try pack.packBuddy(a, owned.*));
     return true;
 }
 

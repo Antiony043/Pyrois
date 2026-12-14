@@ -32,10 +32,10 @@ pub const Operation = union(enum) {
 
 // Existing schema-1 saves can have sparse UIDs. Within the capacity-sized
 // prefix there are always enough holes if the total inventory fits.
-fn freeIds(comptime capacity: usize, base: u32, items: anytype, count: usize) !std.StaticBitSet(capacity) {
+fn freeIds(comptime capacity: usize, base: u32, items: anytype, count: usize) !std.bit_set.Static(capacity) {
     if (count == 0 or count > 40) return error.InvalidBatchSize;
     if (items.len + count > capacity) return error.InventoryFull;
-    var free: std.StaticBitSet(capacity) = .full;
+    var free: std.bit_set.Static(capacity) = .full;
     for (items) |item| {
         const index = @backingInt(item.uid) - base;
         if (index < capacity) free.unset(index);

@@ -276,8 +276,12 @@ fn syncLiveEntries(self: *Self) !bool {
     if (!self.follow or sequence == self.seen) return false;
     const delta = try self.journal.snapshot(self.allocator, .all, self.seen);
     defer self.allocator.free(delta);
+    return self.applyLiveDelta(delta, sequence);
+}
+
+fn applyLiveDelta(self: *Self, delta: []const logging.Entry, fallback_sequence: u64) !bool {
     if (delta.len == 0) {
-        self.seen = sequence;
+        self.seen = fallback_sequence;
         return false;
     }
     const cap = self.journal.entries.len;
@@ -316,7 +320,7 @@ fn syncLiveEntries(self: *Self) !bool {
             }
         }
     }
-    self.seen = sequence;
+    self.seen = delta[delta.len - 1].sequence;
     return true;
 }
 
@@ -540,7 +544,7 @@ pub fn drawExport(self: *Self, state: logging.Diagnostics, updates_page: bool) v
         const status = gui.pyrois_gui_choose_diagnostics(path.ptr, @intCast(path.len));
         if (status != 1223) {
             if (status != 0) self.fail(error.FileDialogFailed) else {
-                self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(path.ptr, 0)) catch |err| {
+                self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(path, 0)) catch |err| {
                     self.fail(err);
                     return;
                 };
@@ -657,4 +661,26 @@ test "incremental live sync handles append, filter changes, ring wrap and clear"
     try std.testing.expect(try panel.syncLiveEntries());
     try std.testing.expectEqual(@as(usize, 1), panel.entries.items.len);
     try std.testing.expectEqualStrings("after clear", panel.entries.items[0].text());
+}
+
+test "applyLiveDelta advances seen to last snapshot entry sequence to avoid duplicate appends" {
+    const a = std.testing.allocator;
+    var journal = try logging.Journal.initMemory(a, std.testing.io, .{ .max_entries = 8 });
+    defer journal.deinit();
+    var panel: Self = .{ .allocator = a, .io = std.testing.io, .journal = &journal };
+    defer panel.deinit();
+
+    journal.record(.info, "first");
+    const stale_sequence = journal.latestSequence();
+    journal.record(.info, "second");
+    const delta = try journal.snapshot(a, .all, panel.seen);
+    defer a.free(delta);
+    try std.testing.expectEqual(@as(usize, 2), delta.len);
+
+    // Passing a stale pre-read sequence must still advance `seen` to delta's last sequence.
+    try std.testing.expect(try panel.applyLiveDelta(delta, stale_sequence));
+    try std.testing.expectEqual(delta[delta.len - 1].sequence, panel.seen);
+    try std.testing.expectEqual(@as(usize, 2), panel.entries.items.len);
+    try std.testing.expect(!try panel.syncLiveEntries());
+    try std.testing.expectEqual(@as(usize, 2), panel.entries.items.len);
 }

@@ -322,7 +322,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         const logs_was_busy = logs.task != null;
         logs.poll();
         if (logs_was_busy and logs.task == null) publishLogResult(&notifications, logs.request, logs.result_error, now_ms);
-        settings.poll(host);
+        settings.poll(host, snapshot);
         settings.flushNotification(&notifications, now_ms);
         setup.flushNotification(&notifications, now_ms);
         pollServiceFeedback(&notifications, &service_request, previous_state, previous_save_pending, snapshot, now_ms);
@@ -474,8 +474,9 @@ pub const Workspace = struct {
                 if (w.logs.task == null and w.logs.feedback_seq != seq) publishOriginal(w.notifications, .logs, false, "日志操作失败，请查看运行日志。", "Log operation failed. See Run for details.", std.mem.sliceTo(&w.logs.feedback, 0), now_ms);
             },
             .backup => {
-                if (backupPageBlocked(w.management, closing, w.clients.busy())) {
+                if (backupPageBlocked(w.management, w.settings.trainingPending(), closing, w.clients.busy())) {
                     if (w.management.pending != null) gui.pyrois_gui_text(tr("控制页的操作结果尚未处理，处理完成后可使用备份。", "A control result is still pending. Backups become available after it is consumed."));
+                    if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("设置页的训练覆写正在提交，完成后可使用备份。", "A training override update from Settings is pending. Backups become available once it finishes."));
                     return;
                 }
                 // BeginDisabled alone cannot stop draw's first-visit refresh.
@@ -484,8 +485,9 @@ pub const Workspace = struct {
                 if (seq) |prev| if (!w.backups.busy() and !w.backups.ok and w.backups.message_seq != prev) publishBackupResult(w.notifications, w.backups, false, now_ms);
             },
             .control => {
-                if (controlPageBlocked(w.backups, closing)) {
+                if (controlPageBlocked(w.backups, w.settings.trainingPending(), closing)) {
                     if (w.backups.busy()) gui.pyrois_gui_text(tr("备份操作或结果仍在处理中，完成后可使用控制页。", "A backup operation or result is pending. Control becomes available when it finishes."));
+                    if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("设置页的训练覆写正在提交，完成后可使用控制页。", "A training override update from Settings is pending. Control becomes available once it finishes."));
                     return;
                 }
                 // Control drawing may automatically request the selected player.
@@ -503,7 +505,7 @@ pub const Workspace = struct {
             .settings => {
                 if (w.backups.busy()) gui.pyrois_gui_text(tr("账号文件操作进行中，完成后可修改设置。", "Account file operation in progress. Settings can be changed when it finishes."));
                 if (w.clients.busy()) gui.pyrois_gui_text(tr("客户端操作进行中，完成后可修改设置和配置路径。", "A client operation is active. Wait before changing preferences or configuration paths."));
-                w.settings.draw(w.host, w.launcher, closing or w.backups.busy(), w.clients.busy());
+                w.settings.draw(w.host, snapshot, w.launcher, closing or w.backups.busy() or w.management.pending != null, w.clients.busy());
             },
         }
     }
@@ -524,6 +526,7 @@ pub const Workspace = struct {
                     },
                     .close => {
                         if (w.host.done.load(.acquire) and !w.clients.busy() and !w.backups.busy() and !w.settings.busy() and !(w.settings.saved.launch_with_service and w.launcher.hasRun())) {
+                            w.settings.cancelHotfixCheck(w.host.io);
                             closing.* = true;
                         } else exit_prompt.* = true;
                     },
@@ -564,7 +567,8 @@ pub const Workspace = struct {
             gui.pyrois_gui_text(tr("可保留服务并隐藏到托盘，或等待保存完成后退出。", "Keep the service running in the tray, or exit after saving has completed."));
             if (w.backups.busy()) gui.pyrois_gui_text(tr("账号文件操作仍在进行；退出会等待它完成。", "An account file operation is active; exit will wait for it to finish."));
             if (w.clients.busy()) gui.pyrois_gui_text(tr("客户端检查、更新或配套操作仍在进行；退出会等待它完成。", "A client review, update or patch operation is active; exit will wait for it to finish."));
-            if (w.settings.busy()) gui.pyrois_gui_text(tr("远端热更查询仍在进行；退出会等待它完成。", "A remote hotfix query is active; exit will wait for it to finish."));
+            if (w.settings.hotfixBusy()) gui.pyrois_gui_text(tr("远端热更查询仍在进行；退出会取消并等待它完成。", "A remote hotfix query is active; exit will cancel and wait for it to finish."));
+            if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("训练覆写提交仍在进行；退出会等待它完成。", "A training override update is in progress; exit will wait for it to finish."));
             if (gui.pyrois_gui_form_button(tr("隐藏到托盘", "Hide to tray"), 104, .ghost, false)) {
                 if (gui.pyrois_gui_hide_to_tray()) {
                     gui.pyrois_gui_close_popup();
@@ -573,6 +577,7 @@ pub const Workspace = struct {
                 }
             }
             if (gui.pyrois_gui_form_button(tr("停服并退出", "Stop service and exit"), 104, .danger, true)) {
+                w.settings.cancelHotfixCheck(w.host.io);
                 closing.* = true;
                 w.navigation.page = .run;
                 stopServiceAndClient(w.host, w.launcher, w.settings.saved.launch_with_service);
@@ -580,6 +585,7 @@ pub const Workspace = struct {
             }
             if (w.launcher.stop == .manual or w.launcher.stop == .elevation) {
                 if (gui.pyrois_gui_form_button(tr("仅退出 Pyrois", "Exit Pyrois only"), 112, .danger_ghost, true)) {
+                    w.settings.cancelHotfixCheck(w.host.io);
                     w.launcher.stop = .idle;
                     closing.* = true;
                     w.navigation.page = .run;
@@ -776,6 +782,8 @@ pub const Workspace = struct {
                 if (snapshot.dirty) tr("有未保存的更改", "Unsaved changes") else tr("已保存", "Saved"),
             });
             gui.pyrois_gui_text(summary);
+        } else if (!done and snapshot.dirty) {
+            gui.pyrois_gui_text(tr("有未保存的离线账号更改；请在「控制」页重试保存或停止服务时保存。", "Unsaved offline account changes; retry saving in Control or when stopping."));
         }
         if (snapshot.save_pending) gui.pyrois_gui_text(tr("正在保存，请稍候。", "Saving your progress…"));
         const detail = std.mem.sliceTo(&snapshot.detail, 0);
@@ -870,14 +878,14 @@ fn pollServiceFeedback(notifications: *Notifications, requested: *?ServiceReques
     } else publishServiceCompletion(notifications, previous_state, previous_save_pending, snapshot, now_ms);
 }
 
-fn backupPageBlocked(management: *const Management, closing: bool, client_busy: bool) bool {
+fn backupPageBlocked(management: *const Management, settings_training_pending: bool, closing: bool, client_busy: bool) bool {
     // Host may already have completed its command after this frame's snapshot.
     // The producing panel still owns that result until update consumes it.
-    return closing or client_busy or management.pending != null;
+    return closing or client_busy or management.pending != null or settings_training_pending;
 }
 
-fn controlPageBlocked(backups: *const Backups, closing: bool) bool {
-    return closing or backups.busy();
+fn controlPageBlocked(backups: *const Backups, settings_training_pending: bool, closing: bool) bool {
+    return closing or backups.busy() or settings_training_pending;
 }
 
 fn canExit(closing: bool, service_done: bool, backup_busy: bool, client_busy: bool, diagnostics_busy: bool) bool {
@@ -940,7 +948,7 @@ test "desktop panels retain mailbox ownership across stale snapshots and complet
     host.view.admin_ok = true;
     _ = try std.fmt.bufPrintSentinel(&host.view.admin_result, "management-save-result", .{}, 0);
     management.update(&host, stale, false);
-    if (!backupPageBlocked(&management, false, false)) {
+    if (!backupPageBlocked(&management, false, false, false)) {
         try host.submit(.{ .backup = .{} });
         backups.pending_host = true;
     }
@@ -954,12 +962,14 @@ test "desktop panels retain mailbox ownership across stale snapshots and complet
     management.update(&host, host.snapshot(), false);
     try std.testing.expectEqualStrings("management-save-result", std.mem.sliceTo(&management.history.entries[0].chinese, 0));
     try std.testing.expect(management.pending == .inspect);
-    try std.testing.expect(backupPageBlocked(&management, false, false));
+    try std.testing.expect(backupPageBlocked(&management, false, false, false));
     host.pending_command = null;
     host.view.admin_pending = false;
     host.view.admin_ok = false;
     management.update(&host, host.snapshot(), false);
-    try std.testing.expect(!backupPageBlocked(&management, false, false));
+    try std.testing.expect(!backupPageBlocked(&management, false, false, false));
+    try std.testing.expect(backupPageBlocked(&management, true, false, false));
+    try std.testing.expect(controlPageBlocked(&backups, true, false));
 
     try host.submit(.{ .backup = .{} });
     backups.pending_host = true;
@@ -969,10 +979,10 @@ test "desktop panels retain mailbox ownership across stale snapshots and complet
     host.view.admin_ok = true;
     _ = try std.fmt.bufPrintSentinel(&host.view.admin_result, "backup-result", .{}, 0);
     management.update(&host, backup_stale, false);
-    try std.testing.expect(controlPageBlocked(&backups, false));
+    try std.testing.expect(controlPageBlocked(&backups, false, false));
     try std.testing.expect(management.pending == null);
     backups.poll(&host);
-    try std.testing.expect(!controlPageBlocked(&backups, false));
+    try std.testing.expect(!controlPageBlocked(&backups, false, false));
     try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&backups.message, 0), "backup-result") != null);
     try std.testing.expectEqualStrings("management-save-result", std.mem.sliceTo(&management.history.entries[0].chinese, 0));
 }

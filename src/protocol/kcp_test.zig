@@ -609,3 +609,51 @@ test "Session slab pool and receiveInto perform zero steady-state allocations" {
     try testing.expectEqual(warm_frees, counter.free_calls);
     try testing.expectEqual(0, tx.pendingSegments());
 }
+
+test "in-order ACK updates RTT before UNA pop and 0ms first sample initializes smoothing" {
+    var sender = kcp.Session.init(allocator, 1, 2);
+    defer sender.deinit();
+    var receiver = kcp.Session.init(allocator, 1, 2);
+    defer receiver.deinit();
+    var out_tx = kcp.Output.init(allocator);
+    defer out_tx.deinit();
+    var out_rx = kcp.Output.init(allocator);
+    defer out_rx.deinit();
+
+    // First sample: 10 ms in-order ACK must update RTT and drop RTO below initial 200 ms.
+    try sender.send("ping-1");
+    try sender.flush(100, &out_tx);
+    for (out_tx.datagrams.items) |d| try receiver.input(d, 105);
+    out_tx.clear();
+    try receiver.flush(105, &out_rx);
+    for (out_rx.datagrams.items) |d| try sender.input(d, 110);
+    out_rx.clear();
+    try testing.expect(sender.has_rtt);
+    try testing.expectEqual(@as(u32, 10), sender.smoothed_rtt);
+    try testing.expect(sender.rto < 200);
+
+    // Separate session with 0 ms first sample: has_rtt becomes true so second 40 ms sample smooths.
+    var s0 = kcp.Session.init(allocator, 3, 4);
+    defer s0.deinit();
+    var r0 = kcp.Session.init(allocator, 3, 4);
+    defer r0.deinit();
+
+    try s0.send("zero-rtt");
+    try s0.flush(50, &out_tx);
+    for (out_tx.datagrams.items) |d| try r0.input(d, 50);
+    out_tx.clear();
+    try r0.flush(50, &out_rx);
+    for (out_rx.datagrams.items) |d| try s0.input(d, 50);
+    out_rx.clear();
+    try testing.expect(s0.has_rtt);
+    try testing.expectEqual(@as(u32, 0), s0.smoothed_rtt);
+
+    try s0.send("second-rtt");
+    try s0.flush(100, &out_tx);
+    for (out_tx.datagrams.items) |d| try r0.input(d, 120);
+    out_tx.clear();
+    try r0.flush(120, &out_rx);
+    for (out_rx.datagrams.items) |d| try s0.input(d, 140);
+    out_rx.clear();
+    try testing.expectEqual(@as(u32, 5), s0.smoothed_rtt);
+}

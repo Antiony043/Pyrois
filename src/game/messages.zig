@@ -52,6 +52,7 @@ fn route(
     comptime act: ?[]const u8,
     comptime enabled: bool,
 ) Route {
+    @setEvalBranchQuota(10_000);
     if (!enabled) {
         return .{
             .id = 0,
@@ -98,6 +99,7 @@ fn changeEnabled(comptime Request: type) bool {
 const direct_routes = [_]Route{
     // Player
     route(pb.PlayerLoginCsReq, player_cmd.handlePlayerLogin, "player login", true),
+    route(ext.PlayerLogoutNotify, player_cmd.handlePlayerLogout, "player logout", true),
     route(pb.KeepAliveNotify, player_cmd.handleKeepAlive, null, true),
     route(pb.GetSelfBasicInfoCsReq, player_cmd.handleGetSelfBasicInfo, null, true),
     route(pb.GetServerTimestampCsReq, player_cmd.handleGetServerTimestamp, null, true),

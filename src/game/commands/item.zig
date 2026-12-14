@@ -19,9 +19,12 @@ const DiscFlagAction = union(enum) {
 fn handleDiscFlagChange(ctx: anytype, single_uid: u32, list: []const u32, action: DiscFlagAction) !void {
     const player = ctx.player();
     const arena = ctx.arena();
-    const uids = collectDiscUids(arena, single_uid, list, 300) catch {
-        try ctx.fail(.invalid_request_data);
-        return;
+    const uids = collectDiscUids(arena, single_uid, list, 300) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            try ctx.fail(.invalid_request_data);
+            return;
+        },
     };
 
     const targets = try arena.alloc(*Player.Equipment, uids.len);
@@ -82,9 +85,12 @@ pub fn handleEquipDiscard(ctx: *Context, request: ext.EquipDiscardCsReq) !void {
 pub fn handleEquipDecompose(ctx: *Context, request: ext.EquipDecomposeCsReq) !void {
     const player = ctx.player();
     const arena = ctx.arena();
-    const uids = collectDiscUids(arena, 0, request.equip_uid_list.items, 300) catch {
-        try ctx.fail(.invalid_request_data);
-        return;
+    const uids = collectDiscUids(arena, 0, request.equip_uid_list.items, 300) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            try ctx.fail(.invalid_request_data);
+            return;
+        },
     };
 
     for (uids) |uid_raw| {
@@ -157,6 +163,7 @@ pub fn handleGetItemData(ctx: *Context, _: pb.GetItemDataCsReq) !void {
 }
 
 fn collectDiscUids(arena: Allocator, single_uid: u32, list: []const u32, max_count: usize) ![]const u32 {
+    if (list.len > max_count) return error.InvalidRequestData;
     var uids: std.ArrayList(u32) = .empty;
     if (single_uid != 0) try uids.append(arena, single_uid);
     for (list) |uid| {
@@ -164,9 +171,12 @@ fn collectDiscUids(arena: Allocator, single_uid: u32, list: []const u32, max_cou
         const dup = for (uids.items) |prev| {
             if (prev == uid) break true;
         } else false;
-        if (!dup) try uids.append(arena, uid);
+        if (!dup) {
+            if (uids.items.len >= max_count) return error.InvalidRequestData;
+            try uids.append(arena, uid);
+        }
     }
-    if (uids.items.len == 0 or uids.items.len > max_count) return error.InvalidRequestData;
+    if (uids.items.len == 0) return error.InvalidRequestData;
     return uids.items;
 }
 

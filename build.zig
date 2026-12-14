@@ -56,6 +56,12 @@ pub fn build(b: *std.Build) void {
     });
     configureNativeGui(b, exe.root_module);
     b.installArtifact(exe);
+    b.installFile("LICENSE", "bin/LICENSE");
+    b.installFile("THIRD_PARTY.md", "bin/THIRD_PARTY.md");
+    b.installFile("LICENSE", "bin/licenses/LICENSE");
+    b.installFile("THIRD_PARTY.md", "bin/licenses/THIRD_PARTY.md");
+    b.installFile("vendor/imgui/LICENSE.txt", "bin/licenses/Dear-ImGui-MIT.txt");
+    b.installFile("packaging/stb.txt", "bin/licenses/stb.txt");
     b.installFile("vendor/zift/LICENSE.txt", "bin/licenses/Zift-AGPL-3.0.txt");
     b.installFile("vendor/zift/zstd-LICENSE.txt", "bin/licenses/zstd-BSD.txt");
 
@@ -79,7 +85,7 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/prune_proto.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
         }),
     });
     const prune_proto = b.addRunArtifact(proto_pruner);
@@ -113,7 +119,7 @@ pub fn build(b: *std.Build) void {
     phaethon.addImport("game", game);
     phaethon.addImport("store", store);
     phaethon.addImport("release", release_module);
-    phaethon.linkSystemLibrary("ws2_32", .{});
+    phaethon.linkSystemLibrary("ws2_32", .{ .use_pkg_config = .no });
     phaethon.linkSystemLibrary("winhttp", .{ .use_pkg_config = .no });
     exe.root_module.addImport("phaethon", phaethon);
     exe.root_module.addImport("game", game);
@@ -129,20 +135,19 @@ pub fn build(b: *std.Build) void {
     const install_assets_bincfg = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/bincfg"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/bincfg" });
     const install_assets_graphs = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/graphs"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/graphs" });
     const install_assets_world = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/world"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/world" });
-    const install_assets_xorpad = b.addInstallFile(b.path("assets/cnbeta350/initial_xorpad.bytes"), "bin/assets/cnbeta350/initial_xorpad.bytes");
     const install_presets = b.addInstallDirectory(.{ .source_dir = b.path("assets/presets"), .install_dir = .bin, .install_subdir = "assets/presets" });
     const template_compiler = b.addExecutable(.{
         .name = "compile-templates",
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/compile_templates.zig"),
             .target = b.graph.host,
-            .optimize = .ReleaseSmall,
+            .optimize = .small,
             .imports = &.{.{
                 .name = "assets",
                 .module = b.createModule(.{
                     .root_source_file = b.path("src/game/assets.zig"),
                     .target = b.graph.host,
-                    .optimize = .ReleaseSmall,
+                    .optimize = .small,
                 }),
             }},
         }),
@@ -157,7 +162,6 @@ pub fn build(b: *std.Build) void {
     build_server.dependOn(&install_assets_bincfg.step);
     build_server.dependOn(&install_assets_graphs.step);
     build_server.dependOn(&install_assets_world.step);
-    build_server.dependOn(&install_assets_xorpad.step);
     build_server.dependOn(&install_templates.step);
     build_server.dependOn(&install_presets.step);
     b.getInstallStep().dependOn(build_server);
@@ -283,7 +287,7 @@ pub fn build(b: *std.Build) void {
             unit.root_module.addOptions("client_test_fixtures", client_test_fixtures);
         }
         if (spec.net_libs) {
-            unit.root_module.linkSystemLibrary("ws2_32", .{});
+            unit.root_module.linkSystemLibrary("ws2_32", .{ .use_pkg_config = .no });
             unit.root_module.linkSystemLibrary("winhttp", .{ .use_pkg_config = .no });
         }
         if (spec.patch_paths) {
@@ -349,7 +353,7 @@ fn configureNativeGui(b: *std.Build, module: *std.Build.Module) void {
     });
 }
 
-fn buildClientTestFixtures(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Options {
+fn buildClientTestFixtures(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Step.Options {
     const Spec = struct { option: []const u8, name: []const u8, path: []const u8, windowed: bool };
     const options = b.addOptions();
     for ([_]Spec{
@@ -376,7 +380,7 @@ fn buildClientTestFixtures(b: *std.Build, target: std.Build.ResolvedTarget, opti
     return options;
 }
 
-fn buildZiftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+fn buildZiftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.lang.Optimize) *std.Build.Module {
     const module = b.createModule(.{
         .root_source_file = b.path("vendor/zift/source/src/apply.zig"),
         .target = target,

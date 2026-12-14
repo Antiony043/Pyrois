@@ -293,3 +293,40 @@ test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligne
     var summary_buf: [256]u8 = undefined;
     try std.testing.expect(std.mem.find(u8, diag.formatSummary(&summary_buf), Assets.TemplateBin.filename) != null);
 }
+
+test "unsorted template tables and invalid default_npcs are rejected" {
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(a, std.testing.io, directory);
+    defer assets.deinit();
+
+    // Unsorted single-key table (buddies)
+    const actual_buddies = assets.buddies;
+    assets.buddies = &.{ actual_buddies[1], actual_buddies[0] };
+    try std.testing.expectError(error.UnsortedTemplateTable, assets.validate());
+    assets.buddies = actual_buddies;
+
+    // Unsorted 2-key table (advances)
+    const actual_adv = assets.advances;
+    assets.advances = &.{ actual_adv[1], actual_adv[0] };
+    try std.testing.expectError(error.UnsortedTemplateTable, assets.validate());
+    assets.advances = actual_adv;
+
+    // Unsorted 3-key table (zone_layers)
+    const actual_layers = assets.zone_layers;
+    assets.zone_layers = &.{ actual_layers[1], actual_layers[0] };
+    try std.testing.expectError(error.UnsortedTemplateTable, assets.validate());
+    assets.zone_layers = actual_layers;
+
+    // default_npcs: unsorted, duplicate, and unknown section_id
+    const actual_npcs = assets.default_npcs;
+    try std.testing.expect(actual_npcs.len >= 2);
+    assets.default_npcs = &.{ actual_npcs[1], actual_npcs[0] };
+    try std.testing.expectError(error.UnsortedTemplateTable, assets.validate());
+    assets.default_npcs = &.{ actual_npcs[0], actual_npcs[0] };
+    try std.testing.expectError(error.DuplicateTemplateId, assets.validate());
+    assets.default_npcs = &.{.{ .section_id = 999999, .tag_id = actual_npcs[0].tag_id, .interact_id = 0 }};
+    try std.testing.expectError(error.InvalidReference, assets.validate());
+    assets.default_npcs = actual_npcs;
+    try assets.validate();
+}

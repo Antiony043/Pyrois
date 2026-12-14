@@ -3,7 +3,7 @@
   <h1>Pyrois</h1>
   <p><a href="README.md">简体中文</a> | English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.4-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.5-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
@@ -12,7 +12,7 @@ A local single-player server emulator and native Windows x64 desktop workbench t
 
 ## Download & Quick Start
 
-Download `Pyrois-0.2.4-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
+Download `Pyrois-0.2.5-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
 
 1. Prepare a compatible `CNBetaWin3.5.1` game client separately (not included in this repository or release archives).
 2. Extract the archive to any writable folder (do not launch inside the ZIP viewer) and run `Pyrois.exe`.
@@ -24,9 +24,9 @@ Download `Pyrois-0.2.4-win-x64.zip` from the **[Releases page](https://github.co
 
 ## Features
 
-- Local login & multi-account saves (including cross-user import as new UID & pre-built full-gear starter accounts)
-- Overworld with main-city NPCs and exploration zones
-- Training room (with live VR Photo Event toggle), Routine Cleanup, Notorious Hunt, Shiyu Defense & Deadly Assault (including retry & Trial/Extreme rotation switching)
+- Local login, immediate save on active logout & multi-account saves (including cross-user import as new UID & pre-built full-gear starter accounts)
+- Overworld with main-city NPCs and exploration zones (including Bangboo support in open-world teams)
+- Training room (with live VR Photo Event toggle), Routine Cleanup & Notorious Hunt (with Bangboo support), Shiyu Defense & Deadly Assault (including retry & Trial/Extreme rotation switching)
 - Agents, W-Engines, Drive Discs (in-game lock/discard/batch dismantle & fixed-slot random roll), Skins, Awakenings, Dynamic Wallpapers & Quick Teams
 - Full Photo Mode unlocks & master mode persistence, keyboard/mouse keybind storage, 3-option voice pack overlay (keep current / latest / off, with pre-launch local cache mismatch warning & one-click align) & close-up camera dither removal
 - External resource hotfix (`hotfix.zon`): manually check and apply one-click hotfixes or restore defaults from Settings without waiting for a full release rebuild

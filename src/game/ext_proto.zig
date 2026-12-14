@@ -34,6 +34,10 @@ pub const DummyScRsp = struct {
     pub const retcode_field_desc: FieldDesc = .{ .number = 12, .xor = 15728 };
 };
 
+pub const PlayerLogoutNotify = struct {
+    pub const cmd_id: u16 = 5808;
+};
+
 pub const SelfBasicInfo = struct {
     avatar_id: u32 = 0,
     role_create_time: i64 = 0,
@@ -136,10 +140,24 @@ pub const BigSceneAvatarInfo = struct {
     pub const unit_field_desc: FieldDesc = .{ .number = 6, .xor = 0 };
 };
 
+pub const BigSceneBuddyInfo = struct {
+    buddy_id: u32 = 0,
+    source: i32 = 0,
+    operation: i32 = 0,
+    unit: ?pb.BuddyUnitInfo = null,
+
+    pub const buddy_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
+    pub const source_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const operation_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const unit_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
+};
+
 pub const BigSceneTeamData = struct {
+    cur_buddy: ?BigSceneBuddyInfo = null,
     cur_scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
     scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
 
+    pub const cur_buddy_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
     pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
     pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
 };
@@ -147,10 +165,12 @@ pub const BigSceneTeamData = struct {
 pub const BigSceneSync = struct {
     scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
     cur_scene_avatar_list: std.ArrayList(BigSceneAvatarInfo) = .empty,
+    cur_buddy: ?BigSceneBuddyInfo = null,
     is_team_replaced: bool = false,
 
     pub const scene_avatar_list_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
     pub const cur_scene_avatar_list_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const cur_buddy_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
     pub const is_team_replaced_field_desc: FieldDesc = .{ .number = 387, .xor = 0 };
 };
 
@@ -299,8 +319,10 @@ pub const GetBigSceneDataScRsp = struct {
 pub const BigSceneTeamReplaceCsReq = struct {
     pub const cmd_id: u16 = 2839;
     new_team_avatar_id_list: std.ArrayList(u32) = .empty,
+    buddy_id: u32 = 0,
 
     pub const new_team_avatar_id_list_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const buddy_id_field_desc: FieldDesc = .{ .number = 12, .xor = 5633 };
 };
 
 pub const Vector3 = struct {
@@ -693,10 +715,12 @@ pub const BeginBossBattleCsReq = struct {
     pub const cmd_id: u16 = 5362;
     level: u32 = 0,
     quest_id: u32 = 0,
+    buddy_id_list: std.ArrayList(u32) = .empty,
     avatar_id_list: std.ArrayList(u32) = .empty,
 
     pub const level_field_desc: FieldDesc = .{ .number = 3, .xor = 9940 };
     pub const quest_id_field_desc: FieldDesc = .{ .number = 11, .xor = 14779 };
+    pub const buddy_id_list_field_desc: FieldDesc = .{ .number = 13, .xor = 0 };
     pub const avatar_id_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
 };
 
@@ -717,6 +741,7 @@ pub const ExtDungeonInfo = struct {
     avatar_list: std.ArrayList(pb.AvatarUnitInfo) = .empty,
     dungeon_package_info: ?pb.DungeonPackageInfo = null,
     double_elite_dungeon: ?DoubleEliteDungeonInfo = null,
+    buddy_list: std.ArrayList(pb.BuddyUnitInfo) = .empty,
     quest_type: u32 = 0,
     boss_battle_dungeon: ?BossBattleDungeonInfo = null,
 
@@ -724,6 +749,7 @@ pub const ExtDungeonInfo = struct {
     pub const avatar_list_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
     pub const dungeon_package_info_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
     pub const double_elite_dungeon_field_desc: FieldDesc = .{ .number = 1245, .xor = 0 };
+    pub const buddy_list_field_desc: FieldDesc = .{ .number = 1459, .xor = 0 };
     pub const quest_type_field_desc: FieldDesc = .{ .number = 1611, .xor = 3109 };
     pub const boss_battle_dungeon_field_desc: FieldDesc = .{ .number = 1905, .xor = 0 };
 };
@@ -913,6 +939,7 @@ test "ext_proto cmd_ids and field descriptors stay consistent with pb.main_desc"
             }
         }
 
+        verifyStructFields(BigSceneBuddyInfo, main_desc.GILJBGAIAEH, "BigSceneBuddyInfo");
         verifyStructFields(ExtEquipInfo, main_desc.EquipInfo, "ExtEquipInfo");
         verifyStructFields(ExtItemSync, main_desc.ItemSync, "ExtItemSync");
         verifyStructFields(HadalDungeonSummary, main_desc.HadalSummary, "HadalDungeonSummary");

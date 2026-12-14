@@ -10,7 +10,7 @@ const Assets = @import("assets.zig");
 const Allocator = std.mem.Allocator;
 
 comptime {
-    std.debug.assert(builtin.cpu.arch.endian() == .little);
+    std.debug.assert(builtin.target.cpu.arch.endian() == .little);
 }
 
 pub const filename = "templates.bin";

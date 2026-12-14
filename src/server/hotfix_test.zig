@@ -487,10 +487,20 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
             .body = non_numeric_json,
         };
         defer bad_stub.server.deinit(io);
+        const newest_json =
+            \\{
+            \\  "client_version": "CNBetaWin3.5.1",
+            \\  "cdn_conf_ext": {
+            \\    "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client/","data_revision":"21090000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6701,\"fileMD5\":\"55555\"}]"},
+            \\    "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_aabbccddee/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280001,\"fileMD5\":\"66666\"}]","res_revision":"21090000"},
+            \\    "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":661,\"fileMD5\":\"77777\"}]","silence_revision":"21090000"}
+            \\  }
+            \\}
+        ;
         var newest_stub: StubServer = .{
             .server = try addr.listen(io, .{ .reuse_address = true }),
             .status_line = "200 OK",
-            .body = sample_gateway_json,
+            .body = newest_json,
         };
         defer newest_stub.server.deinit(io);
 
@@ -561,4 +571,221 @@ test "resolveAudioOverlay never silently downgrades keep_current and cache misma
     try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(96537, 96537));
     try std.testing.expect(profile.isAudioCacheDestructiveMismatch(96537, 110279));
     try std.testing.expect(profile.isAudioCacheDestructiveMismatch(96537, 0));
+}
+
+test "A7 cancel controller and wall-clock budget abort hotfix checks promptly" {
+    const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
+
+    // 1. Pre-cancelled controller returns error.Cancelled immediately without touching the network.
+    {
+        var cancel: Hotfix.CancelControl = .{};
+        cancel.cancel(io);
+        var res = Hotfix.checkUrlListWithCancel(
+            allocator,
+            io,
+            &.{"http://127.0.0.1:1/unreachable"},
+            true,
+            Hotfix.mirror_timeouts,
+            null,
+            &cancel,
+        );
+        defer res.deinit();
+        try std.testing.expect(res.manifest == null);
+        try std.testing.expectEqual(@as(?anyerror, error.Cancelled), res.manifest_err);
+    }
+
+    // 2. Wall-clock total_budget_ms aborts multi-mirror fallback once budget is exhausted.
+    const SlowServer = struct {
+        server: std.Io.net.Server,
+        hold_ms: u32,
+        respond_503: bool = false,
+        accepted: std.atomic.Value(bool) = .init(false),
+
+        fn serve(self: *@This()) void {
+            var stream = self.server.accept(io) catch return;
+            defer stream.close(io);
+            self.accepted.store(true, .release);
+            io.sleep(.fromMilliseconds(self.hold_ms), .awake) catch {};
+            if (self.respond_503) {
+                var send_buf: [256]u8 = undefined;
+                var writer = stream.writer(io, &send_buf);
+                writer.interface.writeAll("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\nslow") catch return;
+                writer.interface.flush() catch {};
+            }
+        }
+    };
+
+    {
+        var slow: SlowServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .hold_ms = 150,
+            .respond_503 = true,
+        };
+        defer slow.server.deinit(io);
+        var srv_task = try io.concurrent(SlowServer.serve, .{&slow});
+        defer srv_task.await(io);
+
+        var url_buf: [96]u8 = undefined;
+        const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/slow", .{slow.server.socket.address.getPort()});
+        const tight: Hotfix.HttpTimeouts = .{
+            .resolve_ms = 5000,
+            .connect_ms = 5000,
+            .send_ms = 5000,
+            .receive_ms = 5000,
+            .total_budget_ms = 80,
+        };
+        var res = Hotfix.checkUrlListWithCancel(allocator, io, &.{ url, "http://127.0.0.1:1/never-reached" }, false, tight, null, null);
+        defer res.deinit();
+        try std.testing.expect(res.manifest == null);
+        try std.testing.expectEqual(@as(?anyerror, error.HttpTimeout), res.manifest_err);
+    }
+
+    // 3. Concurrent CancelControl.cancel() aborts an in-flight WinHTTP request and maps to error.Cancelled.
+    {
+        var slow: SlowServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .hold_ms = 800,
+        };
+        defer slow.server.deinit(io);
+        var srv_task = try io.concurrent(SlowServer.serve, .{&slow});
+        defer srv_task.await(io);
+
+        var cancel: Hotfix.CancelControl = .{};
+        const Canceller = struct {
+            accepted: *std.atomic.Value(bool),
+            ctrl: *Hotfix.CancelControl,
+            fn run(self: @This()) void {
+                var waited: u32 = 0;
+                while (!self.accepted.load(.acquire) and waited < 500) : (waited += 10) {
+                    io.sleep(.fromMilliseconds(10), .awake) catch {};
+                }
+                io.sleep(.fromMilliseconds(20), .awake) catch {};
+                self.ctrl.cancel(io);
+            }
+        };
+        var cancel_task = try io.concurrent(Canceller.run, .{Canceller{ .accepted = &slow.accepted, .ctrl = &cancel }});
+        defer cancel_task.await(io);
+
+        var url_buf: [96]u8 = undefined;
+        const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/cancel", .{slow.server.socket.address.getPort()});
+        var res = Hotfix.checkUrlListWithCancel(allocator, io, &.{url}, false, Hotfix.mirror_timeouts, null, &cancel);
+        defer res.deinit();
+        try std.testing.expect(res.manifest == null);
+        try std.testing.expectEqual(@as(?anyerror, error.Cancelled), res.manifest_err);
+    }
+}
+
+test "A8 mirror fallback handles version mismatch, inferred versions, URL output bounds, and real packaging/hotfix.zon" {
+    // 1. Real packaging/hotfix.zon (silence_revision 21079778 < output_21085242, audio_revision 21038323 < output_21085242)
+    // MUST pass strict detectDowngrade against both builtin and its own baseline.
+    var pkg_doc = try Hotfix.loadFile(allocator, io, "packaging/hotfix.zon");
+    defer pkg_doc.deinit();
+    try std.testing.expect(Hotfix.detectDowngrade(pkg_doc.data, .builtin, true) == null);
+    const pkg_baseline = Hotfix.RevisionBaseline.fromCdn(pkg_doc.data.cdn(), pkg_doc.data.audio_overlay);
+    try std.testing.expect(Hotfix.detectDowngrade(pkg_doc.data, pkg_baseline, true) == null);
+
+    // 2. Output segment validation requires digits after output_.
+    try std.testing.expect(profile.isValidOutputSegment("output_21085242_9d2f9d6cca"));
+    try std.testing.expect(!profile.isValidOutputSegment("output_abc_9d2f9d6cca"));
+    try std.testing.expect(!profile.isValidOutputSegment("output_123abc"));
+
+    // 3. Inflated text revision above URL output_<digits> or rolled-back URL below baseline is rejected in strict mode.
+    {
+        var inflated = pkg_doc.data;
+        inflated.game_res.res_revision = "21099999";
+        try std.testing.expectEqual(Hotfix.DowngradeField.res_revision, Hotfix.detectDowngrade(inflated, .builtin, true).?.field);
+
+        var inflated_audio = pkg_doc.data;
+        inflated_audio.game_res.audio_revision = "21099999";
+        try std.testing.expectEqual(Hotfix.DowngradeField.audio_revision, Hotfix.detectDowngrade(inflated_audio, .builtin, true).?.field);
+
+        var rolled_back_url = pkg_doc.data;
+        rolled_back_url.silence_data.base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21079778_5231708784/client_silence/";
+        try std.testing.expectEqual(Hotfix.DowngradeField.silence_revision, Hotfix.detectDowngrade(rolled_back_url, pkg_baseline, true).?.field);
+    }
+
+    const old_version_json =
+        \\{
+        \\  "client_version": "CNBetaWin3.5.0",
+        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client/","data_revision":"21090000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
+        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21090000"},
+        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21090000"}
+        \\}
+    ;
+
+    const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
+
+    // 4. First mirror version mismatch + second mirror version_inferred -> falls back to third matching mirror without leaking stashed doc.
+    {
+        var mismatch_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = old_version_json,
+        };
+        defer mismatch_stub.server.deinit(io);
+        var inferred_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = sample_gateway_json,
+        };
+        defer inferred_stub.server.deinit(io);
+        var match_stub: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = sample_upstream_zon,
+        };
+        defer match_stub.server.deinit(io);
+
+        var t1 = try io.concurrent(StubServer.serveOne, .{&mismatch_stub});
+        defer t1.await(io);
+        var t2 = try io.concurrent(StubServer.serveOne, .{&inferred_stub});
+        defer t2.await(io);
+        var t3 = try io.concurrent(StubServer.serveOne, .{&match_stub});
+        defer t3.await(io);
+
+        var b1: [96]u8 = undefined;
+        var b2: [96]u8 = undefined;
+        var b3: [96]u8 = undefined;
+        const url1 = try std.fmt.bufPrint(&b1, "http://127.0.0.1:{d}/old", .{mismatch_stub.server.socket.address.getPort()});
+        const url2 = try std.fmt.bufPrint(&b2, "http://127.0.0.1:{d}/inferred", .{inferred_stub.server.socket.address.getPort()});
+        const url3 = try std.fmt.bufPrint(&b3, "http://127.0.0.1:{d}/match", .{match_stub.server.socket.address.getPort()});
+
+        var res = Hotfix.checkUrlList(allocator, io, &.{ url1, url2, url3 }, true, Hotfix.mirror_timeouts, null);
+        defer res.deinit();
+        try std.testing.expect(res.manifest != null);
+        try std.testing.expectEqualStrings(url3, res.source_url.?);
+        try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
+    }
+
+    // 5. When all mirrors mismatch, returns the first stashed mismatched document AND its source_url.
+    {
+        var m1: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "200 OK",
+            .body = old_version_json,
+        };
+        defer m1.server.deinit(io);
+        var m2: StubServer = .{
+            .server = try addr.listen(io, .{ .reuse_address = true }),
+            .status_line = "503 Service Unavailable",
+            .body = "down",
+        };
+        defer m2.server.deinit(io);
+
+        var t1 = try io.concurrent(StubServer.serveOne, .{&m1});
+        defer t1.await(io);
+        var t2 = try io.concurrent(StubServer.serveOne, .{&m2});
+        defer t2.await(io);
+
+        var b1: [96]u8 = undefined;
+        var b2: [96]u8 = undefined;
+        const url1 = try std.fmt.bufPrint(&b1, "http://127.0.0.1:{d}/old-only", .{m1.server.socket.address.getPort()});
+        const url2 = try std.fmt.bufPrint(&b2, "http://127.0.0.1:{d}/down", .{m2.server.socket.address.getPort()});
+
+        var res = Hotfix.checkUrlList(allocator, io, &.{ url1, url2 }, true, Hotfix.mirror_timeouts, null);
+        defer res.deinit();
+        try std.testing.expect(res.manifest != null);
+        try std.testing.expectEqualStrings("CNBetaWin3.5.0", res.manifest.?.data.client_version);
+        try std.testing.expectEqualStrings(url1, res.source_url.?);
+    }
 }

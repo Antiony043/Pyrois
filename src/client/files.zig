@@ -18,7 +18,8 @@ pub fn hash(io: std.Io, dir: std.Io.Dir, path: []const u8) ![32]u8 {
 pub fn version(a: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ![]u8 {
     const file = try dir.openFile(io, "ZenlessZoneZeroBeta_Data/resources.assets", .{});
     defer file.close(io);
-    var buffer: [65536 + 8192]u8 = undefined;
+    const overlap = 8192 + 10;
+    var buffer: [65536 + overlap]u8 = undefined;
     var tail: usize = 0;
     var offset: u64 = 0;
     while (true) {
@@ -35,12 +36,12 @@ pub fn version(a: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) ![]u8 {
             if (value.len == 0 or value[0] != '"') continue;
             const end = std.mem.indexOfScalarPos(u8, value, 1, '"') orelse continue;
             value = value[1..end];
-            try validVersion(value);
+            validVersion(value) catch continue;
             return a.dupe(u8, value);
         }
         if (count == 0) return error.ClientVersionNotFound;
         offset += count;
-        tail = @min(data.len, 8192);
+        tail = @min(data.len, overlap);
         std.mem.copyForwards(u8, buffer[0..tail], data[data.len - tail ..]);
     }
 }

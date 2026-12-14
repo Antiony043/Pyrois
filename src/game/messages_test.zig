@@ -38,13 +38,16 @@ const Fixture = struct {
     fn request(f: *Fixture, arena: std.mem.Allocator, request_message: anytype) !Observed {
         return handle(arena, allocator, &f.assets, &f.player, &f.session, cmdIdOf(@TypeOf(request_message)), try codec.encodeAlloc(.main, arena, request_message), 77, 123456789);
     }
+    fn notify(f: *Fixture, arena: std.mem.Allocator, notify_message: anytype) !Observed {
+        return handle(arena, allocator, &f.assets, &f.player, &f.session, cmdIdOf(@TypeOf(notify_message)), try codec.encodeAlloc(.main, arena, notify_message), 0, 123456789);
+    }
 };
 // Observe the real business write marker independently for each request.
-const Observed = struct { outgoing: std.ArrayList(Messages.Outgoing), changed: bool };
+const Observed = struct { outgoing: std.ArrayList(Messages.Outgoing), changed: bool, logout_requested: bool = false };
 fn handle(a: std.mem.Allocator, owner: std.mem.Allocator, assets: *const Assets, player: *Player, session: *Session, id: u16, body: []const u8, packet_id: u32, time: i64) !Observed {
     var dirty = false;
     const result = try Messages.handle(a, assets, .{ .player = player, .allocator = owner, .needs_save = &dirty }, session, id, body, packet_id, time, &.{}, &default_training);
-    return .{ .outgoing = result.outgoing, .changed = dirty };
+    return .{ .outgoing = result.outgoing, .changed = dirty, .logout_requested = result.logout_requested };
 }
 fn decoded(comptime T: type, arena: std.mem.Allocator, message: Messages.Outgoing) !T {
     try std.testing.expectEqual(cmdIdOf(T), message.command);
@@ -727,7 +730,7 @@ fn failSectionOwner(failing: std.mem.Allocator, assets: *const Assets, request: 
     try std.testing.expectEqual(2, @backingInt(player.hall.section_id));
 }
 
-test "quick teams reject an invalid batch atomically and allow unowned members until entry" {
+test "quick teams reject an invalid batch atomically and enforce owned unique members" {
     var f = try Fixture.init();
     defer f.deinit();
     var arena = std.heap.ArenaAllocator.init(allocator);
@@ -738,9 +741,47 @@ test "quick teams reject an invalid batch atomically and allow unowned members u
     try std.testing.expectEqual(8431, rename.outgoing.items[0].command);
     try std.testing.expectEqual(2132, rename.outgoing.items[1].command);
     try std.testing.expectEqualStrings("T20", f.player.teamAt(19).name);
+
+    const owned_avatar = @backingInt(f.player.avatars.items[0].id);
+    const owned_buddy = @backingInt(f.player.buddies.items[0].id);
+
+    // Unowned avatar in QuickTeamEditCsReq is rejected atomically.
+    {
+        var bad_team: pb.QuickTeam = .{ .slot = 20, .name = "BadAv" };
+        try bad_team.avatar_list.append(a, .{ .avatar_id = 999999 });
+        var bad_data: pb.QuickTeamData = .{};
+        try bad_data.quick_team_list.append(a, bad_team);
+        const res = try f.request(a, pb.QuickTeamEditCsReq{ .quick_team = bad_data });
+        try std.testing.expect(!res.changed and res.outgoing.items.len == 1);
+        try std.testing.expectEqualStrings("T20", f.player.teamAt(19).name);
+    }
+
+    // Unowned buddy in QuickTeamEditCsReq is rejected atomically.
+    {
+        var bad_team: pb.QuickTeam = .{ .slot = 20, .name = "BadBd" };
+        try bad_team.avatar_list.append(a, .{ .avatar_id = owned_avatar });
+        try bad_team.buddy_list.append(a, .{ .buddy_id = 9999 });
+        var bad_data: pb.QuickTeamData = .{};
+        try bad_data.quick_team_list.append(a, bad_team);
+        const res = try f.request(a, pb.QuickTeamEditCsReq{ .quick_team = bad_data });
+        try std.testing.expect(!res.changed and res.outgoing.items.len == 1);
+    }
+
+    // Duplicate avatar within the same team is rejected atomically.
+    {
+        var bad_team: pb.QuickTeam = .{ .slot = 20, .name = "DupAv" };
+        try bad_team.avatar_list.append(a, .{ .avatar_id = owned_avatar });
+        try bad_team.avatar_list.append(a, .{ .avatar_id = owned_avatar });
+        var bad_data: pb.QuickTeamData = .{};
+        try bad_data.quick_team_list.append(a, bad_team);
+        const res = try f.request(a, pb.QuickTeamEditCsReq{ .quick_team = bad_data });
+        try std.testing.expect(!res.changed and res.outgoing.items.len == 1);
+    }
+
+    // Valid owned team paired with an out-of-range slot 21 fails atomically; removing slot 21 succeeds.
     var team: pb.QuickTeam = .{ .slot = 20, .name = "配队A" };
-    try team.avatar_list.append(a, .{ .avatar_id = 999999 });
-    try team.buddy_list.append(a, .{ .buddy_id = 9999 });
+    try team.avatar_list.append(a, .{ .avatar_id = owned_avatar });
+    try team.buddy_list.append(a, .{ .buddy_id = owned_buddy });
     var data: pb.QuickTeamData = .{};
     try data.quick_team_list.append(a, team);
     try data.quick_team_list.append(a, .{ .slot = 21 });
@@ -752,9 +793,24 @@ test "quick teams reject an invalid batch atomically and allow unowned members u
     const notify = try decoded(pb.PlayerSyncScNotify, a, edit.outgoing.items[0]);
     const updated = notify.misc.?.quick_team.?.quick_team_list.items[0];
     try std.testing.expectEqual(3, updated.avatar_list.items.len);
+    try std.testing.expectEqual(owned_avatar, updated.avatar_list.items[0].avatar_id);
     try std.testing.expectEqual(0, updated.avatar_list.items[2].avatar_id);
-    try std.testing.expectEqual(9999, updated.buddy_list.items[0].buddy_id);
+    try std.testing.expectEqual(owned_buddy, updated.buddy_list.items[0].buddy_id);
     try f.player.validate(&f.assets);
+
+    // Player.validate also rejects unowned avatar, duplicate avatar, and unowned buddy in persisted quick_teams.
+    const saved_team = f.player.quick_teams.items[19];
+    f.player.quick_teams.items[19].first = @fromBackingInt(999999);
+    try std.testing.expectError(error.InvalidReference, f.player.validate(&f.assets));
+    f.player.quick_teams.items[19] = saved_team;
+    f.player.quick_teams.items[19].second = saved_team.first;
+    try std.testing.expectError(error.DuplicateIdentity, f.player.validate(&f.assets));
+    f.player.quick_teams.items[19] = saved_team;
+    f.player.quick_teams.items[19].buddy = @fromBackingInt(9999);
+    try std.testing.expectError(error.InvalidReference, f.player.validate(&f.assets));
+    f.player.quick_teams.items[19] = saved_team;
+    try f.player.validate(&f.assets);
+
     const too_long = try f.request(a, pb.QuickTeamModNameCsReq{ .slot = 20, .name = "十五字节名" });
     try std.testing.expect(!too_long.changed);
     try std.testing.expectEqualStrings("配队A", f.player.teamAt(19).name);
@@ -1608,4 +1664,231 @@ test "big scene data and team replace return avatar_param_error when battle stat
     const data_res = try f.request(a, ext.GetBigSceneDataCsReq{});
     try std.testing.expectEqual(@as(usize, 1), data_res.outgoing.items.len);
     try std.testing.expectEqual(ext.Retcode.avatar_param_error, try expectDummyFail(a, data_res.outgoing.items[0]));
+}
+
+test "scene transitions clear view_objects and cur_battle to prevent stale cross-scene replay" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Seed a synthetic big-scene view_objects state, then enter battle: view_objects must be cleared.
+    f.session.view_objects = .{};
+    var boss_req: ext.BeginBossBattleCsReq = .{ .quest_id = 12251001, .level = 3004 };
+    try boss_req.avatar_id_list.append(a, 1011);
+    _ = try f.request(a, boss_req);
+    try std.testing.expect(f.session.view_objects == null);
+
+    // Start Hadal battle and end it: cur_battle remains .hadal for post-battle retry.
+    var start: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
+    try start.first_room_avatar_id_list.append(a, 1011);
+    _ = try f.request(a, start);
+    try std.testing.expect(f.session.cur_battle != null);
+    _ = try f.request(a, pb.EndBattleCsReq{});
+    try std.testing.expect(f.session.cur_battle != null);
+
+    // Returning to hall via EnterWorldCsReq clears cur_battle so Hadal retry & room-stat replays fail.
+    _ = try f.request(a, pb.EnterWorldCsReq{});
+    try std.testing.expect(f.session.cur_battle == null);
+    const retry_res = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(ext.Retcode.dungeon_no_retry.int(), (try decoded(pb.RestartHadalZoneBattleScRsp, a, retry_res.outgoing.items[0])).retcode);
+    const stat_req: ext.HadalStatEndRoomCsReq = .{ .result = .{ .battle_data_record = .{} } };
+    const stat_res = try f.request(a, stat_req);
+    try std.testing.expectEqual(ext.Retcode.dungeon_not_found, try expectDummyFail(a, stat_res.outgoing.items[0]));
+
+    // Entering a hall section via EnterSectionCsReq also clears cur_battle.
+    _ = try f.request(a, start);
+    try std.testing.expect(f.session.cur_battle != null);
+    _ = try f.request(a, pb.EnterSectionCsReq{ .section_id = 1 });
+    try std.testing.expect(f.session.cur_battle == null);
+}
+
+test "disc batch cap enforces 300 UIDs with single_uid intersection and hadal room cap uses layer_room_ids" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Prepare 301 owned discs.
+    const base_uid: u32 = 0x20000;
+    for (0..301) |i| {
+        try f.player.equipment.append(allocator, .{
+            .uid = @fromBackingInt(base_uid + @as(u32, @intCast(i))),
+            .id = @fromBackingInt(31041),
+            .level = 1,
+        });
+    }
+
+    // 301 UIDs in EquipLockCsReq list is rejected upfront.
+    var over_lock: ext.EquipLockCsReq = .{ .locked = true };
+    for (0..301) |i| try over_lock.equip_uid_list.append(a, base_uid + @as(u32, @intCast(i)));
+    const over_lock_res = try f.request(a, over_lock);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, over_lock_res.outgoing.items[0]));
+
+    // 301 UIDs in EquipDecomposeCsReq list is rejected upfront.
+    var over_dec: ext.EquipDecomposeCsReq = .{};
+    for (0..301) |i| try over_dec.equip_uid_list.append(a, base_uid + @as(u32, @intCast(i)));
+    const over_dec_res = try f.request(a, over_dec);
+    try std.testing.expectEqual(ext.Retcode.invalid_request_data, try expectDummyFail(a, over_dec_res.outgoing.items[0]));
+
+    // single_uid intersecting a 300-item list stays at 300 unique UIDs and succeeds.
+    var exact_lock: ext.EquipLockCsReq = .{ .locked = true, .equip_uid = base_uid };
+    for (0..300) |i| try exact_lock.equip_uid_list.append(a, base_uid + @as(u32, @intCast(i)));
+    const exact_res = try f.request(a, exact_lock);
+    try std.testing.expect(exact_res.changed);
+    try std.testing.expect(f.player.equipment.items[0].locked);
+
+    // 1-room Hadal layer accepts the first HadalStatEndRoomCsReq and rejects the second with scene_not_right.
+    var one_room_zone: u32 = 0;
+    var one_room_layer: u32 = 0;
+    for (f.assets.zone_layers) |layer| {
+        if (f.assets.findLayerInfo(layer.layer_id)) |info| {
+            if (info.layer_room_ids.len == 1) {
+                one_room_zone = layer.zone_id;
+                one_room_layer = layer.layer_index;
+                break;
+            }
+        }
+    }
+    try std.testing.expect(one_room_zone != 0);
+    var start_one: pb.StartHadalZoneBattleCsReq = .{ .zone_id = one_room_zone, .layer_index = one_room_layer };
+    try start_one.first_room_avatar_id_list.append(a, 1011);
+    const start_res = try f.request(a, start_one);
+    try std.testing.expectEqual(@as(usize, 2), start_res.outgoing.items.len);
+    try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.StartHadalZoneBattleScRsp, a, start_res.outgoing.items[1])).retcode);
+    const room_req: ext.HadalStatEndRoomCsReq = .{ .result = .{ .battle_data_record = .{} } };
+    const room1 = try f.request(a, room_req);
+    try std.testing.expectEqual(@as(usize, 1), room1.outgoing.items.len);
+    const room1_rsp = try decoded(ext.DummyScRsp, a, room1.outgoing.items[0]);
+    try std.testing.expectEqual(@as(i32, 0), room1_rsp.retcode);
+    const room2 = try f.request(a, room_req);
+    try std.testing.expectEqual(ext.Retcode.scene_not_right, try expectDummyFail(a, room2.outgoing.items[0]));
+}
+
+test "T4 big scene buddy equip, switch, unequip, validation, and BeginBossBattle buddy support" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const buddy_a = @backingInt(f.player.buddies.items[0].id);
+    const buddy_b = @backingInt(f.player.buddies.items[1].id);
+
+    // 1. Initial GetBigSceneData has cur_buddy == null.
+    const init_data = try decoded(ext.GetBigSceneDataScRsp, a, (try f.request(a, ext.GetBigSceneDataCsReq{})).outgoing.items[0]);
+    try std.testing.expect(init_data.big_scene_team.?.cur_buddy == null);
+
+    // 2. Equip buddy A in open-world team replace -> changed == true, sync carries FIGHTING unit, GetBigSceneData reflects it.
+    var equip_a: ext.BigSceneTeamReplaceCsReq = .{ .buddy_id = buddy_a };
+    try equip_a.new_team_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const res_a = try f.request(a, equip_a);
+    try std.testing.expect(res_a.changed);
+    const sync_a = (try decoded(ext.PlayerSyncScNotify, a, res_a.outgoing.items[0])).big_scene.?;
+    try std.testing.expect(sync_a.is_team_replaced);
+    try std.testing.expectEqual(buddy_a, sync_a.cur_buddy.?.buddy_id);
+    try std.testing.expectEqual(@as(i32, 1), sync_a.cur_buddy.?.source);
+    try std.testing.expectEqual(buddy_a, sync_a.cur_buddy.?.unit.?.buddy_id);
+    try std.testing.expectEqual(pb.BuddyUnitType.FIGHTING, sync_a.cur_buddy.?.unit.?.type);
+    try std.testing.expectEqual(@as(u32, buddy_a), @backingInt(f.player.big_scene.buddy));
+
+    const data_a = try decoded(ext.GetBigSceneDataScRsp, a, (try f.request(a, ext.GetBigSceneDataCsReq{})).outgoing.items[0]);
+    try std.testing.expectEqual(buddy_a, data_a.big_scene_team.?.cur_buddy.?.buddy_id);
+    try std.testing.expectEqual(pb.BuddyUnitType.FIGHTING, data_a.big_scene_team.?.cur_buddy.?.unit.?.type);
+
+    // 3. Re-submitting identical lineup and buddy A does not dirty save state.
+    const res_same = try f.request(a, equip_a);
+    try std.testing.expect(!res_same.changed);
+
+    // 4. Switch to buddy B -> changed == true.
+    var equip_b: ext.BigSceneTeamReplaceCsReq = .{ .buddy_id = buddy_b };
+    try equip_b.new_team_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const res_b = try f.request(a, equip_b);
+    try std.testing.expect(res_b.changed);
+    try std.testing.expectEqual(@as(u32, buddy_b), @backingInt(f.player.big_scene.buddy));
+
+    // 5. Reject unowned buddy without mutating player.big_scene or marking dirty.
+    var bad_buddy: ext.BigSceneTeamReplaceCsReq = .{ .buddy_id = 999999 };
+    try bad_buddy.new_team_avatar_id_list.append(a, 1011);
+    const res_bad = try f.request(a, bad_buddy);
+    try std.testing.expect(!res_bad.changed);
+    try std.testing.expectEqual(@as(usize, 1), res_bad.outgoing.items.len);
+    try std.testing.expectEqual(ext.Retcode.avatar_param_error, try expectDummyFail(a, res_bad.outgoing.items[0]));
+    try std.testing.expectEqual(@as(u32, buddy_b), @backingInt(f.player.big_scene.buddy));
+
+    // 6. Unequip (buddy_id == 0) emits non-null cur_buddy{ .buddy_id = 0, .unit = null } and clears player.big_scene.buddy.
+    var unequip: ext.BigSceneTeamReplaceCsReq = .{ .buddy_id = 0 };
+    try unequip.new_team_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const res_clear = try f.request(a, unequip);
+    try std.testing.expect(res_clear.changed);
+    const sync_clear = (try decoded(ext.PlayerSyncScNotify, a, res_clear.outgoing.items[0])).big_scene.?;
+    try std.testing.expect(sync_clear.cur_buddy != null);
+    try std.testing.expectEqual(@as(u32, 0), sync_clear.cur_buddy.?.buddy_id);
+    try std.testing.expect(sync_clear.cur_buddy.?.unit == null);
+    try std.testing.expectEqual(Player.TemplateId.none, f.player.big_scene.buddy);
+
+    const data_clear = try decoded(ext.GetBigSceneDataScRsp, a, (try f.request(a, ext.GetBigSceneDataCsReq{})).outgoing.items[0]);
+    try std.testing.expect(data_clear.big_scene_team.?.cur_buddy == null);
+
+    // 7. BeginBossBattleCsReq (5362) with owned buddy populates dungeon.buddy_list and package.buddy_list for RC (15) & NH (16).
+    for ([_]struct { quest: u32, level: u32, qtype: u32 }{
+        .{ .quest = 12251001, .level = 3004, .qtype = 15 },
+        .{ .quest = 12252001, .level = 1005, .qtype = 16 },
+    }) |tc| {
+        var req: ext.BeginBossBattleCsReq = .{ .quest_id = tc.quest, .level = tc.level };
+        try req.avatar_id_list.append(a, 1011);
+        try req.buddy_id_list.append(a, buddy_a);
+        const res = try f.request(a, req);
+        try std.testing.expectEqual(@as(usize, 2), res.outgoing.items.len);
+        const enter = try decoded(ext.ExtEnterSceneScNotify, a, res.outgoing.items[0]);
+        try std.testing.expectEqual(tc.qtype, enter.dungeon.?.quest_type);
+        try std.testing.expectEqual(@as(usize, 1), enter.dungeon.?.buddy_list.items.len);
+        try std.testing.expectEqual(buddy_a, enter.dungeon.?.buddy_list.items[0].buddy_id);
+        try std.testing.expectEqual(pb.BuddyUnitType.FIGHTING, enter.dungeon.?.buddy_list.items[0].type);
+        try std.testing.expectEqual(@as(usize, 1), enter.dungeon.?.dungeon_package_info.?.buddy_list.items.len);
+        try std.testing.expectEqual(buddy_a, enter.dungeon.?.dungeon_package_info.?.buddy_list.items[0].id);
+    }
+
+    // BeginBossBattleCsReq with [0] succeeds with empty buddy_list.
+    {
+        var zero_req: ext.BeginBossBattleCsReq = .{ .quest_id = 12251001, .level = 3004 };
+        try zero_req.avatar_id_list.append(a, 1011);
+        try zero_req.buddy_id_list.append(a, 0);
+        const res = try f.request(a, zero_req);
+        try std.testing.expectEqual(@as(usize, 2), res.outgoing.items.len);
+        const enter = try decoded(ext.ExtEnterSceneScNotify, a, res.outgoing.items[0]);
+        try std.testing.expectEqual(@as(usize, 0), enter.dungeon.?.buddy_list.items.len);
+    }
+
+    // BeginBossBattleCsReq rejects unowned buddy or >1 buddies with avatar_param_error.
+    for ([_][]const u32{ &.{999999}, &.{ buddy_a, buddy_b } }) |bad_buddies| {
+        var req: ext.BeginBossBattleCsReq = .{ .quest_id = 12251001, .level = 3004 };
+        try req.avatar_id_list.append(a, 1011);
+        try req.buddy_id_list.appendSlice(a, bad_buddies);
+        const res = try f.request(a, req);
+        try std.testing.expectEqual(@as(usize, 1), res.outgoing.items.len);
+        try std.testing.expectEqual(ext.Retcode.avatar_param_error, try expectDummyFail(a, res.outgoing.items[0]));
+    }
+}
+
+test "D5 PlayerLogoutNotify sets logout_requested with no reply on packet_id 0 and minimal reply when requested" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const one_way = try f.notify(a, ext.PlayerLogoutNotify{});
+    try std.testing.expect(one_way.logout_requested);
+    try std.testing.expect(!one_way.changed);
+    try std.testing.expectEqual(@as(usize, 0), one_way.outgoing.items.len);
+
+    const with_ack = try f.request(a, ext.PlayerLogoutNotify{});
+    try std.testing.expect(with_ack.logout_requested);
+    try std.testing.expect(!with_ack.changed);
+    try std.testing.expectEqual(@as(usize, 1), with_ack.outgoing.items.len);
+    try std.testing.expectEqual(@as(u16, ext.DummyScRsp.cmd_id), with_ack.outgoing.items[0].command);
+    try std.testing.expectEqual(@as(u32, 77), with_ack.outgoing.items[0].reply_to);
 }

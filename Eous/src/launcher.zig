@@ -22,7 +22,7 @@ const Context = struct {
     }
 
     fn log(self: *Context, comptime format: []const u8, args: anytype) !void {
-        const message = try std.fmt.allocPrint(self.allocator, format ++ "\r\n", args);
+        const message = try self.allocator.print(format ++ "\r\n", args);
         defer self.allocator.free(message);
         std.debug.print("{s}", .{message});
         if (self.log_file) |file| {
@@ -67,6 +67,10 @@ pub fn main(init: std.process.Init) u8 {
     };
 }
 
+pub fn joinPath(allocator: std.mem.Allocator, dir: []const u8, rel: []const u8) std.mem.Allocator.Error![]u8 {
+    return std.fs.path.join(allocator, &.{ dir, rel });
+}
+
 fn run(init: std.process.Init, context: *Context, interactive: *bool) !u8 {
     const allocator = context.allocator;
     const args = try init.minimal.args.toSlice(allocator);
@@ -91,7 +95,7 @@ fn run(init: std.process.Init, context: *Context, interactive: *bool) !u8 {
     if (count == self_path.len) return error.PathTooLong;
     const utf8_path = try std.unicode.utf16LeToUtf8Alloc(allocator, self_path[0..count]);
     const directory = std.fs.path.dirname(utf8_path) orelse return error.NoExecutableDirectory;
-    const log_path = try std.fmt.allocPrint(allocator, "{s}\\Eous.log", .{directory});
+    const log_path = try joinPath(allocator, directory, "Eous.log");
     const log_wide = try std.unicode.utf8ToUtf16LeAllocZ(allocator, log_path);
     context.at("Open log file", log_path);
     const log_file = win32.kernel32.CreateFileW(
@@ -120,7 +124,7 @@ fn run(init: std.process.Init, context: *Context, interactive: *bool) !u8 {
         .{ "Corona.dll", .non_empty_binary },
     };
     for (files) |entry| {
-        const path = try std.fmt.allocPrint(allocator, "{s}\\{s}", .{ directory, entry[0] });
+        const path = try joinPath(allocator, directory, entry[0]);
         const wide = try std.unicode.utf8ToUtf16LeAllocZ(allocator, path);
         context.at("Validate file", path);
         try validate.verifyFile(wide, entry[1], &context.status);
@@ -131,12 +135,12 @@ fn run(init: std.process.Init, context: *Context, interactive: *bool) !u8 {
         "eous\\server_public_key.xml",
         "eous\\crypto-string.txt",
     }) |rel| {
-        const path = try std.fmt.allocPrint(allocator, "{s}\\{s}", .{ directory, rel });
+        const path = try joinPath(allocator, directory, rel);
         const wide = try std.unicode.utf8ToUtf16LeAllocZ(allocator, path);
         context.at("Validate optional override", path);
         _ = try validate.verifyOptionalParameter(wide, &context.status);
     }
-    const corona = try std.fmt.allocPrint(allocator, "{s}\\Corona.dll", .{directory});
+    const corona = try joinPath(allocator, directory, "Corona.dll");
     const corona_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, corona);
     context.at("Check Corona version and exports", corona);
     const initialize_rva = try inspectCorona(context, corona_w);
@@ -146,7 +150,7 @@ fn run(init: std.process.Init, context: *Context, interactive: *bool) !u8 {
     }
     try context.log("File verification passed (" ++ profile.version ++ "). Launching game client.", .{});
 
-    const client = try std.fmt.allocPrint(allocator, "{s}\\ZenlessZoneZeroBeta.exe", .{directory});
+    const client = try joinPath(allocator, directory, "ZenlessZoneZeroBeta.exe");
     launch(context, directory, client, corona, initialize_rva) catch |err| {
         if (err != error.ClientRequiresElevation) return err;
         return restartElevated(context, utf8_path, directory, interactive.*);
@@ -300,7 +304,7 @@ test "manifest requiring administrator maps actual CreateProcess 740 to elevatio
     defer allocator.free(client);
     const directory = try std.unicode.utf8ToUtf16LeAllocZ(allocator, std.fs.path.dirname(path).?);
     defer allocator.free(directory);
-    const command_utf8 = try std.fmt.allocPrint(allocator, "\"{s}\"", .{path});
+    const command_utf8 = try allocator.print("\"{s}\"", .{path});
     defer allocator.free(command_utf8);
     const command = try std.unicode.utf8ToUtf16LeAllocZ(allocator, command_utf8);
     defer allocator.free(command);
@@ -349,7 +353,7 @@ fn launch(context: *Context, directory: []const u8, client: []const u8, corona: 
     const directory_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, directory);
     const client_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, client);
     const corona_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, corona);
-    const command = try std.fmt.allocPrint(allocator, "\"{s}\"", .{client});
+    const command = try allocator.print("\"{s}\"", .{client});
     const command_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, command);
 
     context.at("Create suspended client", client);
@@ -373,7 +377,7 @@ fn launch(context: *Context, directory: []const u8, client: []const u8, corona: 
     try context.log("Suspended client created (PID {d}): {s}", .{ process.dwProcessId, client });
 
     context.at("Create patch readiness event", corona);
-    const event_name = try std.fmt.allocPrint(allocator, "Local\\Pyrois.Corona.ready.{d}", .{process.dwProcessId});
+    const event_name = try allocator.print("Local\\Pyrois.Corona.ready.{d}", .{process.dwProcessId});
     const event_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, event_name);
     const event = win32.kernel32.CreateEventW(null, .FALSE, .FALSE, event_w) orelse return context.failed();
     defer win32.closeHandle(event);

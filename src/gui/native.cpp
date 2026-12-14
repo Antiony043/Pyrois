@@ -43,6 +43,7 @@ struct Host {
     PyroisMenuAction menu_action = PYROIS_MENU_NONE;
     UINT resize_width = 0;
     UINT resize_height = 0;
+    UINT taskbar_created_message = 0;
     bool class_registered = false;
     bool platform_ready = false;
     bool renderer_ready = false;
@@ -180,10 +181,35 @@ void end_form_row() {
     ImGui::PopID();
 }
 
+bool add_tray_icon(HWND window) {
+    NOTIFYICONDATAW icon{};
+    icon.cbSize = sizeof(icon);
+    icon.hWnd = window;
+    icon.uID = 1;
+    icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    icon.uCallbackMessage = tray_message;
+    icon.hIcon = LoadIconW(host.instance, MAKEINTRESOURCEW(application_icon));
+    std::swprintf(icon.szTip, 128, L"Pyrois");
+    return Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
+}
+
 LRESULT WINAPI window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (host.hidden && message == tray_message) return 0;
     if (host.hidden && message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (ImGui_ImplWin32_WndProcHandler(window, message, wparam, lparam)) return 1;
+    if (host.taskbar_created_message != 0 && message == host.taskbar_created_message) {
+        if (host.tray_visible && !host.hidden) {
+            if (!add_tray_icon(window)) {
+                host.tray_visible = false;
+                if (host.tray_hidden) {
+                    host.tray_hidden = false;
+                    ShowWindow(window, IsZoomed(window) ? SW_SHOWMAXIMIZED : SW_RESTORE);
+                    SetForegroundWindow(window);
+                }
+            }
+        }
+        return 0;
+    }
     switch (message) {
     case tray_message:
         if (lparam == WM_LBUTTONDBLCLK || lparam == WM_LBUTTONUP) {
@@ -279,6 +305,7 @@ bool pyrois_gui_open(bool hidden) {
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800,
         nullptr, nullptr, host.instance, nullptr);
     if (!host.window) return fail("CreateWindowExW", HRESULT_FROM_WIN32(GetLastError()));
+    host.taskbar_created_message = hidden ? 0 : RegisterWindowMessageW(L"TaskbarCreated");
     if (hidden && !hidden_window_valid()) return false;
 
     DXGI_SWAP_CHAIN_DESC swap{};
@@ -389,8 +416,11 @@ PyroisFrameResult pyrois_gui_begin_frame() {
         }
         host.occluded = false;
         if (host.resize_width != 0 && host.resize_height != 0) {
-            host.render_target->Release();
-            host.render_target = nullptr;
+            host.device_context->OMSetRenderTargets(0, nullptr, nullptr);
+            if (host.render_target) {
+                host.render_target->Release();
+                host.render_target = nullptr;
+            }
             const HRESULT result = host.swap_chain->ResizeBuffers(0,
                 host.resize_width, host.resize_height, DXGI_FORMAT_UNKNOWN, 0);
             if (FAILED(result)) {
@@ -687,15 +717,7 @@ void pyrois_gui_set_geometry(const PyroisGeometry* geometry) {
 bool pyrois_gui_hide_to_tray() {
     if (host.hidden) return fail("Hidden window cannot enter tray", E_UNEXPECTED);
     if (!host.tray_visible) {
-        NOTIFYICONDATAW icon{};
-        icon.cbSize = sizeof(icon);
-        icon.hWnd = host.window;
-        icon.uID = 1;
-        icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-        icon.uCallbackMessage = tray_message;
-        icon.hIcon = LoadIconW(host.instance, MAKEINTRESOURCEW(application_icon));
-        std::swprintf(icon.szTip, 128, L"Pyrois");
-        if (!Shell_NotifyIconW(NIM_ADD, &icon)) return fail("Shell_NotifyIconW", HRESULT_FROM_WIN32(GetLastError()));
+        if (!add_tray_icon(host.window)) return fail("Shell_NotifyIconW", HRESULT_FROM_WIN32(GetLastError()));
         host.tray_visible = true;
     }
     ShowWindow(host.window, SW_HIDE);

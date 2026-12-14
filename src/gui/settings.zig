@@ -23,6 +23,8 @@ flushed_revision: u64 = 0,
 result_ok: bool = false,
 load_error: ?anyerror = null,
 wizard: bool = false,
+saved_client_check: setup.ClientStatus = .{},
+saved_checked_path_hash: u64 = 0,
 client_check: setup.ClientStatus = .{},
 checked_path_hash: u64 = 0,
 client_check_seq: u32 = 0,
@@ -36,6 +38,7 @@ hotfix_summary: core.Hotfix.Summary = .{},
 hotfix_load_error: ?anyerror = null,
 hotfix_fetch_task: ?std.Io.Future(void) = null,
 hotfix_fetch_done: std.atomic.Value(bool) = .init(false),
+hotfix_fetch_cancel: core.Hotfix.CancelControl = .{},
 hotfix_fetch_io: ?std.Io = null,
 hotfix_fetch_allocator: ?std.mem.Allocator = null,
 hotfix_fetch_wake: ?*const fn () void = null,
@@ -44,7 +47,7 @@ hotfix_fetch_result: ?core.Hotfix.UpdateCheckResult = null,
 hotfix_available_doc: ?core.Hotfix.Document = null,
 server_training_saved: game_mod.Training.TrainingOverride = .none,
 server_training_draft: game_mod.Training.TrainingOverride = .none,
-server_pending_training: bool = false,
+server_pending_training_token: ?u64 = null,
 
 pub fn init(allocator: std.mem.Allocator, io: std.Io) !Settings {
     const directory = try std.process.executableDirPathAlloc(io, allocator);
@@ -73,7 +76,10 @@ fn loadPreferences(self: *Settings, allocator: std.mem.Allocator, io: std.Io) vo
 }
 
 pub fn deinit(self: *Settings, allocator: std.mem.Allocator) void {
-    if (self.hotfix_fetch_task) |*task| task.await(self.hotfix_fetch_io.?);
+    if (self.hotfix_fetch_task) |*task| {
+        if (self.hotfix_fetch_io) |io| self.hotfix_fetch_cancel.cancel(io);
+        task.await(self.hotfix_fetch_io.?);
+    }
     if (self.hotfix_fetch_result) |*res| res.deinit();
     if (self.hotfix_available_doc) |*doc| doc.deinit();
     if (self.server_hotfix_path) |hp| allocator.free(hp);
@@ -81,11 +87,26 @@ pub fn deinit(self: *Settings, allocator: std.mem.Allocator) void {
     allocator.free(self.path);
 }
 
-pub fn busy(self: *const Settings) bool {
+pub fn cancelHotfixCheck(self: *Settings, io: std.Io) void {
+    if (self.hotfix_fetch_task != null) {
+        self.hotfix_fetch_cancel.cancel(io);
+    }
+}
+
+pub fn hotfixBusy(self: *const Settings) bool {
     return self.hotfix_fetch_task != null;
 }
 
-pub fn poll(self: *Settings, host: *core.Host) void {
+pub fn trainingPending(self: *const Settings) bool {
+    return self.server_pending_training_token != null;
+}
+
+pub fn busy(self: *const Settings) bool {
+    return self.hotfix_fetch_task != null or self.server_pending_training_token != null;
+}
+
+pub fn poll(self: *Settings, host: *core.Host, snapshot: core.Snapshot) void {
+    self.pollTrainingOverride(snapshot);
     if (self.hotfix_fetch_task == null or !self.hotfix_fetch_done.load(.acquire)) return;
     self.hotfix_fetch_task.?.await(host.io);
     self.hotfix_fetch_task = null;
@@ -98,6 +119,8 @@ pub fn poll(self: *Settings, host: *core.Host) void {
         return;
     }
 
+    if (check.manifest_err) |failure| if (failure == error.Cancelled) return;
+
     if (check.manifest_http_status) |code| {
         if (code == 404) {
             self.setMessage(.{ "在线热更清单暂未发布（HTTP 404），请稍后再试。", "Online hotfix manifest is not published yet (HTTP 404). Please try again later." }, .{});
@@ -108,6 +131,32 @@ pub fn poll(self: *Settings, host: *core.Host) void {
         self.setMessage(.{ "检查热更失败（{t}），请检查网络连接。", "Hotfix check failed ({t}). Check your network connection." }, .{failure});
     } else {
         self.setMessage(.{ "检查热更失败，请稍后重试。", "Hotfix check failed. Please try again later." }, .{});
+    }
+}
+
+fn pollTrainingOverride(self: *Settings, snapshot: core.Snapshot) void {
+    if (self.server_pending_training_token) |token| {
+        if (!snapshot.admin_pending and snapshot.admin_token >= token) {
+            self.server_pending_training_token = null;
+            if (snapshot.admin_token == token) {
+                self.server_training_saved = snapshot.training_override;
+                self.server_training_draft = snapshot.training_override;
+                if (snapshot.admin_ok) {
+                    self.setResult(true, .{
+                        "VR 训练覆写已更新，下次进入 VR 训练生效。",
+                        "VR training override updated; takes effect on next VR training entry.",
+                    }, .{});
+                } else {
+                    const raw = std.mem.sliceTo(&snapshot.admin_result, 0);
+                    self.setRawResult(false, raw, raw);
+                }
+            }
+        }
+    }
+    if (snapshot.state == .running and self.server_pending_training_token == null and !std.meta.eql(self.server_training_saved, snapshot.training_override)) {
+        const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
+        self.server_training_saved = snapshot.training_override;
+        if (unchanged) self.server_training_draft = snapshot.training_override;
     }
 }
 
@@ -195,8 +244,32 @@ fn setRawResult(self: *Settings, ok: bool, zh: []const u8, en: []const u8) void 
 }
 
 pub fn refreshClientCheck(self: *Settings, allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
-    self.client_check = setup.inspectClientDir(allocator, io, path);
-    self.checked_path_hash = std.hash.Wyhash.hash(0, path);
+    const status = setup.inspectClientDir(allocator, io, path);
+    const hash = std.hash.Wyhash.hash(0, path);
+    self.saved_client_check = status;
+    self.saved_checked_path_hash = hash;
+    if (std.mem.eql(u8, std.mem.sliceTo(&self.launcher_path, 0), path)) {
+        self.client_check = status;
+        self.checked_path_hash = hash;
+    }
+}
+
+fn refreshDraftClientCheck(self: *Settings, allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
+    const status = setup.inspectClientDir(allocator, io, path);
+    const hash = std.hash.Wyhash.hash(0, path);
+    self.client_check = status;
+    self.checked_path_hash = hash;
+    if (std.mem.eql(u8, path, self.saved.launcher_path)) {
+        self.saved_client_check = status;
+        self.saved_checked_path_hash = hash;
+    }
+}
+
+fn activeSavedClientCheck(self: *const Settings) ?setup.ClientStatus {
+    if (self.saved.launcher_path.len == 0) return null;
+    if (std.hash.Wyhash.hash(0, self.saved.launcher_path) != self.saved_checked_path_hash) return null;
+    if (!self.saved_client_check.configured or !self.saved_client_check.dir_exists) return null;
+    return self.saved_client_check;
 }
 
 pub fn messageText(self: *const Settings) [:0]const u8 {
@@ -225,6 +298,8 @@ pub fn cancel(self: *Settings) void {
     self.draft = self.saved;
     @memcpy(self.launcher_path[0..self.saved.launcher_path.len], self.saved.launcher_path);
     self.launcher_path[self.saved.launcher_path.len] = 0;
+    self.client_check = self.saved_client_check;
+    self.checked_path_hash = self.saved_checked_path_hash;
 }
 
 pub fn save(self: *Settings, host: *core.Host, launcher: *Launcher, client_busy: bool) !void {
@@ -244,7 +319,7 @@ fn saveChecked(self: *Settings, host: *core.Host, launcher: *Launcher, client_bu
     self.applyAppearance();
     host.auto_backup.store(value.auto_backup, .release);
     std.log.info("Desktop preferences saved", .{});
-    if (value.launcher_path.len != 0 and !self.client_check.ready()) {
+    if (value.launcher_path.len != 0 and !self.saved_client_check.ready()) {
         self.reportClientCheckSaved("桌面设置已保存，但", "Preferences saved; ");
     } else {
         self.setResult(true, .{ "桌面设置已保存。", "Desktop preferences saved." }, .{});
@@ -254,8 +329,8 @@ fn saveChecked(self: *Settings, host: *core.Host, launcher: *Launcher, client_bu
 fn reportClientCheckSaved(self: *Settings, prefix_zh: []const u8, prefix_en: []const u8) void {
     var issue_zh_buf: [256]u8 = undefined;
     var issue_en_buf: [256]u8 = undefined;
-    const issue_zh = self.client_check.formatIssue(&issue_zh_buf, false);
-    const issue_en = self.client_check.formatIssue(&issue_en_buf, true);
+    const issue_zh = self.saved_client_check.formatIssue(&issue_zh_buf, false);
+    const issue_en = self.saved_client_check.formatIssue(&issue_en_buf, true);
     var msg_zh: [512]u8 = undefined;
     var msg_en: [512]u8 = undefined;
     const zh = std.fmt.bufPrint(&msg_zh, "{s}游戏目录{s}。", .{ prefix_zh, issue_zh }) catch prefix_zh;
@@ -346,7 +421,7 @@ fn pickExecutable(self: *Settings, allocator: std.mem.Allocator, game: bool, out
         self.setMessage(.{ "选择程序失败（系统代码 {d}）。", "Cannot choose executable (system code {d})." }, .{result});
         return false;
     }
-    const path = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(wide.ptr, 0));
+    const path = try std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(wide, 0));
     defer allocator.free(path);
     if (game) {
         try selectGameExecutable(output, allocator, path);
@@ -381,7 +456,7 @@ fn drawGameCard(self: *Settings, host: *core.Host, launcher: *Launcher) void {
     var setup_clicked = false;
     if (gui.pyrois_gui_game_path_row("##client-path", "C:\\Games\\ZZZ\\Eous.exe", &self.launcher_path, self.launcher_path.len + 1, tr("浏览", "Browse"), tr("首次配置", "First-time Setup"), &setup_clicked)) {
         if (self.pickExecutable(host.allocator, false, &self.launcher_path)) |picked| {
-            if (picked) self.refreshClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
+            if (picked) self.refreshDraftClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
         } else |err| self.setMessage(.{ "选择启动器失败（{t}）。", "Cannot select launcher ({t})." }, .{err});
     }
     if (setup_clicked) gui.pyrois_gui_open_popup(setup_title);
@@ -420,7 +495,7 @@ fn drawGameCard(self: *Settings, host: *core.Host, launcher: *Launcher) void {
         if (gui.pyrois_gui_form_button(tr("选择游戏程序…", "Choose game..."), 110, .primary, false)) {
             if (self.pickExecutable(host.allocator, true, &self.launcher_path)) |picked| {
                 if (picked) {
-                    self.refreshClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
+                    self.refreshDraftClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
                     gui.pyrois_gui_close_popup();
                 }
             } else |err| self.setMessage(.{ "选择游戏程序失败（{t}）。", "Cannot select game executable ({t})." }, .{err});
@@ -439,7 +514,7 @@ fn installPatchToDraft(self: *Settings, host: *core.Host, current_path: []const 
         }
         return;
     };
-    self.refreshClientCheck(host.allocator, host.io, current_path);
+    self.refreshDraftClientCheck(host.allocator, host.io, current_path);
     self.client_check_seq +%= 1;
     self.setResult(true, .{ "已将 Eous.exe 和 Corona.dll 安装到游戏目录。", "Installed Eous.exe and Corona.dll to the game folder." }, .{});
 }
@@ -452,51 +527,41 @@ fn drawBackupCard(self: *Settings) void {
     gui.pyrois_gui_muted(tr("正常停服后自动更新当前备份。", "Updates each account's current backup after a normal stop."));
 }
 
-fn syncServerState(self: *Settings, host: *core.Host) core.Snapshot {
-    const snapshot = host.snapshot();
-    if (self.server_pending_training and !snapshot.admin_pending) {
-        self.server_pending_training = false;
-        self.server_training_saved = snapshot.training_override;
-        self.server_training_draft = snapshot.training_override;
-        const raw = std.mem.sliceTo(&snapshot.admin_result, 0);
-        self.setRawResult(snapshot.admin_ok, raw, raw);
+fn syncServerState(self: *Settings, host: *core.Host, snapshot: core.Snapshot) void {
+    self.pollTrainingOverride(snapshot);
+    self.ensureServerLoaded(host);
+}
+
+fn ensureServerLoaded(self: *Settings, host: *core.Host) void {
+    if (self.server_loaded) return;
+    self.server_loaded = true;
+    var doc: ?core.Config.Document = core.Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => blk: {
+            self.setMessage(.{ "无法读取服务器配置（{t}）。", "Cannot read server configuration ({t})." }, .{err});
+            break :blk null;
+        },
+    };
+    var configured_hotfix_path: ?[]const u8 = null;
+    if (doc) |*d| {
+        defer d.deinit();
+        self.server_audio_overlay_mode = d.paths.audio_overlay_mode;
+        self.server_audio_overlay_explicit = d.audio_overlay_explicit;
+        self.server_legacy_audio_3_3_fallback = d.legacy_audio_3_3_fallback;
+        self.server_training_saved = d.paths.training_override;
+        self.server_training_draft = d.paths.training_override;
+        configured_hotfix_path = d.paths.hotfix_path;
+        self.server_hotfix_path_explicit = d.paths.hotfix_path != null;
+        if (self.server_hotfix_path) |prev| host.allocator.free(prev);
+        self.server_hotfix_path = core.Config.resolveHotfixPath(host.allocator, host.io, host.config_path, configured_hotfix_path) catch null;
+    } else {
+        self.server_audio_overlay_explicit = false;
+        self.server_legacy_audio_3_3_fallback = false;
+        self.server_hotfix_path_explicit = false;
+        if (self.server_hotfix_path) |prev| host.allocator.free(prev);
+        self.server_hotfix_path = core.Config.resolveHotfixPath(host.allocator, host.io, host.config_path, null) catch null;
     }
-    if (!self.server_loaded) {
-        self.server_loaded = true;
-        var doc: ?core.Config.Document = core.Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
-            error.FileNotFound => null,
-            else => blk: {
-                self.setMessage(.{ "无法读取服务器配置（{t}）。", "Cannot read server configuration ({t})." }, .{err});
-                break :blk null;
-            },
-        };
-        var configured_hotfix_path: ?[]const u8 = null;
-        if (doc) |*d| {
-            defer d.deinit();
-            self.server_audio_overlay_mode = d.paths.audio_overlay_mode;
-            self.server_audio_overlay_explicit = d.audio_overlay_explicit;
-            self.server_legacy_audio_3_3_fallback = d.legacy_audio_3_3_fallback;
-            self.server_training_saved = d.paths.training_override;
-            self.server_training_draft = d.paths.training_override;
-            configured_hotfix_path = d.paths.hotfix_path;
-            self.server_hotfix_path_explicit = d.paths.hotfix_path != null;
-            if (self.server_hotfix_path) |prev| host.allocator.free(prev);
-            self.server_hotfix_path = core.Config.resolveHotfixPath(host.allocator, host.io, host.config_path, configured_hotfix_path) catch null;
-        } else {
-            self.server_audio_overlay_explicit = false;
-            self.server_legacy_audio_3_3_fallback = false;
-            self.server_hotfix_path_explicit = false;
-            if (self.server_hotfix_path) |prev| host.allocator.free(prev);
-            self.server_hotfix_path = core.Config.resolveHotfixPath(host.allocator, host.io, host.config_path, null) catch null;
-        }
-        self.refreshHotfixSummary(host);
-    }
-    if (snapshot.state == .running and !self.server_pending_training and !std.meta.eql(self.server_training_saved, snapshot.training_override)) {
-        const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
-        self.server_training_saved = snapshot.training_override;
-        if (unchanged) self.server_training_draft = snapshot.training_override;
-    }
-    return snapshot;
+    self.refreshHotfixSummary(host);
 }
 
 fn refreshHotfixSummary(self: *Settings, host: *core.Host) void {
@@ -514,11 +579,15 @@ fn refreshHotfixSummary(self: *Settings, host: *core.Host) void {
     self.hotfix_summary = eff.toSummaryWithFallback(self.server_audio_overlay_mode, self.server_legacy_audio_3_3_fallback);
 }
 
+const ServerConfigUpdate = struct {
+    audio_mode: ?core.Profile.AudioOverlayMode = null,
+    training_override: ?game_mod.Training.TrainingOverride = null,
+};
+
 fn saveServerConfig(
     self: *Settings,
     host: *core.Host,
-    new_audio_mode: core.Profile.AudioOverlayMode,
-    new_training: game_mod.Training.TrainingOverride,
+    update: ServerConfigUpdate,
 ) !void {
     var doc: ?core.Config.Document = core.Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
         error.FileNotFound => null,
@@ -526,14 +595,20 @@ fn saveServerConfig(
     };
     defer if (doc) |*d| d.deinit();
     var paths = if (doc) |d| d.paths else core.Config.Paths{};
-    paths.audio_overlay_mode = new_audio_mode;
-    paths.training_override = new_training;
-    try core.Config.savePaths(host.allocator, host.io, host.config_path, paths);
-    self.server_audio_overlay_mode = new_audio_mode;
-    self.server_audio_overlay_explicit = true;
-    self.server_legacy_audio_3_3_fallback = false;
-    self.server_training_saved = new_training;
-    self.server_training_draft = new_training;
+    if (update.audio_mode) |mode| paths.audio_overlay_mode = mode;
+    if (update.training_override) |training| paths.training_override = training;
+    try core.Config.savePathsWithOptions(host.allocator, host.io, host.config_path, paths, .{
+        .explicit_audio_overlay = update.audio_mode != null,
+    });
+    if (update.audio_mode) |mode| {
+        self.server_audio_overlay_mode = mode;
+        self.server_audio_overlay_explicit = true;
+        self.server_legacy_audio_3_3_fallback = false;
+    }
+    if (update.training_override) |training| {
+        self.server_training_saved = training;
+        self.server_training_draft = training;
+    }
     self.refreshHotfixSummary(host);
 }
 
@@ -542,11 +617,12 @@ fn hotfixFetchWorker(self: *Settings) void {
         self.hotfix_fetch_done.store(true, .release);
         if (self.hotfix_fetch_wake) |wake| wake();
     }
-    self.hotfix_fetch_result = core.Hotfix.checkUpdates(
+    self.hotfix_fetch_result = core.Hotfix.checkUpdatesWithCancel(
         self.hotfix_fetch_allocator.?,
         self.hotfix_fetch_io.?,
         null,
         self.hotfix_fetch_baseline,
+        &self.hotfix_fetch_cancel,
     );
 }
 
@@ -568,14 +644,90 @@ fn beginHotfixCheck(self: *Settings, host: *core.Host) void {
     if (self.hotfix_fetch_result) |*res| res.deinit();
     self.hotfix_fetch_result = null;
     self.hotfix_fetch_done.store(false, .release);
+    self.hotfix_fetch_cancel.reset(host.io);
     self.hotfix_fetch_task = host.io.concurrent(hotfixFetchWorker, .{self}) catch |err| {
         self.setMessage(.{ "无法启动热更检查（{t}）。", "Could not start hotfix check ({t})." }, .{err});
         return;
     };
 }
 
+const HotfixSnapshot = struct {
+    existed: bool = false,
+    bytes: ?[]u8 = null,
+
+    fn capture(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !HotfixSnapshot {
+        const raw = if (std.fs.path.isAbsolute(path)) blk: {
+            const parent = std.fs.path.dirname(path) orelse return error.InvalidHotfixPath;
+            const base = std.fs.path.basename(path);
+            var dir = try std.Io.Dir.openDirAbsolute(io, parent, .{});
+            defer dir.close(io);
+            break :blk dir.readFileAlloc(io, base, allocator, .limited(core.Hotfix.max_source_bytes)) catch |err| switch (err) {
+                error.FileNotFound => return .{ .existed = false, .bytes = null },
+                else => return err,
+            };
+        } else std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(core.Hotfix.max_source_bytes)) catch |err| switch (err) {
+            error.FileNotFound => return .{ .existed = false, .bytes = null },
+            else => return err,
+        };
+        return .{ .existed = true, .bytes = raw };
+    }
+
+    fn deinit(self: *HotfixSnapshot, allocator: std.mem.Allocator) void {
+        if (self.bytes) |b| allocator.free(b);
+        self.* = .{};
+    }
+
+    fn restore(self: *const HotfixSnapshot, allocator: std.mem.Allocator, io: std.Io, path: []const u8) !void {
+        if (!self.existed) {
+            _ = try core.Hotfix.removeFile(io, path);
+            return;
+        }
+        const raw = self.bytes orelse return;
+        const cwd = try std.process.currentPathAlloc(io, allocator);
+        defer allocator.free(cwd);
+        const absolute = try std.fs.path.resolve(allocator, &.{ cwd, path });
+        defer allocator.free(absolute);
+        var atomic = try std.Io.Dir.cwd().createFileAtomic(io, absolute, .{ .replace = true });
+        defer atomic.deinit(io);
+        try atomic.file.writePositionalAll(io, raw, 0);
+        try core.Store.commitAtomic(io, &atomic, .{ .replace = true, .sync = true });
+    }
+};
+
+fn rollbackHotfixAfterConfigFailure(
+    self: *Settings,
+    host: *core.Host,
+    hp: ?[]const u8,
+    backup: ?HotfixSnapshot,
+    save_err: anyerror,
+    fallback_zh: []const u8,
+    fallback_en: []const u8,
+) void {
+    defer self.refreshHotfixSummary(host);
+    if (hp) |path| if (backup) |snap| {
+        snap.restore(host.allocator, host.io, path) catch |rollback_err| {
+            self.setMessage(.{
+                "保存服务器配置失败（{t}），且回滚 hotfix.zon 也失败（{t}）；磁盘上的 hotfix.zon 可能已与配置不一致，请检查配置目录。",
+                "Could not save server config ({t}) and rolling back hotfix.zon also failed ({t}); hotfix.zon on disk may be out of sync with phaethon.zon.",
+            }, .{ save_err, rollback_err });
+            return;
+        };
+    };
+    var zh_buf: [256]u8 = undefined;
+    var en_buf: [256]u8 = undefined;
+    const zh = i18n.bufPrintTruncate(&zh_buf, "{s}（{t}）。请检查配置目录写入权限。", .{ fallback_zh, save_err });
+    const en = i18n.bufPrintTruncate(&en_buf, "{s} ({t}). Check write permissions.", .{ fallback_en, save_err });
+    self.setRawResult(false, zh, en);
+}
+
 fn clearHotfixOverlayIfNeeded(self: *Settings, host: *core.Host, hp: []const u8, only_legacy_3_3: bool) bool {
-    var doc = core.Hotfix.loadFile(host.allocator, host.io, hp) catch null;
+    var doc: ?core.Hotfix.Document = core.Hotfix.loadFile(host.allocator, host.io, hp) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => {
+            self.setMessage(.{ "无法读取现有热更配置（{t}），已中止修改以免覆盖原文件。", "Cannot read existing hotfix config ({t}); aborted to avoid overwriting it." }, .{err});
+            return false;
+        },
+    };
     defer if (doc) |*d| d.deinit();
     if (doc) |d| {
         if (d.data.versionMatches()) {
@@ -606,7 +758,13 @@ fn clearHotfixOverlayIfNeeded(self: *Settings, host: *core.Host, hp: []const u8,
 }
 
 fn pinHotfixOverlay(self: *Settings, host: *core.Host, hp: []const u8, overlay: core.Profile.AudioOverlayProfile) bool {
-    var doc = core.Hotfix.loadFile(host.allocator, host.io, hp) catch null;
+    var doc: ?core.Hotfix.Document = core.Hotfix.loadFile(host.allocator, host.io, hp) catch |err| switch (err) {
+        error.FileNotFound => null,
+        else => {
+            self.setMessage(.{ "无法读取现有热更配置（{t}），已中止修改以免覆盖原文件。", "Cannot read existing hotfix config ({t}); aborted to avoid overwriting it." }, .{err});
+            return false;
+        },
+    };
     defer if (doc) |*d| d.deinit();
     var data: core.Hotfix.Data = if (doc) |d|
         (if (d.data.versionMatches()) d.data else .{
@@ -636,18 +794,24 @@ fn pinHotfixOverlay(self: *Settings, host: *core.Host, hp: []const u8, overlay: 
 /// Never overrides an explicit user preference.
 pub fn autoAlignAudioOverlayIfUnset(self: *Settings, host: *core.Host, cached_size: ?u64) bool {
     if (!host.done.load(.acquire) or self.busy()) return false;
-    _ = self.syncServerState(host);
+    self.ensureServerLoaded(host);
     if (self.server_audio_overlay_explicit) return false;
     const cached = core.Profile.classifyCachedAudioVersionSize(cached_size);
     if (cached != .overlay_3_4 and cached != .overlay_3_3) return false;
+    var hotfix_backup: ?HotfixSnapshot = null;
+    defer if (hotfix_backup) |*b| b.deinit(host.allocator);
     if (self.server_hotfix_path) |hp| {
+        hotfix_backup = HotfixSnapshot.capture(host.allocator, host.io, hp) catch return false;
         if (cached == .overlay_3_3) {
             if (!self.pinHotfixOverlay(host, hp, core.Profile.audio_overlay_legacy_3_3)) return false;
         } else {
             if (!self.clearHotfixOverlayIfNeeded(host, hp, false)) return false;
         }
     }
-    self.saveServerConfig(host, .keep_current, self.server_training_saved) catch return false;
+    self.saveServerConfig(host, .{ .audio_mode = .keep_current }) catch |err| {
+        self.rollbackHotfixAfterConfigFailure(host, self.server_hotfix_path, hotfix_backup, err, "自动对齐语音包设置失败", "Could not auto-align voice pack setting");
+        return false;
+    };
     self.client_check_seq +%= 1;
     const label: []const u8 = if (cached == .overlay_3_3) "3.3_live" else "3.4_live";
     self.setResult(
@@ -659,25 +823,35 @@ pub fn autoAlignAudioOverlayIfUnset(self: *Settings, host: *core.Host, cached_si
 }
 
 pub fn alignAudioOverlayToCached(self: *Settings, host: *core.Host, cached: core.Profile.CachedAudioKind) void {
-    _ = self.syncServerState(host);
+    self.ensureServerLoaded(host);
     const target_mode: core.Profile.AudioOverlayMode = switch (cached) {
         .overlay_3_4, .overlay_3_3 => .keep_current,
         .native_beta => .off,
         else => return,
     };
+    var hotfix_backup: ?HotfixSnapshot = null;
+    defer if (hotfix_backup) |*b| b.deinit(host.allocator);
     if (self.server_hotfix_path) |hp| {
         switch (cached) {
             .overlay_3_4 => {
+                hotfix_backup = HotfixSnapshot.capture(host.allocator, host.io, hp) catch |err| {
+                    self.setMessage(.{ "无法读取现有热更配置（{t}），已中止修改以免覆盖原文件。", "Cannot read existing hotfix config ({t}); aborted to avoid overwriting it." }, .{err});
+                    return;
+                };
                 if (!self.clearHotfixOverlayIfNeeded(host, hp, false)) return;
             },
             .overlay_3_3 => {
+                hotfix_backup = HotfixSnapshot.capture(host.allocator, host.io, hp) catch |err| {
+                    self.setMessage(.{ "无法读取现有热更配置（{t}），已中止修改以免覆盖原文件。", "Cannot read existing hotfix config ({t}); aborted to avoid overwriting it." }, .{err});
+                    return;
+                };
                 if (!self.pinHotfixOverlay(host, hp, core.Profile.audio_overlay_legacy_3_3)) return;
             },
             else => {},
         }
     }
-    self.saveServerConfig(host, target_mode, self.server_training_saved) catch |err| {
-        self.setMessage(.{ "对齐语音包设置失败（{t}）。请检查配置目录写入权限。", "Could not align voice pack setting ({t}). Check write permissions." }, .{err});
+    self.saveServerConfig(host, .{ .audio_mode = target_mode }) catch |err| {
+        self.rollbackHotfixAfterConfigFailure(host, self.server_hotfix_path, hotfix_backup, err, "对齐语音包设置失败", "Could not align voice pack setting");
         return;
     };
     self.client_check_seq +%= 1;
@@ -687,25 +861,39 @@ pub fn alignAudioOverlayToCached(self: *Settings, host: *core.Host, cached: core
 fn switchAudioOverlayMode(self: *Settings, host: *core.Host, new_mode: core.Profile.AudioOverlayMode) void {
     const prev_mode = self.server_audio_overlay_mode;
     if (new_mode == prev_mode) return;
+    var hotfix_backup: ?HotfixSnapshot = null;
+    defer if (hotfix_backup) |*b| b.deinit(host.allocator);
     if (self.server_hotfix_path) |hp| {
         if (new_mode == .latest) {
             // Unpin any legacy 3.3_live override when switching to "always latest".
+            hotfix_backup = HotfixSnapshot.capture(host.allocator, host.io, hp) catch |err| {
+                self.setMessage(.{ "无法读取现有热更配置（{t}），已中止修改以免覆盖原文件。", "Cannot read existing hotfix config ({t}); aborted to avoid overwriting it." }, .{err});
+                return;
+            };
             if (!self.clearHotfixOverlayIfNeeded(host, hp, true)) return;
-        } else if (new_mode == .keep_current and self.client_check.configured and self.client_check.dir_exists) {
+        } else if (new_mode == .keep_current) if (self.activeSavedClientCheck()) |saved_check| {
             // Honor the client's existing local voice pack cache when switching to "keep current".
-            switch (core.Profile.classifyCachedAudioVersionSize(self.client_check.cached_audio_version_size)) {
+            switch (core.Profile.classifyCachedAudioVersionSize(saved_check.cached_audio_version_size)) {
                 .overlay_3_3 => {
+                    hotfix_backup = HotfixSnapshot.capture(host.allocator, host.io, hp) catch |err| {
+                        self.setMessage(.{ "无法读取现有热更配置（{t}），已中止修改以免覆盖原文件。", "Cannot read existing hotfix config ({t}); aborted to avoid overwriting it." }, .{err});
+                        return;
+                    };
                     if (!self.pinHotfixOverlay(host, hp, core.Profile.audio_overlay_legacy_3_3)) return;
                 },
                 .overlay_3_4 => {
+                    hotfix_backup = HotfixSnapshot.capture(host.allocator, host.io, hp) catch |err| {
+                        self.setMessage(.{ "无法读取现有热更配置（{t}），已中止修改以免覆盖原文件。", "Cannot read existing hotfix config ({t}); aborted to avoid overwriting it." }, .{err});
+                        return;
+                    };
                     if (!self.clearHotfixOverlayIfNeeded(host, hp, true)) return;
                 },
                 else => {},
             }
-        }
+        };
     }
-    self.saveServerConfig(host, new_mode, self.server_training_saved) catch |err| {
-        self.setMessage(.{ "保存语音包设置失败（{t}）。请检查配置目录写入权限。", "Could not save voice pack setting ({t}). Check write permissions." }, .{err});
+    self.saveServerConfig(host, .{ .audio_mode = new_mode }) catch |err| {
+        self.rollbackHotfixAfterConfigFailure(host, self.server_hotfix_path, hotfix_backup, err, "保存语音包设置失败", "Could not save voice pack setting");
         return;
     };
     self.client_check_seq +%= 1;
@@ -715,8 +903,8 @@ fn switchAudioOverlayMode(self: *Settings, host: *core.Host, new_mode: core.Prof
 fn applyAvailableHotfix(self: *Settings, host: *core.Host) void {
     const incoming = self.hotfix_available_doc orelse return;
     if (!incoming.data.versionMatches()) {
-        self.clearAvailableHotfix();
         self.setMessage(.{ "该热更适用于 {s}，与当前支持的 " ++ core.client_version ++ " 不匹配，已拒绝应用。", "This hotfix targets {s} and does not match " ++ core.client_version ++ "." }, .{incoming.data.client_version});
+        self.clearAvailableHotfix();
         return;
     }
     const target_path = self.server_hotfix_path orelse {
@@ -724,8 +912,11 @@ fn applyAvailableHotfix(self: *Settings, host: *core.Host) void {
         return;
     };
     var existing_doc: ?core.Hotfix.Document = core.Hotfix.loadFile(host.allocator, host.io, target_path) catch |err| switch (err) {
-        error.FileNotFound, error.InvalidHotfixFormat, error.InvalidHotfixMetadata => null,
-        else => null,
+        error.FileNotFound => null,
+        else => {
+            self.setMessage(.{ "无法读取现有热更配置（{t}），已中止更新以免丢失原配置。请先修复或重置 hotfix.zon。", "Cannot read existing hotfix config ({t}); aborted to preserve it. Repair or reset hotfix.zon first." }, .{err});
+            return;
+        },
     };
     defer if (existing_doc) |*d| d.deinit();
     const existing_data: ?core.Hotfix.Data = if (existing_doc) |d| (if (d.data.versionMatches()) d.data else null) else null;
@@ -806,8 +997,8 @@ fn drawServerCard(self: *Settings, host: *core.Host, snapshot: core.Snapshot) vo
             tr("已关闭（原生音频）", "Disabled (native audio)")
         else
             std.mem.sliceTo(&effective_summary.overlay_label, 0);
-        const cached_size = if (self.client_check.configured and self.client_check.dir_exists)
-            self.client_check.cached_audio_version_size
+        const cached_size = if (self.activeSavedClientCheck()) |saved_check|
+            saved_check.cached_audio_version_size
         else
             null;
         const cached_kind = core.Profile.classifyCachedAudioVersionSize(cached_size);
@@ -1000,7 +1191,7 @@ fn drawServerCard(self: *Settings, host: *core.Host, snapshot: core.Snapshot) vo
     }
 
     const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
-    const can_apply = !unchanged and !self.server_pending_training and
+    const can_apply = !unchanged and self.server_pending_training_token == null and
         ((snapshot.state == .running and !snapshot.admin_pending) or (snapshot.state != .running and stopped));
     gui.pyrois_gui_control_gap(2);
     gui.pyrois_gui_begin_disabled(!can_apply);
@@ -1008,13 +1199,13 @@ fn drawServerCard(self: *Settings, host: *core.Host, snapshot: core.Snapshot) vo
     gui.pyrois_gui_end_disabled();
     if (apply) {
         if (snapshot.state == .running) {
-            host.submitTrainingOverride(self.server_training_draft) catch |err| {
+            const token = host.submitTrainingOverride(self.server_training_draft) catch |err| {
                 self.setMessage(.{ "提交训练覆写失败（{t}）。", "Could not submit training override ({t})." }, .{err});
                 return;
             };
-            self.server_pending_training = true;
+            self.server_pending_training_token = token;
         } else {
-            self.saveServerConfig(host, self.server_audio_overlay_mode, self.server_training_draft) catch |err| {
+            self.saveServerConfig(host, .{ .training_override = self.server_training_draft }) catch |err| {
                 self.setMessage(.{ "保存训练覆写失败（{t}）。请检查 phaethon.zon。", "Could not save training override ({t}). Check phaethon.zon." }, .{err});
                 return;
             };
@@ -1054,10 +1245,12 @@ fn resetDefaults(self: *Settings) void {
     const defaults: prefs.Values = .{};
     self.launcher_path[0] = 0;
     self.draft.auto_backup = defaults.auto_backup;
+    self.client_check = .{};
+    self.checked_path_hash = std.hash.Wyhash.hash(0, "");
 }
 
-pub fn draw(self: *Settings, host: *core.Host, launcher: *Launcher, blocked: bool, client_busy: bool) void {
-    const snapshot = self.syncServerState(host);
+pub fn draw(self: *Settings, host: *core.Host, snapshot: core.Snapshot, launcher: *Launcher, blocked: bool, client_busy: bool) void {
+    self.syncServerState(host, snapshot);
     const scroll = gui.pyrois_gui_begin_settings_scroll();
     defer gui.pyrois_gui_end_child();
     if (!scroll) return;
@@ -1104,7 +1297,7 @@ pub fn finishFirstRun(self: *Settings, host: *core.Host, launcher: *Launcher, ch
     }
     if (choose_game) {
         self.refreshClientCheck(host.allocator, host.io, value.launcher_path);
-        if (self.client_check.ready()) {
+        if (self.saved_client_check.ready()) {
             self.setResult(true, .{ "已记住游戏目录，启动补丁已就绪。", "Game folder saved; launch patch ready." }, .{});
         } else {
             self.reportClientCheckSaved("已记住游戏目录，但", "Game folder saved; ");
@@ -1162,7 +1355,7 @@ test "invalid game selections preserve the previous launcher draft" {
     const directory = try a.alloc(u8, settings.launcher_path.len);
     defer a.free(directory);
     @memset(directory, 'x');
-    const oversized = try std.fmt.allocPrint(a, "C:\\{s}\\ZenlessZoneZeroBeta.exe", .{directory});
+    const oversized = try a.print("C:\\{s}\\ZenlessZoneZeroBeta.exe", .{directory});
     defer a.free(oversized);
     try std.testing.expectError(error.LauncherPathTooLong, selectGameExecutable(&settings.launcher_path, a, oversized));
     try std.testing.expectEqualStrings(settings.saved.launcher_path, std.mem.sliceTo(&settings.launcher_path, 0));
@@ -1530,7 +1723,7 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
     var settings: Settings = .{ .path = try a.dupe(u8, "unused") };
     defer settings.deinit(a);
-    _ = settings.syncServerState(&host);
+    settings.syncServerState(&host, host.snapshot());
     try std.testing.expectEqual(core.Profile.AudioOverlayMode.keep_current, settings.server_audio_overlay_mode);
     try std.testing.expectEqual(core.Hotfix.Source.builtin, settings.hotfix_summary.source);
     try std.testing.expectEqualStrings("3.4_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
@@ -1718,4 +1911,170 @@ test "out-of-the-box autoAlignAudioOverlayIfUnset protects all 3 user cache stat
         try std.testing.expect(!fresh.autoAlignAudioOverlayIfUnset(&host, core.Profile.audio_overlay_default.audio_version_size));
         try std.testing.expectEqual(core.Profile.AudioOverlayMode.off, fresh.server_audio_overlay_mode);
     }
+}
+
+test "saveServerConfig preserves legacy_3_3 on training save and preserves training draft on audio switch" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "phaethon.zon",
+        .data = ".{ .audio_overlay = true, .audio_overlay_mode = .legacy_3_3 }\n",
+    });
+    const cfg_path = try tmp.dir.realPathFileAlloc(io, "phaethon.zon", a);
+    defer a.free(cfg_path);
+
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
+    var s: Settings = .{ .path = try a.dupe(u8, "unused") };
+    defer s.deinit(a);
+    s.syncServerState(&host, host.snapshot());
+    try std.testing.expect(s.server_legacy_audio_3_3_fallback);
+    try std.testing.expectEqualStrings("3.3_live", std.mem.sliceTo(&s.hotfix_summary.overlay_label, 0));
+
+    // Saving training_override while stopped must keep legacy_3_3_fallback in memory AND on disk.
+    const next_training: game_mod.Training.TrainingOverride = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 3 } };
+    try s.saveServerConfig(&host, .{ .training_override = next_training });
+    try std.testing.expect(s.server_legacy_audio_3_3_fallback);
+    try std.testing.expectEqualStrings("3.3_live", std.mem.sliceTo(&s.hotfix_summary.overlay_label, 0));
+    var reloaded = try core.Config.load(a, io, cfg_path, null);
+    defer reloaded.deinit();
+    try std.testing.expect(reloaded.legacy_audio_3_3_fallback);
+    try std.testing.expectEqualDeep(next_training, reloaded.training_override);
+
+    // Switching audio mode must NOT clobber an uncommitted server_training_draft.
+    const draft_training: game_mod.Training.TrainingOverride = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 5 } };
+    s.server_training_draft = draft_training;
+    try s.saveServerConfig(&host, .{ .audio_mode = .latest });
+    try std.testing.expect(!s.server_legacy_audio_3_3_fallback);
+    try std.testing.expectEqualDeep(draft_training, s.server_training_draft);
+    try std.testing.expectEqualDeep(next_training, s.server_training_saved);
+}
+
+test "A13 draft client folder browse and cancel never contaminate saved_client_check" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+
+    // Dir A: cached 3.4_live audio_version_persist
+    try tmp.dir.createDirPath(io, "dirA/ZenlessZoneZeroBeta_Data/Persistent");
+    const fake_34 = try a.alloc(u8, @intCast(core.Profile.audio_overlay_default.audio_version_size));
+    defer a.free(fake_34);
+    @memset(fake_34, 'a');
+    try tmp.dir.writeFile(io, .{ .sub_path = "dirA/ZenlessZoneZeroBeta_Data/Persistent/audio_version_persist", .data = fake_34 });
+
+    // Dir B: cached 3.3_live audio_version_persist
+    try tmp.dir.createDirPath(io, "dirB/ZenlessZoneZeroBeta_Data/Persistent");
+    const fake_33 = try a.alloc(u8, @intCast(core.Profile.audio_overlay_legacy_3_3.audio_version_size));
+    defer a.free(fake_33);
+    @memset(fake_33, 'b');
+    try tmp.dir.writeFile(io, .{ .sub_path = "dirB/ZenlessZoneZeroBeta_Data/Persistent/audio_version_persist", .data = fake_33 });
+
+    const path_a = try std.fs.path.join(a, &.{ root, "dirA", "Eous.exe" });
+    defer a.free(path_a);
+    const path_b = try std.fs.path.join(a, &.{ root, "dirB", "Eous.exe" });
+    defer a.free(path_b);
+
+    var s: Settings = .{ .path = try a.dupe(u8, "unused"), .saved = .{ .launcher_path = path_a } };
+    defer s.deinit(a);
+    s.cancel();
+    s.refreshClientCheck(a, io, path_a);
+    try std.testing.expectEqual(@as(?u64, core.Profile.audio_overlay_default.audio_version_size), s.activeSavedClientCheck().?.cached_audio_version_size);
+
+    // Browse dir B as draft only: draft check reflects B, saved check stays A.
+    @memcpy(s.launcher_path[0..path_b.len], path_b);
+    s.launcher_path[path_b.len] = 0;
+    s.refreshDraftClientCheck(a, io, path_b);
+    try std.testing.expectEqual(@as(?u64, core.Profile.audio_overlay_legacy_3_3.audio_version_size), s.client_check.cached_audio_version_size);
+    try std.testing.expectEqual(@as(?u64, core.Profile.audio_overlay_default.audio_version_size), s.activeSavedClientCheck().?.cached_audio_version_size);
+
+    // Cancel restores draft path and draft client_check back to A.
+    s.cancel();
+    try std.testing.expectEqualStrings(path_a, std.mem.sliceTo(&s.launcher_path, 0));
+    try std.testing.expectEqual(@as(?u64, core.Profile.audio_overlay_default.audio_version_size), s.client_check.cached_audio_version_size);
+    try std.testing.expectEqual(@as(?u64, core.Profile.audio_overlay_default.audio_version_size), s.activeSavedClientCheck().?.cached_audio_version_size);
+}
+
+test "A14 poll settles training_override across page switches with token guard and bilingual result" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = "unused", .view = .{ .state = .running } };
+    var s: Settings = .{ .path = try a.dupe(u8, "unused") };
+    defer s.deinit(a);
+
+    const target: game_mod.Training.TrainingOverride = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 4 } };
+    s.server_training_draft = target;
+    s.server_pending_training_token = 7;
+    try std.testing.expect(s.trainingPending());
+    try std.testing.expect(s.busy());
+
+    // While admin_pending is still true, poll does not clear pending.
+    s.poll(&host, .{ .state = .running, .admin_pending = true, .admin_token = 7 });
+    try std.testing.expect(s.trainingPending());
+
+    // When admin completes with matching token, poll settles without draw() and emits proper bilingual text.
+    var completed: core.Snapshot = .{
+        .state = .running,
+        .admin_pending = false,
+        .admin_ok = true,
+        .admin_token = 7,
+        .training_override = target,
+    };
+    _ = std.fmt.bufPrintSentinel(&completed.admin_result, "仅中文服务端原文", .{}, 0) catch unreachable;
+    s.poll(&host, completed);
+    try std.testing.expect(!s.trainingPending());
+    try std.testing.expect(s.result_ok);
+    try std.testing.expectEqualDeep(target, s.server_training_saved);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&s.message_en, 0), "VR training override updated") != null);
+
+    // Mismatched newer token clears stale pending without adopting another panel's result.
+    const prev_rev = s.result_revision;
+    s.server_pending_training_token = 8;
+    s.poll(&host, .{ .state = .running, .admin_pending = false, .admin_ok = false, .admin_token = 9 });
+    try std.testing.expect(!s.trainingPending());
+    try std.testing.expectEqual(prev_rev, s.result_revision);
+}
+
+test "A15 rejects corrupt hotfix.zon without overwriting and rolls back hotfix.zon if phaethon.zon save fails" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+
+    // 1. Corrupt hotfix.zon must cause clear/pin/apply to abort without touching disk bytes.
+    const cfg_path = try std.fs.path.join(a, &.{ root, "phaethon.zon" });
+    defer a.free(cfg_path);
+    try core.Config.savePaths(a, io, cfg_path, .{ .audio_overlay_mode = .keep_current });
+    const hotfix_path = try std.fs.path.join(a, &.{ root, "hotfix.zon" });
+    defer a.free(hotfix_path);
+    const corrupt_bytes = "<<<corrupt hotfix content>>>";
+    try tmp.dir.writeFile(io, .{ .sub_path = "hotfix.zon", .data = corrupt_bytes });
+
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
+    var s: Settings = .{ .path = try a.dupe(u8, "unused") };
+    defer s.deinit(a);
+    s.ensureServerLoaded(&host);
+
+    try std.testing.expect(!s.clearHotfixOverlayIfNeeded(&host, hotfix_path, false));
+    try std.testing.expect(!s.pinHotfixOverlay(&host, hotfix_path, core.Profile.audio_overlay_legacy_3_3));
+    const valid_doc = try core.Hotfix.loadFile(a, io, "packaging/hotfix.zon");
+    s.setAvailableHotfix(valid_doc);
+    s.applyAvailableHotfix(&host);
+    try std.testing.expect(!s.result_ok);
+    const still_corrupt = try tmp.dir.readFileAlloc(io, "hotfix.zon", a, .limited(1024));
+    defer a.free(still_corrupt);
+    try std.testing.expectEqualStrings(corrupt_bytes, still_corrupt);
+
+    // 2. Dual-write rollback: if phaethon.zon cannot be saved (invalid ZON on disk), hotfix.zon is rolled back.
+    try tmp.dir.deleteFile(io, "hotfix.zon");
+    try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = "not valid zon" });
+    s.server_audio_overlay_mode = .off;
+    s.alignAudioOverlayToCached(&host, .overlay_3_3);
+    try std.testing.expect(!s.result_ok);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "hotfix.zon", .{}));
 }

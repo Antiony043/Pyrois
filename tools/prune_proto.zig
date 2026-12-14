@@ -164,7 +164,7 @@ fn collectZigFiles(arena: Allocator, io: Io, root_path: []const u8, out: *std.Ar
     var it = dir.iterate();
     while (try it.next(io)) |entry| {
         if (entry.name.len == 0 or entry.name[0] == '.') continue;
-        const child = try std.fmt.allocPrint(arena, "{s}/{s}", .{ root_path, entry.name });
+        const child = try arena.print("{s}/{s}", .{ root_path, entry.name });
         switch (entry.kind) {
             .directory => try collectZigFiles(arena, io, child, out),
             .file => if (std.mem.endsWith(u8, entry.name, ".zig")) {

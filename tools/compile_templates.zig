@@ -30,7 +30,7 @@ pub fn main(init: std.process.Init) !void {
         var it = filecfg_dir.iterate();
         while (try it.next(io)) |entry| {
             if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".zon")) {
-                try zon_files.append(arena, try std.fmt.allocPrint(arena, "{s}/filecfg/{s}", .{ assets_dir_path, entry.name }));
+                try zon_files.append(arena, try arena.print("{s}/filecfg/{s}", .{ assets_dir_path, entry.name }));
             }
         }
     }

@@ -45,6 +45,7 @@ pub const Snapshot = struct {
     online: bool = false,
     admin_pending: bool = false,
     admin_ok: bool = false,
+    admin_token: u64 = 0,
     schedule_zones: [schedule_nodes.len]u32 = (game.Hadal.Calendar{}).zones,
     training_override: game.Training.TrainingOverride = .none,
     hotfix: Hotfix.Summary = .{},
@@ -104,6 +105,7 @@ pub const Host = struct {
         host.mutex.lockUncancelable(host.io);
         host.view.admin_pending = false;
         host.view.admin_ok = false;
+        host.view.admin_token = 0;
         host.view.admin_result[0] = 0;
         host.mutex.unlock(host.io);
         host.publish(.starting, 0, false, false, serverText("正在加载配置与版本输入", "Loading configuration and version data"), .{});
@@ -168,6 +170,7 @@ pub const Host = struct {
     fn signalManagement(host: *Host) void {
         if (host.player_view) |*view| view.deinit(host.allocator);
         host.player_view = null;
+        host.view.admin_token += 1;
         host.view.admin_pending = true;
         host.view.admin_ok = false;
         host.management_done.reset();
@@ -182,8 +185,11 @@ pub const Host = struct {
         try host.submitLocked(command);
     }
 
-    pub fn submitTrainingOverride(host: *Host, override: game.Training.TrainingOverride) !void {
-        try host.submit(.{ .training_override = override });
+    pub fn submitTrainingOverride(host: *Host, override: game.Training.TrainingOverride) !u64 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .training_override = override });
+        return host.view.admin_token;
     }
 
     pub fn submitBackupForDirectory(host: *Host, uid: ?u32, label: []const u8, expected_data: []const u8) !void {
@@ -499,7 +505,7 @@ const Runtime = struct {
     unsaved: ?*Store.Record = null,
     current: ?*Store.Record = null,
     game_save_due: ?u32 = null, // first change opens one coalesced one-second window
-    unhandled_ids: std.StaticBitSet(1 << 16) = .empty,
+    unhandled_ids: std.bit_set.Static(1 << 16) = .empty,
     last_game_action: []const u8 = "authentication",
     recent_unhandled: [16]u16 = undefined,
     recent_count: usize = 0,
@@ -518,11 +524,16 @@ const Runtime = struct {
         runtime.packet_arena.deinit();
     }
 
+    fn hasDirtyRecord(runtime: *const Runtime) bool {
+        for (runtime.store.records.items) |record| if (record.dirty) return true;
+        return false;
+    }
+
     fn report(runtime: *Runtime, state: State, comptime fmt: []const u8, args: anytype) void {
         const record = runtime.current;
         const uid: u32 = if (record) |r| if (r.data.player) |p| @backingInt(p.uid) else 0 else 0;
         const stopped_accepting = state == .running and runtime.host.stop_requested.load(.acquire);
-        runtime.host.publish(if (stopped_accepting) .stopping else state, uid, if (record) |r| r.dirty else false, runtime.connection != null and runtime.connection.?.account != null, fmt, args);
+        runtime.host.publish(if (stopped_accepting) .stopping else state, uid, runtime.hasDirtyRecord(), runtime.connection != null and runtime.connection.?.account != null, fmt, args);
     }
 
     fn saveCurrent(runtime: *Runtime) !void {
@@ -533,6 +544,28 @@ const Runtime = struct {
                 return err;
             };
             if (runtime.unsaved == record) runtime.unsaved = null;
+            runtime.report(.running, serverText("当前账号已保存", "Current account saved"), .{});
+        }
+    }
+
+    fn saveAllDirty(runtime: *Runtime) !void {
+        var saved_any = false;
+        var first_err: ?anyerror = null;
+        for (runtime.store.records.items) |record| {
+            if (!record.dirty and record != runtime.current) continue;
+            runtime.store.saveSynced(record) catch |err| {
+                if (runtime.current == record) runtime.unsaved = record;
+                if (first_err == null) first_err = err;
+                continue;
+            };
+            if (runtime.unsaved == record) runtime.unsaved = null;
+            saved_any = true;
+        }
+        if (first_err) |err| {
+            runtime.report(.running, serverText("保存失败：{t}；保留内存状态，请排除写入问题后重试", "Save failed ({t}). Changes remain in memory. Restore write access and retry."), .{err});
+            return err;
+        }
+        if (saved_any) {
             runtime.report(.running, serverText("当前账号已保存", "Current account saved"), .{});
         }
     }
@@ -549,7 +582,7 @@ const Runtime = struct {
             connection.transport.deinit();
             runtime.connection = null;
             if (account) |record| {
-                if (record.dirty) runtime.store.save(record) catch |err| {
+                if (record.dirty) runtime.store.saveSynced(record) catch |err| {
                     runtime.unsaved = record;
                     runtime.report(.running, serverText("离线保存失败：{t}；未保存对象已保留，暂不可切换账号", "Disconnect save failed ({t}). The account remains in memory. Retry saving before switching accounts."), .{err});
                     return err;
@@ -706,7 +739,7 @@ const Runtime = struct {
                 runtime.report(.running, serverText("游戏认证完成", "Game authentication completed"), .{});
                 std.log.info("Player UID {d} connected", .{@backingInt(player.uid)});
             } else {
-                const handled = runtime.handleAuthenticatedPacket(connection, packet, a, now) catch |err| switch (err) {
+                const outcome = runtime.handleAuthenticatedPacket(connection, packet, a, now) catch |err| switch (err) {
                     error.OutOfMemory => return err,
                     else => {
                         runtime.report(.running, serverText("游戏请求处理失败：{t}", "Game request failed ({t})"), .{err});
@@ -714,7 +747,18 @@ const Runtime = struct {
                         continue;
                     },
                 };
-                if (handled) handled_game = true;
+                switch (outcome) {
+                    .unhandled => {},
+                    .handled => handled_game = true,
+                    .logout => {
+                        flushed = true;
+                        runtime.flush(now) catch |flush_err|
+                            std.log.warn("Logout KCP flush failed: {t}", .{flush_err});
+                        runtime.disconnect(0) catch |save_err|
+                            std.log.warn("Logout disconnect save failed: {t}", .{save_err});
+                        return;
+                    },
+                }
             }
         }
         if (handled_game) {
@@ -726,7 +770,9 @@ const Runtime = struct {
         try runtime.flush(now);
     }
 
-    fn handleAuthenticatedPacket(runtime: *Runtime, connection: *Connection, packet: []u8, a: std.mem.Allocator, now: u32) !bool {
+    const PacketOutcome = enum { unhandled, handled, logout };
+
+    fn handleAuthenticatedPacket(runtime: *Runtime, connection: *Connection, packet: []u8, a: std.mem.Allocator, now: u32) !PacketOutcome {
         const io = runtime.host.io;
         const decoded = try protocol.frame.decode(packet, &connection.pad);
         if (decoded.consumed != packet.len) return error.TrailingFrameBytes;
@@ -756,7 +802,7 @@ const Runtime = struct {
                     connection.next_packet +%= 1;
                     runtime.unhandled_receipts += 1;
                 }
-                return false;
+                return .unhandled;
             },
             else => return err,
         };
@@ -769,7 +815,7 @@ const Runtime = struct {
         if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
             runtime.game_save_due = now +% 1000;
         try runtime.queueMessages(connection, result);
-        return true;
+        return if (result.logout_requested) .logout else .handled;
     }
 
     fn online(runtime: *Runtime) ?*Connection {
@@ -836,12 +882,12 @@ const Runtime = struct {
             },
             .save => {
                 const record = try runtime.findPlayer(target);
-                runtime.store.save(record) catch |err| {
-                    if (runtime.current == record) runtime.report(.running, serverText("所选账号保存失败：{t}，请重试保存", "Selected account save failed ({t}). Retry saving."), .{err});
+                runtime.store.saveSynced(record) catch |err| {
+                    runtime.report(.running, serverText("所选账号保存失败：{t}，请重试保存", "Selected account save failed ({t}). Retry saving."), .{err});
                     return err;
                 };
                 if (runtime.unsaved == record) runtime.unsaved = null;
-                if (runtime.current == record) runtime.report(.running, serverText("所选账号已保存", "Selected account saved"), .{});
+                runtime.report(.running, serverText("所选账号已保存", "Selected account saved"), .{});
                 host.finishAdmin(true, serverText("UID {d}：账号已保存。", "UID {d} saved."), .{target});
             },
             .schedule => |source| {
@@ -934,11 +980,9 @@ const Runtime = struct {
             host.finishAdmin(false, serverText("文件中的 UID {d} 与所选 UID {d} 不符，操作未执行。", "File UID {d} differs from selected UID {d}. Operation skipped."), .{ request.uid, host.admin_target });
             return;
         };
-        if (account.dirty) runtime.store.save(account) catch |err| {
-            if (runtime.current == account) {
-                runtime.unsaved = account;
-                runtime.report(.running, serverText("账号保存失败：{t}，请重试保存", "Account save failed ({t}). Retry saving."), .{err});
-            }
+        if (account.dirty) runtime.store.saveSynced(account) catch |err| {
+            if (runtime.current == account) runtime.unsaved = account;
+            runtime.report(.running, serverText("账号保存失败：{t}，请重试保存", "Account save failed ({t}). Retry saving."), .{err});
             host.finishAdmin(false, serverText("UID {d}：数据已修改但保存失败（{t}），未同步到客户端。请重试保存后重新登录。", "UID {d}: updated in memory but save failed ({t}). Retry saving and sign in again."), .{ request.uid, err });
             return;
         };
@@ -1297,7 +1341,7 @@ fn serve(runtime: *Runtime) !void {
                     };
                 }
                 if (bits & 2 != 0) {
-                    runtime.saveCurrent() catch {};
+                    runtime.saveAllDirty() catch {};
                     host.finishSave();
                 }
                 try select.concurrent(.command, Host.awaitCommand, .{host});
