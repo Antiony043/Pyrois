@@ -63,8 +63,21 @@ pub fn save(allocator: std.mem.Allocator, io: std.Io, path: []const u8, value: V
     try bytes.writer.writeByte('\n');
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = existing != null });
     defer atomic.deinit(io);
+    const replace = existing != null;
     try atomic.file.writePositionalAll(io, bytes.written(), 0);
-    if (existing != null) try atomic.replace(io) else try atomic.link(io);
+    try atomic.file.sync(io);
+    const delays_ms = [_]u32{ 10, 20, 40, 80 };
+    var attempt: usize = 0;
+    while (true) {
+        (if (replace) atomic.replace(io) else atomic.link(io)) catch |err| {
+            const transient = err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
+            if (!transient or attempt >= delays_ms.len) return err;
+            io.sleep(std.Io.Duration.fromMilliseconds(delays_ms[attempt]), .awake) catch {};
+            attempt += 1;
+            continue;
+        };
+        break;
+    }
 }
 
 test "UI preferences roundtrip independently from server configuration" {

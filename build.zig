@@ -23,9 +23,16 @@ pub fn build(b: *std.Build) void {
         .abi = .gnu,
     });
     const optimize = b.standardOptimizeOption(.{});
+    const default_assets_subdir = "assets/phlegon";
+    const ClientVersion = enum { cnbeta351, cnbeta353 };
+    const client_version = b.option(ClientVersion, "client_version", "Target client protocol & offset version (default: cnbeta353)") orelse .cnbeta353;
+    const protocol_options = b.addOptions();
+    protocol_options.addOption(ClientVersion, "client_version", client_version);
+    const protocol_options_module = protocol_options.createModule();
     const logging = b.createModule(.{ .root_source_file = b.path("src/logging.zig"), .target = target, .optimize = optimize });
     const client_process = b.createModule(.{ .root_source_file = b.path("src/client/process.zig"), .target = target, .optimize = optimize });
-    const client_profile = b.createModule(.{ .root_source_file = b.path("Eous/src/cnbeta350.zig"), .target = target, .optimize = optimize });
+    const client_profile = b.createModule(.{ .root_source_file = b.path("Eous/src/profile.zig"), .target = target, .optimize = optimize });
+    client_profile.addImport("eous_options", protocol_options_module);
     const client_files = b.createModule(.{ .root_source_file = b.path("src/client/files.zig"), .target = target, .optimize = optimize });
     const client_patch = b.createModule(.{ .root_source_file = b.path("src/client/patch.zig"), .target = target, .optimize = optimize });
     client_patch.addImport("client_profile", client_profile);
@@ -58,8 +65,6 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
     b.installFile("LICENSE", "bin/LICENSE");
     b.installFile("THIRD_PARTY.md", "bin/THIRD_PARTY.md");
-    b.installFile("LICENSE", "bin/licenses/LICENSE");
-    b.installFile("THIRD_PARTY.md", "bin/licenses/THIRD_PARTY.md");
     b.installFile("vendor/imgui/LICENSE.txt", "bin/licenses/Dear-ImGui-MIT.txt");
     b.installFile("packaging/stb.txt", "bin/licenses/stb.txt");
     b.installFile("vendor/zift/LICENSE.txt", "bin/licenses/Zift-AGPL-3.0.txt");
@@ -80,35 +85,10 @@ pub fn build(b: *std.Build) void {
     const integration_tests = b.step("test-integration", "Run core integration tests using fixed server ports");
     tests.dependOn(unit_tests);
     tests.dependOn(integration_tests);
-    const proto_pruner = b.addExecutable(.{
-        .name = "prune-proto",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/prune_proto.zig"),
-            .target = b.graph.host,
-            .optimize = .small,
-        }),
-    });
-    const prune_proto = b.addRunArtifact(proto_pruner);
-    prune_proto.addFileArg(b.path("vendor/remielle/rmpb/src/pb.main.zig"));
-    prune_proto.addFileArg(b.path("vendor/remielle/rmpb/src/pb.main.desc.zig"));
-    const pruned_wire_types = prune_proto.addOutputFileArg("pb.main.zig");
-    const pruned_wire_desc = prune_proto.addOutputFileArg("pb.main.desc.zig");
-    _ = prune_proto.addDepFileOutputArg("prune_proto.d");
-    prune_proto.addDirectoryArg(b.path("src/protocol"));
-    prune_proto.addDirectoryArg(b.path("src/game"));
-    prune_proto.addDirectoryArg(b.path("src/storage"));
-    prune_proto.addDirectoryArg(b.path("src/server"));
-    prune_proto.addDirectoryArg(b.path("src/gui"));
-    prune_proto.addFileArg(b.path("src/main.zig"));
-    prune_proto.addFileArg(b.path("tools/benchmarks/packet_head.zig"));
-    const wire_types = b.createModule(.{ .root_source_file = pruned_wire_types, .target = target, .optimize = optimize });
-    const wire_desc = b.createModule(.{ .root_source_file = pruned_wire_desc, .target = target, .optimize = optimize });
-    const wire_stable = b.createModule(.{ .root_source_file = b.path("vendor/remielle/rmpb/src/pb.stable.zig"), .target = target, .optimize = optimize });
     const protocol = b.createModule(.{ .root_source_file = b.path("src/protocol/root.zig"), .target = target, .optimize = optimize });
-    protocol.addImport("wire_types", wire_types);
-    protocol.addImport("wire_desc", wire_desc);
-    protocol.addImport("wire_stable", wire_stable);
-    protocol.addAnonymousImport("initial_xorpad", .{ .root_source_file = b.path("assets/cnbeta350/initial_xorpad.bytes") });
+    protocol.addImport("protocol_options", protocol_options_module);
+    protocol.addAnonymousImport("initial_xorpad", .{ .root_source_file = b.path(default_assets_subdir ++ "/initial_xorpad.bytes") });
+    unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = protocol })).step);
     const game = b.createModule(.{ .root_source_file = b.path("src/game/root.zig"), .target = target, .optimize = optimize });
     game.addImport("protocol", protocol);
     const store = b.createModule(.{ .root_source_file = b.path("src/storage/store.zig"), .target = target, .optimize = optimize });
@@ -132,9 +112,9 @@ pub fn build(b: *std.Build) void {
     const server = b.addExecutable(.{ .name = "Phaethon", .root_module = server_module });
     unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_module })).step);
     const install_server = b.addInstallArtifact(server, .{});
-    const install_assets_bincfg = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/bincfg"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/bincfg" });
-    const install_assets_graphs = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/graphs"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/graphs" });
-    const install_assets_world = b.addInstallDirectory(.{ .source_dir = b.path("assets/cnbeta350/world"), .install_dir = .bin, .install_subdir = "assets/cnbeta350/world" });
+    const install_assets_bincfg = b.addInstallDirectory(.{ .source_dir = b.path(default_assets_subdir ++ "/bincfg"), .install_dir = .bin, .install_subdir = default_assets_subdir ++ "/bincfg" });
+    const install_assets_graphs = b.addInstallDirectory(.{ .source_dir = b.path(default_assets_subdir ++ "/graphs"), .install_dir = .bin, .install_subdir = default_assets_subdir ++ "/graphs" });
+    const install_assets_world = b.addInstallDirectory(.{ .source_dir = b.path(default_assets_subdir ++ "/world"), .install_dir = .bin, .install_subdir = default_assets_subdir ++ "/world" });
     const install_presets = b.addInstallDirectory(.{ .source_dir = b.path("assets/presets"), .install_dir = .bin, .install_subdir = "assets/presets" });
     const template_compiler = b.addExecutable(.{
         .name = "compile-templates",
@@ -153,10 +133,10 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const compile_templates = b.addRunArtifact(template_compiler);
-    compile_templates.addDirectoryArg(b.path("assets/cnbeta350"));
+    compile_templates.addDirectoryArg(b.path(default_assets_subdir));
     const compiled_templates = compile_templates.addOutputFileArg("templates.bin");
     _ = compile_templates.addDepFileOutputArg("compile_templates.d");
-    const install_templates = b.addInstallFile(compiled_templates, "bin/assets/cnbeta350/templates.bin");
+    const install_templates = b.addInstallFile(compiled_templates, "bin/" ++ default_assets_subdir ++ "/templates.bin");
     const build_server = b.step("build-server", "Build and install Phaethon and assets without the GUI");
     build_server.dependOn(&install_server.step);
     build_server.dependOn(&install_assets_bincfg.step);
@@ -169,21 +149,13 @@ pub fn build(b: *std.Build) void {
     run_server.step.dependOn(build_server);
     run_server.addPassthruArgs();
     b.step("server", "Run the shared Phaethon core without GUI").dependOn(&run_server.step);
-    const bench_codec = b.createModule(.{
-        .root_source_file = b.path("src/protocol/protobuf.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    bench_codec.addImport("wire_types", wire_types);
-    bench_codec.addImport("wire_desc", wire_desc);
-    bench_codec.addImport("wire_stable", wire_stable);
     const packet_head_bench = b.addExecutable(.{
         .name = "bench-packet-head",
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/benchmarks/packet_head.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "codec", .module = bench_codec }},
+            .imports = &.{.{ .name = "protocol", .module = protocol }},
         }),
     });
     packet_head_bench.root_module.linkSystemLibrary("kernel32", .{ .use_pkg_config = .no });
@@ -201,6 +173,7 @@ pub fn build(b: *std.Build) void {
                 .optimize = optimize,
             }),
         });
+        current_corona.root_module.addImport("eous_options", protocol_options_module);
         current_corona.root_module.linkSystemLibrary("kernel32", .{ .use_pkg_config = .no });
         const previous_corona = b.addLibrary(.{
             .name = "patch-previous-corona-fixture",
@@ -218,7 +191,6 @@ pub fn build(b: *std.Build) void {
     };
     const TestSpec = struct {
         path: []const u8,
-        wire: bool = false,
         protocol: bool = false,
         game: bool = false,
         store: bool = false,
@@ -235,7 +207,6 @@ pub fn build(b: *std.Build) void {
         integration: bool = false,
     };
     for ([_]TestSpec{
-        .{ .path = "src/protocol/tests.zig", .wire = true },
         .{ .path = "src/game/tests.zig", .protocol = true },
         .{ .path = "src/storage/tests.zig", .protocol = true, .game = true },
         .{ .path = "src/server/tests.zig", .protocol = true, .game = true, .store = true, .logging = true, .release = true, .net_libs = true },
@@ -252,14 +223,6 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
         }) });
-        if (spec.wire) {
-            unit.root_module.addImport("wire_types", wire_types);
-            unit.root_module.addImport("wire_desc", wire_desc);
-            unit.root_module.addImport("wire_stable", wire_stable);
-            unit.root_module.addAnonymousImport("initial_xorpad", .{
-                .root_source_file = b.path("assets/cnbeta350/initial_xorpad.bytes"),
-            });
-        }
         if (spec.protocol) unit.root_module.addImport("protocol", protocol);
         if (spec.game) unit.root_module.addImport("game", game);
         if (spec.store) unit.root_module.addImport("store", store);

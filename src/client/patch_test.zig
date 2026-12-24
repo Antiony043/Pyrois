@@ -48,7 +48,7 @@ test "checkLauncherVersion rejects mismatched sibling Corona.dll while allowing 
     try std.testing.expectError(error.PreviousLauncherVersion, patch.checkLauncherVersion(a, io, launcher, profile.version));
 }
 
-test "A16 client_files.version skips invalid decoy versions and handles 64 KiB chunk boundary splits" {
+test "client_files.version skips invalid decoy versions and handles 64 KiB chunk boundary splits" {
     const a = std.testing.allocator;
     const io = std.testing.io;
 

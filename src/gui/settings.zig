@@ -1730,14 +1730,13 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     try std.testing.expectEqual(core.Profile.audio_overlay_default.audio_version_size, settings.hotfix_summary.overlay_audio_version_size);
 
     const sample_json =
-        \\{
-        \\  "client_version": "CNBetaWin3.5.1",
-        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client/","data_revision":"21095555","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
-        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21095555_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21095555"},
-        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21095555"},
-        \\  "audio_overlay": {"upstream_url_overlay":"https://autopatchos.zenlesszonezero.com/game_res/3.5_live","base_revision_overlayed":"output_21100000_aaaaaaaaaa","last_revision_overlayed":"output_21111111_bbbbbbbbbb","audio_version_size":115000,"audio_version_md5":"444"}
-        \\}
-    ;
+        "{\n" ++
+        "  \"client_version\": \"" ++ core.client_version ++ "\",\n" ++
+        "  \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21495555_1234567890/client/\",\"data_revision\":\"21495555\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":6923,\\\"fileMD5\\\":\\\"111\\\"}]\"},\n" ++
+        "  \"game_res\": {\"audio_revision\":\"" ++ core.Profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21495555_1234567890/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":3280000,\\\"fileMD5\\\":\\\"222\\\"},{\\\"fileName\\\":\\\"audio_version\\\",\\\"fileSize\\\":75206,\\\"fileMD5\\\":\\\"11057453658745331427\\\"}]\",\"res_revision\":\"21495555\"},\n" ++
+        "  \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21495555_1234567890/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":660,\\\"fileMD5\\\":\\\"333\\\"}]\",\"silence_revision\":\"21495555\"},\n" ++
+        "  \"audio_overlay\": {\"upstream_url_overlay\":\"https://autopatchos.zenlesszonezero.com/game_res/3.5_live\",\"base_revision_overlayed\":\"output_21100000_aaaaaaaaaa\",\"last_revision_overlayed\":\"output_21111111_bbbbbbbbbb\",\"audio_version_size\":115000,\"audio_version_md5\":\"444\"}\n" ++
+        "}\n";
 
     // Dynamic voice pack hints differ per mode.
     try std.testing.expect(!std.mem.eql(u8, audioOverlayModeHint(.keep_current), audioOverlayModeHint(.latest)));
@@ -1752,7 +1751,7 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     try std.testing.expect(settings.hotfix_available_doc == null);
     try std.testing.expectEqual(core.Profile.AudioOverlayMode.keep_current, settings.server_audio_overlay_mode);
     try std.testing.expectEqual(core.Hotfix.Source.external, settings.hotfix_summary.source);
-    try std.testing.expectEqualStrings("21095555", std.mem.sliceTo(&settings.hotfix_summary.res_revision, 0));
+    try std.testing.expectEqualStrings("21495555", std.mem.sliceTo(&settings.hotfix_summary.res_revision, 0));
     try std.testing.expectEqualStrings("3.4_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
     try std.testing.expect(!settings.hotfix_summary.has_custom_overlay);
 
@@ -1763,26 +1762,24 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
 
     // Receiving an older revision from a lagging mirror is rejected and never overwrites newer local hotfix.
     const older_json =
-        \\{
-        \\  "client_version": "CNBetaWin3.5.1",
-        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1234567890/client/","data_revision":"21080000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
-        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21080000_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21080000"},
-        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21080000"}
-        \\}
-    ;
+        "{\n" ++
+        "  \"client_version\": \"" ++ core.client_version ++ "\",\n" ++
+        "  \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21480000_1234567890/client/\",\"data_revision\":\"21480000\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":6923,\\\"fileMD5\\\":\\\"111\\\"}]\"},\n" ++
+        "  \"game_res\": {\"audio_revision\":\"" ++ core.Profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21480000_1234567890/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":3280000,\\\"fileMD5\\\":\\\"222\\\"},{\\\"fileName\\\":\\\"audio_version\\\",\\\"fileSize\\\":75206,\\\"fileMD5\\\":\\\"11057453658745331427\\\"}]\",\"res_revision\":\"21480000\"},\n" ++
+        "  \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21480000_1234567890/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":660,\\\"fileMD5\\\":\\\"333\\\"}]\",\"silence_revision\":\"21480000\"}\n" ++
+        "}\n";
     settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, older_json));
     try std.testing.expect(settings.hotfix_available_doc == null);
     try std.testing.expect(!settings.result_ok);
 
     // Same res_revision but older data_revision is rejected with an accurate field-specific message.
     const older_data_json =
-        \\{
-        \\  "client_version": "CNBetaWin3.5.1",
-        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1234567890/client/","data_revision":"21090000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
-        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21095555_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21095555"},
-        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21095555"}
-        \\}
-    ;
+        "{\n" ++
+        "  \"client_version\": \"" ++ core.client_version ++ "\",\n" ++
+        "  \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_1234567890/client/\",\"data_revision\":\"21490000\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":6923,\\\"fileMD5\\\":\\\"111\\\"}]\"},\n" ++
+        "  \"game_res\": {\"audio_revision\":\"" ++ core.Profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21495555_1234567890/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":3280000,\\\"fileMD5\\\":\\\"222\\\"},{\\\"fileName\\\":\\\"audio_version\\\",\\\"fileSize\\\":75206,\\\"fileMD5\\\":\\\"11057453658745331427\\\"}]\",\"res_revision\":\"21495555\"},\n" ++
+        "  \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21495555_1234567890/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":660,\\\"fileMD5\\\":\\\"333\\\"}]\",\"silence_revision\":\"21495555\"}\n" ++
+        "}\n";
     settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, older_data_json));
     try std.testing.expect(settings.hotfix_available_doc == null);
     try std.testing.expect(!settings.result_ok);
@@ -1802,14 +1799,13 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
 
     // In latest mode, receiving same res_revision with an older audio_overlay (3.4_live < 3.5_live) is rejected.
     const older_overlay_json =
-        \\{
-        \\  "client_version": "CNBetaWin3.5.1",
-        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client/","data_revision":"21095555","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"111\"}]"},
-        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21095555_1234567890/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]","res_revision":"21095555"},
-        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21095555_1234567890/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"333\"}]","silence_revision":"21095555"},
-        \\  "audio_overlay": {"upstream_url_overlay":"https://autopatchos.zenlesszonezero.com/game_res/3.4_live","base_revision_overlayed":"output_20542020_ad7e38a145","last_revision_overlayed":"output_21075048_00ca3a58cf","audio_version_size":110279,"audio_version_md5":"6833618617740022306"}
-        \\}
-    ;
+        "{\n" ++
+        "  \"client_version\": \"" ++ core.client_version ++ "\",\n" ++
+        "  \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21495555_1234567890/client/\",\"data_revision\":\"21495555\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":6923,\\\"fileMD5\\\":\\\"111\\\"}]\"},\n" ++
+        "  \"game_res\": {\"audio_revision\":\"" ++ core.Profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21495555_1234567890/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":3280000,\\\"fileMD5\\\":\\\"222\\\"},{\\\"fileName\\\":\\\"audio_version\\\",\\\"fileSize\\\":75206,\\\"fileMD5\\\":\\\"11057453658745331427\\\"}]\",\"res_revision\":\"21495555\"},\n" ++
+        "  \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21495555_1234567890/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":660,\\\"fileMD5\\\":\\\"333\\\"}]\",\"silence_revision\":\"21495555\"},\n" ++
+        "  \"audio_overlay\": {\"upstream_url_overlay\":\"https://autopatchos.zenlesszonezero.com/game_res/3.4_live\",\"base_revision_overlayed\":\"output_20542020_ad7e38a145\",\"last_revision_overlayed\":\"output_21075048_00ca3a58cf\",\"audio_version_size\":110279,\"audio_version_md5\":\"6833618617740022306\"}\n" ++
+        "}\n";
     settings.receiveCheckedHotfix(&host, try core.Hotfix.parseSource(a, older_overlay_json));
     try std.testing.expect(settings.hotfix_available_doc == null);
     try std.testing.expect(!settings.result_ok);
@@ -1826,14 +1822,14 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     settings.alignAudioOverlayToCached(&host, .overlay_3_3);
     try std.testing.expect(settings.result_ok);
     try std.testing.expectEqual(core.Profile.AudioOverlayMode.keep_current, settings.server_audio_overlay_mode);
-    try std.testing.expectEqualStrings("21095555", std.mem.sliceTo(&settings.hotfix_summary.res_revision, 0));
+    try std.testing.expectEqualStrings("21495555", std.mem.sliceTo(&settings.hotfix_summary.res_revision, 0));
     try std.testing.expectEqualStrings("3.3_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
     try std.testing.expectEqual(core.Profile.audio_overlay_legacy_3_3.audio_version_size, settings.hotfix_summary.overlay_audio_version_size);
 
     // Switching to latest unpins legacy 3.3_live and restores built-in latest (3.4_live) while keeping res_revision.
     settings.switchAudioOverlayMode(&host, .latest);
     try std.testing.expectEqual(core.Profile.AudioOverlayMode.latest, settings.server_audio_overlay_mode);
-    try std.testing.expectEqualStrings("21095555", std.mem.sliceTo(&settings.hotfix_summary.res_revision, 0));
+    try std.testing.expectEqualStrings("21495555", std.mem.sliceTo(&settings.hotfix_summary.res_revision, 0));
     try std.testing.expectEqualStrings("3.4_live", std.mem.sliceTo(&settings.hotfix_summary.overlay_label, 0));
 
     // Aligning from a fresh Settings instance (before Settings page is opened) loads config first,
@@ -1843,7 +1839,7 @@ test "3-option voice pack mode never silently downgrades and supports safe cache
     fresh.alignAudioOverlayToCached(&host, .overlay_3_4);
     try std.testing.expect(fresh.result_ok);
     try std.testing.expectEqual(core.Profile.AudioOverlayMode.keep_current, fresh.server_audio_overlay_mode);
-    try std.testing.expectEqualStrings("21095555", std.mem.sliceTo(&fresh.hotfix_summary.res_revision, 0));
+    try std.testing.expectEqualStrings("21495555", std.mem.sliceTo(&fresh.hotfix_summary.res_revision, 0));
     try std.testing.expectEqualStrings("3.4_live", std.mem.sliceTo(&fresh.hotfix_summary.overlay_label, 0));
     var reread = try core.Config.readDocument(a, io, cfg_path);
     defer reread.deinit();
@@ -1862,7 +1858,7 @@ test "out-of-the-box autoAlignAudioOverlayIfUnset protects all 3 user cache stat
     {
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
-        try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/cnbeta350\" }\n" });
+        try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/phlegon\" }\n" });
         const cfg_path = try tmp.dir.realPathFileAlloc(io, "phaethon.zon", a);
         defer a.free(cfg_path);
         var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
@@ -1878,7 +1874,7 @@ test "out-of-the-box autoAlignAudioOverlayIfUnset protects all 3 user cache stat
     {
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
-        try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/cnbeta350\" }\n" });
+        try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/phlegon\" }\n" });
         const cfg_path = try tmp.dir.realPathFileAlloc(io, "phaethon.zon", a);
         defer a.free(cfg_path);
         var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
@@ -1894,7 +1890,7 @@ test "out-of-the-box autoAlignAudioOverlayIfUnset protects all 3 user cache stat
     {
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
-        try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/cnbeta350\" }\n" });
+        try tmp.dir.writeFile(io, .{ .sub_path = "phaethon.zon", .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/phlegon\" }\n" });
         const cfg_path = try tmp.dir.realPathFileAlloc(io, "phaethon.zon", a);
         defer a.free(cfg_path);
         var host: core.Host = .{ .allocator = a, .io = io, .config_path = cfg_path };
@@ -1951,7 +1947,7 @@ test "saveServerConfig preserves legacy_3_3 on training save and preserves train
     try std.testing.expectEqualDeep(next_training, s.server_training_saved);
 }
 
-test "A13 draft client folder browse and cancel never contaminate saved_client_check" {
+test "draft client folder browse and cancel never contaminate saved_client_check" {
     const a = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
@@ -1998,7 +1994,7 @@ test "A13 draft client folder browse and cancel never contaminate saved_client_c
     try std.testing.expectEqual(@as(?u64, core.Profile.audio_overlay_default.audio_version_size), s.activeSavedClientCheck().?.cached_audio_version_size);
 }
 
-test "A14 poll settles training_override across page switches with token guard and bilingual result" {
+test "poll settles training_override across page switches with token guard and bilingual result" {
     const a = std.testing.allocator;
     const io = std.testing.io;
     var host: core.Host = .{ .allocator = a, .io = io, .config_path = "unused", .view = .{ .state = .running } };
@@ -2038,7 +2034,7 @@ test "A14 poll settles training_override across page switches with token guard a
     try std.testing.expectEqual(prev_rev, s.result_revision);
 }
 
-test "A15 rejects corrupt hotfix.zon without overwriting and rolls back hotfix.zon if phaethon.zon save fails" {
+test "rejects corrupt hotfix.zon without overwriting and rolls back hotfix.zon if phaethon.zon save fails" {
     const a = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

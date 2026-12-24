@@ -6,7 +6,6 @@ const std = @import("std");
 const Assets = @import("../assets.zig");
 const Player = @import("../player.zig");
 const input_keys = @import("../input_keys.zig");
-const ext = @import("../ext_proto.zig");
 const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
 const protocol = @import("protocol");
@@ -85,7 +84,7 @@ pub fn handleTeam(comptime Request: type) fn (*Context, Request) anyerror!void {
     }.call;
 }
 
-pub fn handleModPostGirl(ctx: *Context, request: ext.ModPostGirlCsReq) !void {
+pub fn handleModPostGirl(ctx: *Context, request: pb.ModPostGirlCsReq) !void {
     const assets = ctx.assets();
     const arena = ctx.arena();
     const ids = request.show_post_girl_id_list.items;
@@ -145,12 +144,12 @@ pub fn handleCameraMasterMode(ctx: *Context, request: pb.CameraMasterModeToggleC
     }
 }
 
-pub fn handleGetSystemSettings(ctx: *Context, request: ext.GetSystemSettingsCsReq) !void {
+pub fn handleGetSystemSettings(ctx: *Context, request: pb.GetSystemSettingsCsReq) !void {
     const arena = ctx.arena();
     const player = ctx.player();
-    var map: std.ArrayList(ext.InputSettingsMapEntry) = .empty;
+    var map: std.ArrayList(pb.InputSettingsMapEntry) = .empty;
     for ([_]input_keys.SettingsType{ .keyboard, .mouse }) |kind| {
-        var entries: std.ArrayList(ext.InputKeyMapEntry) = .empty;
+        var entries: std.ArrayList(pb.InputKeyMapEntry) = .empty;
         for (player.system_settings.list(kind)) |binding| {
             try entries.append(arena, .{ .key = binding.input, .value = binding.key });
         }
@@ -159,13 +158,13 @@ pub fn handleGetSystemSettings(ctx: *Context, request: ext.GetSystemSettingsCsRe
             .value = .{ .input_key_map = entries },
         });
     }
-    try ctx.respond(ext.GetSystemSettingsScRsp{
+    try ctx.respond(pb.GetSystemSettingsScRsp{
         .type = request.type,
         .system_settings = .{ .input_settings_map = map },
     });
 }
 
-pub fn handleModSystemSettings(ctx: *Context, request: ext.ModSystemSettingsCsReq) !void {
+pub fn handleModSystemSettings(ctx: *Context, request: pb.ModSystemSettingsCsReq) !void {
     const arena = ctx.arena();
     const settings = request.input_settings orelse {
         try ctx.respondMinimal();

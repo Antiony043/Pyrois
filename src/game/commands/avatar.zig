@@ -4,7 +4,6 @@
 
 const std = @import("std");
 const AvatarChange = @import("../avatar_change.zig");
-const ext = @import("../ext_proto.zig");
 const pack = @import("pack.zig");
 const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
@@ -37,7 +36,7 @@ pub fn handleAvatarChange(comptime Request: type) fn (*Context, Request) anyerro
         fn call(ctx: *Context, request: Request) !void {
             const change = AvatarChange.prepare(ctx.player(), ctx.assets(), request) catch |err| {
                 std.log.warn("Player change rejected: cmd={d}, reason={t}", .{ ctx_mod.cmd(Request), err });
-                try ctx.respond(ext.DummyScRsp{ .retcode = AvatarChange.errorRetcode(err) });
+                try ctx.respond(pb.DummyScRsp{ .retcode = AvatarChange.errorRetcode(err) });
                 return;
             };
             ctx.result = try pack.finishChange(ctx.arena(), ctx.edit(), &change, ctx.packetId());

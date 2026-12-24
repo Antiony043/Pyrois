@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 # See ../vendor/remielle/LICENSE.
@@ -9,11 +9,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-$suitPath = Join-Path $PSScriptRoot '../assets/cnbeta350/filecfg/EquipmentSuitTemplateTb.zon'
+$suitPath = Join-Path $PSScriptRoot '../assets/phlegon/filecfg/EquipmentSuitTemplateTb.zon'
 $suits = @(foreach ($match in (Select-String -LiteralPath $suitPath -Pattern '^\s*\.id = (\d+),$')) {
     [int]$match.Matches[0].Groups[1].Value
 })
-if ($suits.Count -eq 0) { throw '未找到 CNBetaWin3.5.1 驱动盘套装。' }
+if ($suits.Count -eq 0) { throw 'No Phlegon drive disc suit templates found.' }
 
 $stats = @(
     @(11103, '1', 550, 112),  @(11102, '456', 750, 300),

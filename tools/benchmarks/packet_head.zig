@@ -1,8 +1,7 @@
-//! Compare codecs on their shared stable PacketHead wire format (Windows x64).
+//! Benchmark stable PacketHead protobuf wire encoding and decoding (Windows x64).
 const std = @import("std");
-const pb = @import("codec");
-const has_gen_api = @hasDecl(pb, "gen");
-const Head = if (has_gen_api) pb.gen.PacketHead else pb.stable.PacketHead;
+const pb = @import("protocol").pb;
+const Head = pb.stable.PacketHead;
 const rounds = 1_000_000;
 
 extern "kernel32" fn QueryPerformanceCounter(*i64) callconv(.winapi) i32;
@@ -11,7 +10,7 @@ extern "kernel32" fn QueryPerformanceFrequency(*i64) callconv(.winapi) i32;
 noinline fn encode(buffer: *[12]u8, id: u32, ack: u32) ![]const u8 {
     const head: Head = .{ .packet_id = id, .ack_packet_id = ack };
     var writer: std.Io.Writer = .fixed(buffer);
-    if (has_gen_api) try pb.encode(Head, &head, &writer) else try pb.encode(.stable, &writer, head);
+    try pb.encode(.stable, &writer, head);
     return writer.buffered();
 }
 
@@ -19,10 +18,7 @@ noinline fn roundTrip(id: u32, ack: u32) !u64 {
     var buffer: [12]u8 = undefined;
     const data = try encode(&buffer, id, ack);
     var reader = std.Io.Reader.fixed(data);
-    const result = if (has_gen_api)
-        try pb.decode(Head.Decoded, data)
-    else
-        try pb.decode(.stable, Head, std.heap.page_allocator, &reader);
+    const result = try pb.decode(.stable, Head, std.heap.page_allocator, &reader);
     if (id != result.packet_id or ack != result.ack_packet_id) return error.RoundTripMismatch;
     return @as(u64, result.packet_id) + result.ack_packet_id + data.len;
 }

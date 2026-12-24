@@ -159,39 +159,25 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
     }
 
     // Scene strings borrow these bytes, all with the same Assets lifetime.
-    const object_bytes = directory.readFileAlloc(io, "bincfg/main_city_object_template_tb.remi", arena, .limited(max_asset_bytes)) catch |err| {
-        LoadDiagnostics.recordFile(diag, .asset_scene, "main_city_object_template_tb.remi", 0, 0, "read failed: {t}", .{err});
+    const object_bytes = directory.readFileAlloc(io, Scene.objects_filename, arena, .limited(max_asset_bytes)) catch |err| {
+        LoadDiagnostics.recordFile(diag, .asset_scene, Scene.objects_filename, 0, 0, "read failed: {t}", .{err});
         return err;
     };
     assets.objects = Scene.decodeObjects(arena, object_bytes) catch |err| {
-        LoadDiagnostics.recordFile(diag, .asset_scene, "main_city_object_template_tb.remi", 0, 0, "decode failed: {t}", .{err});
+        LoadDiagnostics.recordFile(diag, .asset_scene, Scene.objects_filename, 0, 0, "decode failed: {t}", .{err});
         return err;
     };
     try assets.object_index.ensureTotalCapacity(arena, @intCast(assets.objects.len));
     for (assets.objects, 0..) |object, index| {
         const slot = assets.object_index.getOrPutAssumeCapacity(object.tag_id);
         if (slot.found_existing) {
-            LoadDiagnostics.recordFile(diag, .asset_scene, "main_city_object_template_tb.remi", 0, 0, "duplicate tag_id={d}", .{object.tag_id});
+            LoadDiagnostics.recordFile(diag, .asset_scene, Scene.objects_filename, 0, 0, "duplicate tag_id={d}", .{object.tag_id});
             return error.DuplicateSceneId;
         }
         slot.value_ptr.* = index;
     }
-    const main_city_bytes = directory.readFileAlloc(io, "graphs/main_city.remi", arena, .limited(max_asset_bytes)) catch |err| {
-        LoadDiagnostics.recordFile(diag, .asset_scene, "main_city.remi", 0, 0, "read failed: {t}", .{err});
-        return err;
-    };
-    assets.main_city = Scene.decodeGraph(arena, main_city_bytes, .main_city) catch |err| {
-        LoadDiagnostics.recordFile(diag, .asset_scene, "main_city.remi", 0, 0, "decode failed: {t}", .{err});
-        return err;
-    };
-    const interacts_bytes = directory.readFileAlloc(io, "graphs/interacts.remi", arena, .limited(max_asset_bytes)) catch |err| {
-        LoadDiagnostics.recordFile(diag, .asset_scene, "interacts.remi", 0, 0, "read failed: {t}", .{err});
-        return err;
-    };
-    assets.interacts = Scene.decodeGraph(arena, interacts_bytes, .interacts) catch |err| {
-        LoadDiagnostics.recordFile(diag, .asset_scene, "interacts.remi", 0, 0, "decode failed: {t}", .{err});
-        return err;
-    };
+    assets.main_city = try loadSceneGraph(allocator, arena, io, directory, Scene.main_city_filename, .main_city, diag);
+    assets.interacts = try loadSceneGraph(allocator, arena, io, directory, Scene.interacts_filename, .interacts, diag);
     assets.world = World.load(allocator, arena, io, directory) catch |err| {
         LoadDiagnostics.recordFile(diag, .asset_world, "ConfigFloor_or_Group.bin", 0, 0, "world binary load failed: {t}", .{err});
         return err;
@@ -330,6 +316,32 @@ fn loadSaveTables(assets: *Assets, allocator: Allocator, arena: Allocator, io: s
 pub fn deinit(assets: *Assets) void {
     assets.arena.deinit();
     assets.* = undefined;
+}
+
+fn loadSceneGraph(
+    gpa: Allocator,
+    arena: Allocator,
+    io: std.Io,
+    directory: std.Io.Dir,
+    sub_path: []const u8,
+    kind: Scene.GraphKind,
+    diag: ?*LoadDiagnostics,
+) !Scene.Graph {
+    const source = directory.readFileAllocOptions(io, sub_path, gpa, .limited(max_asset_bytes), .of(u8), 0) catch |err| {
+        LoadDiagnostics.recordFile(diag, .asset_scene, sub_path, 0, 0, "read failed: {t}", .{err});
+        return err;
+    };
+    defer gpa.free(source);
+    var zon_diag: std.zon.parse.Diagnostics = undefined;
+    return Scene.parseGraphZon(gpa, arena, source, kind, &zon_diag) catch |err| {
+        if (err == error.ParseZon and zon_diag.errors.len != 0) {
+            const loc = zon_diag.errors[0].loc;
+            LoadDiagnostics.recordFile(diag, .asset_scene, sub_path, @intCast(loc.line + 1), @intCast(loc.column + 1), "ZON parse failed", .{});
+        } else {
+            LoadDiagnostics.recordFile(diag, .asset_scene, sub_path, 0, 0, "decode failed: {t}", .{err});
+        }
+        return err;
+    };
 }
 
 fn loadTableMutable(comptime T: type, gpa: Allocator, arena: Allocator, io: std.Io, dir: std.Io.Dir, comptime name: []const u8, diag: ?*LoadDiagnostics) ![]T {
@@ -585,22 +597,24 @@ pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !
             return error.InvalidReference;
         }
     }
-    for ([_][]const Scene.Action{ assets.main_city.actions, assets.interacts.actions }) |actions| {
-        for (actions) |action| switch (action) {
-            .create_npc => |id| if (assets.findObject(id) == null) {
-                LoadDiagnostics.record(diag, .asset_validate, null, id, null, "scene action references missing object", .{});
-                return error.InvalidReference;
-            },
-            .change_interact => |change| if (assets.findObject(change.tag_id) == null) {
-                LoadDiagnostics.record(diag, .asset_validate, null, change.tag_id, null, "interact action references missing object", .{});
-                return error.InvalidReference;
-            },
-            .switch_section => |change| if (assets.findSection(change.section_id) == null) {
-                LoadDiagnostics.record(diag, .asset_validate, null, change.section_id, null, "switch section references missing section", .{});
-                return error.InvalidReference;
-            },
-            .open_ui => {},
-        };
+    for ([_]Scene.Graph{ assets.main_city, assets.interacts }) |graph| {
+        for (graph.events) |event| {
+            for (event.actions) |action| switch (action) {
+                .create_npc => |id| if (assets.findObject(id) == null) {
+                    LoadDiagnostics.record(diag, .asset_validate, null, id, null, "scene action references missing object", .{});
+                    return error.InvalidReference;
+                },
+                .change_interact => |change| if (assets.findObject(change.tag_id) == null) {
+                    LoadDiagnostics.record(diag, .asset_validate, null, change.tag_id, null, "interact action references missing object", .{});
+                    return error.InvalidReference;
+                },
+                .switch_section => |change| if (assets.findSection(change.section_id) == null) {
+                    LoadDiagnostics.record(diag, .asset_validate, null, change.section_id, null, "switch section references missing section", .{});
+                    return error.InvalidReference;
+                },
+                .open_ui => {},
+            };
+        }
     }
 }
 

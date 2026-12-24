@@ -192,11 +192,11 @@ test "joinPath handles drive root and subdirectory paths without double separato
     try std.testing.expectEqualStrings("C:\\eous\\server_pc.json", root_override);
     try std.testing.expect(std.mem.indexOf(u8, root_override, "\\\\") == null);
 
-    const sub_corona = try launcher.joinPath(a, "D:\\ZZZBeta", "Corona.dll");
+    const sub_corona = try launcher.joinPath(a, "C:\\GameDir", "Corona.dll");
     defer a.free(sub_corona);
-    try std.testing.expectEqualStrings("D:\\ZZZBeta\\Corona.dll", sub_corona);
+    try std.testing.expectEqualStrings("C:\\GameDir\\Corona.dll", sub_corona);
 
-    const sub_override = try launcher.joinPath(a, "D:\\ZZZBeta", "eous\\server_pc.json");
+    const sub_override = try launcher.joinPath(a, "C:\\GameDir", "eous\\server_pc.json");
     defer a.free(sub_override);
-    try std.testing.expectEqualStrings("D:\\ZZZBeta\\eous\\server_pc.json", sub_override);
+    try std.testing.expectEqualStrings("C:\\GameDir\\eous\\server_pc.json", sub_override);
 }

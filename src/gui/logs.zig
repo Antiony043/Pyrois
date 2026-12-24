@@ -368,16 +368,13 @@ fn finishClipboard(
     comptime ok_en: []const u8,
 ) void {
     if (count == 0) {
-        _ = std.fmt.bufPrintSentinel(&self.feedback, "{s}", .{empty_msg}, 0) catch {};
+        _ = i18n.bufPrintTruncateZ(&self.feedback, "{s}", .{empty_msg});
         return;
     }
     out.writer.writeByte(0) catch |err| return self.fail(err);
     const written = out.written();
     gui.pyrois_gui_set_clipboard_text(@ptrCast(written[0 .. written.len - 1 :0].ptr));
-    _ = if (i18n.current == .en)
-        std.fmt.bufPrintSentinel(&self.feedback, ok_en, .{count}, 0) catch {}
-    else
-        std.fmt.bufPrintSentinel(&self.feedback, ok_zh, .{count}, 0) catch {};
+    _ = i18n.formatTruncate(&self.feedback, ok_zh, ok_en, .{count});
 }
 
 fn copyLiveLogs(self: *Self) void {

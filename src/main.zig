@@ -13,8 +13,18 @@ const logging = @import("logging");
 const Logs = @import("gui/logs.zig");
 const Notifications = @import("gui/notifications.zig");
 const phaethon = @import("phaethon");
+const client_profile = @import("client_profile");
 const release = @import("release");
 pub const std_options: std.Options = .{ .logFn = logging.logFn };
+
+comptime {
+    if (!std.mem.eql(u8, phaethon.client_version, client_profile.version)) {
+        @compileError("Server profile.version (" ++ phaethon.client_version ++ ") does not match Eous client_profile.version (" ++ client_profile.version ++ ")");
+    }
+    if (phaethon.protocol_pe_timestamp != client_profile.pe_timestamp) {
+        @compileError("Aethon descriptor pe_timestamp does not match Eous client_profile.pe_timestamp");
+    }
+}
 
 const Options = struct {
     smoke: bool = false,

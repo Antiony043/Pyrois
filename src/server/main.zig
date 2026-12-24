@@ -240,7 +240,7 @@ pub fn main(init: std.process.Init) !void {
         var output = try std.Io.Dir.cwd().createFileAtomic(io, target, .{});
         defer output.deinit(io);
         try output.file.writeStreamingAll(io, contents.written());
-        try output.link(io);
+        try Store.commitAtomic(io, &output, .{ .replace = false, .sync = true });
         std.log.info("Saved read-only ZON export ({s})", .{std.fs.path.basename(target)});
         return;
     }
@@ -463,7 +463,7 @@ test "runImportZon opens absolute data_dir with iterate permission and imports e
     const a = test_arena.allocator();
 
     const data_dir = try tmp.dir.realPathFileAlloc(io, ".", a);
-    const assets_dir = try std.Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+    const assets_dir = try std.Io.Dir.cwd().realPathFileAlloc(io, "assets/phlegon", a);
 
     {
         var adir = try std.Io.Dir.openDirAbsolute(io, assets_dir, .{});

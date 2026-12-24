@@ -9,6 +9,13 @@ pub const Config = @import("config.zig");
 pub const Profile = @import("profile.zig");
 pub const Hotfix = @import("hotfix.zig");
 pub const client_version = Profile.version;
+pub const protocol_pe_timestamp: u32 = protocol.aethon_desc.pe_timestamp;
+
+comptime {
+    if (!std.mem.eql(u8, Profile.version, protocol.aethon_desc.client_version)) {
+        @compileError("Server profile.version (" ++ Profile.version ++ ") does not match Aethon descriptor client_version (" ++ protocol.aethon_desc.client_version ++ ")");
+    }
+}
 pub const PlayerView = @import("player_view.zig");
 const Io = std.Io;
 const pb = protocol.pb;
@@ -798,7 +805,7 @@ const Runtime = struct {
                 runtime.unhandled_count += 1;
                 // Acknowledge unhandled requests with an empty receipt; notifications need no reply.
                 if (head.packet_id != 0) {
-                    try runtime.sendFrame(connection, &connection.pad, pb.main_desc.OHAIOINBLFK.cmd_id, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
+                    try runtime.sendFrame(connection, &connection.pad, pb.cmdId(pb.main.DummyScRsp).?, .{ .packet_id = connection.next_packet, .ack_packet_id = head.packet_id }, "");
                     connection.next_packet +%= 1;
                     runtime.unhandled_receipts += 1;
                 }
@@ -941,7 +948,7 @@ const Runtime = struct {
             &connection.pad,
             pb.cmdId(pb.main.PlayerKickScNotify).?,
             .{ .packet_id = packet_id, .ack_packet_id = 0 },
-            pb.main.PlayerKickScNotify{ .reason = .PlayerKickReason_ServerClose },
+            pb.main.PlayerKickScNotify{ .reason = .server_close },
         );
         connection.next_packet +%= 1;
         // Flush the encrypted reason while the session pad and KCP queue still exist.

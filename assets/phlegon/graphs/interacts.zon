@@ -1,0 +1,94 @@
+// Pyrois Phlegon main-city NPC/object interaction event graph.
+// Parsed directly at runtime via std.zon.parse.fromSlice.
+.{
+    .{
+        .id = 10000001,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 2, .transform_id = "Workshop_PlayerPos_FromStreet", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000002,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 3, .transform_id = "Garage_PlayerPos_FromStreet", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000003,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 1, .transform_id = "Street_PlayerPos_FromWorkshop", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000004,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 3, .transform_id = "Garage_PlayerPos_FromWorkshop", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000005,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 1, .transform_id = "Street_PlayerPos_FromGarage", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000006,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 2, .transform_id = "Workshop_PlayerPos_FromGarage", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000009,
+        .actions = .{
+            .{ .open_ui = .{ .ui = "UIYorozuyaPage", .store_template_id = 1161 } },
+        },
+    },
+    .{
+        .id = 10000014,
+        .actions = .{
+            .{ .open_ui = .{ .ui = "UIWorkbenchPage", .store_template_id = 1171 } },
+        },
+    },
+    .{
+        .id = 10000016,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 3, .transform_id = "Garage_PlayerPos_FromStreet2", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000017,
+        .actions = .{
+            .{ .switch_section = .{ .section_id = 1, .transform_id = "Street_PlayerPos_FromGarage2", .camera_x = 6000, .camera_y = 0 } },
+        },
+    },
+    .{
+        .id = 10000028,
+        .actions = .{
+            .{ .open_ui = .{ .ui = "UIBangbooModGaragePageController", .store_template_id = 1031 } },
+        },
+    },
+    .{
+        .id = 15001103,
+        .actions = .{
+            .{ .open_ui = .{ .ui = "UIBattlePortal_HadalZonePageController", .store_template_id = 2002 } },
+        },
+    },
+    .{
+        .id = 15001106,
+        .actions = .{
+            .{ .open_ui = .{ .ui = "UIMainCityTelescopePageController", .store_template_id = 2010 } },
+        },
+    },
+    .{
+        .id = 15001110,
+        .actions = .{
+            .{ .open_ui = .{ .ui = "", .store_template_id = 2016 } },
+        },
+    },
+    .{
+        .id = 15001111,
+        .actions = .{
+            .{ .open_ui = .{ .ui = "UIBattlePortal_HadalZoneV2PageController", .store_template_id = 2016 } },
+        },
+    },
+}

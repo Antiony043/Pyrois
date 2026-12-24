@@ -70,27 +70,32 @@ pub const ClientStatus = struct {
     }
 
     pub fn formatIssue(self: ClientStatus, buf: []u8, english: bool) [:0]const u8 {
+        std.debug.assert(buf.len >= 1);
         var writer: Io.Writer = .fixed(buf[0 .. buf.len - 1]);
+        self.writeIssue(&writer, english) catch {};
+        return i18n.finishTruncateZ(buf, writer.end);
+    }
+
+    fn writeIssue(self: ClientStatus, writer: *Io.Writer, english: bool) Io.Writer.Error!void {
         if (!self.configured) {
-            writer.writeAll(if (english) "Not configured" else "未配置") catch {};
+            try writer.writeAll(if (english) "Not configured" else "未配置");
         } else if (!self.dir_exists) {
-            writer.writeAll(if (english) "Folder not found" else "目录不存在") catch {};
+            try writer.writeAll(if (english) "Folder not found" else "目录不存在");
         } else if (self.patch_mismatch) {
             if (english) {
-                writer.print("Eous/Corona does not match server ({s})", .{core.client_version}) catch {};
+                try writer.print("Eous/Corona does not match server ({s})", .{core.client_version});
             } else {
-                writer.print("Eous / Corona 版本与当前服务器（{s}）不匹配", .{core.client_version}) catch {};
+                try writer.print("Eous / Corona 版本与当前服务器（{s}）不匹配", .{core.client_version});
             }
         } else if (self.patch_outdated) {
-            writer.writeAll(if (english)
+            try writer.writeAll(if (english)
                 "Bundled Eous / Corona patch has an update; click below to update"
             else
-                "检测到新版内置补丁（Eous / Corona），可点击下方更新") catch {};
+                "检测到新版内置补丁（Eous / Corona），可点击下方更新");
         } else {
             const sep = if (english) ", " else "、";
             var first = true;
-            const prefix = if (english) "Missing " else "缺少 ";
-            writer.writeAll(prefix) catch {};
+            try writer.writeAll(if (english) "Missing " else "缺少 ");
             const fixed_items = .{
                 .{ self.game_exe, "ZenlessZoneZeroBeta.exe" },
                 .{ self.game_assembly, "GameAssembly.dll" },
@@ -99,19 +104,17 @@ pub const ClientStatus = struct {
             };
             inline for (fixed_items) |entry| {
                 if (!entry[0]) {
-                    appendItem(&writer, &first, sep, entry[1]);
+                    try appendItem(writer, &first, sep, entry[1]);
                 }
             }
         }
-        buf[writer.end] = 0;
-        return buf[0..writer.end :0];
     }
 };
 
-fn appendItem(writer: *Io.Writer, first: *bool, sep: []const u8, name: []const u8) void {
-    if (!first.*) writer.writeAll(sep) catch return;
+fn appendItem(writer: *Io.Writer, first: *bool, sep: []const u8, name: []const u8) Io.Writer.Error!void {
+    if (!first.*) try writer.writeAll(sep);
     first.* = false;
-    writer.writeAll(name) catch {};
+    try writer.writeAll(name);
 }
 
 checked: bool = false,
@@ -434,7 +437,7 @@ fn copyFileAtomic(io: Io, src_dir: Io.Dir, dst_dir: Io.Dir, name: []const u8) !v
         try atomic.file.writePositionalAll(io, buffer[0..count], pos);
         pos += count;
     }
-    if (exists) try atomic.replace(io) else try atomic.link(io);
+    try core.Store.commitAtomic(io, &atomic, .{ .replace = exists, .sync = true });
 }
 
 pub fn installPatchFromDir(
@@ -939,4 +942,25 @@ test "generateKeys writes valid 512-byte keys.bin and matching XML without overw
     const unchanged = try tmp.dir.readFileAlloc(io, "private/keys.bin", a, .limited(1024));
     defer a.free(unchanged);
     try std.testing.expectEqualSlices(u8, key_bytes, unchanged);
+}
+
+test "ClientStatus.formatIssue truncates cleanly on UTF-8 boundaries across all small capacities" {
+    const cases = [_]ClientStatus{
+        .{ .configured = false },
+        .{ .configured = true, .dir_exists = false },
+        .{ .configured = true, .dir_exists = true, .patch_mismatch = true },
+        .{ .configured = true, .dir_exists = true, .patch_outdated = true },
+        .{ .configured = true, .dir_exists = true },
+    };
+    var buf: [64]u8 = undefined;
+    for (cases) |status| {
+        for ([_]bool{ false, true }) |english| {
+            for (1..buf.len + 1) |cap| {
+                const out = status.formatIssue(buf[0..cap], english);
+                try std.testing.expect(out.len < cap);
+                try std.testing.expectEqual(@as(u8, 0), buf[out.len]);
+                try std.testing.expect(std.unicode.utf8ValidateSlice(out));
+            }
+        }
+    }
 }

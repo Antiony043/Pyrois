@@ -2,7 +2,7 @@
 // Runtime hook flow informed by Remielle-patch / Thaumiel (see ../THIRD_PARTY.md).
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 const std = @import("std");
-const profile = @import("cnbeta350.zig");
+const profile = @import("profile.zig");
 const defaults = @import("defaults.zig");
 const patch = @import("patch.zig");
 const parameters = @import("parameters.zig");
@@ -396,11 +396,10 @@ test "GameAssembly computes typed offsets and SDK key slots" {
 
 test "GameAssembly computes dither alpha string slots and default replacement" {
     const sample: GameAssembly = .{ .base = 0x1000_0000 };
-    const expected = [_]usize{ 0x58351A8, 0x58351B0 };
-    try std.testing.expectEqualSlices(usize, &expected, &profile.dither_alpha_strings);
     const slots = sample.ditherAlphaAddresses();
-    try std.testing.expectEqual(expected.len, slots.len);
-    for (expected, slots) |offset, actual| {
+    try std.testing.expectEqual(profile.dither_alpha_strings.len, slots.len);
+    try std.testing.expectEqual(@as(usize, 8), profile.dither_alpha_strings[1] - profile.dither_alpha_strings[0]);
+    for (profile.dither_alpha_strings, slots) |offset, actual| {
         try std.testing.expectEqual(0x1000_0000 + offset, actual);
     }
     try std.testing.expectEqualStrings("InvalidProperty", dither_replacement);

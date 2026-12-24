@@ -3,25 +3,21 @@ const Assets = @import("assets.zig");
 const Scene = @import("scene.zig");
 const a = std.testing.allocator;
 
-// Binary layouts matching Remielle Header/Action definitions for asset loader tests.
-// These are not client captures and are not produced by a Pyrois binary encoder.
-const objects = [_]u8{
-    1,  0, 0, 0, 20, 0, 0, 0, 24, 0, 0, 0, 28,  0,   0,   0, 32, 0, 0, 0,
-    42, 0, 0, 0, 7,  0, 0, 0, 0,  0, 0, 0, 'n', 'p', 'c', 0,
+// Sample Phlegon scene objects & ZON graphs for unit tests.
+const sample_objects = [_]Scene.Object{
+    .{ .tag_id = 42, .default_interact_id = 7, .name = "npc" },
 };
-const graph = [_]u8{
-    1, 0, 0, 0, 20, 0, 0, 0, 24, 0, 0, 0, 32, 0, 0, 0, 40, 0, 0, 0,
-    1, 0, 0, 0, 0,  0, 0, 0, 1,  0, 0, 0, 1,  0, 0, 0, 42, 0, 0, 0,
-};
+const sample_main_city_zon: [:0]const u8 = ".{ .{ .id = 1, .actions = .{ .{ .create_npc = 42 } } } }";
+const sample_interacts_zon: [:0]const u8 = ".{ .{ .id = 10000001, .actions = .{ .{ .switch_section = .{ .section_id = 2, .transform_id = \"Workshop\", .camera_x = 6000, .camera_y = 0 } } } } }";
 
 test "fixed inputs load consumed tables and main city graphs" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();
     try std.testing.expectEqual(137, assets.avatars.len);
     try std.testing.expectEqual(109, assets.weapons.len);
-    try std.testing.expectEqual(23667, assets.objects.len);
+    try std.testing.expectEqual(24064, assets.objects.len);
     try std.testing.expectEqual(4, assets.main_city.events.len);
     try std.testing.expectEqual(15, assets.interacts.events.len);
     try std.testing.expectEqual(77, assets.rotations.len);
@@ -62,7 +58,7 @@ test "ZON missing fields malformed input and duplicate or dangling IDs are rejec
     defer arena.deinit();
     try std.testing.expectError(error.ParseZon, Assets.parseTable(Assets.Avatar, a, arena.allocator(), ".{.{.id=1}}"));
     try std.testing.expectError(error.ParseZon, Assets.parseTable(Assets.Id, a, arena.allocator(), ".{.{.id=-1}}"));
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();
@@ -103,59 +99,98 @@ test "ZON missing fields malformed input and duplicate or dangling IDs are rejec
     assets.zone_quests = actual_zq;
 }
 
-test "binary scene parsing uses explicit offsets and retains action identity" {
-    const decoded = try Scene.decodeObjects(a, &objects);
+test "PHLEGON1 scene object encoding/decoding and ZON scene graphs preserve identity" {
+    const encoded = try Scene.encodeObjects(a, &sample_objects);
+    defer a.free(encoded);
+    try std.testing.expectEqualSlices(u8, &Scene.magic, encoded[0..8]);
+    const decoded = try Scene.decodeObjects(a, encoded);
     defer a.free(decoded);
-    try std.testing.expectEqual(42, decoded[0].tag_id);
-    try std.testing.expectEqual(7, decoded[0].default_interact_id);
+    try std.testing.expectEqual(@as(usize, 1), decoded.len);
+    try std.testing.expectEqual(@as(u32, 42), decoded[0].tag_id);
+    try std.testing.expectEqual(@as(u32, 7), decoded[0].default_interact_id);
     try std.testing.expectEqualStrings("npc", decoded[0].name);
-    var parsed = try Scene.decodeGraph(a, &graph, .main_city);
-    defer parsed.deinit(a);
-    try std.testing.expectEqual(42, parsed.find(1).?.actions[0].create_npc);
+
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    const parsed = try Scene.parseGraphZon(a, arena.allocator(), sample_main_city_zon, .main_city, null);
+    try std.testing.expectEqual(@as(u32, 42), parsed.find(1).?.actions[0].create_npc);
+    const interacts = try Scene.parseGraphZon(a, arena.allocator(), sample_interacts_zon, .interacts, null);
+    try std.testing.expectEqual(@as(u32, 2), interacts.find(10000001).?.actions[0].switch_section.section_id);
 }
 
-test "binary truncation invalid offsets strings event ranges and action tags fail" {
-    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, objects[0..19]));
-    var invalid_objects = objects;
-    invalid_objects[28] = 99;
-    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, &invalid_objects));
-    invalid_objects = objects;
-    invalid_objects[35] = 1;
-    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, &invalid_objects));
-    invalid_objects = objects;
-    @memset(invalid_objects[0..4], 255);
-    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, &invalid_objects));
-    var invalid_graph = graph;
-    invalid_graph[28] = 2;
-    try std.testing.expectError(error.InvalidSceneData, Scene.decodeGraph(a, &invalid_graph, .main_city));
-    invalid_graph = graph;
-    invalid_graph[32] = 9;
-    try std.testing.expectError(error.InvalidSceneData, Scene.decodeGraph(a, &invalid_graph, .main_city));
-    invalid_graph[32] = 2;
-    try std.testing.expectError(error.InvalidSceneData, Scene.decodeGraph(a, &invalid_graph, .main_city));
+test "PHLEGON1 rejects bad magic, version, CRC32, truncation, misaligned offsets, and bad ZON graphs" {
+    const valid = try Scene.encodeObjects(a, &sample_objects);
+    defer a.free(valid);
+
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, valid[0..35]));
+
+    const copy = try a.dupe(u8, valid);
+    defer a.free(copy);
+
+    // Bad magic
+    copy[0] ^= 0xff;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, copy));
+
+    // Bad version
+    @memcpy(copy, valid);
+    copy[8] = 99;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, copy));
+
+    // Bad CRC32
+    @memcpy(copy, valid);
+    copy[copy.len - 1] ^= 0x01;
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, copy));
+
+    // Corrupt string offset with recomputed CRC32
+    @memcpy(copy, valid);
+    std.mem.writeInt(u32, copy[44..48], 99, .little);
+    std.mem.writeInt(u32, copy[12..16], std.hash.Crc32.hash(copy[16..]), .little);
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, copy));
+
+    // Missing NUL terminator with recomputed CRC32
+    @memcpy(copy, valid);
+    copy[copy.len - 1] = 'x';
+    std.mem.writeInt(u32, copy[12..16], std.hash.Crc32.hash(copy[16..]), .little);
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, copy));
+
+    // Misaligned column offset with recomputed CRC32
+    @memcpy(copy, valid);
+    std.mem.writeInt(u32, copy[20..24], 37, .little);
+    std.mem.writeInt(u32, copy[12..16], std.hash.Crc32.hash(copy[16..]), .little);
+    try std.testing.expectError(error.InvalidSceneData, Scene.decodeObjects(a, copy));
+
+    // ZON graph invariants: switch_section/open_ui forbidden in main_city, zero id forbidden, duplicate id rejected
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    try std.testing.expectError(error.InvalidSceneData, Scene.parseGraphZon(a, arena.allocator(), sample_interacts_zon, .main_city, null));
+    try std.testing.expectError(error.InvalidSceneData, Scene.parseGraphZon(a, arena.allocator(), ".{ .{ .id = 0, .actions = .{} } }", .main_city, null));
+    try std.testing.expectError(error.DuplicateSceneId, Scene.parseGraphZon(a, arena.allocator(), ".{ .{ .id = 1, .actions = .{} }, .{ .id = 1, .actions = .{} } }", .main_city, null));
+    try std.testing.expectError(error.ParseZon, Scene.parseGraphZon(a, arena.allocator(), ".{ bad", .main_city, null));
 }
 
 test "scene and ZON parse allocation failures release their owned allocations" {
     try std.testing.checkAllAllocationFailures(a, parseWithFailures, .{});
 }
 fn parseWithFailures(allocator: std.mem.Allocator) !void {
-    const decoded = try Scene.decodeObjects(allocator, &objects);
+    const encoded = try Scene.encodeObjects(allocator, &sample_objects);
+    defer allocator.free(encoded);
+    const decoded = try Scene.decodeObjects(allocator, encoded);
     defer allocator.free(decoded);
-    var parsed = try Scene.decodeGraph(allocator, &graph, .main_city);
-    defer parsed.deinit(allocator);
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
+    const parsed = try Scene.parseGraphZon(allocator, arena.allocator(), sample_main_city_zon, .main_city, null);
+    try std.testing.expectEqual(@as(usize, 1), parsed.events.len);
     const entries = try Assets.parseTable(Assets.Id, allocator, arena.allocator(), ".{.{.id=1},.{.id=2}}");
     try std.testing.expectEqual(2, entries.len);
 }
 
 test "loadForSaveValidation loads lightweight tables and floors without ConfigGroup or scenes" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.loadForSaveValidation(a, std.testing.io, directory);
     defer assets.deinit();
     try std.testing.expectEqual(@as(usize, 137), assets.avatars.len);
-    try std.testing.expectEqual(@as(usize, 251), assets.world.floors.len);
+    try std.testing.expectEqual(@as(usize, 256), assets.world.floors.len);
     try std.testing.expectEqual(@as(usize, 0), assets.world.groupCount());
     try std.testing.expectEqual(@as(usize, 0), assets.objects.len);
     try std.testing.expect(assets.findAvatar(2021) != null);
@@ -165,7 +200,7 @@ test "loadForSaveValidation loads lightweight tables and floors without ConfigGr
 
 test "templates.bin round-trips all 37 tables identically without reading ZON files" {
     const io = std.testing.io;
-    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer src_dir.close(io);
 
     var zon_assets = try Assets.load(a, io, src_dir);
@@ -175,14 +210,14 @@ test "templates.bin round-trips all 37 tables identically without reading ZON fi
     defer a.free(encoded);
     try std.testing.expect(encoded.len > @sizeOf(Assets.TemplateBin.Header));
 
-    // Create an isolated directory with templates.bin + .remi + world/*.bin and NO filecfg/*.zon.
+    // Create an isolated directory with templates.bin + Phlegon scene/graphs + world/*.bin and NO filecfg/*.zon.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = encoded });
     for ([_][]const u8{
-        "bincfg/main_city_object_template_tb.remi",
-        "graphs/main_city.remi",
-        "graphs/interacts.remi",
+        Scene.objects_filename,
+        Scene.main_city_filename,
+        Scene.interacts_filename,
         "world/ConfigFloor.bin",
         "world/ConfigGroup.bin",
     }) |rel| {
@@ -246,7 +281,7 @@ test "templates.bin round-trips all 37 tables identically without reading ZON fi
 
 test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligned offset and bad bool" {
     const io = std.testing.io;
-    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer src_dir.close(io);
     var zon_assets = try Assets.load(a, io, src_dir);
     defer zon_assets.deinit();
@@ -295,7 +330,7 @@ test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligne
 }
 
 test "unsorted template tables and invalid default_npcs are rejected" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();

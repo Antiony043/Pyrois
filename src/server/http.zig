@@ -169,6 +169,7 @@ pub const Dispatch = struct {
         upstream_url_overlay: []const u8,
         directory_overlayed: []const u8,
         version_url: []const u8,
+        audio_revision: []const u8,
         base_revision_original: []const u8,
         base_revision_overlayed: []const u8,
         current_res_output: []const u8,
@@ -213,6 +214,7 @@ pub const Dispatch = struct {
                 .upstream_url_overlay = try a.dupe(u8, std.mem.trimEnd(u8, ov.upstream_url_overlay, "/")),
                 .directory_overlayed = try a.dupe(u8, std.mem.trim(u8, ov.directory_overlayed, "/")),
                 .version_url = try profile.buildOverlayVersionUrl(a, ov),
+                .audio_revision = try a.dupe(u8, cdn_config.game_res.audio_revision),
                 .base_revision_original = try a.dupe(u8, ov.base_revision_original),
                 .base_revision_overlayed = try a.dupe(u8, ov.base_revision_overlayed),
                 .current_res_output = try a.dupe(u8, current_res_output),
@@ -297,7 +299,7 @@ pub const Dispatch = struct {
                 const rev_end = std.mem.findScalar(u8, after_rev, '/') orelse return bad_request;
                 const rev = after_rev[0..rev_end];
                 if (rev.len <= "output_".len) return bad_request;
-                const mapped_rev = if (std.mem.eql(u8, rev, ov.base_revision_original))
+                const mapped_rev = if (std.mem.eql(u8, rev, ov.base_revision_original) or matchesAudioRevisionOutput(rev, ov.audio_revision))
                     ov.base_revision_overlayed
                 else if (std.mem.eql(u8, rev, ov.current_res_output) or
                     (ov.last_revision_original != null and std.mem.eql(u8, rev, ov.last_revision_original.?)))
@@ -330,6 +332,13 @@ pub const Dispatch = struct {
     }
 };
 
+fn matchesAudioRevisionOutput(rev: []const u8, audio_rev: []const u8) bool {
+    if (audio_rev.len == 0) return false;
+    const rest = std.mem.cutPrefix(u8, rev, "output_") orelse return false;
+    const after_rev = std.mem.cutPrefix(u8, rest, audio_rev) orelse return false;
+    return std.mem.startsWith(u8, after_rev, "_");
+}
+
 fn parseQuery(comptime T: type, query: []const u8) error{BadRequest}!T {
     const Name = std.meta.FieldEnum(T);
     var seen: std.EnumSet(Name) = .empty;
@@ -357,7 +366,7 @@ fn parseQuery(comptime T: type, query: []const u8) error{BadRequest}!T {
                     std.log.debug("Dispatch query field is not u32: {s}", .{@tagName(field)});
                     return error.BadRequest;
                 },
-                else => unreachable,
+                else => @compileError("unsupported dispatch query field type: " ++ @typeName(@FieldType(T, @tagName(field)))),
             },
         }
     }

@@ -350,14 +350,14 @@ fn checkSpan(total: usize, start: u32, count: u32, stride: usize) !void {
 
 test "world loader indexes all floors, groups, and portals in ConfigFloor and ConfigGroup" {
     const io = std.testing.io;
-    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer dir.close(io);
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
 
     const world = try World.load(std.testing.allocator, arena.allocator(), io, dir);
-    try std.testing.expectEqual(251, world.floors.len);
-    try std.testing.expectEqual(6583, world.groupCount());
+    try std.testing.expectEqual(256, world.floors.len);
+    try std.testing.expectEqual(6672, world.groupCount());
     const first_floor = world.findFloor(world.floors[0].id).?;
     try std.testing.expect(first_floor.scene_config_id != 0);
     var portal_count: usize = 0;
@@ -370,7 +370,7 @@ test "world loader indexes all floors, groups, and portals in ConfigFloor and Co
     try std.testing.expect(portal_count > 0);
 
     const floors_only = try World.loadFloorsOnly(std.testing.allocator, arena.allocator(), io, dir);
-    try std.testing.expectEqual(251, floors_only.floors.len);
+    try std.testing.expectEqual(256, floors_only.floors.len);
     try std.testing.expectEqual(@as(usize, 0), floors_only.groupCount());
 }
 

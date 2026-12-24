@@ -19,7 +19,7 @@ test "schema 1 keeps numeric avatar identity and equipped instance references" {
 }
 
 test "initial player defaults and ownership" {
-    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer dir.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, dir);
     defer assets.deinit();
@@ -69,7 +69,7 @@ test "initial player defaults and ownership" {
 }
 
 test "loaded state rejects unknown references and invalid values without filling defaults" {
-    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer dir.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, dir);
     defer assets.deinit();
@@ -105,7 +105,7 @@ test "loaded state rejects unknown references and invalid values without filling
 }
 
 test "new player allocation failure is leak free" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -119,7 +119,7 @@ fn newPlayerWithFailures(allocator: std.mem.Allocator, assets: *const Assets) !v
 
 test "persisted equipment references stay exact and duplicate identities fail" {
     const allocator = std.testing.allocator;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -140,7 +140,7 @@ test "persisted equipment references stay exact and duplicate identities fail" {
 
 test "validation alone leaves missing avatars unchanged" {
     const allocator = std.testing.allocator;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -154,7 +154,7 @@ test "validation alone leaves missing avatars unchanged" {
 
 test "roster upgrade reserves before mutation and uses current default awakening rules" {
     const allocator = std.testing.allocator;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -182,7 +182,7 @@ test "roster upgrade reserves before mutation and uses current default awakening
 test "avatar form_id and big_scene persist across schema 1 encode and decode" {
     const allocator = std.testing.allocator;
     const protocol = @import("protocol").pb;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -227,7 +227,7 @@ test "avatar form_id and big_scene persist across schema 1 encode and decode" {
 test "camera master mode, system settings and disc flags keep schema 1 backward compatibility" {
     const allocator = std.testing.allocator;
     const protocol = @import("protocol").pb;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -277,7 +277,7 @@ test "camera master mode, system settings and disc flags keep schema 1 backward 
 test "big_scene.buddy validates ownership and keeps schema 1 compatibility" {
     const allocator = std.testing.allocator;
     const protocol = @import("protocol").pb;
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -313,4 +313,32 @@ test "big_scene.buddy validates ownership and keeps schema 1 compatibility" {
     defer decoded_player.deinit(allocator);
     try decoded_player.validate(&assets);
     try std.testing.expectEqual(owned_id, decoded_player.big_scene.buddy);
+}
+
+test "default protagonist, guise, and post_girl exist in assets and fall back safely when absent" {
+    const allocator = std.testing.allocator;
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(allocator, std.testing.io, directory);
+    defer assets.deinit();
+
+    try std.testing.expect(assets.findAvatar(Player.default_protagonist_id) != null);
+    try std.testing.expect(assets.findAvatar(Player.default_guise_id) != null);
+    try std.testing.expect(assets.findPostGirl(Player.default_post_girl_id) != null);
+
+    // Synthetic stripped assets without default_guise_id (1641) or default_post_girl_id (3510060).
+    const synth_avatars = [_]Assets.Avatar{
+        .{ .id = 1011, .camp = 1, .audio_event_replace_param = "" },
+        .{ .id = 2011, .camp = 0, .audio_event_replace_param = "" },
+        .{ .id = 2021, .camp = 0, .audio_event_replace_param = "" },
+    };
+    var synthetic = assets;
+    synthetic.avatars = &synth_avatars;
+    synthetic.post_girls = &.{};
+
+    var player = try Player.initNew(allocator, &synthetic, @fromBackingInt(@as(u32, 12)));
+    defer player.deinit(allocator);
+    try std.testing.expectEqual(@as(u32, Player.default_protagonist_id), @backingInt(player.basic.guise_id));
+    try std.testing.expectEqual(@as(usize, 0), player.post_girl.show_ids.items.len);
+    try player.validate(&synthetic);
 }

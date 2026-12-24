@@ -14,7 +14,7 @@ pub fn format(buffer: []u8, comptime chinese: []const u8, comptime english: []co
         std.fmt.bufPrintSentinel(buffer, chinese, args, 0);
 }
 
-fn truncateUtf8Boundary(bytes: []const u8) usize {
+pub fn truncateUtf8Boundary(bytes: []const u8) usize {
     if (bytes.len == 0) return 0;
     var i = bytes.len;
     while (i > 0 and (bytes[i - 1] & 0xc0) == 0x80) : (i -= 1) {}
@@ -22,6 +22,17 @@ fn truncateUtf8Boundary(bytes: []const u8) usize {
     const start = i - 1;
     const expected = std.unicode.utf8ByteSequenceLength(bytes[start]) catch return start;
     return if (bytes.len - start >= expected) bytes.len else start;
+}
+
+/// Terminates `buffer` with NUL after clamping `written` to a valid UTF-8 codepoint boundary.
+/// Callers performing multi-step writes into `buffer[0 .. buffer.len - 1]` must stop on the
+/// first `error.WriteFailed` so only the trailing bytes can hold an incomplete UTF-8 sequence.
+pub fn finishTruncateZ(buffer: []u8, written: usize) [:0]u8 {
+    std.debug.assert(buffer.len >= 1);
+    const clamped = @min(written, buffer.len - 1);
+    const valid = truncateUtf8Boundary(buffer[0..clamped]);
+    buffer[valid] = 0;
+    return buffer[0..valid :0];
 }
 
 /// Formats into `buffer` without allocating; on overflow truncates cleanly at a UTF-8 codepoint boundary.
@@ -104,4 +115,15 @@ test "bufPrintTruncateZ and formatTruncate preserve UTF-8 boundaries and NUL ter
     var empty: [0]u8 = .{};
     try std.testing.expectEqualStrings("", bufPrintTruncate(&empty, "abc", .{}));
     try std.testing.expectEqualStrings("中", bufPrintTruncate(small[0..5], "中文", .{}));
+
+    // finishTruncateZ clamps multi-step writer lengths to valid UTF-8 + NUL.
+    var multi: [12]u8 = undefined;
+    for (1..multi.len + 1) |cap| {
+        var writer: std.Io.Writer = .fixed(multi[0 .. cap - 1]);
+        writer.writeAll("A😀中B") catch {};
+        const out = finishTruncateZ(multi[0..cap], writer.end);
+        try std.testing.expect(out.len < cap);
+        try std.testing.expectEqual(@as(u8, 0), multi[out.len]);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(out));
+    }
 }

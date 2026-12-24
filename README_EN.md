@@ -3,18 +3,18 @@
   <h1>Pyrois</h1>
   <p><a href="README.md">简体中文</a> | English</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.5-blue" alt="version" />
+    <img src="https://img.shields.io/badge/version-0.2.6-blue" alt="version" />
     <img src="https://img.shields.io/badge/license-AGPL--3.0--only-green" alt="license" />
   </p>
 </div>
 
-A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.1`. Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** (see [THIRD_PARTY.md](THIRD_PARTY.md) for upstream repositories and pinned commits); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
+A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.3` (`-Dclient_version=cnbeta351` is also supported for `CNBetaWin3.5.1`). Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** (see [THIRD_PARTY.md](THIRD_PARTY.md) for upstream repositories and pinned commits); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
 
 ## Download & Quick Start
 
-Download `Pyrois-0.2.5-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
+Download `Pyrois-0.2.6-win-x64.zip` from the **[Releases page](https://github.com/Antiony043/Pyrois/releases)**.
 
-1. Prepare a compatible `CNBetaWin3.5.1` game client separately (not included in this repository or release archives).
+1. Prepare a compatible `CNBetaWin3.5.3` game client separately (not included in this repository or release archives).
 2. Extract the archive to any writable folder (do not launch inside the ZIP viewer) and run `Pyrois.exe`.
 3. On the **Run** tab, click **Select game...** and pick `ZenlessZoneZeroBeta.exe` in your game folder.
 4. Make sure the game is closed, then click **Install patch to game folder** to copy `Eous.exe` and `Corona.dll` there (game files are never modified silently).

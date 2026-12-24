@@ -2,7 +2,6 @@
 
 //! Player login, keep-alive, basic info, and server timestamp handlers.
 
-const ext = @import("../ext_proto.zig");
 const pack = @import("pack.zig");
 const Context = @import("context.zig").Context;
 const pb = @import("protocol").pb.main;
@@ -11,7 +10,7 @@ pub fn handlePlayerLogin(ctx: *Context, _: pb.PlayerLoginCsReq) !void {
     try ctx.respondMinimal();
 }
 
-pub fn handlePlayerLogout(ctx: *Context, _: ext.PlayerLogoutNotify) !void {
+pub fn handlePlayerLogout(ctx: *Context, _: pb.PlayerLogoutCsNotify) !void {
     ctx.result.logout_requested = true;
     if (ctx.packetId() != 0) try ctx.respondMinimal();
 }
@@ -19,7 +18,7 @@ pub fn handlePlayerLogout(ctx: *Context, _: ext.PlayerLogoutNotify) !void {
 pub fn handleKeepAlive(_: *Context, _: pb.KeepAliveNotify) !void {}
 
 pub fn handleGetSelfBasicInfo(ctx: *Context, _: pb.GetSelfBasicInfoCsReq) !void {
-    try ctx.respond(ext.GetSelfBasicInfoScRsp{
+    try ctx.respond(pb.GetSelfBasicInfoScRsp{
         .self_basic_info = pack.packBasic(ctx.player()),
     });
 }

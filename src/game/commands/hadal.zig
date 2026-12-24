@@ -9,21 +9,21 @@ const Session = @import("../session.zig");
 const battle = @import("../battle.zig");
 const hadal = @import("../hadal.zig");
 const Training = @import("../training.zig");
-const ext = @import("../ext_proto.zig");
 const pack = @import("pack.zig");
 const Context = @import("context.zig").Context;
 const pb = @import("protocol").pb.main;
+const codec = @import("protocol").pb;
 const Allocator = std.mem.Allocator;
 
 pub fn handleGetHadalZoneData(ctx: *Context, _: pb.GetHadalZoneDataCsReq) !void {
     try ctx.respond(try ctx.calendar().schedule(ctx.arena(), ctx.assets(), ctx.unixMs()));
 }
 
-pub fn handleGetBattleInfo(ctx: *Context, _: ext.GetBattleInfoCsReq) !void {
+pub fn handleGetBattleInfo(ctx: *Context, _: pb.GetBattleInfoCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
 
-    var progress_list: std.ArrayList(ext.DoubleEliteProgress) = .empty;
+    var progress_list: std.ArrayList(pb.DoubleEliteProgress) = .empty;
     try progress_list.ensureTotalCapacity(arena, assets.double_elite_quests.len);
     for (assets.double_elite_quests) |q| {
         progress_list.appendAssumeCapacity(.{ .quest_id = q.id, .is_init = true });
@@ -42,7 +42,7 @@ pub fn handleGetBattleInfo(ctx: *Context, _: ext.GetBattleInfoCsReq) !void {
     const selected_de = if (double_elite_diffs.items.len != 0) double_elite_diffs.items[double_elite_diffs.items.len - 1] else 0;
     const last_boss = if (boss_diffs.items.len != 0) boss_diffs.items[boss_diffs.items.len - 1] else 0;
 
-    try ctx.respond(ext.GetBattleInfoScRsp{
+    try ctx.respond(pb.GetBattleInfoScRsp{
         .battle_info = .{ .battle_info = .{
             .double_elite = .{
                 .progress_list = progress_list,
@@ -57,7 +57,7 @@ pub fn handleGetBattleInfo(ctx: *Context, _: ext.GetBattleInfoCsReq) !void {
     });
 }
 
-pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !void {
+pub fn handleBeginBossBattle(ctx: *Context, request: pb.BeginBossBattleCsReq) !void {
     const assets = ctx.assets();
     const arena = ctx.arena();
     const player = ctx.player();
@@ -83,8 +83,8 @@ pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !
         return;
     }
 
-    var double_elite_dungeon: ?ext.DoubleEliteDungeonInfo = null;
-    var boss_battle_dungeon: ?ext.BossBattleDungeonInfo = null;
+    var double_elite_dungeon: ?pb.DoubleEliteDungeonInfo = null;
+    var boss_battle_dungeon: ?pb.BossBattleDungeonInfo = null;
     var quest_type: u32 = 0;
     var battle_type: u32 = 0;
     const scene_id: u32 = blk: {
@@ -151,11 +151,11 @@ pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !
             },
         };
         if (added) {
-            try buddy_units.append(arena, .{ .buddy_id = buddy_id, .type = .FIGHTING });
+            try buddy_units.append(arena, .{ .buddy_id = buddy_id, .type = .fighting });
         }
     }
 
-    try ctx.notify(ext.ExtEnterSceneScNotify{
+    try ctx.notify(pb.EnterSceneScNotify{
         .scene = .{
             .scene_type = 3,
             .play_type = battle_event.local_play_type,
@@ -176,37 +176,68 @@ pub fn handleBeginBossBattle(ctx: *Context, request: ext.BeginBossBattleCsReq) !
     try ctx.respondMinimal();
     ctx.session().enterBattle(.{ .boss = .{
         .quest_id = request.quest_id,
+        .scene_id = scene_id,
+        .kind = if (boss_battle_dungeon != null) .boss_battle else .double_elite,
         .avatars = .fromSlice(party),
     } });
 }
 
+fn trainingErrorRetcode(err: anyerror) pb.Retcode {
+    return switch (err) {
+        error.UnsupportedTraining, error.InvalidTrainingStage => .quest_not_found,
+        error.UnknownScene => .scene_not_found,
+        error.InvalidSceneType => .scene_not_right,
+        else => .avatar_param_error,
+    };
+}
+
 pub fn handleTraining(ctx: *Context, request: pb.StartTrainingQuestCsReq) !void {
     const arena = ctx.arena();
-    const scene = trainingScene(arena, ctx.assets(), ctx.player(), request, ctx.trainingOverride()) catch |err| switch (err) {
+    const resolved = Training.resolveTarget(ctx.trainingOverride(), ctx.assets(), request.quest_id) catch |err| {
+        std.log.warn("Training entry rejected: quest={d}, reason={t}", .{ request.quest_id, err });
+        try ctx.fail(trainingErrorRetcode(err));
+        return;
+    };
+    const party = request.avatar_id_list.items;
+    const scene = buildTrainingEnterNotify(arena, ctx.assets(), ctx.player(), resolved, party, request.buddy_id) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => {
             std.log.warn("Training entry rejected: quest={d}, reason={t}", .{ request.quest_id, err });
-            try ctx.fail(switch (err) {
-                error.UnsupportedTraining, error.InvalidTrainingStage => .quest_not_found,
-                error.UnknownScene => .scene_not_found,
-                error.InvalidSceneType => .scene_not_right,
-                else => .avatar_param_error,
-            });
+            try ctx.fail(trainingErrorRetcode(err));
             return;
         },
     };
     try ctx.notify(scene);
     try ctx.respondMinimal();
-    ctx.session().enterBattle(null);
+    ctx.session().enterBattle(.{ .training = .{
+        .quest_id = resolved.quest_id,
+        .scene_id = resolved.battle_event_id,
+        .requested_quest_id = request.quest_id,
+        .avatars = .fromSlice(party),
+        .buddy_id = request.buddy_id,
+    } });
 }
 
 fn hadalStageRetcode(err: anyerror) i32 {
     return switch (err) {
-        error.UnsupportedZone, error.UnknownLayer => ext.Retcode.quest_not_found.int(),
-        error.UnknownScene => ext.Retcode.scene_not_found.int(),
-        error.InvalidSceneType, error.UnknownQuest => ext.Retcode.scene_not_right.int(),
-        else => ext.Retcode.avatar_param_error.int(),
+        error.UnsupportedZone, error.UnknownLayer => pb.Retcode.quest_not_found.int(),
+        error.UnknownScene => pb.Retcode.scene_not_found.int(),
+        error.InvalidSceneType, error.UnknownQuest => pb.Retcode.scene_not_right.int(),
+        else => pb.Retcode.avatar_param_error.int(),
     };
+}
+
+fn hasInvalidOrDuplicateParty(first: []const u32, second: []const u32) bool {
+    for (first, 0..) |id, i| {
+        if (id == 0) return true;
+        for (first[0..i]) |prev| if (prev == id) return true;
+    }
+    for (second, 0..) |id, i| {
+        if (id == 0) return true;
+        for (first) |prev| if (prev == id) return true;
+        for (second[0..i]) |prev| if (prev == id) return true;
+    }
+    return false;
 }
 
 pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !void {
@@ -219,11 +250,15 @@ pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !v
         return;
     };
     if (request.first_room_avatar_id_list.items.len == 0 and request.second_room_avatar_id_list.items.len == 0) {
-        try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = ext.Retcode.avatar_param_error.int() });
+        try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
         return;
     }
     if (request.first_room_avatar_id_list.items.len > 3 or request.second_room_avatar_id_list.items.len > 3) {
-        try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = ext.Retcode.avatar_param_error.int() });
+        try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
+        return;
+    }
+    if (hasInvalidOrDuplicateParty(request.first_room_avatar_id_list.items, request.second_room_avatar_id_list.items)) {
+        try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
         return;
     }
     const options: Session.HadalOptions = .{
@@ -246,7 +281,7 @@ pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !v
         error.OutOfMemory => return err,
         else => {
             std.log.warn("Battle entry rejected: zone={d}, layer={d}, reason={t}", .{ request.zone_id, request.layer_index, err });
-            try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = ext.Retcode.avatar_param_error.int() });
+            try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
             return;
         },
     };
@@ -256,29 +291,53 @@ pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !v
 }
 
 pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void {
-    const current = switch (ctx.session().cur_battle orelse {
-        try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = ext.Retcode.dungeon_no_retry.int() });
+    const active = ctx.session().cur_battle orelse {
+        try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = pb.Retcode.dungeon_no_retry.int() });
         return;
-    }) {
-        .hadal => |h| h,
+    };
+    switch (active) {
+        .hadal => |current| {
+            const notify = buildHadalEnterNotify(ctx.arena(), ctx.assets(), ctx.player(), &current.options) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
+                    return;
+                },
+            };
+            try ctx.notify(notify);
+            try ctx.respondMinimal();
+            ctx.session().enterBattle(.{ .hadal = .init(current.options) });
+        },
+        .training => |current| {
+            // The client restarts free training / VR photo drills via RestartHadalZoneBattleCsReq as well.
+            const resolved = Training.resolveTarget(ctx.trainingOverride(), ctx.assets(), current.requested_quest_id) catch |err| {
+                try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = trainingErrorRetcode(err).int() });
+                return;
+            };
+            const notify = buildTrainingEnterNotify(ctx.arena(), ctx.assets(), ctx.player(), resolved, current.avatars.slice(), current.buddy_id) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = trainingErrorRetcode(err).int() });
+                    return;
+                },
+            };
+            try ctx.notify(notify);
+            try ctx.respondMinimal();
+            ctx.session().enterBattle(.{ .training = .{
+                .quest_id = resolved.quest_id,
+                .scene_id = resolved.battle_event_id,
+                .requested_quest_id = current.requested_quest_id,
+                .avatars = current.avatars,
+                .buddy_id = current.buddy_id,
+            } });
+        },
         .boss => {
-            try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = ext.Retcode.dungeon_no_retry.int() });
-            return;
+            try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = pb.Retcode.dungeon_no_retry.int() });
         },
-    };
-    const notify = buildHadalEnterNotify(ctx.arena(), ctx.assets(), ctx.player(), &current.options) catch |err| switch (err) {
-        error.OutOfMemory => return err,
-        else => {
-            try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = ext.Retcode.avatar_param_error.int() });
-            return;
-        },
-    };
-    try ctx.notify(notify);
-    try ctx.respondMinimal();
-    ctx.session().enterBattle(.{ .hadal = .init(current.options) });
+    }
 }
 
-fn summaryFromRecord(record: ext.BattleDataRecord) error{TooManyMembers}!Session.RoomSummary {
+fn summaryFromRecord(record: pb.BattleDataRecord) error{TooManyMembers}!Session.RoomSummary {
     var summary: Session.RoomSummary = .{};
     if (record.buddy_member_data) |buddy| if (buddy.buddy_id != 0) {
         summary.buddy = .{
@@ -303,7 +362,7 @@ fn summaryFromRecord(record: ext.BattleDataRecord) error{TooManyMembers}!Session
     return summary;
 }
 
-pub fn handleHadalStatEndRoom(ctx: *Context, request: ext.HadalStatEndRoomCsReq) !void {
+pub fn handleHadalStatEndRoom(ctx: *Context, request: pb.HadalStatEndRoomCsReq) !void {
     const fight_result = request.result orelse {
         try ctx.fail(.invalid_request_data);
         return;
@@ -318,7 +377,7 @@ pub fn handleHadalStatEndRoom(ctx: *Context, request: ext.HadalStatEndRoomCsReq)
     };
     const current = switch (active_ptr.*) {
         .hadal => |*h| h,
-        .boss => {
+        .boss, .training => {
             try ctx.fail(.scene_not_right);
             return;
         },
@@ -340,22 +399,23 @@ pub fn handleHadalStatEndRoom(ctx: *Context, request: ext.HadalStatEndRoomCsReq)
     current.appendRoom(summary) catch unreachable;
 }
 
-pub fn handleEndBattle(ctx: *Context, request: ext.EndBattleCsReq) !void {
+pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
     const arena = ctx.arena();
-    var clear_boss = false;
-    if (request.fight_result) |fight_result| if (ctx.session().cur_battle) |active| switch (active) {
+    const active_battle = ctx.session().cur_battle;
+    var clear_ephemeral = false;
+    if (request.fight_result) |fight_result| if (active_battle) |active| switch (active) {
         .hadal => |current| {
             const layer_info = ctx.assets().findLayerInfo(current.options.layer_id) orelse {
                 try ctx.fail(.scene_not_right);
                 return;
             };
-            var record_map: std.ArrayList(ext.BattleDataRecordMapEntry) = .empty;
+            var record_map: std.ArrayList(pb.BattleDataRecordMapEntry) = .empty;
             for (current.roomSlice(), 0..) |room, room_idx| {
                 if (room_idx >= layer_info.layer_room_ids.len) {
                     try ctx.fail(.scene_not_right);
                     return;
                 }
-                var av_list: std.ArrayList(ext.BattleRecordMemberData) = .empty;
+                var av_list: std.ArrayList(pb.BattleRecordMemberData) = .empty;
                 for (room.avatarSlice()) |av| {
                     try av_list.append(arena, .{
                         .avatar_id = av.id,
@@ -366,7 +426,7 @@ pub fn handleEndBattle(ctx: *Context, request: ext.EndBattleCsReq) !void {
                         .shield = av.shield,
                     });
                 }
-                const buddy_data: ?ext.BattleRecordMemberData = if (room.buddy) |b| .{
+                const buddy_data: ?pb.BattleRecordMemberData = if (room.buddy) |b| .{
                     .buddy_id = b.id,
                     .damage = b.damage,
                     .stun = b.stun,
@@ -379,13 +439,13 @@ pub fn handleEndBattle(ctx: *Context, request: ext.EndBattleCsReq) !void {
                     .value = .{ .avatar_member_list = av_list, .buddy_member_data = buddy_data },
                 });
             }
-            var contribs: std.ArrayList(ext.AvatarContributionInfo) = .empty;
+            var contribs: std.ArrayList(pb.AvatarContributionInfo) = .empty;
             for ([_][]const u32{ current.options.first_room_avatars.slice(), current.options.second_room_avatars.slice() }) |room_ids| {
                 for (room_ids) |id| {
                     try contribs.append(arena, .{ .avatar_id = id, .contribution = 100 });
                 }
             }
-            try ctx.notify(ext.DungeonQuestFinishedScNotify{
+            try ctx.notify(pb.DungeonQuestFinishedScNotify{
                 .quest_id = current.options.quest_id,
                 .rank = if (fight_result.result == 1) 4 else 0,
                 .result = @bitCast(fight_result.result),
@@ -394,21 +454,22 @@ pub fn handleEndBattle(ctx: *Context, request: ext.EndBattleCsReq) !void {
             });
         },
         .boss => |boss| {
-            var contribs: std.ArrayList(ext.AvatarContributionInfo) = .empty;
+            var contribs: std.ArrayList(pb.AvatarContributionInfo) = .empty;
             for (boss.avatars.slice()) |id| {
                 try contribs.append(arena, .{ .avatar_id = id, .contribution = 100 });
             }
-            try ctx.notify(ext.DungeonQuestFinishedScNotify{
+            try ctx.notify(pb.DungeonQuestFinishedScNotify{
                 .quest_id = boss.quest_id,
                 .rank = if (fight_result.result == 1) 4 else 0,
                 .result = @bitCast(fight_result.result),
                 .avatar_contribution_list = contribs,
             });
-            clear_boss = true;
+            clear_ephemeral = true;
         },
+        .training => {},
     };
     try ctx.respond(pb.EndBattleScRsp{ .fight_settle = .{} });
-    if (clear_boss) ctx.session().cur_battle = null;
+    if (clear_ephemeral) ctx.session().cur_battle = null;
 }
 
 fn appendPartyMember(a: Allocator, package: *pb.DungeonPackageInfo, player: *const Player, id: u32) !*const Player.Avatar {
@@ -432,16 +493,16 @@ fn appendPackageBuddy(a: Allocator, package: *pb.DungeonPackageInfo, player: *co
     return true;
 }
 
-fn trainingScene(
+fn buildTrainingEnterNotify(
     a: Allocator,
     assets: *const Assets,
     player: *const Player,
-    request: pb.StartTrainingQuestCsReq,
-    override: Training.TrainingOverride,
+    resolved: Training.ResolvedTarget,
+    party: []const u32,
+    buddy_id: u32,
 ) !pb.EnterSceneScNotify {
-    const resolved = try Training.resolveTarget(override, assets, request.quest_id);
-    const party = request.avatar_id_list.items;
     if (party.len < 1 or party.len > 3) return error.InvalidPartySize;
+    if (hasInvalidOrDuplicateParty(party, &.{})) return error.DuplicateAvatar;
     var package: pb.DungeonPackageInfo = .{};
     var dungeon: pb.DungeonInfo = .{
         .quest_id = resolved.quest_id,
@@ -451,8 +512,8 @@ fn trainingScene(
         const avatar = try appendPartyMember(a, &package, player, id);
         try dungeon.avatar_list.append(a, try battle.packUnit(a, assets, player, avatar));
     }
-    if (try appendPackageBuddy(a, &package, player, request.buddy_id)) {
-        try dungeon.buddy_list.append(a, .{ .buddy_id = request.buddy_id, .type = .FIGHTING });
+    if (try appendPackageBuddy(a, &package, player, buddy_id)) {
+        try dungeon.buddy_list.append(a, .{ .buddy_id = buddy_id, .type = .fighting });
     }
     dungeon.dungeon_package_info = package;
     return .{
@@ -471,7 +532,7 @@ fn buildHadalEnterNotify(a: Allocator, assets: *const Assets, player: *const Pla
     var package: pb.DungeonPackageInfo = .{};
     var dungeon: pb.DungeonInfo = .{ .quest_id = options.quest_id, .quest_type = 13 };
     const assist_buddy = assets.buddies[0].id;
-    try dungeon.buddy_list.append(a, .{ .buddy_id = assist_buddy, .type = .ASSISTING });
+    try dungeon.buddy_list.append(a, .{ .buddy_id = assist_buddy, .type = .assisting });
     _ = appendPackageBuddy(a, &package, player, assist_buddy) catch |err| switch (err) {
         error.BuddyNotOwned => false,
         else => return err,
@@ -483,7 +544,7 @@ fn buildHadalEnterNotify(a: Allocator, assets: *const Assets, player: *const Pla
             try dungeon.avatar_list.append(a, try battle.packUnit(a, assets, player, avatar));
         }
         if (try appendPackageBuddy(a, &package, player, buddy_id)) {
-            try dungeon.buddy_list.append(a, .{ .buddy_id = buddy_id, .type = .FIGHTING });
+            try dungeon.buddy_list.append(a, .{ .buddy_id = buddy_id, .type = .fighting });
         }
     }
     dungeon.dungeon_package_info = package;

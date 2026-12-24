@@ -428,7 +428,7 @@ pub const Property = enum(u32) {
 test "packUnit applies Hugie core HP conversion and Rupture attack conversion to SheerForce" {
     const a = std.testing.allocator;
     const io = std.testing.io;
-    var directory = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer directory.close(io);
     var assets = try Assets.load(a, io, directory);
     defer assets.deinit();
@@ -468,7 +468,7 @@ fn findProp(unit: *const pb.AvatarUnitInfo, key: Property) ?i32 {
 test "packUnit applies Ben DEF-to-ATK, CritDmg-to-Crit conversions, disc edge cases, and overflow guard" {
     const a = std.testing.allocator;
     const io = std.testing.io;
-    var directory = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer directory.close(io);
     var assets = try Assets.load(a, io, directory);
     defer assets.deinit();
@@ -522,4 +522,43 @@ test "packUnit applies Ben DEF-to-ATK, CritDmg-to-Crit conversions, disc edge ca
     player.equipment.items[0].properties.slice()[0] = .{ .key = @backingInt(Property.AtkDelta), .base_value = 2_000_000_000, .add_value = 1 };
     player.equipment.items[0].properties.slice()[1] = .{ .key = @backingInt(Property.AtkDelta), .base_value = 2_000_000_000, .add_value = 1 };
     try std.testing.expectError(error.BattlePropertyOutOfRange, packUnit(arena.allocator(), &assets, &player, &av_with_disc));
+}
+
+test "packUnit applies 21437789 hotfix CRIT Rate for Cecilia core passive and W-Engines 13024/14167" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var directory = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer directory.close(io);
+    var assets = try Assets.load(a, io, directory);
+    defer assets.deinit();
+
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    var player: Player = .{};
+    defer player.deinit(a);
+
+    const w14167_uid: Player.WeaponUid = @fromBackingInt(5001);
+    try player.weapons.append(a, .{ .uid = w14167_uid, .id = @fromBackingInt(14167), .level = 60, .star = 5, .refine = 1 });
+    const w13024_uid: Player.WeaponUid = @fromBackingInt(5002);
+    try player.weapons.append(a, .{ .uid = w13024_uid, .id = @fromBackingInt(13024), .level = 60, .star = 5, .refine = 1 });
+
+    // Cecilia (1671) core rank 7 adds +1440 CritBase (20101), not AtkRatio (12102).
+    const bare: Player.Avatar = .{ .id = @fromBackingInt(1671), .level = 60, .rank = 6, .skills = .{ .core = 7 } };
+    const bare_unit = try packUnit(arena.allocator(), &assets, &player, &bare);
+    const tpl = assets.findBattleAvatar(1671).?;
+    try std.testing.expectEqual(tpl.crit + 1440, findProp(&bare_unit, .CritBase).?);
+    try std.testing.expectEqual(@as(?i32, null), findProp(&bare_unit, .AtkRatio));
+
+    // Weapon 14167 (Weapon_S_1671) & 13024 (Weapon_A_Common_24) add CritDelta (20103), not SpRecoverRatio (30502).
+    var with_sig = bare;
+    with_sig.weapon_uid = .fromUid(w14167_uid);
+    const sig_unit = try packUnit(arena.allocator(), &assets, &player, &with_sig);
+    try std.testing.expectEqual(@as(i32, 2400), findProp(&sig_unit, .CritDelta).?);
+    try std.testing.expectEqual(@as(?i32, null), findProp(&sig_unit, .SpRecoverRatio));
+
+    var with_a = bare;
+    with_a.weapon_uid = .fromUid(w13024_uid);
+    const a_unit = try packUnit(arena.allocator(), &assets, &player, &with_a);
+    try std.testing.expectEqual(@as(i32, 1800), findProp(&a_unit, .CritDelta).?);
+    try std.testing.expectEqual(@as(?i32, null), findProp(&a_unit, .SpRecoverRatio));
 }

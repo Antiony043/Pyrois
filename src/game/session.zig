@@ -29,11 +29,27 @@ pub fn enterBattle(session: *@This(), battle: ?ActiveBattle) void {
 pub const ActiveBattle = union(enum) {
     hadal: HadalBattle,
     boss: BossBattle,
+    training: TrainingBattle,
 };
 
 pub const BossBattle = struct {
+    pub const Kind = enum(u8) {
+        boss_battle,
+        double_elite,
+    };
+
     quest_id: u32,
+    scene_id: u32 = 0,
+    kind: Kind = .boss_battle,
     avatars: RoomAvatars,
+};
+
+pub const TrainingBattle = struct {
+    quest_id: u32 = 0,
+    scene_id: u32 = 0,
+    requested_quest_id: u32 = 0,
+    avatars: RoomAvatars = .{},
+    buddy_id: u32 = 0,
 };
 
 pub const RoomSummary = struct {

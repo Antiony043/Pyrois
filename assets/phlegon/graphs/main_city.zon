@@ -1,0 +1,57 @@
+// Pyrois Phlegon main-city section spawn & interact-override graph.
+// Parsed directly at runtime via std.zon.parse.fromSlice.
+.{
+    .{
+        .id = 1,
+        .actions = .{
+            .{ .create_npc = 1 },
+            .{ .create_npc = 2 },
+            .{ .create_npc = 7 },
+            .{ .create_npc = 1003 },
+            .{ .create_npc = 2016 },
+            .{ .create_npc = 2017 },
+            .{ .create_npc = 2018 },
+            .{ .create_npc = 1011 },
+        },
+    },
+    .{
+        .id = 2,
+        .actions = .{
+            .{ .create_npc = 3 },
+            .{ .create_npc = 4 },
+            .{ .create_npc = 1002 },
+            .{ .create_npc = 1004 },
+            .{ .create_npc = 1005 },
+            .{ .create_npc = 2028 },
+            .{ .create_npc = 520001 },
+            .{ .change_interact = .{ .tag_id = 1005, .interact_id = 10000014 } },
+        },
+    },
+    .{
+        .id = 3,
+        .actions = .{
+            .{ .create_npc = 5 },
+            .{ .create_npc = 6 },
+            .{ .create_npc = 8 },
+            .{ .create_npc = 5016 },
+            .{ .create_npc = 5017 },
+            .{ .create_npc = 5018 },
+            .{ .create_npc = 5019 },
+            .{ .create_npc = 5020 },
+        },
+    },
+    .{
+        .id = 151,
+        .actions = .{
+            .{ .create_npc = 102102 },
+            .{ .create_npc = 102302 },
+            .{ .create_npc = 102201 },
+            .{ .create_npc = 102801 },
+            .{ .create_npc = 41500001 },
+            .{ .change_interact = .{ .tag_id = 102102, .interact_id = 15001109 } },
+            .{ .change_interact = .{ .tag_id = 102302, .interact_id = 15001108 } },
+            .{ .change_interact = .{ .tag_id = 102201, .interact_id = 15001103 } },
+            .{ .change_interact = .{ .tag_id = 102801, .interact_id = 15001110 } },
+        },
+    },
+}

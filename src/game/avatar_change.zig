@@ -6,7 +6,6 @@
 const std = @import("std");
 const Player = @import("player.zig");
 const Assets = @import("assets.zig");
-const ext = @import("ext_proto.zig");
 const pb = @import("protocol").pb.main;
 const Change = @This();
 
@@ -14,16 +13,16 @@ pub const requests = .{
     pb.WeaponDressCsReq,        pb.WeaponUnDressCsReq,       pb.EquipmentDressCsReq,
     pb.EquipmentSuitDressCsReq, pb.EquipmentUnDressCsReq,    pb.AvatarFavoriteCsReq,
     pb.AvatarSkinDressCsReq,    pb.AvatarSkinUnDressCsReq,   pb.AvatarShowWeaponToggleCsReq,
-    ext.AvatarUnlockAwakeCsReq, pb.AvatarSetAwakeCsReq,      pb.MindscapeChangeTabStateCsReq,
-    pb.ModAvatarCsReq,          pb.SavePlayerAccessoryCsReq, ext.AvatarSetFormCsReq,
+    pb.AvatarUnlockAwakeCsReq,  pb.AvatarSetAwakeCsReq,      pb.MindscapeChangeTabStateCsReq,
+    pb.ModAvatarCsReq,          pb.SavePlayerAccessoryCsReq, pb.AvatarSetFormCsReq,
 };
 
 pub fn errorRetcode(err: anyerror) i32 {
     return switch (err) {
-        error.WeaponNotOwned, error.DiscNotOwned, error.UnknownSkin => ext.Retcode.item_not_found.int(),
-        error.InvalidSlot, error.InvalidDiscCount => ext.Retcode.avatar_invalid_dress_index.int(),
-        error.MissingAccessory, error.InvalidMindscape => ext.Retcode.invalid_request_data.int(),
-        else => ext.Retcode.avatar_param_error.int(),
+        error.WeaponNotOwned, error.DiscNotOwned, error.UnknownSkin => pb.Retcode.item_not_found.int(),
+        error.InvalidSlot, error.InvalidDiscCount => pb.Retcode.avatar_invalid_dress_index.int(),
+        error.MissingAccessory, error.InvalidMindscape => pb.Retcode.invalid_request_data.int(),
+        else => pb.Retcode.avatar_param_error.int(),
     };
 }
 
@@ -134,10 +133,11 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
             if (owner.id == basic.guise_id) basic.guise_skin_id = next.skin_id;
         } else if (T == pb.AvatarShowWeaponToggleCsReq) {
             if (owner.show_weapon == 0) return error.WeaponDisplayLocked;
-            next.show_weapon = switch (request.show_weapon_type orelse .LOCKED) {
-                .SHOW => 3,
-                .HIDE => 1,
-                .LOCKED => return error.InvalidDisplayState,
+            next.show_weapon = switch (request.show_weapon_type orelse .locked) {
+                .show => 3,
+                .hide => 1,
+                .locked => return error.InvalidDisplayState,
+                _ => return error.InvalidDisplayState,
             };
         } else if (T == pb.MindscapeChangeTabStateCsReq) {
             if (request.mindscape_tab_state.items.len != 6) return error.InvalidMindscape;
@@ -147,7 +147,7 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
             }
             if ((mask & (mask >> 3) & 7) != 0 or mask >> @intCast(next.talents) != 0) return error.InvalidMindscape;
             next.mindscape_tabs = mask;
-        } else if (T == ext.AvatarUnlockAwakeCsReq) {
+        } else if (T == pb.AvatarUnlockAwakeCsReq) {
             const materials = next.awakening_materials orelse return error.NoAwakeningMaterial;
             if (materials == 0) return error.NoAwakeningMaterial;
             for (assets.awakenings) |entry| {
@@ -163,7 +163,7 @@ pub fn prepare(player: *Player, assets: *const Assets, request: anytype) !Change
         } else if (T == pb.AvatarSetAwakeCsReq) {
             if (next.awakening_id == .none) return error.AwakeningLocked;
             next.awake_enabled = request.is_awake_enabled;
-        } else if (T == ext.AvatarSetFormCsReq) {
+        } else if (T == pb.AvatarSetFormCsReq) {
             const form = assets.findForm(request.form_id) orelse return error.UnknownForm;
             if (form.avatar_id != request.avatar_id) return error.FormOwnerMismatch;
             next.form_id = @fromBackingInt(form.id);

@@ -7,27 +7,26 @@ const Player = @import("../player.zig");
 const Session = @import("../session.zig");
 const World = @import("../world.zig");
 const battle = @import("../battle.zig");
-const ext = @import("../ext_proto.zig");
 const pack = @import("pack.zig");
 const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
 const pb = @import("protocol").pb.main;
 const Allocator = std.mem.Allocator;
 
-pub fn handleFloorBlockedGroups(ctx: *Context, _: ext.GetFloorBlockedGroupListCsReq) !void {
+pub fn handleFloorBlockedGroups(ctx: *Context, _: pb.GetFloorBlockedGroupListCsReq) !void {
     try ctx.respondMinimal();
 }
 
-pub fn handleFloorActiveGroups(ctx: *Context, request: ext.GetFloorActiveGroupListCsReq) !void {
-    var response: ext.GetFloorActiveGroupListScRsp = .{};
+pub fn handleFloorActiveGroups(ctx: *Context, request: pb.GetFloorActiveGroupListCsReq) !void {
+    var response: pb.GetFloorActiveGroupListScRsp = .{};
     if (ctx.assets().world.findFloor(request.floor_id)) |floor| {
         try response.group_id_list.appendSlice(ctx.arena(), floor.group_ids);
     }
     try ctx.respond(response);
 }
 
-pub fn handleFloorGroupMembers(ctx: *Context, request: ext.GetFloorGroupMemberListCsReq) !void {
-    var response: ext.GetFloorGroupMemberListScRsp = .{};
+pub fn handleFloorGroupMembers(ctx: *Context, request: pb.GetFloorGroupMemberListCsReq) !void {
+    var response: pb.GetFloorGroupMemberListScRsp = .{};
     if (ctx.assets().world.findFloor(request.floor_id)) |floor| {
         for (floor.group_ids) |gid| {
             const group = ctx.assets().world.findGroup(gid) orelse continue;
@@ -41,11 +40,11 @@ pub fn handleFloorGroupMembers(ctx: *Context, request: ext.GetFloorGroupMemberLi
     try ctx.respond(response);
 }
 
-pub fn handleGetBigSceneData(ctx: *Context, _: ext.GetBigSceneDataCsReq) !void {
+pub fn handleGetBigSceneData(ctx: *Context, _: pb.GetBigSceneDataCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
-    var team: ext.BigSceneTeamData = .{};
+    var team: pb.BigSceneTeamData = .{};
     for (player.avatars.items) |avatar| {
         try team.scene_avatar_list.append(arena, .{
             .avatar_id = @backingInt(avatar.id),
@@ -81,14 +80,14 @@ pub fn handleGetBigSceneData(ctx: *Context, _: ext.GetBigSceneDataCsReq) !void {
                 .buddy_id = id,
                 .source = 1,
                 .operation = 0,
-                .unit = .{ .buddy_id = id, .type = .FIGHTING },
+                .unit = .{ .buddy_id = id, .type = .fighting },
             };
         }
     }
-    try ctx.respond(ext.GetBigSceneDataScRsp{ .big_scene_team = team });
+    try ctx.respond(pb.GetBigSceneDataScRsp{ .big_scene_team = team });
 }
 
-pub fn handleBigSceneTeamReplace(ctx: *Context, request: ext.BigSceneTeamReplaceCsReq) !void {
+pub fn handleBigSceneTeamReplace(ctx: *Context, request: pb.BigSceneTeamReplaceCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
@@ -119,12 +118,12 @@ pub fn handleBigSceneTeamReplace(ctx: *Context, request: ext.BigSceneTeamReplace
     };
 
     const prev_ids = player.bigSceneLineup();
-    var bs_sync: ext.BigSceneSync = .{
+    var bs_sync: pb.BigSceneSync = .{
         .cur_buddy = if (next_buddy != .none) .{
             .buddy_id = @backingInt(next_buddy),
             .source = 1,
             .operation = 0,
-            .unit = .{ .buddy_id = @backingInt(next_buddy), .type = .FIGHTING },
+            .unit = .{ .buddy_id = @backingInt(next_buddy), .type = .fighting },
         } else .{
             .buddy_id = 0,
             .source = 0,
@@ -199,7 +198,7 @@ pub fn handleBigSceneTeamReplace(ctx: *Context, request: ext.BigSceneTeamReplace
     }
 }
 
-pub fn handleEnterFloor(ctx: *Context, request: ext.EnterFloorCsReq) !void {
+pub fn handleEnterFloor(ctx: *Context, request: pb.EnterFloorCsReq) !void {
     const player = ctx.player();
     const floor = ctx.assets().world.findFloor(request.floor_id) orelse {
         try ctx.fail(.scene_not_found);
@@ -231,7 +230,7 @@ pub fn handleEnterFloor(ctx: *Context, request: ext.EnterFloorCsReq) !void {
     ctx.session().enterFloor();
 }
 
-pub fn handleEnterFloorDone(ctx: *Context, _: ext.EnterFloorDoneCsReq) !void {
+pub fn handleEnterFloorDone(ctx: *Context, _: pb.EnterFloorDoneCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
@@ -248,7 +247,7 @@ pub fn handleEnterFloorDone(ctx: *Context, _: ext.EnterFloorDoneCsReq) !void {
     const p = player.big_scene.position;
     vo.activateNear(&assets.world, .{ p.x, p.y, p.z });
 
-    var master_appear: ext.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
+    var master_appear: pb.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
     try master_appear.entity_list.append(arena, .{
         .entity_id = vo.master_entity_id,
         .position = .{ .x = p.x, .y = p.y, .z = p.z },
@@ -262,7 +261,7 @@ pub fn handleEnterFloorDone(ctx: *Context, _: ext.EnterFloorDoneCsReq) !void {
     ctx.session().view_objects = vo;
 }
 
-pub fn handleActiveRollbackPoint(ctx: *Context, request: ext.ActiveRollbackPointCsReq) !void {
+pub fn handleActiveRollbackPoint(ctx: *Context, request: pb.ActiveRollbackPointCsReq) !void {
     const player = ctx.player();
     const rbp = request.rollback_point orelse {
         try ctx.fail(.invalid_request_data);
@@ -287,7 +286,7 @@ pub fn handleActiveRollbackPoint(ctx: *Context, request: ext.ActiveRollbackPoint
     }
 }
 
-pub fn handleSceneEntityMove(ctx: *Context, request: ext.SceneEntityMoveCsReq) !void {
+pub fn handleSceneEntityMove(ctx: *Context, request: pb.SceneEntityMoveCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const vo = if (ctx.session().view_objects) |*ptr| ptr else {
@@ -359,7 +358,7 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
         if (count > max_members) max_members = count;
     }
 
-    var creates: ext.GroupMemberCreateScNotify = .{};
+    var creates: pb.GroupMemberCreateScNotify = .{};
     try creates.group_member_list.ensureTotalCapacity(arena, total_members);
     for (resolved.items) |entry| {
         for (entry.group.gadget_config_ids) |cid| {
@@ -377,7 +376,7 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
         member_cids.clearRetainingCapacity();
         member_cids.appendSliceAssumeCapacity(entry.group.gadget_config_ids);
         member_cids.appendSliceAssumeCapacity(entry.group.monster_config_ids);
-        try result.emit(arena, 0, ext.GroupOrderReadyScNotify{ .group_info = .{
+        try result.emit(arena, 0, pb.GroupOrderReadyScNotify{ .group_info = .{
             .group_id = entry.gid,
             .member_config_id_list = member_cids,
             .reason = .{ .group_order_reason = 1 },
@@ -385,9 +384,9 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
     }
 
     const batch_limit = 128;
-    var batch: ext.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
+    var batch: pb.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
     try batch.entity_list.ensureTotalCapacity(arena, @min(total_members, batch_limit));
-    var open_type_entry = [1]ext.StringIntEntry{.{ .key = "OpenType", .value = 0 }};
+    var open_type_entry = [1]pb.StringIntEntry{.{ .key = "OpenType", .value = 0 }};
     for (resolved.items) |entry| {
         const gid = entry.gid;
         const group = entry.group;

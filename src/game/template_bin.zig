@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! External compact read-only binary template bundle (`templates.bin`) for CNBetaWin3.5.1.
+//! External compact read-only binary template bundle (`templates.bin`) for Phlegon assets.
 //! Uses fixed `extern struct` headers with `hasUniqueRepresentation`, 4-byte aligned POD
 //! sections for zero-copy slicing, columnar pools for variable-length strings/stats/rooms,
 //! and IEEE CRC-32 integrity verification. Always loaded from disk at runtime (never `@embedFile`).

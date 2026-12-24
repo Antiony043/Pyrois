@@ -9,4 +9,4 @@ pub const Training = @import("training.zig");
 pub const Preset = @import("preset.zig");
 pub const LoadDiagnostics = @import("load_diagnostics.zig");
 pub const input_keys = @import("input_keys.zig");
-pub const ext_proto = @import("ext_proto.zig");
+pub const protocol = @import("protocol");

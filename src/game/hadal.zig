@@ -8,7 +8,7 @@ const std = @import("std");
 const Assets = @import("assets.zig");
 const pb = @import("protocol").pb.main;
 
-const Entrance = struct { id: u32, zone: u32, kind: pb.EntranceType = .SCHEDULED };
+const Entrance = struct { id: u32, zone: u32, kind: pb.EntranceType = .scheduled };
 const AssaultNode = struct { entrance: Entrance, name: [:0]const u8 };
 pub const assault_nodes = [_]AssaultNode{
     .{ .entrance = .{ .id = 9, .zone = 6905411 }, .name = "危局试炼 1" },
@@ -38,8 +38,8 @@ pub fn assaultNodeName(entrance_id: u32) ?[:0]const u8 {
 pub const defaults = [_]Entrance{
     .{ .id = 901, .zone = 890011 }, // Training via the Hadal menu
     .{ .id = 1, .zone = 620661 },
-    .{ .id = 2, .zone = 61001, .kind = .CONSTANT },
-    .{ .id = 3, .zone = 61002, .kind = .CONSTANT },
+    .{ .id = 2, .zone = 61001, .kind = .constant },
+    .{ .id = 3, .zone = 61002, .kind = .constant },
     .{ .id = 4, .zone = 61003 },
     c3_entrances[0],
     c3_entrances[1],
@@ -116,14 +116,22 @@ pub const Calendar = struct {
         return next;
     }
 
+    pub fn defaultsForAssets(assets: *const Assets) Calendar {
+        var calendar: Calendar = .{};
+        for (assault_nodes, 0..) |node, i| {
+            calendar.zones[i] = resolveDefaultZone(assets, node.entrance);
+        }
+        return calendar;
+    }
+
     pub fn load(io: std.Io, dir: std.Io.Dir, allocator: std.mem.Allocator, assets: *const Assets) !Calendar {
         const bytes = dir.readFileAlloc(io, filename, allocator, .limited(legacy_size + 1)) catch |err| switch (err) {
-            error.FileNotFound => return .{},
+            error.FileNotFound => return defaultsForAssets(assets),
             error.StreamTooLong => return error.InvalidCalendarFile,
             else => return err,
         };
         defer allocator.free(bytes);
-        var calendar: Calendar = .{};
+        var calendar: Calendar = defaultsForAssets(assets);
         if (bytes.len == legacy_size and std.mem.startsWith(u8, bytes, "PYROISC1")) {
             // C1 allowed cross-entrance values. Preserve only supported matches.
             for (defaults, 0..) |entry, i| {
@@ -167,7 +175,19 @@ pub const Calendar = struct {
         var atomic = try dir.createFileAtomic(io, filename, .{ .replace = true });
         defer atomic.deinit(io);
         try atomic.file.writePositionalAll(io, &bytes, 0);
-        try atomic.replace(io);
+        try atomic.file.sync(io);
+        const delays_ms = [_]u32{ 10, 20, 40, 80 };
+        var attempt: usize = 0;
+        while (true) {
+            atomic.replace(io) catch |err| {
+                const transient = err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
+                if (!transient or attempt >= delays_ms.len) return err;
+                io.sleep(std.Io.Duration.fromMilliseconds(delays_ms[attempt]), .awake) catch {};
+                attempt += 1;
+                continue;
+            };
+            break;
+        }
     }
 
     pub fn schedule(self: *const Calendar, a: std.mem.Allocator, assets: *const Assets, unix_ms: i64) !pb.GetHadalZoneDataScRsp {
@@ -177,7 +197,7 @@ pub const Calendar = struct {
                 .entrance_id = entrance.id,
                 .entrance_type = entrance.kind,
                 .state = @fromBackingInt(@as(i32, 3)),
-                .cur_zone_record = try zoneRecord(a, assets, unix_ms, entrance.kind, self.zoneFor(entrance)),
+                .cur_zone_record = try zoneRecord(a, assets, unix_ms, entrance.kind, self.effectiveZone(assets, entrance)),
             });
         }
         return response;
@@ -189,7 +209,7 @@ pub const Calendar = struct {
             try sync.sync_entrance_list.append(a, .{
                 .entrance_id = entrance.id,
                 .state = @fromBackingInt(@as(i32, 3)),
-                .cur_zone_record_sync = try zoneRecord(a, assets, unix_ms, entrance.kind, self.zoneFor(entrance)),
+                .cur_zone_record_sync = try zoneRecord(a, assets, unix_ms, entrance.kind, self.effectiveZone(assets, entrance)),
             });
         }
         return .{ .hadal_zone = sync };
@@ -198,7 +218,47 @@ pub const Calendar = struct {
     fn zoneFor(self: *const Calendar, entrance: Entrance) u32 {
         return if (assaultNodeIndex(entrance.id)) |slot| self.zones[slot] else entrance.zone;
     }
+
+    fn effectiveZone(self: *const Calendar, assets: *const Assets, entrance: Entrance) u32 {
+        if (assaultNodeIndex(entrance.id)) |slot| {
+            const selected = self.zones[slot];
+            if (isRotation(assets, entrance.id, selected) and assets.zoneLayersForZone(selected).len != 0) {
+                return selected;
+            }
+        }
+        return resolveDefaultZone(assets, entrance);
+    }
 };
+
+fn resolveDefaultZone(assets: *const Assets, entrance: Entrance) u32 {
+    if (entranceGroup(entrance.id)) |group_id| {
+        if (isRotation(assets, entrance.id, entrance.zone) and assets.zoneLayersForZone(entrance.zone).len != 0) {
+            return entrance.zone;
+        }
+        var best: ?u32 = null;
+        for (assets.rotations) |rotation| {
+            if (rotation.group_id != group_id) continue;
+            if (assets.zoneLayersForZone(rotation.zone_id).len == 0) continue;
+            if (best == null or rotation.zone_id > best.?) best = rotation.zone_id;
+        }
+        if (best) |fallback| {
+            std.log.warn("Hadal default zone {d} for entrance {d} missing in assets; falling back to {d}.", .{ entrance.zone, entrance.id, fallback });
+            return fallback;
+        }
+        return entrance.zone;
+    }
+    if (assets.zoneLayersForZone(entrance.zone).len != 0) return entrance.zone;
+    var best: ?u32 = null;
+    for (assets.zone_layers) |layer| {
+        if (layer.entrance_id != entrance.id) continue;
+        if (best == null or layer.zone_id > best.?) best = layer.zone_id;
+    }
+    if (best) |fallback| {
+        std.log.warn("Hadal default zone {d} for entrance {d} missing in assets; falling back to {d}.", .{ entrance.zone, entrance.id, fallback });
+        return fallback;
+    }
+    return entrance.zone;
+}
 
 pub fn entranceGroup(entrance_id: u32) ?u32 {
     return switch (entrance_id) {
@@ -270,7 +330,7 @@ fn validateZone(assets: *const Assets, zone_id: u32) !void {
 
 fn zoneRecord(a: std.mem.Allocator, assets: *const Assets, unix_ms: i64, kind: pb.EntranceType, zone_id: u32) !pb.ZoneRecord {
     var zone: pb.ZoneRecord = .{ .zone_id = zone_id };
-    if (kind == .SCHEDULED) {
+    if (kind == .scheduled) {
         const seconds = @divFloor(unix_ms, 1000);
         zone.begin_timestamp = seconds - std.time.s_per_day;
         zone.end_timestamp = seconds + 14 * std.time.s_per_day;
@@ -336,7 +396,7 @@ test "entrance groups map the Deadly Assault trial and desperation entrances" {
 }
 
 test "only Trial 1 (9) and Extreme 1 (16) are editable while fixed entrances stay rejected" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -370,7 +430,7 @@ test "only Trial 1 (9) and Extreme 1 (16) are editable while fixed entrances sta
 }
 
 test "resolveRotation supports exact IDs, 6-digit shorthand and wiki Extreme mapping without ambiguity" {
-    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/cnbeta350", .{});
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
     defer directory.close(std.testing.io);
     var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
     defer assets.deinit();
@@ -406,4 +466,78 @@ test "resolveRotation supports exact IDs, 6-digit shorthand and wiki Extreme map
     try std.testing.expectEqual(@as(u32, 690542), displayZoneId(6905421));
     try std.testing.expectEqual(RotationResolution{ .completed_seven_digit = 6905411 }, resolveRotation(assets.rotations, 9, displayZoneId(6905411)));
     try std.testing.expectEqual(RotationResolution{ .completed_seven_digit = 6905421 }, resolveRotation(assets.rotations, 16, displayZoneId(6905421)));
+}
+
+test "all hardcoded hadal defaults exist in Phlegon assets" {
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(std.testing.allocator, std.testing.io, directory);
+    defer assets.deinit();
+
+    for (defaults) |entrance| {
+        if (entranceGroup(entrance.id) != null) {
+            try std.testing.expect(isRotation(&assets, entrance.id, entrance.zone));
+        }
+        try std.testing.expect(assets.zoneLayersForZone(entrance.zone).len > 0);
+        try std.testing.expectEqual(entrance.zone, resolveDefaultZone(&assets, entrance));
+    }
+    try std.testing.expectEqual(Calendar{}, Calendar.defaultsForAssets(&assets));
+}
+
+test "Calendar defaults and schedule fall back safely when hardcoded zones are missing" {
+    const a = std.testing.allocator;
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(a, std.testing.io, directory);
+    defer assets.deinit();
+
+    // Synthetic stripped view: remove hardcoded defaults 6905411, 690502, and 620661,
+    // leaving only alternate sorted rotations and layers.
+    const synth_rotations = [_]Assets.Rotation{
+        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 690531, .last_layer = 1 },
+        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 6905711, .last_layer = 1 },
+        .{ .entrance_id = 16, .group_id = 1002, .zone_id = 690432, .last_layer = 1 },
+        .{ .entrance_id = 16, .group_id = 1002, .zone_id = 6905621, .last_layer = 1 },
+    };
+    // Sorted by (zone_id, layer_index, sub_layer_index) for binary search in zoneLayersForZone.
+    const synth_layers = [_]Assets.Layer{
+        .{ .entrance_id = 1, .zone_id = 620651, .layer_id = 1, .layer_index = 1 },
+        .{ .entrance_id = 16, .zone_id = 690432, .layer_id = 2, .layer_index = 1 },
+        .{ .entrance_id = 9, .zone_id = 690531, .layer_id = 3, .layer_index = 1 },
+        .{ .entrance_id = 16, .zone_id = 6905621, .layer_id = 4, .layer_index = 1 },
+        .{ .entrance_id = 9, .zone_id = 6905711, .layer_id = 5, .layer_index = 1 },
+    };
+    var synthetic = assets;
+    synthetic.rotations = &synth_rotations;
+    synthetic.zone_layers = &synth_layers;
+
+    const fallback = Calendar.defaultsForAssets(&synthetic);
+    try std.testing.expectEqual(@as(u32, 6905711), fallback.zones[assaultNodeIndex(9).?]);
+    try std.testing.expectEqual(@as(u32, 6905621), fallback.zones[assaultNodeIndex(16).?]);
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const loaded = try Calendar.load(std.testing.io, tmp.dir, a, &synthetic);
+    try std.testing.expectEqual(fallback, loaded);
+
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    const rsp = try loaded.schedule(arena.allocator(), &synthetic, 1_760_000_000_000);
+    var saw_e1 = false;
+    var saw_e9 = false;
+    var saw_e16 = false;
+    for (rsp.hadal_entrance_list.items) |item| {
+        if (item.entrance_id == 1) {
+            saw_e1 = true;
+            try std.testing.expectEqual(@as(u32, 620651), item.cur_zone_record.?.zone_id);
+            try std.testing.expectEqual(@as(usize, 1), item.cur_zone_record.?.layer_record_list.items.len);
+        } else if (item.entrance_id == 9) {
+            saw_e9 = true;
+            try std.testing.expectEqual(@as(u32, 6905711), item.cur_zone_record.?.zone_id);
+        } else if (item.entrance_id == 16) {
+            saw_e16 = true;
+            try std.testing.expectEqual(@as(u32, 6905621), item.cur_zone_record.?.zone_id);
+        }
+    }
+    try std.testing.expect(saw_e1 and saw_e9 and saw_e16);
 }

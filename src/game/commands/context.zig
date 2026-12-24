@@ -10,9 +10,9 @@ const Player = @import("../player.zig");
 const Session = @import("../session.zig");
 const hadal = @import("../hadal.zig");
 const Training = @import("../training.zig");
-const ext = @import("../ext_proto.zig");
 const protocol = @import("protocol");
 const codec = protocol.pb;
+const pb = codec.main;
 const frame = protocol.frame;
 const Allocator = std.mem.Allocator;
 
@@ -49,19 +49,18 @@ pub const Result = struct {
 
     pub fn success(result: *Result, arena: Allocator, reply_to: u32) !void {
         try result.outgoing.append(arena, .{
-            .command = ext.DummyScRsp.cmd_id,
+            .command = cmd(pb.DummyScRsp),
             .body = "",
             .reply_to = reply_to,
         });
     }
 
-    pub fn fail(result: *Result, arena: Allocator, reply_to: u32, retcode: ext.Retcode) !void {
-        try result.emit(arena, reply_to, ext.DummyScRsp{ .retcode = retcode.int() });
+    pub fn fail(result: *Result, arena: Allocator, reply_to: u32, retcode: pb.Retcode) !void {
+        try result.emit(arena, reply_to, pb.DummyScRsp{ .retcode = retcode.int() });
     }
 };
 
 pub fn cmd(comptime T: type) u16 {
-    if (@hasDecl(T, "cmd_id")) return T.cmd_id;
     return codec.cmdId(T).?;
 }
 
@@ -98,9 +97,6 @@ pub fn minimalResponseType(comptime Request: type) ?type {
         @hasDecl(@field(codec.main_desc, rsp_name), "cmd_id"))
     {
         return @field(codec.main, rsp_name);
-    }
-    if (@hasDecl(ext, rsp_name) and @hasDecl(@field(ext, rsp_name), "cmd_id")) {
-        return @field(ext, rsp_name);
     }
     return null;
 }
@@ -176,53 +172,53 @@ pub const Context = struct {
         try self.minimal_rsp(&self.result, self.env.arena, self.env.packet_id);
     }
 
-    pub fn fail(self: *Context, retcode: ext.Retcode) !void {
+    pub fn fail(self: *Context, retcode: pb.Retcode) !void {
         try self.result.fail(self.env.arena, self.env.packet_id, retcode);
     }
 };
 
-/// Staged `ext.PlayerSyncScNotify` builder preventing duplicate same-ID entries
+/// Staged `PlayerSyncScNotify` builder preventing duplicate same-ID entries
 /// and overflowing static slots before serialization succeeds.
 pub const SyncBuilder = struct {
-    sync: ext.PlayerSyncScNotify = .{},
+    sync: pb.PlayerSyncScNotify = .{},
     dirty: bool = false,
 
-    fn ensureMisc(self: *SyncBuilder) *codec.main.MiscSync {
+    fn ensureMisc(self: *SyncBuilder) *pb.MiscSync {
         if (self.sync.misc == null) self.sync.misc = .{};
         return &self.sync.misc.?;
     }
 
-    pub fn setSelfBasic(self: *SyncBuilder, info: ext.SelfBasicInfo) void {
+    pub fn setSelfBasic(self: *SyncBuilder, info: pb.SelfBasicInfo) void {
         self.sync.self_basic_info = info;
         self.dirty = true;
     }
 
-    pub fn setAccessory(self: *SyncBuilder, accessory: codec.main.PlayerAccessorySync) void {
+    pub fn setAccessory(self: *SyncBuilder, accessory: pb.PlayerAccessorySync) void {
         self.ensureMisc().player_accessory = accessory;
         self.dirty = true;
     }
 
-    pub fn setBigScene(self: *SyncBuilder, big_scene: ext.BigSceneSync) void {
+    pub fn setBigScene(self: *SyncBuilder, big_scene: pb.BigSceneSync) void {
         self.sync.big_scene = big_scene;
         self.dirty = true;
     }
 
-    pub fn setQuickTeam(self: *SyncBuilder, quick_team: codec.main.QuickTeamSync) void {
+    pub fn setQuickTeam(self: *SyncBuilder, quick_team: pb.QuickTeamSync) void {
         self.ensureMisc().quick_team = quick_team;
         self.dirty = true;
     }
 
-    pub fn setPostGirl(self: *SyncBuilder, post_girl: codec.main.PostGirlSync) void {
+    pub fn setPostGirl(self: *SyncBuilder, post_girl: pb.PostGirlSync) void {
         self.ensureMisc().post_girl = post_girl;
         self.dirty = true;
     }
 
-    pub fn setPhotoCamera(self: *SyncBuilder, photo_camera: codec.main.PhotoCameraSync) void {
+    pub fn setPhotoCamera(self: *SyncBuilder, photo_camera: pb.PhotoCameraSync) void {
         self.ensureMisc().photo_camera = photo_camera;
         self.dirty = true;
     }
 
-    pub fn addAvatar(self: *SyncBuilder, arena: Allocator, info: codec.main.AvatarInfo) !void {
+    pub fn addAvatar(self: *SyncBuilder, arena: Allocator, info: pb.AvatarInfo) !void {
         if (self.sync.avatar == null) self.sync.avatar = .{};
         const list = &self.sync.avatar.?.avatar_list;
         for (list.items) |*existing| {
@@ -236,7 +232,7 @@ pub const SyncBuilder = struct {
         self.dirty = true;
     }
 
-    pub fn addMaterial(self: *SyncBuilder, arena: Allocator, item: codec.main.MaterialInfo) !void {
+    pub fn addMaterial(self: *SyncBuilder, arena: Allocator, item: pb.MaterialInfo) !void {
         if (self.sync.item == null) self.sync.item = .{};
         const list = &self.sync.item.?.material_list;
         for (list.items) |*existing| {
@@ -250,7 +246,7 @@ pub const SyncBuilder = struct {
         self.dirty = true;
     }
 
-    pub fn addEquip(self: *SyncBuilder, arena: Allocator, info: ext.ExtEquipInfo) !void {
+    pub fn addEquip(self: *SyncBuilder, arena: Allocator, info: pb.EquipInfo) !void {
         if (self.sync.item == null) self.sync.item = .{};
         const list = &self.sync.item.?.equip_list;
         for (list.items) |*existing| {

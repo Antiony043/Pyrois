@@ -9,7 +9,6 @@ const Assets = @import("assets.zig");
 const Player = @import("player.zig");
 const Session = @import("session.zig");
 const hadal = @import("hadal.zig");
-const ext = @import("ext_proto.zig");
 const Training = @import("training.zig");
 const AvatarChange = @import("avatar_change.zig");
 const context = @import("commands/context.zig");
@@ -33,7 +32,7 @@ pub const Result = context.Result;
 pub const minimalResponseType = context.minimalResponseType;
 pub const SyncBuilder = context.SyncBuilder;
 pub const packWeapon = pack.packWeapon;
-pub const packExtDisc = pack.packExtDisc;
+pub const packDisc = pack.packDisc;
 pub const finishChange = pack.finishChange;
 
 const HandlerFn = *const fn (*context.DispatchEnv, []const u8) anyerror!Result;
@@ -84,22 +83,19 @@ fn route(
 }
 
 fn changeActivity(comptime Request: type) []const u8 {
-    return if (@hasDecl(Request, "pb_desc_name"))
-        Request.pb_desc_name
-    else
-        ext.requestName(Request.cmd_id) orelse @compileError("missing ext_proto requestName entry");
+    return Request.pb_desc_name;
 }
 
 fn changeEnabled(comptime Request: type) bool {
-    if (Request == ext.AvatarUnlockAwakeCsReq or Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
-    if (Request == ext.AvatarSetFormCsReq) return features.avatar_form;
+    if (Request == pb.AvatarUnlockAwakeCsReq or Request == pb.AvatarSetAwakeCsReq) return features.avatar_awake;
+    if (Request == pb.AvatarSetFormCsReq) return features.avatar_form;
     return true;
 }
 
 const direct_routes = [_]Route{
     // Player
     route(pb.PlayerLoginCsReq, player_cmd.handlePlayerLogin, "player login", true),
-    route(ext.PlayerLogoutNotify, player_cmd.handlePlayerLogout, "player logout", true),
+    route(pb.PlayerLogoutCsNotify, player_cmd.handlePlayerLogout, "player logout", true),
     route(pb.KeepAliveNotify, player_cmd.handleKeepAlive, null, true),
     route(pb.GetSelfBasicInfoCsReq, player_cmd.handleGetSelfBasicInfo, null, true),
     route(pb.GetServerTimestampCsReq, player_cmd.handleGetServerTimestamp, null, true),
@@ -124,23 +120,23 @@ const direct_routes = [_]Route{
     route(pb.GetNewAreaPortalListCsReq, map_cmd.handleNewAreaPortalList, null, true),
     // Hadal, Training, Routine Cleanup & Notorious Hunt
     route(pb.GetHadalZoneDataCsReq, hadal_cmd.handleGetHadalZoneData, null, true),
-    route(ext.GetBattleInfoCsReq, hadal_cmd.handleGetBattleInfo, null, true),
-    route(ext.BeginBossBattleCsReq, hadal_cmd.handleBeginBossBattle, "boss battle entry", true),
+    route(pb.GetBattleInfoCsReq, hadal_cmd.handleGetBattleInfo, null, true),
+    route(pb.BeginBossBattleCsReq, hadal_cmd.handleBeginBossBattle, "boss battle entry", true),
     route(pb.StartTrainingQuestCsReq, hadal_cmd.handleTraining, "training entry", true),
     route(pb.StartHadalZoneBattleCsReq, hadal_cmd.handleHadalStart, "challenge entry", true),
     route(pb.RestartHadalZoneBattleCsReq, hadal_cmd.handleHadalRetry, "challenge retry", features.hadal_restart_rsp),
-    route(ext.HadalStatEndRoomCsReq, hadal_cmd.handleHadalStatEndRoom, "room summary", true),
-    route(ext.EndBattleCsReq, hadal_cmd.handleEndBattle, "battle settlement", true),
+    route(pb.HadalStatEndRoomCsReq, hadal_cmd.handleHadalStatEndRoom, "room summary", true),
+    route(pb.EndBattleCsReq, hadal_cmd.handleEndBattle, "battle settlement", true),
     // Big Scene
-    route(ext.GetFloorBlockedGroupListCsReq, big_scene_cmd.handleFloorBlockedGroups, null, true),
-    route(ext.GetFloorActiveGroupListCsReq, big_scene_cmd.handleFloorActiveGroups, null, true),
-    route(ext.GetFloorGroupMemberListCsReq, big_scene_cmd.handleFloorGroupMembers, null, true),
-    route(ext.GetBigSceneDataCsReq, big_scene_cmd.handleGetBigSceneData, "big scene", true),
-    route(ext.BigSceneTeamReplaceCsReq, big_scene_cmd.handleBigSceneTeamReplace, "big scene", true),
-    route(ext.EnterFloorCsReq, big_scene_cmd.handleEnterFloor, "big scene", true),
-    route(ext.EnterFloorDoneCsReq, big_scene_cmd.handleEnterFloorDone, "big scene", true),
-    route(ext.ActiveRollbackPointCsReq, big_scene_cmd.handleActiveRollbackPoint, "big scene", true),
-    route(ext.SceneEntityMoveCsReq, big_scene_cmd.handleSceneEntityMove, null, true),
+    route(pb.GetFloorBlockedGroupListCsReq, big_scene_cmd.handleFloorBlockedGroups, null, true),
+    route(pb.GetFloorActiveGroupListCsReq, big_scene_cmd.handleFloorActiveGroups, null, true),
+    route(pb.GetFloorGroupMemberListCsReq, big_scene_cmd.handleFloorGroupMembers, null, true),
+    route(pb.GetBigSceneDataCsReq, big_scene_cmd.handleGetBigSceneData, "big scene", true),
+    route(pb.BigSceneTeamReplaceCsReq, big_scene_cmd.handleBigSceneTeamReplace, "big scene", true),
+    route(pb.EnterFloorCsReq, big_scene_cmd.handleEnterFloor, "big scene", true),
+    route(pb.EnterFloorDoneCsReq, big_scene_cmd.handleEnterFloorDone, "big scene", true),
+    route(pb.ActiveRollbackPointCsReq, big_scene_cmd.handleActiveRollbackPoint, "big scene", true),
+    route(pb.SceneEntityMoveCsReq, big_scene_cmd.handleSceneEntityMove, null, true),
     // Misc
     route(pb.GetWishlistDataCsReq, misc_cmd.handleGetWishlist, null, true),
     route(pb.VideoGetInfoCsReq, misc_cmd.handleVideoGetInfo, null, true),
@@ -150,13 +146,13 @@ const direct_routes = [_]Route{
     route(pb.GetMiscDataCsReq, misc_cmd.handleGetMiscData, null, true),
     route(pb.QuickTeamEditCsReq, misc_cmd.handleTeam(pb.QuickTeamEditCsReq), "team edit", true),
     route(pb.QuickTeamModNameCsReq, misc_cmd.handleTeam(pb.QuickTeamModNameCsReq), "team rename", true),
-    route(ext.EquipLockCsReq, item_cmd.handleEquipLock, "disc lock", true),
-    route(ext.EquipDiscardCsReq, item_cmd.handleEquipDiscard, "disc discard", true),
-    route(ext.EquipDecomposeCsReq, item_cmd.handleEquipDecompose, "disc decompose", true),
-    route(ext.ModPostGirlCsReq, misc_cmd.handleModPostGirl, "post girl change", features.post_girl),
+    route(pb.EquipLockCsReq, item_cmd.handleEquipLock, "disc lock", true),
+    route(pb.EquipDiscardCsReq, item_cmd.handleEquipDiscard, "disc discard", true),
+    route(pb.EquipDecomposeCsReq, item_cmd.handleEquipDecompose, "disc decompose", true),
+    route(pb.ModPostGirlCsReq, misc_cmd.handleModPostGirl, "post girl change", features.post_girl),
     route(pb.CameraMasterModeToggleCsReq, misc_cmd.handleCameraMasterMode, "photo master mode", features.photo_master_mode),
-    route(ext.GetSystemSettingsCsReq, misc_cmd.handleGetSystemSettings, "system settings", true),
-    route(ext.ModSystemSettingsCsReq, misc_cmd.handleModSystemSettings, "system settings", true),
+    route(pb.GetSystemSettingsCsReq, misc_cmd.handleGetSystemSettings, "system settings", true),
+    route(pb.ModSystemSettingsCsReq, misc_cmd.handleModSystemSettings, "system settings", true),
 };
 
 const all_routes: [direct_routes.len + AvatarChange.requests.len]Route = blk: {
@@ -227,8 +223,7 @@ const activity_entries: []const NameEntry = blk: {
     break :blk &final;
 };
 
-// Known unrouted CsReq names from wire_desc retained for --trace-game diagnostics
-// without scanning all 5,000+ wire_desc declarations at compile time.
+// Known unrouted CsReq names from Aethon descriptors retained for --trace-game diagnostics.
 const trace_only_requests = [_][]const u8{
     "PlayerGetTokenCsReq",
     "AbyssGetDataCsReq",
@@ -239,7 +234,7 @@ const trace_only_requests = [_][]const u8{
 
 const request_name_entries: []const NameEntry = blk: {
     @setEvalBranchQuota(20000);
-    const max_entries = all_routes.len + ext.cs_req_types.len + trace_only_requests.len;
+    const max_entries = all_routes.len + trace_only_requests.len;
     var buf: [max_entries]NameEntry = undefined;
     var len: usize = 0;
 
@@ -264,9 +259,6 @@ const request_name_entries: []const NameEntry = blk: {
     }
     for (all_routes) |entry| {
         if (entry.enabled) if (entry.request_name) |name| add(&buf, &len, entry.id, name);
-    }
-    for (ext.cs_req_types) |T| {
-        add(&buf, &len, T.cmd_id, context.shortTypeName(T));
     }
 
     std.sort.insertion(NameEntry, buf[0..len], {}, struct {

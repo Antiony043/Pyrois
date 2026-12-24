@@ -8,7 +8,7 @@ const Assets = @import("assets.zig");
 const Player = @import("player.zig");
 const Change = @import("avatar_change.zig");
 const Messages = @import("messages.zig");
-const ext = @import("ext_proto.zig");
+const pb = @import("protocol").pb.main;
 const Allocator = std.mem.Allocator;
 
 pub const Request = struct { uid: u32, operation: Operation };
@@ -49,7 +49,7 @@ pub fn apply(arena: Allocator, assets: *const Assets, target: Player.Edit, reque
     const player = target.player;
     const owner = target.allocator;
     if (request.uid != @backingInt(player.uid)) return error.TargetUidMismatch;
-    var sync: ext.PlayerSyncScNotify = .{ .item = .{} };
+    var sync: pb.PlayerSyncScNotify = .{ .item = .{} };
     var result: Messages.Result = .{};
     switch (request.operation) {
         .avatar => |edit| {
@@ -111,7 +111,7 @@ pub fn apply(arena: Allocator, assets: *const Assets, target: Player.Edit, reque
             }
             try player.equipment.ensureUnusedCapacity(owner, drafts.len);
             for (drafts) |*draft| {
-                try sync.item.?.equip_list.append(arena, try Messages.packExtDisc(arena, draft.*));
+                try sync.item.?.equip_list.append(arena, try Messages.packDisc(arena, draft.*));
             }
             try result.emit(arena, 0, sync);
             player.equipment.appendSliceAssumeCapacity(drafts);

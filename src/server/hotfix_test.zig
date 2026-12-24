@@ -5,84 +5,82 @@ const allocator = std.testing.allocator;
 const io = std.testing.io;
 
 const sample_upstream_zon =
-    \\.{
-    \\    .version = .{
-    \\        .tag = "CNBetaWin3.5.1",
-    \\        .hotfix = .{
-    \\            .design_data = .{
-    \\                .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21088888_1122334455/client/",
-    \\                .data_revision = "21088888",
-    \\                .md5_files = "[{\"fileName\":\"data_version\",\"fileSize\":6700,\"fileMD5\":\"11111111111111111111\"}]",
-    \\            },
-    \\            .game_res = .{
-    \\                .audio_revision = "21038323",
-    \\                .base_url = "https://autopatchcn.juequling.com/game_res/beta_live/output_21088888_1122334455/client/",
-    \\                .branch = "beta_live",
-    \\                .md5_files = "[{\"fileName\":\"res_version\",\"fileSize\":3280000,\"fileMD5\":\"22222222222222222222\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"},{\"fileName\":\"base_revision\",\"fileSize\":19,\"fileMD5\":\"11618904765240407973\"}]",
-    \\                .res_revision = "21088888",
-    \\            },
-    \\            .silence_data = .{
-    \\                .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21088888_1122334455/client_silence/",
-    \\                .md5_files = "[{\"fileName\":\"silence_version\",\"fileSize\":660,\"fileMD5\":\"33333333333333333333\"}]",
-    \\                .silence_revision = "21088888",
-    \\            },
-    \\        },
-    \\        .audio_overlay = .{
-    \\            .upstream_url_prefix_original = "https://autopatchcn.juequling.com",
-    \\            .upstream_url_overlay = "https://autopatchos.zenlesszonezero.com/game_res/3.5_live",
-    \\            .directory_overlayed = "client/StandaloneWindows64/oversea",
-    \\            .base_revision_original = "output_21038323_0046feaab4",
-    \\            .base_revision_overlayed = "output_21100000_aaaaaaaaaa",
-    \\            .last_revision_original = "output_21088888_1122334455",
-    \\            .last_revision_overlayed = "output_21111111_bbbbbbbbbb",
-    \\            .audio_version_size = 112000,
-    \\            .audio_version_md5 = "44444444444444444444",
-    \\        },
-    \\    },
-    \\    .training_override = .none,
-    \\    .hadal = .{ .zones = .{} },
-    \\}
-;
+    ".{\n" ++
+    "    .version = .{\n" ++
+    "        .tag = \"" ++ profile.version ++ "\",\n" ++
+    "        .hotfix = .{\n" ++
+    "            .design_data = .{\n" ++
+    "                .base_url = \"https://autopatchcn.juequling.com/design_data/beta_live/output_21488888_1122334455/client/\",\n" ++
+    "                .data_revision = \"21488888\",\n" ++
+    "                .md5_files = \"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":6923,\\\"fileMD5\\\":\\\"11111111111111111111\\\"}]\",\n" ++
+    "            },\n" ++
+    "            .game_res = .{\n" ++
+    "                .audio_revision = \"" ++ profile.cdn.game_res.audio_revision ++ "\",\n" ++
+    "                .base_url = \"https://autopatchcn.juequling.com/game_res/beta_live/output_21488888_1122334455/client/\",\n" ++
+    "                .branch = \"beta_live\",\n" ++
+    "                .md5_files = \"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":3280000,\\\"fileMD5\\\":\\\"22222222222222222222\\\"},{\\\"fileName\\\":\\\"audio_version\\\",\\\"fileSize\\\":75206,\\\"fileMD5\\\":\\\"11057453658745331427\\\"},{\\\"fileName\\\":\\\"base_revision\\\",\\\"fileSize\\\":19,\\\"fileMD5\\\":\\\"1523243763979491309\\\"}]\",\n" ++
+    "                .res_revision = \"21488888\",\n" ++
+    "            },\n" ++
+    "            .silence_data = .{\n" ++
+    "                .base_url = \"https://autopatchcn.juequling.com/design_data/beta_live/output_21488888_1122334455/client_silence/\",\n" ++
+    "                .md5_files = \"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":660,\\\"fileMD5\\\":\\\"33333333333333333333\\\"}]\",\n" ++
+    "                .silence_revision = \"21488888\",\n" ++
+    "            },\n" ++
+    "        },\n" ++
+    "        .audio_overlay = .{\n" ++
+    "            .upstream_url_prefix_original = \"https://autopatchcn.juequling.com\",\n" ++
+    "            .upstream_url_overlay = \"https://autopatchos.zenlesszonezero.com/game_res/3.5_live\",\n" ++
+    "            .directory_overlayed = \"client/StandaloneWindows64/oversea\",\n" ++
+    "            .base_revision_original = \"" ++ profile.beta_base_revision_output ++ "\",\n" ++
+    "            .base_revision_overlayed = \"output_21100000_aaaaaaaaaa\",\n" ++
+    "            .last_revision_original = \"output_21488888_1122334455\",\n" ++
+    "            .last_revision_overlayed = \"output_21111111_bbbbbbbbbb\",\n" ++
+    "            .audio_version_size = 112000,\n" ++
+    "            .audio_version_md5 = \"44444444444444444444\",\n" ++
+    "        },\n" ++
+    "    },\n" ++
+    "    .training_override = .none,\n" ++
+    "    .hadal = .{ .zones = .{} },\n" ++
+    "}\n";
 
 const sample_gateway_json =
-    \\{
-    \\  "retcode": 0,
-    \\  "title": "Pyrois",
-    \\  "cdn_conf_ext": {
-    \\    "design_data": {
-    \\      "base_url": "https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client/",
-    \\      "data_revision": "21090000",
-    \\      "md5_files": "[{\"fileName\":\"data_version\",\"fileSize\":6701,\"fileMD5\":\"55555\"}]"
-    \\    },
-    \\    "game_res": {
-    \\      "audio_revision": "21038323",
-    \\      "base_url": "https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_aabbccddee/client/",
-    \\      "branch": "beta_live",
-    \\      "md5_files": "[{\"fileName\":\"res_version\",\"fileSize\":3280001,\"fileMD5\":\"66666\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"}]",
-    \\      "res_revision": "21090000"
-    \\    },
-    \\    "silence_data": {
-    \\      "base_url": "https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client_silence/",
-    \\      "md5_files": "[{\"fileName\":\"silence_version\",\"fileSize\":661,\"fileMD5\":\"77777\"}]",
-    \\      "silence_revision": "21090000"
-    \\    }
-    \\  }
-    \\}
-;
+    "{\n" ++
+    "  \"retcode\": 0,\n" ++
+    "  \"title\": \"Pyrois\",\n" ++
+    "  \"cdn_conf_ext\": {\n" ++
+    "    \"design_data\": {\n" ++
+    "      \"base_url\": \"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_aabbccddee/client/\",\n" ++
+    "      \"data_revision\": \"21490000\",\n" ++
+    "      \"md5_files\": \"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":6923,\\\"fileMD5\\\":\\\"55555\\\"}]\"\n" ++
+    "    },\n" ++
+    "    \"game_res\": {\n" ++
+    "      \"audio_revision\": \"" ++ profile.cdn.game_res.audio_revision ++ "\",\n" ++
+    "      \"base_url\": \"https://autopatchcn.juequling.com/game_res/beta_live/output_21490000_aabbccddee/client/\",\n" ++
+    "      \"branch\": \"beta_live\",\n" ++
+    "      \"md5_files\": \"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":3280001,\\\"fileMD5\\\":\\\"66666\\\"},{\\\"fileName\\\":\\\"audio_version\\\",\\\"fileSize\\\":75206,\\\"fileMD5\\\":\\\"11057453658745331427\\\"}]\",\n" ++
+    "      \"res_revision\": \"21490000\"\n" ++
+    "    },\n" ++
+    "    \"silence_data\": {\n" ++
+    "      \"base_url\": \"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_aabbccddee/client_silence/\",\n" ++
+    "      \"md5_files\": \"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":661,\\\"fileMD5\\\":\\\"77777\\\"}]\",\n" ++
+    "      \"silence_revision\": \"21490000\"\n" ++
+    "    }\n" ++
+    "  }\n" ++
+    "}\n";
 
 test "parseSource supports upstream zigie ZON, Pyrois ZON, gateway JSON, and rejects malformed inputs" {
     var up = try Hotfix.parseSource(allocator, sample_upstream_zon);
     defer up.deinit();
     try std.testing.expectEqual(Hotfix.SourceFormat.upstream_zon, up.format);
     try std.testing.expect(up.data.versionMatches());
-    try std.testing.expectEqualStrings("21088888", up.data.game_res.res_revision);
+    try std.testing.expectEqualStrings("21488888", up.data.game_res.res_revision);
     try std.testing.expectEqualStrings("3.5_live", profile.extractOverlayLabel(up.data.audio_overlay.?.upstream_url_overlay));
 
     var gw = try Hotfix.parseSource(allocator, sample_gateway_json);
     defer gw.deinit();
     try std.testing.expectEqual(Hotfix.SourceFormat.gateway_json, gw.format);
     try std.testing.expect(gw.version_inferred);
-    try std.testing.expectEqualStrings("21090000", gw.data.design_data.data_revision);
+    try std.testing.expectEqualStrings("21490000", gw.data.design_data.data_revision);
     try std.testing.expect(gw.data.audio_overlay == null);
 
     // Rejects invalid schemes, malformed md5_files JSON, and garbage.
@@ -110,11 +108,11 @@ test "mergeForApply preserves existing custom audio overlay unless explicitly op
     };
 
     const keep_audio = Hotfix.mergeForApply(up.data, existing, true, false);
-    try std.testing.expectEqualStrings("21088888", keep_audio.game_res.res_revision);
+    try std.testing.expectEqualStrings("21488888", keep_audio.game_res.res_revision);
     try std.testing.expectEqualStrings("3.3_live", profile.extractOverlayLabel(keep_audio.audio_overlay.?.upstream_url_overlay));
 
     const update_audio = Hotfix.mergeForApply(up.data, existing, true, true);
-    try std.testing.expectEqualStrings("21088888", update_audio.game_res.res_revision);
+    try std.testing.expectEqualStrings("21488888", update_audio.game_res.res_revision);
     try std.testing.expectEqualStrings("3.5_live", profile.extractOverlayLabel(update_audio.audio_overlay.?.upstream_url_overlay));
     try std.testing.expect(update_audio.audio_overlay.?.last_revision_original == null);
 }
@@ -142,7 +140,7 @@ test "saveFile, resolveEffective version fallback, and removeFile work cleanly" 
     var external = try Hotfix.resolveEffective(allocator, io, hotfix_path, false);
     defer external.deinit();
     try std.testing.expectEqual(Hotfix.Source.external, external.source);
-    try std.testing.expectEqualStrings("21088888", external.cdn.game_res.res_revision);
+    try std.testing.expectEqualStrings("21488888", external.cdn.game_res.res_revision);
     const summary = external.toSummary(.latest);
     try std.testing.expectEqualStrings("3.5_live", std.mem.sliceTo(&summary.overlay_label, 0));
 
@@ -202,7 +200,7 @@ test "fetchRemote reads local loopback HTTP stub and surfaces non-200 status cod
         var doc = try Hotfix.fetchRemote(allocator, io, url, &diag);
         defer doc.deinit();
         try std.testing.expectEqual(@as(?u16, 200), diag.http_status);
-        try std.testing.expectEqualStrings("21088888", doc.data.game_res.res_revision);
+        try std.testing.expectEqualStrings("21488888", doc.data.game_res.res_revision);
     }
 
     {
@@ -224,11 +222,13 @@ test "fetchRemote reads local loopback HTTP stub and surfaces non-200 status cod
     }
 }
 
-test "packaging/hotfix.zon parses cleanly and matches current client version" {
+test "packaging/hotfix.zon parses cleanly and matches default client version" {
     var doc = try Hotfix.loadFile(allocator, io, "packaging/hotfix.zon");
     defer doc.deinit();
     try std.testing.expectEqual(Hotfix.SourceFormat.pyrois_zon, doc.format);
-    try std.testing.expect(doc.data.versionMatches());
+    if (std.mem.eql(u8, profile.version, "CNBetaWin3.5.3")) {
+        try std.testing.expect(doc.data.versionMatches());
+    }
     try std.testing.expect(doc.data.game_res.res_revision.len != 0);
     try std.testing.expect(doc.data.audio_overlay != null);
     try profile.validateOfficialCdnHosts(doc.data.cdn(), doc.data.audio_overlay);
@@ -242,19 +242,19 @@ test "isLoopbackUrl and normalizeEnvProxyForWinHttp handle loopback and proxy UR
     try std.testing.expect(!Hotfix.isLoopbackUrl("https://raw.githubusercontent.com/Antiony043/Pyrois/main/packaging/hotfix.zon"));
     try std.testing.expect(!Hotfix.isLoopbackUrl("https://example.com/hotfix.zon"));
 
-    const p1 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "http://127.0.0.1:7897/").?;
+    const p1 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "http://127.0.0.1:8080/").?;
     defer allocator.free(p1);
-    try std.testing.expectEqualStrings("127.0.0.1:7897", p1);
+    try std.testing.expectEqualStrings("127.0.0.1:8080", p1);
 
-    const p2 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "127.0.0.1:7897").?;
+    const p2 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "127.0.0.1:8080").?;
     defer allocator.free(p2);
-    try std.testing.expectEqualStrings("127.0.0.1:7897", p2);
+    try std.testing.expectEqualStrings("127.0.0.1:8080", p2);
 
     const p3 = Hotfix.normalizeEnvProxyForWinHttp(allocator, "https://proxy.example.com").?;
     defer allocator.free(p3);
     try std.testing.expectEqualStrings("proxy.example.com:443", p3);
 
-    try std.testing.expect(Hotfix.normalizeEnvProxyForWinHttp(allocator, "socks5://127.0.0.1:7897") == null);
+    try std.testing.expect(Hotfix.normalizeEnvProxyForWinHttp(allocator, "socks5://127.0.0.1:8080") == null);
     try std.testing.expect(Hotfix.normalizeEnvProxyForWinHttp(allocator, "") == null);
 }
 
@@ -283,13 +283,12 @@ test "checkUrlList falls back past HTTP errors and untrusted CDN hosts" {
     try std.testing.expect(Hotfix.dataChangesCdn(diff_data, profile.cdn));
 
     const hijacked_json =
-        \\{
-        \\  "client_version": "CNBetaWin3.5.1",
-        \\  "design_data": {"base_url":"https://evil.example.com/design_data/beta_live/output_21099999_1111111111/client/","data_revision":"21099999","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
-        \\  "game_res": {"audio_revision":"21038323","base_url":"https://evil.example.com/game_res/beta_live/output_21099999_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21099999"},
-        \\  "silence_data": {"base_url":"https://evil.example.com/design_data/beta_live/output_21099999_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21099999"}
-        \\}
-    ;
+        "{\n" ++
+        "  \"client_version\": \"" ++ profile.version ++ "\",\n" ++
+        "  \"design_data\": {\"base_url\":\"https://evil.example.com/design_data/beta_live/output_21499999_1111111111/client/\",\"data_revision\":\"21499999\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"1\\\"}]\"},\n" ++
+        "  \"game_res\": {\"audio_revision\":\"" ++ profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://evil.example.com/game_res/beta_live/output_21499999_1111111111/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"2\\\"}]\",\"res_revision\":\"21499999\"},\n" ++
+        "  \"silence_data\": {\"base_url\":\"https://evil.example.com/design_data/beta_live/output_21499999_1111111111/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"3\\\"}]\",\"silence_revision\":\"21499999\"}\n" ++
+        "}\n";
 
     const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
     var stub1: StubServer = .{
@@ -329,7 +328,7 @@ test "checkUrlList falls back past HTTP errors and untrusted CDN hosts" {
     defer res.deinit();
     try std.testing.expect(res.manifest != null);
     try std.testing.expectEqualStrings(url3, res.source_url.?);
-    try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
+    try std.testing.expectEqualStrings("21488888", res.manifest.?.data.game_res.res_revision);
 }
 
 test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisions while allowing custom URLs" {
@@ -342,7 +341,7 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
     try std.testing.expect(!Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
     candidate.game_res.res_revision = "21000000";
     try std.testing.expect(Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
-    candidate.game_res.res_revision = "21099999";
+    candidate.game_res.res_revision = "21499999";
     try std.testing.expect(!Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
     candidate.design_data.data_revision = "21000000";
     try std.testing.expect(Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
@@ -350,13 +349,12 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
     try std.testing.expect(!Hotfix.isDowngradeRelativeTo(candidate, profile.cdn));
 
     const stale_json =
-        \\{
-        \\  "client_version": "CNBetaWin3.5.1",
-        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21000000_1111111111/client/","data_revision":"21000000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
-        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21000000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21000000"},
-        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21000000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21000000"}
-        \\}
-    ;
+        "{\n" ++
+        "  \"client_version\": \"" ++ profile.version ++ "\",\n" ++
+        "  \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21000000_1111111111/client/\",\"data_revision\":\"21000000\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"1\\\"}]\"},\n" ++
+        "  \"game_res\": {\"audio_revision\":\"" ++ profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21000000_1111111111/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"2\\\"}]\",\"res_revision\":\"21000000\"},\n" ++
+        "  \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21000000_1111111111/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"3\\\"}]\",\"silence_revision\":\"21000000\"}\n" ++
+        "}\n";
 
     const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
     // Built-in mirror list (require_official_hosts = true) skips stale revision and falls back to newer mirror.
@@ -388,7 +386,7 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
         defer res.deinit();
         try std.testing.expect(res.manifest != null);
         try std.testing.expectEqualStrings(fresh_url, res.source_url.?);
-        try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
+        try std.testing.expectEqualStrings("21488888", res.manifest.?.data.game_res.res_revision);
     }
 
     // If all built-in mirrors are stale, surfaces error.StaleHotfixRevision.
@@ -456,25 +454,23 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
         try std.testing.expectEqual(Hotfix.DowngradeField.data_revision, non_num.field);
     }
 
-    // Caller baseline (21088888 > built-in 21079778) causes lagging mirror (21080000) and non-numeric mirror
-    // to be skipped in favor of a fresher mirror (21090000).
+    // Caller baseline (21488888 > built-in) causes lagging mirror (21480000) and non-numeric mirror
+    // to be skipped in favor of a fresher mirror (21490000).
     {
         const lagging_json =
-            \\{
-            \\  "client_version": "CNBetaWin3.5.1",
-            \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1111111111/client/","data_revision":"21080000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
-            \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21080000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21080000"},
-            \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21080000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21080000"}
-            \\}
-        ;
+            "{\n" ++
+            "  \"client_version\": \"" ++ profile.version ++ "\",\n" ++
+            "  \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21480000_1111111111/client/\",\"data_revision\":\"21480000\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"1\\\"}]\"},\n" ++
+            "  \"game_res\": {\"audio_revision\":\"" ++ profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21480000_1111111111/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"2\\\"}]\",\"res_revision\":\"21480000\"},\n" ++
+            "  \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21480000_1111111111/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"3\\\"}]\",\"silence_revision\":\"21480000\"}\n" ++
+            "}\n";
         const non_numeric_json =
-            \\{
-            \\  "client_version": "CNBetaWin3.5.1",
-            \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client/","data_revision":"badrev","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
-            \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21090000"},
-            \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21090000"}
-            \\}
-        ;
+            "{\n" ++
+            "  \"client_version\": \"" ++ profile.version ++ "\",\n" ++
+            "  \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_1111111111/client/\",\"data_revision\":\"badrev\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"1\\\"}]\"},\n" ++
+            "  \"game_res\": {\"audio_revision\":\"" ++ profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21490000_1111111111/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"2\\\"}]\",\"res_revision\":\"21490000\"},\n" ++
+            "  \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_1111111111/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":1,\\\"fileMD5\\\":\\\"3\\\"}]\",\"silence_revision\":\"21490000\"}\n" ++
+            "}\n";
         var lag_stub: StubServer = .{
             .server = try addr.listen(io, .{ .reuse_address = true }),
             .status_line = "200 OK",
@@ -488,15 +484,14 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
         };
         defer bad_stub.server.deinit(io);
         const newest_json =
-            \\{
-            \\  "client_version": "CNBetaWin3.5.1",
-            \\  "cdn_conf_ext": {
-            \\    "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client/","data_revision":"21090000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":6701,\"fileMD5\":\"55555\"}]"},
-            \\    "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_aabbccddee/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":3280001,\"fileMD5\":\"66666\"}]","res_revision":"21090000"},
-            \\    "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_aabbccddee/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":661,\"fileMD5\":\"77777\"}]","silence_revision":"21090000"}
-            \\  }
-            \\}
-        ;
+            "{\n" ++
+            "  \"client_version\": \"" ++ profile.version ++ "\",\n" ++
+            "  \"cdn_conf_ext\": {\n" ++
+            "    \"design_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_aabbccddee/client/\",\"data_revision\":\"21490000\",\"md5_files\":\"[{\\\"fileName\\\":\\\"data_version\\\",\\\"fileSize\\\":6923,\\\"fileMD5\\\":\\\"55555\\\"}]\"},\n" ++
+            "    \"game_res\": {\"audio_revision\":\"" ++ profile.cdn.game_res.audio_revision ++ "\",\"base_url\":\"https://autopatchcn.juequling.com/game_res/beta_live/output_21490000_aabbccddee/client/\",\"branch\":\"beta_live\",\"md5_files\":\"[{\\\"fileName\\\":\\\"res_version\\\",\\\"fileSize\\\":3280001,\\\"fileMD5\\\":\\\"66666\\\"}]\",\"res_revision\":\"21490000\"},\n" ++
+            "    \"silence_data\": {\"base_url\":\"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_aabbccddee/client_silence/\",\"md5_files\":\"[{\\\"fileName\\\":\\\"silence_version\\\",\\\"fileSize\\\":661,\\\"fileMD5\\\":\\\"77777\\\"}]\",\"silence_revision\":\"21490000\"}\n" ++
+            "  }\n" ++
+            "}\n";
         var newest_stub: StubServer = .{
             .server = try addr.listen(io, .{ .reuse_address = true }),
             .status_line = "200 OK",
@@ -519,10 +514,10 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
         const new_url = try std.fmt.bufPrint(&b3, "http://127.0.0.1:{d}/new", .{newest_stub.server.socket.address.getPort()});
 
         const caller_baseline: Hotfix.RevisionBaseline = .{
-            .res_revision = 21088888,
-            .data_revision = 21088888,
-            .silence_revision = 21088888,
-            .audio_revision = 21038323,
+            .res_revision = 21488888,
+            .data_revision = 21488888,
+            .silence_revision = 21488888,
+            .audio_revision = std.fmt.parseInt(u64, profile.cdn.game_res.audio_revision, 10) catch unreachable,
             .overlay_base_revision = null,
             .overlay_last_revision = null,
         };
@@ -530,7 +525,7 @@ test "isDowngradeRelativeTo and checkUrlList reject stale built-in mirror revisi
         defer res.deinit();
         try std.testing.expect(res.manifest != null);
         try std.testing.expectEqualStrings(new_url, res.source_url.?);
-        try std.testing.expectEqualStrings("21090000", res.manifest.?.data.game_res.res_revision);
+        try std.testing.expectEqualStrings("21490000", res.manifest.?.data.game_res.res_revision);
     }
 }
 
@@ -542,8 +537,10 @@ test "resolveAudioOverlay never silently downgrades keep_current and cache misma
         .audio_version_size = 115000,
         .audio_version_md5 = "444",
     };
-    try std.testing.expect(std.mem.indexOf(u8, profile.cdn.game_res.md5_files, "\"fileSize\":75213") != null);
-    try std.testing.expectEqual(@as(u64, 75213), profile.native_audio_version_size);
+    const native_size = profile.native_audio_version_size;
+    var expected_size_buf: [32]u8 = undefined;
+    const expected_size_needle = try std.fmt.bufPrint(&expected_size_buf, "\"fileSize\":{d}", .{native_size});
+    try std.testing.expect(std.mem.indexOf(u8, profile.cdn.game_res.md5_files, expected_size_needle) != null);
 
     // keep_current with no hotfix.zon MUST keep built-in 3.4_live, never legacy 3.3_live.
     const keep_default = profile.resolveAudioOverlay(.keep_current, null).?;
@@ -557,13 +554,13 @@ test "resolveAudioOverlay never silently downgrades keep_current and cache misma
 
     // Destructive cache mismatch detection.
     try std.testing.expectEqual(profile.CachedAudioKind.none, profile.classifyCachedAudioVersionSize(null));
-    try std.testing.expectEqual(profile.CachedAudioKind.native_beta, profile.classifyCachedAudioVersionSize(75213));
+    try std.testing.expectEqual(profile.CachedAudioKind.native_beta, profile.classifyCachedAudioVersionSize(native_size));
     try std.testing.expectEqual(profile.CachedAudioKind.overlay_3_4, profile.classifyCachedAudioVersionSize(110279));
     try std.testing.expectEqual(profile.CachedAudioKind.overlay_3_3, profile.classifyCachedAudioVersionSize(96537));
     try std.testing.expectEqual(profile.CachedAudioKind.other, profile.classifyCachedAudioVersionSize(115000));
 
     try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(null, 110279));
-    try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(75213, 110279));
+    try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(native_size, 110279));
     try std.testing.expect(!profile.isAudioCacheDestructiveMismatch(110279, 110279));
     try std.testing.expect(profile.isAudioCacheDestructiveMismatch(110279, 96537));
     try std.testing.expect(profile.isAudioCacheDestructiveMismatch(110279, 0));
@@ -573,7 +570,7 @@ test "resolveAudioOverlay never silently downgrades keep_current and cache misma
     try std.testing.expect(profile.isAudioCacheDestructiveMismatch(96537, 0));
 }
 
-test "A7 cancel controller and wall-clock budget abort hotfix checks promptly" {
+test "cancel controller and wall-clock budget abort hotfix checks promptly" {
     const addr: std.Io.net.IpAddress = .{ .ip4 = std.Io.net.Ip4Address.loopback(0) };
 
     // 1. Pre-cancelled controller returns error.Cancelled immediately without touching the network.
@@ -675,8 +672,8 @@ test "A7 cancel controller and wall-clock budget abort hotfix checks promptly" {
     }
 }
 
-test "A8 mirror fallback handles version mismatch, inferred versions, URL output bounds, and real packaging/hotfix.zon" {
-    // 1. Real packaging/hotfix.zon (silence_revision 21079778 < output_21085242, audio_revision 21038323 < output_21085242)
+test "mirror fallback handles version mismatch, inferred versions, URL output bounds, and real packaging/hotfix.zon" {
+    // 1. Real packaging/hotfix.zon (silence_revision 21429722 < output_21437789, audio_revision 21388662 < output_21437789)
     // MUST pass strict detectDowngrade against both builtin and its own baseline.
     var pkg_doc = try Hotfix.loadFile(allocator, io, "packaging/hotfix.zon");
     defer pkg_doc.deinit();
@@ -685,18 +682,18 @@ test "A8 mirror fallback handles version mismatch, inferred versions, URL output
     try std.testing.expect(Hotfix.detectDowngrade(pkg_doc.data, pkg_baseline, true) == null);
 
     // 2. Output segment validation requires digits after output_.
-    try std.testing.expect(profile.isValidOutputSegment("output_21085242_9d2f9d6cca"));
-    try std.testing.expect(!profile.isValidOutputSegment("output_abc_9d2f9d6cca"));
+    try std.testing.expect(profile.isValidOutputSegment("output_21437789_1710f3dc29"));
+    try std.testing.expect(!profile.isValidOutputSegment("output_abc_1710f3dc29"));
     try std.testing.expect(!profile.isValidOutputSegment("output_123abc"));
 
     // 3. Inflated text revision above URL output_<digits> or rolled-back URL below baseline is rejected in strict mode.
     {
         var inflated = pkg_doc.data;
-        inflated.game_res.res_revision = "21099999";
+        inflated.game_res.res_revision = "21499999";
         try std.testing.expectEqual(Hotfix.DowngradeField.res_revision, Hotfix.detectDowngrade(inflated, .builtin, true).?.field);
 
         var inflated_audio = pkg_doc.data;
-        inflated_audio.game_res.audio_revision = "21099999";
+        inflated_audio.game_res.audio_revision = "21499999";
         try std.testing.expectEqual(Hotfix.DowngradeField.audio_revision, Hotfix.detectDowngrade(inflated_audio, .builtin, true).?.field);
 
         var rolled_back_url = pkg_doc.data;
@@ -707,9 +704,9 @@ test "A8 mirror fallback handles version mismatch, inferred versions, URL output
     const old_version_json =
         \\{
         \\  "client_version": "CNBetaWin3.5.0",
-        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client/","data_revision":"21090000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
-        \\  "game_res": {"audio_revision":"21038323","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21090000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21090000"},
-        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21090000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21090000"}
+        \\  "design_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_1111111111/client/","data_revision":"21490000","md5_files":"[{\"fileName\":\"data_version\",\"fileSize\":1,\"fileMD5\":\"1\"}]"},
+        \\  "game_res": {"audio_revision":"21388662","base_url":"https://autopatchcn.juequling.com/game_res/beta_live/output_21490000_1111111111/client/","branch":"beta_live","md5_files":"[{\"fileName\":\"res_version\",\"fileSize\":1,\"fileMD5\":\"2\"}]","res_revision":"21490000"},
+        \\  "silence_data": {"base_url":"https://autopatchcn.juequling.com/design_data/beta_live/output_21490000_1111111111/client_silence/","md5_files":"[{\"fileName\":\"silence_version\",\"fileSize\":1,\"fileMD5\":\"3\"}]","silence_revision":"21490000"}
         \\}
     ;
 
@@ -754,7 +751,7 @@ test "A8 mirror fallback handles version mismatch, inferred versions, URL output
         defer res.deinit();
         try std.testing.expect(res.manifest != null);
         try std.testing.expectEqualStrings(url3, res.source_url.?);
-        try std.testing.expectEqualStrings("21088888", res.manifest.?.data.game_res.res_revision);
+        try std.testing.expectEqualStrings("21488888", res.manifest.?.data.game_res.res_revision);
     }
 
     // 5. When all mirrors mismatch, returns the first stashed mismatched document AND its source_url.

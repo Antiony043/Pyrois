@@ -1,8 +1,8 @@
 # Protobuf Test Vectors
 
-Reference encodings matching the `CNBetaWin3.5.1` descriptors from upstream `beta-3.5.1` (`8d5790ec7f6b4da6d1774ec730e882529ac59de9`, see [SOURCE.json](../../../../vendor/remielle/SOURCE.json)) and compared byte-for-byte against the local Zig `0.17.1` codec ([`protobuf.zig`](../../protobuf.zig)).
+Reference wire encodings for `CNBetaWin3.5.1` (`8d5790ec7f6b4da6d1774ec730e882529ac59de9`, see [SOURCE.json](../../../../vendor/remielle/SOURCE.json)) verified against the local Zig `0.17.1` codec ([`protobuf.zig`](../../protobuf.zig)) and single-module Aethon schema ([`aethon.zig`](../../aethon.zig) + [`cnbeta351_desc.zig`](../../versions/cnbeta351_desc.zig)).
 
-Vectors are derived independently of this implementation: field order follows `vendor/remielle/rmpb/src/pb.main.zig`, field numbers and XOR keys come from the upstream `beta-3.5.1` descriptors, and the encoder follows the wire rules documented in `protobuf.zig`.
+Vectors are derived independently of this implementation: field numbers and XOR keys come from the `CNBetaWin3.5.1` wire descriptors, and the encoder follows the wire rules documented in `protobuf.zig`.
 
 | Message | Reference Hex Output |
 |---|---|
@@ -17,9 +17,9 @@ Vectors are derived independently of this implementation: field order follows `v
 | `QuickTeamModNameCsReq` (`slot=20`, `T20`) | `4a0354323078e875` |
 | `StartTrainingQuestCsReq` (`12254000`, `1011`) | `409de7eb0530a35e70f307` |
 
-Run standalone codec tests from the repo root:
+Run protocol unit tests from the repo root (default `cnbeta353` or `cnbeta351` reference vectors):
 
 ```powershell
-$zigArgs = @('test', '--dep', 'wire_types', '--dep', 'wire_desc', '--dep', 'wire_stable', '-Mroot=src/protocol/protobuf_test.zig', '-Mwire_types=vendor/remielle/rmpb/src/pb.main.zig', '-Mwire_desc=vendor/remielle/rmpb/src/pb.main.desc.zig', '-Mwire_stable=vendor/remielle/rmpb/src/pb.stable.zig')
-& zig @zigArgs
+zig build test-unit -j1 --summary all
+zig build test-unit -Dclient_version=cnbeta351 -j1 --summary all
 ```

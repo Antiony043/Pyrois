@@ -18,7 +18,7 @@ training_override: game.Training.TrainingOverride = .none,
 
 pub const Paths = struct {
     data_dir: []const u8 = "data",
-    assets_dir: []const u8 = "assets/cnbeta350",
+    assets_dir: []const u8 = profile.default_assets_dir,
     keys_path: ?[]const u8 = null,
     client_secret_path: ?[]const u8 = null,
     hotfix_path: ?[]const u8 = null,
@@ -72,7 +72,7 @@ const DiskAudioOverlayMode = enum {
 
 const DiskPaths = struct {
     data_dir: []const u8 = "data",
-    assets_dir: []const u8 = "assets/cnbeta350",
+    assets_dir: []const u8 = profile.default_assets_dir,
     keys_path: ?[]const u8 = null,
     client_secret_path: ?[]const u8 = null,
     hotfix_path: ?[]const u8 = null,
@@ -83,7 +83,7 @@ const DiskPaths = struct {
 
 const SavedPaths = struct {
     data_dir: []const u8 = "data",
-    assets_dir: []const u8 = "assets/cnbeta350",
+    assets_dir: []const u8 = profile.default_assets_dir,
     keys_path: ?[]const u8 = null,
     client_secret_path: ?[]const u8 = null,
     hotfix_path: ?[]const u8 = null,
@@ -142,15 +142,9 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
             .combat_pause => |cp| .{ .combat_pause = cp },
         },
     };
-    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to the compatibility assets/cnbeta350 path (CNBetaWin3.5.1).
-    if (std.mem.eql(u8, paths.assets_dir, "assets/cnbeta342") or
-        std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta342") or
-        std.mem.eql(u8, paths.assets_dir, "assets/cnbeta343") or
-        std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta343") or
-        std.mem.eql(u8, paths.assets_dir, "assets/cnbeta345") or
-        std.mem.eql(u8, paths.assets_dir, "assets\\cnbeta345"))
-    {
-        paths.assets_dir = "assets/cnbeta350";
+    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to profile.default_assets_dir.
+    if (profile.isLegacyAssetsDir(paths.assets_dir)) {
+        paths.assets_dir = profile.default_assets_dir;
     }
     return .{
         .arena = arena,

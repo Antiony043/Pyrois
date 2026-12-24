@@ -790,7 +790,7 @@ pub fn importZonWithDiagnostics(store: *Store, source: [:0]const u8, target_uid_
     }
 
     _ = try Backups.createNamed(store, uid, false, "before-zon-import");
-    try store.save(staged);
+    try store.saveSynced(staged);
     store.records.items[target_idx] = staged;
     destroyRecord(store.gpa, existing);
     return uid;

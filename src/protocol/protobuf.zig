@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Adapted from Remielle rmpb/src/root.zig, commit
 // 749186529dacfdc543cec6af3485802cf9229852.
-// Upstream license: ../../vendor/remielle/LICENSE.
+// Upstream license: ../../THIRD_PARTY.md.
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
-// Pyrois changes: Zig 0.17 reflection, owned encoding allocation, signed varints,
-// exact nested/packed boundaries, tag and wire validation, oneof decoding.
+// Pyrois changes: Zig 0.17 reflection, Aethon dual-file descriptors, owned encoding
+// allocation, signed varints, exact nested/packed boundaries, tag and wire validation,
+// oneof decoding, zero-copy decodeBorrowed, BoundedList.
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
-pub const main = @import("wire_types");
-pub const main_desc = @import("wire_desc");
-pub const stable = @import("wire_stable");
+pub const main = @import("aethon.zig");
+pub const main_desc = @import("desc.zig").active;
+pub const stable = @import("aethon_stable.zig");
 
 pub const Descriptors = enum {
     main,
     stable,
 
     pub fn describe(comptime set: Descriptors, comptime M: type) ?type {
-        // Pyrois save schemas and map entries carry their own field descriptors.
+        // Pyrois save schemas and self-described test structs carry their own field descriptors.
         if (!@hasDecl(M, "pb_desc_name")) return M;
         const ns = switch (set) {
             .main => main_desc,

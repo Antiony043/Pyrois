@@ -6,7 +6,7 @@ const io = std.testing.io;
 const a = std.testing.allocator;
 
 fn assetsLoad() !game.Assets {
-    const dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    const dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer dir.close(io);
     return game.Assets.load(a, io, dir);
 }

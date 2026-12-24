@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Compile-time Aethon protocol capability flags derived from the active schema
+//! and descriptor table inside the single `protocol` module.
 const std = @import("std");
-const pb = @import("wire_types");
-const desc = @import("wire_desc");
+const pb = @import("aethon.zig");
+const desc = @import("desc.zig").active;
 
 fn hasCmd(comptime name: []const u8) bool {
     return @hasDecl(desc, name) and @hasDecl(@field(desc, name), "cmd_id");
@@ -93,12 +96,12 @@ pub const hadal_restart_rsp: bool =
     @hasDecl(pb, "RestartHadalZoneBattleScRsp") and
     hasCmd("RestartHadalZoneBattleScRsp");
 
-pub const dummy_rsp_desc: bool = hasCmd("OHAIOINBLFK");
+pub const dummy_rsp_desc: bool = hasCmd("DummyScRsp");
 
 pub const native_big_scene_avatars: bool = @hasDecl(pb, "BigSceneAvatarInfo");
 pub const native_big_scene_floor: bool = @hasDecl(pb, "EnterFloorScNotify");
 
-test "3.5.1 baseline protocol capabilities match expected descriptors" {
+test "Aethon baseline protocol capabilities match expected descriptors" {
     try std.testing.expect(hall_npcs);
     try std.testing.expect(hall_time);
     try std.testing.expect(hall_refresh);
@@ -116,6 +119,6 @@ test "3.5.1 baseline protocol capabilities match expected descriptors" {
     try std.testing.expect(video_key_v2);
     try std.testing.expect(hadal_restart_rsp);
     try std.testing.expect(dummy_rsp_desc);
-    try std.testing.expect(!native_big_scene_avatars);
-    try std.testing.expect(!native_big_scene_floor);
+    try std.testing.expect(native_big_scene_avatars);
+    try std.testing.expect(native_big_scene_floor);
 }

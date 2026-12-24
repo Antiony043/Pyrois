@@ -1037,7 +1037,7 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
             gui.pyrois_gui_close_popup();
         }
     } else if (open) {
-        panel.dismissDialog();
+        open = false;
     }
     if (!open) {
         panel.dismissDialog();
@@ -1054,6 +1054,7 @@ fn drawConfirmation(panel: *Panel, host: *core.Host, package: *const Backups.Pac
         drawDetails(package);
         if (gui.pyrois_gui_form_button(tr("导出此包…", "Export package..."), 84, .ghost, false)) {
             panel.choose(host, true);
+            if (panel.busy()) panel.open_requested = true;
             return;
         }
     }
@@ -1259,7 +1260,7 @@ test "a backup row cannot write to the same UID in a different data directory" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/phlegon", a);
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
@@ -1371,7 +1372,7 @@ test "backup selection, export and credential-confirmed recovery use the inspect
     defer tmp.cleanup();
     const data = try tmp.dir.createDirPathOpen(io, "data", .{ .open_options = .{ .iterate = true } });
     defer data.close(io);
-    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/phlegon", a);
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);
@@ -1521,7 +1522,7 @@ test "panel importAsNew resolves UID and name conflicts with next UID allocation
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/phlegon", a);
     defer a.free(assets_path);
     const assets_dir = try Io.Dir.openDirAbsolute(io, assets_path, .{});
     defer assets_dir.close(io);

@@ -920,13 +920,12 @@ fn clearMatchingSub(draft: *Disc.Normal) void {
     };
 }
 
-fn subLabel(i: usize) [:0]const u8 {
+fn subLabel(i: u2) [:0]const u8 {
     return switch (i) {
         0 => tr("副属性 1", "Substat 1"),
         1 => tr("副属性 2", "Substat 2"),
         2 => tr("副属性 3", "Substat 3"),
         3 => tr("副属性 4", "Substat 4"),
-        else => unreachable,
     };
 }
 
@@ -956,7 +955,7 @@ fn drawNormalDisc(draft: *Disc.Normal, properties: *[5]Property) ?game.Admin.Dis
     for (&draft.subs, 0..) |*sub, i| {
         gui.pyrois_gui_begin_disabled(draft.suit == 0 or draft.main == 0);
         const name = if (Disc.statByKey(sub.key)) |s| s.label() else tr("不添加", "None");
-        if (gui.pyrois_gui_control_combo(subLabel(i), name, 300, false)) {
+        if (gui.pyrois_gui_control_combo(subLabel(@intCast(i)), name, 300, false)) {
             defer gui.pyrois_gui_end_control_combo();
             if (gui.pyrois_gui_selectable(tr("不添加", "None"), sub.key == 0)) sub.* = .{};
             for (Disc.stats) |s| {
@@ -1057,7 +1056,7 @@ fn drawFreeDisc(p: *PlayerDraft, properties: *[5]Property) ?game.Admin.DiscSpec 
     chooseFreeStat(tr("主属性", "Main stat"), p, 0);
     for (0..4) |index| {
         const row = index + 1;
-        chooseFreeStat(subLabel(index), p, row);
+        chooseFreeStat(subLabel(@intCast(index)), p, row);
         const property = &draft.properties[row];
         const present = row <= draft.sub_count and !p.free_omitted[index] and property.key != 0;
         const rolls = if (present) property.add_value -| 1 else 0;
@@ -1085,7 +1084,7 @@ fn drawFreeDisc(p: *PlayerDraft, properties: *[5]Property) ?game.Admin.DiscSpec 
         if (draft.sub_count > old_count) @memset(p.free_omitted[old_count..draft.sub_count], false);
         gui.pyrois_gui_muted(tr("副属性 = 基础值 × 倍率。", "Substat = base * multiplier."));
         for (draft.properties[0 .. 1 + draft.sub_count], 0..) |*prop, row| {
-            const name = if (row == 0) tr("主属性", "Main stat") else subLabel(row - 1);
+            const name = if (row == 0) tr("主属性", "Main stat") else subLabel(@intCast(row - 1));
             gui.pyrois_gui_text(name);
             const key = i18n.bufPrintTruncateZ(&buffer, "{s}###free-key-{d}", .{ tr("属性 ID", "Stat ID"), row });
             if (gui.pyrois_gui_control_number(key, &prop.key, 120, false, false) and row > 0) p.free_omitted[row - 1] = false;
@@ -1448,7 +1447,7 @@ test "equipment pickers list descending IDs and manual W-Engine creation exclude
     const a = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
-    const source = try std.Io.Dir.cwd().readFileAllocOptions(std.testing.io, "assets/cnbeta350/filecfg/WeaponTemplateTb.zon", a, .unlimited, .of(u8), 0);
+    const source = try std.Io.Dir.cwd().readFileAllocOptions(std.testing.io, "assets/phlegon/filecfg/WeaponTemplateTb.zon", a, .unlimited, .of(u8), 0);
     defer a.free(source);
     const templates = try game.Assets.parseTable(struct { item_id: u32, weapon_name: []const u8 }, a, arena.allocator(), source);
     var p: PlayerDraft = .{};

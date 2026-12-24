@@ -10,16 +10,16 @@ test "previous packaged asset path follows the new release without rewriting the
     defer allocator.free(path);
     const config_file = try std.fs.path.join(allocator, &.{ path, "old.zon" });
     defer allocator.free(config_file);
-    for ([_][]const u8{ "assets/cnbeta342", "assets\\cnbeta342", "assets/cnbeta343", "assets\\cnbeta343", "assets/cnbeta345", "assets\\cnbeta345" }) |previous| {
+    for ([_][]const u8{ "assets/cnbeta342", "assets\\cnbeta342", "assets/cnbeta343", "assets\\cnbeta343", "assets/cnbeta345", "assets\\cnbeta345", "assets/cnbeta350", "assets\\cnbeta350" }) |previous| {
         const paths: Config.Paths = .{ .data_dir = "../players", .assets_dir = previous, .keys_path = "test.keys", .client_secret_path = "test.secret" };
         try Config.savePaths(allocator, io, config_file, paths);
         var doc = try Config.readDocument(allocator, io, config_file);
         defer doc.deinit();
-        try std.testing.expectEqualStrings("assets/cnbeta350", doc.paths.assets_dir);
+        try std.testing.expectEqualStrings("assets/phlegon", doc.paths.assets_dir);
         try std.testing.expectEqualStrings("../players", doc.paths.data_dir);
         const contents = try tmp.dir.readFileAlloc(io, "old.zon", allocator, .limited(4096));
         defer allocator.free(contents);
-        try std.testing.expect(std.mem.indexOf(u8, contents, "cnbeta350") == null);
+        try std.testing.expect(std.mem.indexOf(u8, contents, "phlegon") == null);
     }
 }
 
@@ -229,7 +229,7 @@ test "omitting keys_path and client_secret_path selects built-in defaults" {
     var document = try Config.readDocument(allocator, io, config_file);
     defer document.deinit();
     try std.testing.expectEqualStrings("data", document.paths.data_dir);
-    try std.testing.expectEqualStrings("assets/cnbeta350", document.paths.assets_dir);
+    try std.testing.expectEqualStrings("assets/phlegon", document.paths.assets_dir);
     try std.testing.expect(document.paths.keys_path == null);
     try std.testing.expect(document.paths.client_secret_path == null);
 
@@ -288,7 +288,7 @@ test "legacy audio_overlay bool and older mode names migrate cleanly to 3-option
     // Fresh default phaethon.zon has audio_overlay_explicit = false so GUI can safely auto-align to local cache.
     try tmp.dir.writeFile(io, .{
         .sub_path = "fresh.zon",
-        .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/cnbeta350\" }\n",
+        .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/phlegon\" }\n",
     });
     const fresh_path = try tmp.dir.realPathFileAlloc(io, "fresh.zon", allocator);
     defer allocator.free(fresh_path);
@@ -340,7 +340,7 @@ test "legacy audio_overlay bool and older mode names migrate cleanly to 3-option
     // Non-audio save on a fresh unset phaethon.zon preserves audio_overlay_explicit == false.
     try Config.savePaths(allocator, io, fresh_path, .{
         .data_dir = "data",
-        .assets_dir = "assets/cnbeta350",
+        .assets_dir = "assets/phlegon",
         .audio_overlay_mode = .off,
         .training_override = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 1 } },
     });

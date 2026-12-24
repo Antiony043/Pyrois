@@ -11,7 +11,7 @@ const codec = protocol.pb;
 const pb = codec.main;
 const kcp = protocol.kcp;
 const game_address: Io.net.IpAddress = .{ .ip4 = .loopback(20501) };
-const dispatch_query = "version=CNBetaWin3.5.1&language=2&channel_id=1&sub_channel_id=1&platform=3";
+const dispatch_query = "version=" ++ core.client_version ++ "&language=2&channel_id=1&sub_channel_id=1&platform=3";
 
 fn nowMs() i64 {
     return @intCast(@divTrunc(Io.Timestamp.now(io, .awake).nanoseconds, std.time.ns_per_ms));
@@ -63,7 +63,7 @@ const Fixture = struct {
         var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
         const directory = path_buffer[0..try tmp.dir.realPath(io, &path_buffer)];
         const config_path = try std.fs.path.join(a, &.{ directory, "phaethon.zon" });
-        const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+        const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/phlegon", a);
         // Deliberately insecure n/e/d fixture. Exponent 1 makes RSA blocks
         // inspectable and is never a production key. Construct all 512 bytes here.
         var keys: [512]u8 = @splat(0);
@@ -357,7 +357,7 @@ const Client = struct {
 
     fn ack(client: *Client, a: std.mem.Allocator, request_id: u32) !void {
         const reply = try client.receive(a);
-        try std.testing.expectEqual(2132, reply.command);
+        try std.testing.expectEqual(codec.cmdId(pb.DummyScRsp).?, reply.command);
         try std.testing.expectEqual(0, reply.body.len);
         try std.testing.expectEqual(request_id, reply.head.ack_packet_id);
     }
@@ -612,10 +612,10 @@ test "management targets online and offline players, retries only the save and s
         try std.testing.expectEqual(109, unchanged.weapon_list.items.len);
         _ = try manage(&f, .{ .kick = first.id }, true);
         const kick = try client.receive(a);
-        try std.testing.expectEqual(3296, kick.command);
+        try std.testing.expectEqual(codec.cmdId(pb.PlayerKickScNotify).?, kick.command);
         try std.testing.expectEqual(0, kick.head.ack_packet_id);
         const notice = try kick.decode(pb.PlayerKickScNotify, a);
-        try std.testing.expectEqual(pb.PlayerKickReason.PlayerKickReason_ServerClose, notice.reason.?);
+        try std.testing.expectEqual(pb.PlayerKickReason.server_close, notice.reason.?);
         try std.testing.expectError(error.Disconnected, client.receive(a));
         try std.testing.expectEqual(404, client.disconnect_code);
         try std.testing.expect(!f.host.snapshot().online);
@@ -642,9 +642,9 @@ test "management targets online and offline players, retries only the save and s
         try std.testing.expectError(error.ServiceNotRunning, f.host.submit(.{ .kick = first.id }));
         try std.testing.expectError(error.ServiceNotRunning, f.host.submit(.{ .inspect = first.id }));
         const shutdown_kick = try returning.receive(a);
-        try std.testing.expectEqual(3296, shutdown_kick.command);
+        try std.testing.expectEqual(codec.cmdId(pb.PlayerKickScNotify).?, shutdown_kick.command);
         const shutdown_notice = try shutdown_kick.decode(pb.PlayerKickScNotify, a);
-        try std.testing.expectEqual(pb.PlayerKickReason.PlayerKickReason_ServerClose, shutdown_notice.reason.?);
+        try std.testing.expectEqual(pb.PlayerKickReason.server_close, shutdown_notice.reason.?);
         try std.testing.expectError(error.Disconnected, returning.receive(a));
     }
     try joinStopped(&f.host);
@@ -686,7 +686,7 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
     var fixture = try Fixture.init();
     defer fixture.deinit();
     const a = fixture.arena.allocator();
-    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -713,7 +713,7 @@ test "saved schema 1 discs and avatar changes can be applied over KCP and restor
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1021, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = 0x20001 });
         _ = try client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1021, .is_favorite = true });
-        _ = try client.avatarChange(a, game.ext_proto.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
+        _ = try client.avatarChange(a, pb.AvatarUnlockAwakeCsReq{ .avatar_id = 1021 });
         _ = try client.avatarChange(a, pb.AvatarSkinDressCsReq{ .avatar_id = 1011, .avatar_skin_id = 3110110 });
         const mod_id = try client.send(a, pb.ModAvatarCsReq{ .control_avatar_id = 2021, .control_guise_avatar_id = 1011 });
         _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
@@ -806,7 +806,7 @@ test "schema 1 without quick teams accepts edits, restores the lineup and enters
         const updated = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
         try std.testing.expectEqualStrings("测试队", updated.misc.?.quick_team.?.quick_team_list.items[0].name);
         try client.ack(a, rename);
-        var pg_req: game.ext_proto.ModPostGirlCsReq = .{ .post_girl_random_toggle = true };
+        var pg_req: pb.ModPostGirlCsReq = .{ .post_girl_random_toggle = true };
         try pg_req.show_post_girl_id_list.appendSlice(a, &.{ 3510000, game.Player.default_post_girl_id });
         const pg_id = try client.send(a, pg_req);
         const pg_sync = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
@@ -847,8 +847,8 @@ test "schema 1 without quick teams accepts edits, restores the lineup and enters
     const response = try client.receive(a);
     try std.testing.expectEqual(enter_id, response.head.ack_packet_id);
     try std.testing.expectEqual(0, (try response.decode(pb.StartHadalZoneBattleScRsp, a)).retcode);
-    _ = try client.send(a, game.ext_proto.EndBattleCsReq{ .fight_result = .{ .result = 1 } });
-    const finished = try (try client.receive(a)).decode(game.ext_proto.DungeonQuestFinishedScNotify, a);
+    _ = try client.send(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1 } });
+    const finished = try (try client.receive(a)).decode(pb.DungeonQuestFinishedScNotify, a);
     try std.testing.expectEqual(battle.dungeon.?.quest_id, finished.quest_id);
     try std.testing.expectEqual(4, finished.rank);
     try std.testing.expect((try (try client.receive(a)).decode(pb.EndBattleScRsp, a)).fight_settle != null);
@@ -860,8 +860,8 @@ test "schema 1 without quick teams accepts edits, restores the lineup and enters
     const drill_id = try client.send(a, pb.StartTrainingQuestCsReq{ .quest_id = 99999999, .avatar_id_list = start.first_room_avatar_id_list });
     const drill_rsp = try client.receive(a);
     try std.testing.expectEqual(drill_id, drill_rsp.head.ack_packet_id);
-    const drill_dummy = try drill_rsp.decode(game.ext_proto.DummyScRsp, a);
-    try std.testing.expectEqual(game.ext_proto.Retcode.quest_not_found.int(), drill_dummy.retcode);
+    const drill_dummy = try drill_rsp.decode(pb.DummyScRsp, a);
+    try std.testing.expectEqual(pb.Retcode.quest_not_found.int(), drill_dummy.retcode);
     const train_id = try client.send(a, pb.StartTrainingQuestCsReq{ .quest_id = 12254000, .avatar_id_list = start.first_room_avatar_id_list });
     const training = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
     try std.testing.expectEqual(19800014, training.scene.?.scene_id);
@@ -924,14 +924,14 @@ test "unsupported game requests get receipt only and do not stall following logi
     _ = try login_reply.decode(pb.PlayerLoginScRsp, a);
     try std.testing.expectEqual(login_id, login_reply.head.ack_packet_id);
     try std.testing.expectEqual(2, login_reply.head.packet_id);
-    // Two IDs corresponding to VideoGetInfo and AbyssGetData in 3.5.1 have different contracts.
-    const video_id = try client.sendBody(a, 6612, "");
+    // Two IDs corresponding to VideoGetInfo and AbyssGetData have different contracts.
+    const video_id = try client.sendBody(a, codec.cmdId(pb.VideoGetInfoCsReq).?, "");
     const video_reply = try client.receive(a);
     try std.testing.expectEqual(video_id, video_reply.head.ack_packet_id);
     const video = try video_reply.decode(pb.VideoGetInfoScRsp, a);
     try std.testing.expectEqual(0, video.video_key_map.items.len);
     try std.testing.expectEqual(7, video.video_key_v2_map.items.len);
-    try client.ack(a, try client.sendBody(a, 829, ""));
+    try client.ack(a, try client.sendBody(a, codec.cmdId(pb.AbyssGetDataCsReq).?, ""));
     _ = try client.enterWorld(a);
     try stopHost(&fixture.host);
 
@@ -942,7 +942,7 @@ test "unsupported game requests get receipt only and do not stall following logi
         .{ .kind = .auth, .cmd = codec.cmdId(pb.PlayerGetTokenCsReq).? },
         .{ .kind = .queued, .cmd = codec.cmdId(pb.PlayerGetTokenScRsp).? },
         .{ .kind = .rx, .cmd = 65535, .packet = unknown_id },
-        .{ .kind = .queued, .cmd = codec.main_desc.OHAIOINBLFK.cmd_id, .packet = 1, .ack = unknown_id },
+        .{ .kind = .queued, .cmd = codec.cmdId(pb.DummyScRsp).?, .packet = 1, .ack = unknown_id },
         .{ .kind = .rx, .cmd = 65535 },
         .{ .kind = .rx, .cmd = codec.cmdId(pb.PlayerLoginCsReq).?, .packet = login_id },
         .{ .kind = .queued, .cmd = codec.cmdId(pb.PlayerLoginScRsp).?, .packet = 2, .ack = login_id },
@@ -1011,7 +1011,7 @@ test "Host TCP dispatch and KCP persistence" {
     var fixture = try Fixture.init();
     defer fixture.deinit();
     const a = fixture.arena.allocator();
-    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var assets_dir = try Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -1276,7 +1276,7 @@ test "running Host deletes only reviewed offline accounts and retires its curren
     const data = try f.tmp.dir.openDir(io, "data", .{ .iterate = true });
     defer data.close(io);
     const actual_data = try f.tmp.dir.realPathFileAlloc(io, "data", a);
-    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -1343,7 +1343,7 @@ test "Host saves dirty online player before manual backup and creates current pa
     f.host.waitManagement();
     try std.testing.expect(f.host.snapshot().admin_ok);
     try std.testing.expect(!f.host.snapshot().dirty);
-    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
@@ -1379,34 +1379,34 @@ test "big scene floor flow, portal queries and hadal retry work over KCP" {
     _ = try client.enterWorld(a);
 
     // Portal & floor group queries.
-    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    const assets_dir = try Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer assets_dir.close(io);
     var assets = try game.Assets.load(std.testing.allocator, io, assets_dir);
     defer assets.deinit();
     const floor = assets.world.floors[0];
 
-    _ = try client.send(a, game.ext_proto.GetFloorActiveGroupListCsReq{ .floor_id = floor.id });
-    const active = try (try client.receive(a)).decode(game.ext_proto.GetFloorActiveGroupListScRsp, a);
+    _ = try client.send(a, pb.GetFloorActiveGroupListCsReq{ .floor_id = floor.id });
+    const active = try (try client.receive(a)).decode(pb.GetFloorActiveGroupListScRsp, a);
     try std.testing.expectEqual(floor.group_ids.len, active.group_id_list.items.len);
 
     // BigScene team replace + EnterFloor + EnterFloorDone + RollbackPoint + EnterWorld resume.
-    var replace = game.ext_proto.BigSceneTeamReplaceCsReq{};
+    var replace = pb.BigSceneTeamReplaceCsReq{};
     try replace.new_team_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
     const rep_id = try client.send(a, replace);
-    const sync = try (try client.receive(a)).decode(game.ext_proto.PlayerSyncScNotify, a);
+    const sync = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
     try std.testing.expect(sync.big_scene.?.is_team_replaced);
     try client.ack(a, rep_id);
 
-    const ef_id = try client.send(a, game.ext_proto.EnterFloorCsReq{
+    const ef_id = try client.send(a, pb.EnterFloorCsReq{
         .floor_id = floor.id,
         .rollback_point = .{ .position = .{ .x = 5, .y = 0, .z = 5 }, .rotation = .{ .y = 90 } },
     });
-    const ef_notify = try (try client.receive(a)).decode(game.ext_proto.EnterFloorScNotify, a);
+    const ef_notify = try (try client.receive(a)).decode(pb.EnterFloorScNotify, a);
     try std.testing.expectEqual(floor.id, ef_notify.floor_id);
     try client.ack(a, ef_id);
 
-    const efd_id = try client.send(a, game.ext_proto.EnterFloorDoneCsReq{ .floor_md5 = floor.md5, .floor_version = 1 });
-    const appear = try (try client.receive(a)).decode(game.ext_proto.SceneEntityAppearScNotify, a);
+    const efd_id = try client.send(a, pb.EnterFloorDoneCsReq{ .floor_md5 = floor.md5, .floor_version = 1 });
+    const appear = try (try client.receive(a)).decode(pb.SceneEntityAppearScNotify, a);
     try std.testing.expectEqual(1011, appear.entity_list.items[0].entity.?.Avatar.avatar_id);
     while (true) {
         const msg = try client.receive(a);
@@ -1416,13 +1416,13 @@ test "big scene floor flow, portal queries and hadal retry work over KCP" {
         }
     }
 
-    const rbp_id = try client.send(a, game.ext_proto.ActiveRollbackPointCsReq{
+    const rbp_id = try client.send(a, pb.ActiveRollbackPointCsReq{
         .rollback_point = .{ .position = .{ .x = 12, .y = 1, .z = 18 }, .rotation = .{} },
     });
     try client.ack(a, rbp_id);
 
     const ew_id = try client.send(a, pb.EnterWorldCsReq{});
-    const resume_floor = try (try client.receive(a)).decode(game.ext_proto.EnterFloorScNotify, a);
+    const resume_floor = try (try client.receive(a)).decode(pb.EnterFloorScNotify, a);
     try std.testing.expectEqual(floor.id, resume_floor.floor_id);
     _ = try client.receive(a); // EnterWorldScRsp
     _ = ew_id;
@@ -1463,7 +1463,7 @@ test "server starts with built-in default keys and client secret when omitted fr
     const a = arena.allocator();
     const directory = try tmp.dir.realPathFileAlloc(io, ".", a);
     const config_path = try std.fs.path.join(a, &.{ directory, "phaethon.zon" });
-    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/cnbeta350", a);
+    const assets_path = try Io.Dir.cwd().realPathFileAlloc(io, "assets/phlegon", a);
     var config_writer = Io.Writer.Allocating.init(a);
     try std.zon.stringify.serialize(.{
         .data_dir = "data",
@@ -1485,7 +1485,7 @@ test "server starts with built-in default keys and client secret when omitted fr
     try std.testing.expectEqual(0, dispatch_rsp.object.get("retcode").?.integer);
     try std.testing.expect(dispatch_rsp.object.get("region_list").?.array.items.len > 0);
 
-    const gateway_rsp = try http(a, 12401, "GET", "/query_gateway/pyrois?version=CNBetaWin3.5.1&rsa_ver=1&language=2&platform=3&seed=test&channel_id=1&sub_channel_id=1&token=test", "");
+    const gateway_rsp = try http(a, 12401, "GET", "/query_gateway/pyrois?version=" ++ core.client_version ++ "&rsa_ver=1&language=2&platform=3&seed=test&channel_id=1&sub_channel_id=1&token=test", "");
     try std.testing.expect(gateway_rsp.object.get("content").?.string.len > 0);
     try std.testing.expect(gateway_rsp.object.get("sign").?.string.len > 0);
 
@@ -1539,7 +1539,7 @@ test "stale conv and foreign UDP packets neither kill pending handshake nor poll
     try stopHost(&f.host);
 }
 
-test "D1 idle timeout auto-disconnects silent client, persists dirty state and unlocks account" {
+test "idle timeout auto-disconnects silent client, persists dirty state and unlocks account" {
     var f = try Fixture.init();
     defer f.deinit();
     f.host.idle_timeout_ms = 150;
@@ -1585,7 +1585,7 @@ test "D1 idle timeout auto-disconnects silent client, persists dirty state and u
     try stopHost(&f.host);
 }
 
-test "D2 batch partial error flushes ACKs and drains subsequent valid messages in same UDP datagram" {
+test "batch partial error flushes ACKs and drains subsequent valid messages in same UDP datagram" {
     var f = try Fixture.init();
     defer f.deinit();
     try f.start();
@@ -1618,7 +1618,7 @@ test "D2 batch partial error flushes ACKs and drains subsequent valid messages i
     try stopHost(&f.host);
 }
 
-test "D2 KCP edges: rapid reconnect saves old account, over-MTU multi-fragment packet, and zero-window shutdown" {
+test "KCP edges: rapid reconnect saves old account, over-MTU multi-fragment packet, and zero-window shutdown" {
     var f = try Fixture.init();
     defer f.deinit();
     try f.start();
@@ -1764,7 +1764,7 @@ test "offline edit save failure surfaces Snapshot.dirty and recovers via request
     try stopHost(&f.host);
 }
 
-test "D5 PlayerLogoutNotify saves dirty state immediately, frees session for relogin, and preserves unsaved on save failure" {
+test "PlayerLogoutNotify saves dirty state immediately, frees session for relogin, and preserves unsaved on save failure" {
     var f = try Fixture.init();
     defer f.deinit();
     try f.start();
@@ -1782,7 +1782,7 @@ test "D5 PlayerLogoutNotify saves dirty state immediately, frees session for rel
         _ = try client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1011, .is_favorite = true });
         try std.testing.expect(f.host.snapshot().online);
 
-        try client.sendNotify(a, game.ext_proto.PlayerLogoutNotify.cmd_id, "");
+        try client.sendNotify(a, codec.cmdId(pb.PlayerLogoutCsNotify).?, "");
         try std.testing.expectError(error.Disconnected, client.receive(a));
         try std.testing.expectEqual(@as(?u32, 0), client.disconnect_code);
 
@@ -1831,7 +1831,7 @@ test "D5 PlayerLogoutNotify saves dirty state immediately, frees session for rel
         var lock = try FileLock.open(a, f.tmp.dir, "data/account-1.pyrois");
         defer lock.close();
         _ = try verify_client.avatarChange(a, pb.AvatarFavoriteCsReq{ .avatar_id = 1011, .is_favorite = false });
-        try verify_client.sendNotify(a, game.ext_proto.PlayerLogoutNotify.cmd_id, "");
+        try verify_client.sendNotify(a, codec.cmdId(pb.PlayerLogoutCsNotify).?, "");
         try std.testing.expectError(error.Disconnected, verify_client.receive(a));
 
         const deadline_off = nowMs() + 3000;

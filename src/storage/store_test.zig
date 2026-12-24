@@ -97,7 +97,7 @@ test "an unreadable marker cannot prevent protection of existing data" {
 }
 
 fn loadAssets() !game.Assets {
-    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer dir.close(io);
     return game.Assets.load(std.testing.allocator, io, dir);
 }

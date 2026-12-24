@@ -731,7 +731,7 @@ test "previous launcher error feedback matches current server profile version" {
     try std.testing.expect(std.mem.indexOf(u8, en, "3.4.2") == null);
 }
 
-test "A16 parseBridgeChunk handles multi-line noise, EOF trailing line, and overlong lines" {
+test "parseBridgeChunk handles multi-line noise, EOF trailing line, and overlong lines" {
     // 1. Multi-line output with noise before PYROIS_BRIDGE_PID=12345\n
     {
         var l: Launcher = .{};
@@ -766,7 +766,7 @@ test "A16 parseBridgeChunk handles multi-line noise, EOF trailing line, and over
     }
 }
 
-test "A16 pollRun degrades CloseAccessDenied on root launcher without aborting stop wait" {
+test "pollRun degrades CloseAccessDenied on root launcher without aborting stop wait" {
     const a = std.testing.allocator;
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});

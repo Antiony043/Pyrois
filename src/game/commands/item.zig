@@ -4,7 +4,6 @@
 
 const std = @import("std");
 const Player = @import("../player.zig");
-const ext = @import("../ext_proto.zig");
 const pack = @import("pack.zig");
 const ctx_mod = @import("context.zig");
 const Context = ctx_mod.Context;
@@ -49,7 +48,7 @@ fn handleDiscFlagChange(ctx: anytype, single_uid: u32, list: []const u32, action
             },
         }
         target_slot.* = disc;
-        try sync.addEquip(arena, try pack.packExtDisc(arena, draft));
+        try sync.addEquip(arena, try pack.packDisc(arena, draft));
     }
     try sync.emit(arena, &ctx.result);
     try ctx.respondMinimal();
@@ -74,15 +73,15 @@ fn handleDiscFlagChange(ctx: anytype, single_uid: u32, list: []const u32, action
     }
 }
 
-pub fn handleEquipLock(ctx: *Context, request: ext.EquipLockCsReq) !void {
+pub fn handleEquipLock(ctx: *Context, request: pb.EquipLockCsReq) !void {
     return handleDiscFlagChange(ctx, request.equip_uid, request.equip_uid_list.items, .{ .lock = request.locked });
 }
 
-pub fn handleEquipDiscard(ctx: *Context, request: ext.EquipDiscardCsReq) !void {
+pub fn handleEquipDiscard(ctx: *Context, request: pb.EquipDiscardCsReq) !void {
     return handleDiscFlagChange(ctx, request.equip_uid, request.equip_uid_list.items, .{ .discard = request.trashed });
 }
 
-pub fn handleEquipDecompose(ctx: *Context, request: ext.EquipDecomposeCsReq) !void {
+pub fn handleEquipDecompose(ctx: *Context, request: pb.EquipDecomposeCsReq) !void {
     const player = ctx.player();
     const arena = ctx.arena();
     const uids = collectDiscUids(arena, 0, request.equip_uid_list.items, 300) catch |err| switch (err) {
@@ -139,10 +138,10 @@ pub fn handleGetWeaponData(ctx: *Context, _: pb.GetWeaponDataCsReq) !void {
 pub fn handleGetEquipData(ctx: *Context, _: pb.GetEquipDataCsReq) !void {
     const player = ctx.player();
     const arena = ctx.arena();
-    var response: ext.ExtGetEquipDataScRsp = .{};
+    var response: pb.GetEquipDataScRsp = .{};
     try response.equip_list.ensureTotalCapacity(arena, player.equipment.items.len);
     for (player.equipment.items) |equipment| {
-        response.equip_list.appendAssumeCapacity(try pack.packExtDisc(arena, equipment));
+        response.equip_list.appendAssumeCapacity(try pack.packDisc(arena, equipment));
     }
     try ctx.respond(response);
 }

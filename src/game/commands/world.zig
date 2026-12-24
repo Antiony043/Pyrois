@@ -5,7 +5,6 @@
 const std = @import("std");
 const Assets = @import("../assets.zig");
 const Player = @import("../player.zig");
-const ext = @import("../ext_proto.zig");
 const pack = @import("pack.zig");
 const Context = @import("context.zig").Context;
 const codec = @import("protocol").pb;
@@ -198,7 +197,7 @@ pub fn handleInteract(ctx: *Context, request: pb.InteractWithUnitCsReq) !void {
     if (assets.interacts.find(@bitCast(request.interact_id))) |event| {
         for (event.actions) |action| switch (action) {
             .switch_section => |change| try notification.action_list.append(arena, .{
-                .action_type = .ActionType_SWITCH_SECTION,
+                .action_type = .switch_section,
                 .body = try codec.encodeAlloc(.stable, arena, codec.stable.ActionSwitchSection{
                     .section_id = change.section_id,
                     .transform_id = change.transform_id,
@@ -207,13 +206,16 @@ pub fn handleInteract(ctx: *Context, request: pb.InteractWithUnitCsReq) !void {
                 }),
             }),
             .open_ui => |change| try notification.action_list.append(arena, .{
-                .action_type = .ActionType_OPEN_UI,
+                .action_type = .open_ui,
                 .body = try codec.encodeAlloc(.stable, arena, codec.stable.ActionOpenUi{
                     .ui = change.ui,
                     .store_template_id = change.store_template_id,
                 }),
             }),
-            .create_npc, .change_interact => return error.UnsupportedInteraction,
+            .create_npc, .change_interact => {
+                try ctx.fail(.invalid_request_data);
+                return;
+            },
         };
         try ctx.notify(notification);
         try ctx.respondMinimal();
@@ -222,7 +224,7 @@ pub fn handleInteract(ctx: *Context, request: pb.InteractWithUnitCsReq) !void {
 
     for (ui_targets) |entry| if (entry.interact_id == request.interact_id) {
         try notification.action_list.append(arena, .{
-            .action_type = .ActionType_OPEN_UI,
+            .action_type = .open_ui,
             .body = try codec.encodeAlloc(.stable, arena, codec.stable.ActionOpenUi{
                 .ui = entry.ui,
                 .store_template_id = entry.store_id,
@@ -235,7 +237,7 @@ pub fn handleInteract(ctx: *Context, request: pb.InteractWithUnitCsReq) !void {
 
     for (section_switch_targets) |entry| if (entry.interact_id == request.interact_id) {
         try notification.action_list.append(arena, .{
-            .action_type = .ActionType_SWITCH_SECTION,
+            .action_type = .switch_section,
             .body = try codec.encodeAlloc(.stable, arena, codec.stable.ActionSwitchSection{
                 .section_id = entry.section_id,
                 .transform_id = entry.transform,
@@ -248,8 +250,8 @@ pub fn handleInteract(ctx: *Context, request: pb.InteractWithUnitCsReq) !void {
 
     if (request.interact_id == teleport_ui_interact_id) {
         try notification.action_list.append(arena, .{
-            .action_type = @fromBackingInt(81),
-            .body = try codec.encodeAlloc(.main, arena, ext.ActionShowTeleportUi{}),
+            .action_type = .show_teleport_ui,
+            .body = try codec.encodeAlloc(.main, arena, pb.ActionShowTeleportUi{}),
         });
         try ctx.notify(notification);
         try ctx.respondMinimal();
@@ -257,8 +259,8 @@ pub fn handleInteract(ctx: *Context, request: pb.InteractWithUnitCsReq) !void {
     }
 
     try notification.action_list.append(arena, .{
-        .action_type = @fromBackingInt(8),
-        .body = try codec.encodeAlloc(.main, arena, ext.ConfigShowTip{ .tip_id = fallback_tip_id }),
+        .action_type = .show_tip,
+        .body = try codec.encodeAlloc(.main, arena, pb.ConfigShowTip{ .tip_id = fallback_tip_id }),
     });
     try ctx.notify(notification);
     try ctx.respondMinimal();
@@ -333,7 +335,7 @@ fn packHallNpcs(arena: Allocator, assets: *const Assets, section_id: u32) !std.A
 
 fn packInteract(arena: Allocator, tag_id: u32, name: []const u8) !pb.InteractInfo {
     var targets: std.ArrayList(pb.InteractTarget) = .empty;
-    try targets.append(arena, .InteractTarget_NPC);
+    try targets.append(arena, .npc);
     return .{
         .tag_id = std.math.cast(i32, tag_id) orelse return error.InvalidTemplate,
         .name = name,

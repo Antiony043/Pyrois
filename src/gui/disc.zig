@@ -263,7 +263,7 @@ test "free disc selection applies and survives save validation with its exact pr
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    var asset_dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var asset_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer asset_dir.close(io);
     var assets = try game.Assets.load(a, io, asset_dir);
     defer assets.deinit();

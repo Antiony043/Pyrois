@@ -466,9 +466,9 @@ pub fn restore(target: *Target, package: *const Package, options: RestoreOptions
         data.password_hash = existing.data.password_hash;
         data.token = existing.data.token;
     };
-    // save() is the single canonical serializer and atomic replacement path.
+    // saveSynced() is the single canonical durable serializer and atomic replacement path.
     var borrowed: Store.Record = .{ .arena = undefined, .data = data, .dirty = true };
-    if (inspection.replaces_existing) try store.save(&borrowed) else try store.saveNew(&borrowed);
+    if (inspection.replaces_existing) try store.saveSynced(&borrowed) else try store.saveNew(&borrowed);
 }
 
 pub const ImportAsNewOptions = struct {

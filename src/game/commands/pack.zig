@@ -6,7 +6,6 @@ const std = @import("std");
 const Player = @import("../player.zig");
 const World = @import("../world.zig");
 const AvatarChange = @import("../avatar_change.zig");
-const ext = @import("../ext_proto.zig");
 const ctx_mod = @import("context.zig");
 const codec = @import("protocol").pb;
 const pb = codec.main;
@@ -61,18 +60,6 @@ pub fn packDisc(arena: Allocator, equipment: Player.Equipment) !pb.EquipInfo {
         .id = @backingInt(equipment.id),
         .level = equipment.level,
         .star = equipment.star,
-        .lock = equipment.locked,
-    };
-    try fillDiscProperties(arena, equipment, &info);
-    return info;
-}
-
-pub fn packExtDisc(arena: Allocator, equipment: Player.Equipment) !ext.ExtEquipInfo {
-    var info: ext.ExtEquipInfo = .{
-        .uid = @backingInt(equipment.uid),
-        .id = @backingInt(equipment.id),
-        .level = equipment.level,
-        .star = equipment.star,
         .is_trashed = equipment.trashed,
         .is_locked_flag = equipment.locked,
         .lock = equipment.locked,
@@ -97,9 +84,9 @@ pub fn packAvatar(arena: Allocator, avatar: *const Player.Avatar) !pb.AvatarInfo
         .is_awake_available = avatar.awake_available,
         .is_awake_enabled = avatar.awake_enabled,
         .show_weapon_type = switch (avatar.show_weapon) {
-            0 => .LOCKED,
-            1 => .HIDE,
-            3 => .SHOW,
+            0 => .locked,
+            1 => .hide,
+            3 => .show,
             else => unreachable,
         },
     };
@@ -118,7 +105,7 @@ pub fn packAvatar(arena: Allocator, avatar: *const Player.Avatar) !pb.AvatarInfo
     return result;
 }
 
-pub fn packBasic(player: *const Player) ext.SelfBasicInfo {
+pub fn packBasic(player: *const Player) pb.SelfBasicInfo {
     return .{
         .level = player.basic.level,
         .nick_name = player.nickname,
@@ -195,9 +182,9 @@ pub fn wireMinutes(minutes: u32) u32 {
     return if (minutes == 0) 1440 else minutes;
 }
 
-pub fn packEnterFloor(player: *const Player, floor: *const World.Floor) ext.EnterFloorScNotify {
-    const pos: ext.Vector3 = .{ .x = player.big_scene.position.x, .y = player.big_scene.position.y, .z = player.big_scene.position.z };
-    const rot: ext.Vector3 = .{ .x = player.big_scene.rotation.x, .y = player.big_scene.rotation.y, .z = player.big_scene.rotation.z };
+pub fn packEnterFloor(player: *const Player, floor: *const World.Floor) pb.EnterFloorScNotify {
+    const pos: pb.Vector3 = .{ .x = player.big_scene.position.x, .y = player.big_scene.position.y, .z = player.big_scene.position.z };
+    const rot: pb.Vector3 = .{ .x = player.big_scene.rotation.x, .y = player.big_scene.rotation.y, .z = player.big_scene.rotation.z };
     return .{
         .pos = pos,
         .floor_position = .{ .player_position = pos, .player_rotation = rot },

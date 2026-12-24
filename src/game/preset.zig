@@ -35,6 +35,58 @@ pub const Loaded = struct {
     }
 };
 
+pub const ValidationIssue = struct {
+    entry_index: usize,
+    avatar_id: u32,
+    template_id: u32 = 0,
+    kind: enum {
+        duplicate_avatar,
+        invalid_talents,
+        invalid_weapon_refine,
+        invalid_disc_count,
+        unknown_avatar,
+        unknown_weapon,
+        unknown_disc,
+    },
+};
+
+pub fn validateEntries(assets: *const Assets, entries: []const Entry, issue: ?*ValidationIssue) !void {
+    for (entries, 0..) |entry, idx| {
+        if (entry.talents > 6) {
+            if (issue) |out| out.* = .{ .entry_index = idx, .avatar_id = entry.avatar_id, .kind = .invalid_talents };
+            return error.InvalidPreset;
+        }
+        if (entry.weapon_refine == 0 or entry.weapon_refine > 5) {
+            if (issue) |out| out.* = .{ .entry_index = idx, .avatar_id = entry.avatar_id, .kind = .invalid_weapon_refine };
+            return error.InvalidPreset;
+        }
+        if (entry.discs.len != 0 and entry.discs.len != 6) {
+            if (issue) |out| out.* = .{ .entry_index = idx, .avatar_id = entry.avatar_id, .kind = .invalid_disc_count };
+            return error.InvalidPreset;
+        }
+        for (entries[0..idx]) |prev| {
+            if (prev.avatar_id == entry.avatar_id) {
+                if (issue) |out| out.* = .{ .entry_index = idx, .avatar_id = entry.avatar_id, .kind = .duplicate_avatar };
+                return error.DuplicateIdentity;
+            }
+        }
+        if (assets.findAvatar(entry.avatar_id) == null) {
+            if (issue) |out| out.* = .{ .entry_index = idx, .avatar_id = entry.avatar_id, .template_id = entry.avatar_id, .kind = .unknown_avatar };
+            return error.UnknownTemplate;
+        }
+        if (assets.findWeapon(entry.weapon_id) == null) {
+            if (issue) |out| out.* = .{ .entry_index = idx, .avatar_id = entry.avatar_id, .template_id = entry.weapon_id, .kind = .unknown_weapon };
+            return error.UnknownTemplate;
+        }
+        for (entry.discs) |disc| {
+            if (assets.findEquipment(disc.id) == null) {
+                if (issue) |out| out.* = .{ .entry_index = idx, .avatar_id = entry.avatar_id, .template_id = disc.id, .kind = .unknown_disc };
+                return error.UnknownTemplate;
+            }
+        }
+    }
+}
+
 pub fn loadFromFile(allocator: Allocator, io: std.Io, path: []const u8) !Loaded {
     var arena = std.heap.ArenaAllocator.init(allocator);
     errdefer arena.deinit();
@@ -89,55 +141,65 @@ pub fn applyGraduation(allocator: Allocator, player: *Player, assets: *const Ass
         av.talents = entry.talents;
         av.mindscape_tabs = 0;
 
-        const chosen_weapon: Player.WeaponUid = for (player.weapons.items) |*w| {
-            if (@backingInt(w.id) == entry.weapon_id and !isWeaponEquipped(player.avatars.items, w.uid)) {
-                w.level = 60;
-                w.star = 5;
-                w.refine = entry.weapon_refine;
-                break w.uid;
-            }
-        } else blk: {
-            if (next_weapon_offset > std.math.maxInt(u16) or player.weapons.items.len >= 2000) return error.TooManyWeapons;
-            const uid: Player.WeaponUid = @fromBackingInt(@as(u32, 0x10000 + next_weapon_offset));
-            next_weapon_offset += 1;
-            try player.weapons.append(allocator, .{
-                .uid = uid,
-                .id = @fromBackingInt(entry.weapon_id),
-                .level = 60,
-                .star = 5,
-                .refine = entry.weapon_refine,
-            });
-            break :blk uid;
-        };
-        av.weapon_uid = .fromUid(chosen_weapon);
-        if (av.show_weapon == 0) {
-            if (assets.findWeapon(entry.weapon_id)) |w_tmpl| {
-                if (w_tmpl.avatar_id == entry.avatar_id) av.show_weapon = 3;
-            }
+        if (assets.findWeapon(entry.weapon_id)) |w_tmpl| {
+            const chosen_weapon: Player.WeaponUid = for (player.weapons.items) |*w| {
+                if (@backingInt(w.id) == entry.weapon_id and !isWeaponEquipped(player.avatars.items, w.uid)) {
+                    w.level = 60;
+                    w.star = 5;
+                    w.refine = entry.weapon_refine;
+                    break w.uid;
+                }
+            } else blk: {
+                if (next_weapon_offset > std.math.maxInt(u16) or player.weapons.items.len >= 2000) return error.TooManyWeapons;
+                const uid: Player.WeaponUid = @fromBackingInt(@as(u32, 0x10000 + next_weapon_offset));
+                next_weapon_offset += 1;
+                try player.weapons.append(allocator, .{
+                    .uid = uid,
+                    .id = @fromBackingInt(entry.weapon_id),
+                    .level = 60,
+                    .star = 5,
+                    .refine = entry.weapon_refine,
+                });
+                break :blk uid;
+            };
+            av.weapon_uid = .fromUid(chosen_weapon);
+            if (av.show_weapon == 0 and w_tmpl.avatar_id == entry.avatar_id) av.show_weapon = 3;
+        } else {
+            std.log.warn("Graduation preset avatar {d} references unknown weapon template {d}; skipping weapon.", .{ entry.avatar_id, entry.weapon_id });
         }
 
         if (entry.discs.len != 0) {
             if (entry.discs.len != 6) return error.InvalidPreset;
-            try player.equipment.ensureUnusedCapacity(allocator, 6);
-            for (entry.discs, 1..) |disc_spec, slot| {
-                if (next_disc_offset > std.math.maxInt(u16) or player.equipment.items.len >= 3000) return error.InventoryFull;
-                const disc_uid: Player.DiscUid = @fromBackingInt(@as(u32, 0x20000 + next_disc_offset));
-                next_disc_offset += 1;
-
-                var props: [5]Player.Equipment.Property = undefined;
-                props[0] = .{ .key = disc_spec.main_key, .base_value = disc_spec.main_base, .add_value = 1 };
-                for (disc_spec.subs, 1..) |sub, idx| {
-                    props[idx] = .{ .key = sub.key, .base_value = sub.base, .add_value = sub.add };
+            var all_discs_known = true;
+            for (entry.discs) |disc_spec| {
+                if (assets.findEquipment(disc_spec.id) == null) {
+                    std.log.warn("Graduation preset avatar {d} references unknown disc template {d}; skipping discs.", .{ entry.avatar_id, disc_spec.id });
+                    all_discs_known = false;
+                    break;
                 }
-                player.equipment.appendAssumeCapacity(.{
-                    .uid = disc_uid,
-                    .id = @fromBackingInt(disc_spec.id),
-                    .level = 15,
-                    .star = 5,
-                    .properties = try Player.Equipment.Properties.fromSlice(&props),
-                    .locked = true,
-                });
-                av.equipment.at(@fromBackingInt(@intCast(@as(u32, @intCast(slot))))).* = .fromUid(disc_uid);
+            }
+            if (all_discs_known) {
+                try player.equipment.ensureUnusedCapacity(allocator, 6);
+                for (entry.discs, 1..) |disc_spec, slot| {
+                    if (next_disc_offset > std.math.maxInt(u16) or player.equipment.items.len >= 3000) return error.InventoryFull;
+                    const disc_uid: Player.DiscUid = @fromBackingInt(@as(u32, 0x20000 + next_disc_offset));
+                    next_disc_offset += 1;
+
+                    var props: [5]Player.Equipment.Property = undefined;
+                    props[0] = .{ .key = disc_spec.main_key, .base_value = disc_spec.main_base, .add_value = 1 };
+                    for (disc_spec.subs, 1..) |sub, idx| {
+                        props[idx] = .{ .key = sub.key, .base_value = sub.base, .add_value = sub.add };
+                    }
+                    player.equipment.appendAssumeCapacity(.{
+                        .uid = disc_uid,
+                        .id = @fromBackingInt(disc_spec.id),
+                        .level = 15,
+                        .star = 5,
+                        .properties = try Player.Equipment.Properties.fromSlice(&props),
+                        .locked = true,
+                    });
+                    av.equipment.at(@fromBackingInt(@intCast(@as(u32, @intCast(slot))))).* = .fromUid(disc_uid);
+                }
             }
         }
     }
@@ -147,7 +209,7 @@ pub fn applyGraduation(allocator: Allocator, player: *Player, assets: *const Ass
 test "graduation preset applies cleanly and passes Player.validate" {
     const io = std.testing.io;
     const a = std.testing.allocator;
-    var dir = try std.Io.Dir.cwd().openDir(io, "assets/cnbeta350", .{});
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer dir.close(io);
     var assets = try Assets.load(a, io, dir);
     defer assets.deinit();
@@ -155,6 +217,8 @@ test "graduation preset applies cleanly and passes Player.validate" {
     var loaded = try loadFromFile(a, io, "assets/presets/graduation.zon");
     defer loaded.deinit();
     try std.testing.expectEqual(66, loaded.entries.len);
+    var issue: ValidationIssue = undefined;
+    try validateEntries(&assets, loaded.entries, &issue);
 
     var player = try Player.initNew(a, &assets, @fromBackingInt(1));
     defer player.deinit(a);
@@ -173,4 +237,76 @@ test "graduation preset applies cleanly and passes Player.validate" {
     const anby = player.avatar(@fromBackingInt(1011)).?;
     try std.testing.expectEqual(6, anby.talents);
     try std.testing.expectEqual(5, player.weapon(anby.weapon_uid.get().?).?.refine);
+}
+
+test "preset validateEntries diagnoses drift and applyGraduation degrades safely" {
+    const io = std.testing.io;
+    const a = std.testing.allocator;
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer dir.close(io);
+    var assets = try Assets.load(a, io, dir);
+    defer assets.deinit();
+
+    const valid_disc_id = assets.equipment[0].item_id;
+    const valid_weapon_id = assets.weapons[0].item_id;
+    const valid_sub = SubStat{ .key = 11103, .base = 10, .add = 1 };
+    const drifted_discs = [_]DiscSpec{
+        .{ .id = valid_disc_id, .main_key = 11103, .main_base = 100, .subs = @splat(valid_sub) },
+        .{ .id = valid_disc_id, .main_key = 11103, .main_base = 100, .subs = @splat(valid_sub) },
+        .{ .id = 999_999, .main_key = 11103, .main_base = 100, .subs = @splat(valid_sub) },
+        .{ .id = valid_disc_id, .main_key = 11103, .main_base = 100, .subs = @splat(valid_sub) },
+        .{ .id = valid_disc_id, .main_key = 11103, .main_base = 100, .subs = @splat(valid_sub) },
+        .{ .id = valid_disc_id, .main_key = 11103, .main_base = 100, .subs = @splat(valid_sub) },
+    };
+
+    var issue: ValidationIssue = undefined;
+    try std.testing.expectError(error.UnknownTemplate, validateEntries(&assets, &.{.{
+        .avatar_id = 999_999,
+        .talents = 6,
+        .weapon_id = valid_weapon_id,
+        .weapon_refine = 5,
+        .discs = &.{},
+    }}, &issue));
+    try std.testing.expectEqual(ValidationIssue{ .entry_index = 0, .avatar_id = 999_999, .template_id = 999_999, .kind = .unknown_avatar }, issue);
+
+    try std.testing.expectError(error.UnknownTemplate, validateEntries(&assets, &.{.{
+        .avatar_id = 1011,
+        .talents = 6,
+        .weapon_id = 888_888,
+        .weapon_refine = 5,
+        .discs = &.{},
+    }}, &issue));
+    try std.testing.expectEqual(ValidationIssue{ .entry_index = 0, .avatar_id = 1011, .template_id = 888_888, .kind = .unknown_weapon }, issue);
+
+    try std.testing.expectError(error.UnknownTemplate, validateEntries(&assets, &.{.{
+        .avatar_id = 1011,
+        .talents = 6,
+        .weapon_id = valid_weapon_id,
+        .weapon_refine = 5,
+        .discs = &drifted_discs,
+    }}, &issue));
+    try std.testing.expectEqual(ValidationIssue{ .entry_index = 0, .avatar_id = 1011, .template_id = 999_999, .kind = .unknown_disc }, issue);
+
+    try std.testing.expectError(error.DuplicateIdentity, validateEntries(&assets, &.{
+        .{ .avatar_id = 1011, .talents = 6, .weapon_id = valid_weapon_id, .weapon_refine = 5, .discs = &.{} },
+        .{ .avatar_id = 1011, .talents = 6, .weapon_id = valid_weapon_id, .weapon_refine = 5, .discs = &.{} },
+    }, &issue));
+    try std.testing.expectEqual(ValidationIssue{ .entry_index = 1, .avatar_id = 1011, .template_id = 0, .kind = .duplicate_avatar }, issue);
+
+    // applyGraduation skips missing weapon/disc templates atomically and stays valid.
+    var player = try Player.initNew(a, &assets, @fromBackingInt(2));
+    defer player.deinit(a);
+    const weapons_before = player.weapons.items.len;
+    try applyGraduation(a, &player, &assets, &.{
+        .{ .avatar_id = 999_999, .talents = 6, .weapon_id = valid_weapon_id, .weapon_refine = 5, .discs = &.{} },
+        .{ .avatar_id = 1011, .talents = 4, .weapon_id = 888_888, .weapon_refine = 5, .discs = &drifted_discs },
+    });
+    const anby = player.avatar(@fromBackingInt(1011)).?;
+    try std.testing.expectEqual(@as(u32, 4), anby.talents);
+    try std.testing.expectEqual(Player.WeaponRef.none, anby.weapon_uid);
+    try std.testing.expectEqual(weapons_before, player.weapons.items.len);
+    try std.testing.expectEqual(@as(usize, 0), player.equipment.items.len);
+    for (anby.equipment.values()) |slot_ref| {
+        try std.testing.expectEqual(Player.DiscRef.none, slot_ref);
+    }
 }

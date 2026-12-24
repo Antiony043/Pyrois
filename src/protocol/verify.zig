@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Recursive Zig 0.17.1 compile-time Aethon schema verification.
+//! Enforces AETHON01 magic, semantic identifier hygiene, full nested field
+//! descriptor coverage, per-message field number uniqueness, and global cmd_id
+//! uniqueness across the active version table.
+const std = @import("std");
+const FieldDesc = @import("protobuf.zig").FieldDesc;
+
+pub fn isPlaceholderUpper11(name: []const u8) bool {
+    if (name.len != 11) return false;
+    for (name) |c| {
+        if (c < 'A' or c > 'Z') return false;
+    }
+    return true;
+}
+
+pub fn verifyAethonSchema(comptime aethon_ns: type, comptime desc_ns: type) void {
+    comptime {
+        @setEvalBranchQuota(2_000_000);
+
+        // 1. Validate descriptor file header metadata
+        if (!@hasDecl(desc_ns, "schema_magic")) @compileError("Aethon desc missing schema_magic");
+        if (!std.mem.eql(u8, desc_ns.schema_magic, "AETHON01")) @compileError("Aethon desc schema_magic must be AETHON01");
+        if (!@hasDecl(desc_ns, "client_version") or desc_ns.client_version.len == 0) @compileError("Aethon desc missing client_version");
+        if (!@hasDecl(desc_ns, "pe_timestamp") or desc_ns.pe_timestamp == 0) @compileError("Aethon desc missing pe_timestamp");
+
+        // 2. Validate global cmd_id uniqueness and hygiene across desc_ns
+        var seen_cmds: [16_384]bool = @splat(false);
+        for (@typeInfo(desc_ns).@"struct".decl_names) |decl_name| {
+            if (isPlaceholderUpper11(decl_name)) @compileError("Unmapped uppercase identifier in Aethon desc: " ++ decl_name);
+            const val = @field(desc_ns, decl_name);
+            if (@TypeOf(val) != type) continue;
+            if (@typeInfo(val) != .@"struct") continue;
+            if (@hasDecl(val, "cmd_id")) {
+                const cid: u16 = val.cmd_id;
+                if (cid == 0) @compileError("Aethon desc cmd_id must be non-zero: " ++ decl_name);
+                if (cid >= seen_cmds.len) @compileError("Aethon desc cmd_id exceeds check range: " ++ decl_name);
+                if (seen_cmds[cid]) @compileError("Duplicate cmd_id in Aethon desc: " ++ decl_name);
+                seen_cmds[cid] = true;
+            }
+            for (@typeInfo(val).@"struct".decl_names) |ddecl| {
+                if (std.mem.endsWith(u8, ddecl, "_field_desc")) {
+                    const base = ddecl[0 .. ddecl.len - "_field_desc".len];
+                    if (isPlaceholderUpper11(base)) @compileError("Unmapped uppercase field in Aethon desc: " ++ decl_name ++ "." ++ base);
+                }
+            }
+        }
+
+        // 3. Validate every semantic struct in aethon_ns recursively
+        for (@typeInfo(aethon_ns).@"struct".decl_names) |decl_name| {
+            if (isPlaceholderUpper11(decl_name)) @compileError("Unmapped uppercase identifier in Aethon schema: " ++ decl_name);
+            const val = @field(aethon_ns, decl_name);
+            if (@TypeOf(val) != type) continue;
+            switch (@typeInfo(val)) {
+                .@"struct" => verifyStructRecursive(val, desc_ns, decl_name, 0),
+                .@"enum" => |e| {
+                    if (e.mode != .nonexhaustive) @compileError("Aethon wire enum must be non-exhaustive: " ++ decl_name);
+                    for (e.field_names) |ename| {
+                        if (isPlaceholderUpper11(ename)) @compileError("Unmapped uppercase enum member in Aethon: " ++ decl_name ++ "." ++ ename);
+                    }
+                },
+                else => {},
+            }
+        }
+    }
+}
+
+fn verifyStructRecursive(comptime T: type, comptime desc_ns: type, comptime path: []const u8, comptime depth: usize) void {
+    if (depth > 16) @compileError("Aethon schema recursion depth exceeded at " ++ path);
+    if (!@hasDecl(T, "pb_desc_name")) @compileError("Aethon struct missing pub const pb_desc_name: " ++ path);
+    const desc_name = T.pb_desc_name;
+    if (!@hasDecl(desc_ns, desc_name)) @compileError("Aethon desc missing struct: " ++ desc_name ++ " (referenced from " ++ path ++ ")");
+    const Desc = @field(desc_ns, desc_name);
+
+    const info = @typeInfo(T).@"struct";
+    var seen_numbers: [128]u29 = @splat(0);
+    var seen_count: usize = 0;
+
+    for (info.field_names, info.field_types) |fname, FT| {
+        if (isPlaceholderUpper11(fname)) @compileError("Unmapped uppercase field in Aethon struct: " ++ path ++ "." ++ fname);
+        if (oneofUnion(FT)) |Oneof| {
+            const uinfo = @typeInfo(Oneof).@"union";
+            for (uinfo.field_names, uinfo.field_types) |vname, VT| {
+                if (isPlaceholderUpper11(vname)) @compileError("Unmapped uppercase oneof variant in Aethon: " ++ path ++ "." ++ vname);
+                verifyFieldDesc(Desc, vname, path ++ "." ++ vname, &seen_numbers, &seen_count);
+                verifyChildType(VT, desc_ns, path ++ "." ++ vname, depth + 1);
+            }
+        } else {
+            verifyFieldDesc(Desc, fname, path ++ "." ++ fname, &seen_numbers, &seen_count);
+            verifyChildType(FT, desc_ns, path ++ "." ++ fname, depth + 1);
+        }
+    }
+}
+
+fn verifyFieldDesc(
+    comptime Desc: type,
+    comptime name: []const u8,
+    comptime path: []const u8,
+    comptime seen_numbers: *[128]u29,
+    comptime seen_count: *usize,
+) void {
+    const desc_decl = name ++ "_field_desc";
+    if (!@hasDecl(Desc, desc_decl)) @compileError("Aethon desc missing " ++ desc_decl ++ " for " ++ path);
+    const fd: FieldDesc = @field(Desc, desc_decl);
+    if (fd.number == 0) @compileError("Aethon desc has zero field number for " ++ path);
+    for (seen_numbers[0..seen_count.*]) |prev| {
+        if (prev == fd.number) @compileError("Duplicate field number in Aethon desc for " ++ path);
+    }
+    seen_numbers[seen_count.*] = fd.number;
+    seen_count.* += 1;
+}
+
+fn verifyChildType(comptime FT: type, comptime desc_ns: type, comptime path: []const u8, comptime depth: usize) void {
+    switch (FT) {
+        bool, u32, i32, u64, i64, f32, f64, []const u8 => return,
+        else => {},
+    }
+    switch (@typeInfo(FT)) {
+        .optional => |opt| verifyChildType(opt.child, desc_ns, path, depth),
+        .@"enum" => {},
+        .@"struct" => {
+            if (@hasDecl(FT, "is_bounded_list") and FT.is_bounded_list) {
+                verifyChildType(FT.Child, desc_ns, path, depth);
+                return;
+            }
+            if (@hasField(FT, "items")) {
+                switch (@typeInfo(@FieldType(FT, "items"))) {
+                    .pointer => |ptr| if (FT == std.ArrayList(ptr.child)) {
+                        verifyChildType(ptr.child, desc_ns, path, depth);
+                        return;
+                    },
+                    else => {},
+                }
+            }
+            verifyStructRecursive(FT, desc_ns, path, depth);
+        },
+        else => @compileError("Unsupported Aethon field type at " ++ path ++ ": " ++ @typeName(FT)),
+    }
+}
+
+fn oneofUnion(comptime T: type) ?type {
+    return switch (@typeInfo(T)) {
+        .optional => |opt| if (@typeInfo(opt.child) == .@"union") opt.child else null,
+        else => null,
+    };
+}
