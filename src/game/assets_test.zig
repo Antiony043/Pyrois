@@ -15,6 +15,9 @@ test "fixed inputs load consumed tables and main city graphs" {
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();
+    try std.testing.expect(assets.metadata.isValid());
+    try std.testing.expectEqualStrings("CNBetaWin3.5.3", assets.metadata.client_version);
+    try std.testing.expectEqualStrings("21437789", assets.metadata.data_revision);
     try std.testing.expectEqual(137, assets.avatars.len);
     try std.testing.expectEqual(109, assets.weapons.len);
     try std.testing.expectEqual(24064, assets.objects.len);
@@ -230,6 +233,8 @@ test "templates.bin round-trips all 37 tables identically without reading ZON fi
     var bin_assets = try Assets.load(a, io, tmp.dir);
     defer bin_assets.deinit();
 
+    try std.testing.expectEqualStrings(zon_assets.metadata.client_version, bin_assets.metadata.client_version);
+    try std.testing.expectEqualStrings(zon_assets.metadata.data_revision, bin_assets.metadata.data_revision);
     try std.testing.expectEqualDeep(zon_assets.avatars, bin_assets.avatars);
     try std.testing.expectEqualSlices(Assets.Id, zon_assets.buddies, bin_assets.buddies);
     try std.testing.expectEqualSlices(Assets.Weapon, zon_assets.weapons, bin_assets.weapons);
@@ -274,6 +279,8 @@ test "templates.bin round-trips all 37 tables identically without reading ZON fi
     // Lightweight save-validation path also loads solely from templates.bin + ConfigFloor.bin.
     var save_assets = try Assets.loadForSaveValidation(a, io, tmp.dir);
     defer save_assets.deinit();
+    try std.testing.expectEqualStrings(zon_assets.metadata.client_version, save_assets.metadata.client_version);
+    try std.testing.expectEqualStrings(zon_assets.metadata.data_revision, save_assets.metadata.data_revision);
     try std.testing.expectEqualDeep(zon_assets.avatars, save_assets.avatars);
     try std.testing.expectEqualDeep(zon_assets.sections, save_assets.sections);
     try std.testing.expectEqual(@as(usize, 0), save_assets.battle_avatars.len);
@@ -302,9 +309,22 @@ test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligne
     buf[0] ^= 0xff;
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
 
-    // Bad version
+    // Bad version (including legacy v1 without metadata header fields)
     @memcpy(buf, valid);
+    buf[8] = 1;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
     buf[8] = 99;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+
+    // Invalid metadata rejected on encode and on corrupted header strings
+    var bad_meta_assets = zon_assets;
+    bad_meta_assets.metadata = .{ .client_version = "CNBetaWin3.5.3", .data_revision = "abc" };
+    try std.testing.expectError(error.InvalidAssetMetadata, Assets.TemplateBin.encode(a, &bad_meta_assets));
+
+    @memcpy(buf, valid);
+    const meta_hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+    meta_hdr.data_revision_len = 0;
+    meta_hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
 
     // Bad CRC32 (flip a payload byte without updating CRC)
@@ -327,6 +347,17 @@ test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligne
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.loadWithDiagnostics(a, io, tmp.dir, &diag));
     var summary_buf: [256]u8 = undefined;
     try std.testing.expect(std.mem.find(u8, diag.formatSummary(&summary_buf), Assets.TemplateBin.filename) != null);
+
+    // Invalid metadata.zon fails explicitly with filename diagnostic.
+    var bad_meta_dir = std.testing.tmpDir(.{});
+    defer bad_meta_dir.cleanup();
+    try bad_meta_dir.dir.writeFile(io, .{
+        .sub_path = Assets.metadata_filename,
+        .data = ".{ .client_version = \"CNBetaWin3.5.3\", .data_revision = \"not-digits\" }\n",
+    });
+    diag.reset();
+    try std.testing.expectError(error.InvalidAssetMetadata, Assets.loadForSaveValidationWithDiagnostics(a, io, bad_meta_dir.dir, &diag));
+    try std.testing.expect(std.mem.find(u8, diag.formatSummary(&summary_buf), Assets.metadata_filename) != null);
 }
 
 test "unsorted template tables and invalid default_npcs are rejected" {

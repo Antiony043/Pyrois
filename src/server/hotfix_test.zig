@@ -1,4 +1,5 @@
 const std = @import("std");
+const game = @import("game");
 const Hotfix = @import("hotfix.zig");
 const profile = @import("profile.zig");
 const allocator = std.testing.allocator;
@@ -784,5 +785,60 @@ test "mirror fallback handles version mismatch, inferred versions, URL output bo
         try std.testing.expect(res.manifest != null);
         try std.testing.expectEqualStrings("CNBetaWin3.5.0", res.manifest.?.data.client_version);
         try std.testing.expectEqualStrings(url1, res.source_url.?);
+    }
+}
+
+test "assets metadata data_revision aligns with built-in profile and packaging/hotfix.zon" {
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.aligned,
+        Hotfix.checkAssetRevision("CNBetaWin3.5.3", "21437789", "CNBetaWin3.5.3", "21437789"),
+    );
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.client_version_mismatch,
+        Hotfix.checkAssetRevision("CNBetaWin3.5.3", "21437789", "CNBetaWin3.5.1", "21079778"),
+    );
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.data_revision_mismatch,
+        Hotfix.checkAssetRevision("CNBetaWin3.5.3", "21388662", "CNBetaWin3.5.3", "21437789"),
+    );
+
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer dir.close(io);
+    var assets = try game.Assets.loadForSaveValidation(allocator, io, dir);
+    defer assets.deinit();
+    try std.testing.expect(assets.metadata.isValid());
+
+    var pkg_doc = try Hotfix.loadFile(allocator, io, "packaging/hotfix.zon");
+    defer pkg_doc.deinit();
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.aligned,
+        Hotfix.checkAssetRevision(
+            assets.metadata.client_version,
+            assets.metadata.data_revision,
+            pkg_doc.data.client_version,
+            pkg_doc.data.design_data.data_revision,
+        ),
+    );
+
+    if (std.mem.eql(u8, profile.version, assets.metadata.client_version)) {
+        try std.testing.expectEqual(
+            Hotfix.AssetRevisionStatus.aligned,
+            Hotfix.checkAssetRevision(
+                assets.metadata.client_version,
+                assets.metadata.data_revision,
+                profile.version,
+                profile.cdn.design_data.data_revision,
+            ),
+        );
+    } else {
+        try std.testing.expectEqual(
+            Hotfix.AssetRevisionStatus.client_version_mismatch,
+            Hotfix.checkAssetRevision(
+                assets.metadata.client_version,
+                assets.metadata.data_revision,
+                profile.version,
+                profile.cdn.design_data.data_revision,
+            ),
+        );
     }
 }

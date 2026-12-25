@@ -15,7 +15,7 @@ comptime {
 
 pub const filename = "templates.bin";
 pub const magic: [8]u8 = "PYROIST1".*;
-pub const format_version: u32 = 1;
+pub const format_version: u32 = 2;
 
 pub const Section = extern struct {
     off: u32,
@@ -82,11 +82,15 @@ pub const Header = extern struct {
     stat_pool_count: u32,
     u32_pool_off: u32,
     u32_pool_count: u32,
+    client_version_off: u32,
+    client_version_len: u32,
+    data_revision_off: u32,
+    data_revision_len: u32,
     tables: [table_count]Section,
 
     comptime {
         std.debug.assert(@offsetOf(Header, "string_pool_off") == 20);
-        std.debug.assert(@sizeOf(Header) == 44 + table_count * 8);
+        std.debug.assert(@sizeOf(Header) == 60 + table_count * 8);
         std.debug.assert(std.meta.hasUniqueRepresentation(Header));
     }
 };
@@ -181,6 +185,8 @@ const StringPoolBuilder = struct {
 /// Encodes all 37 sorted template tables from `assets` into an aligned, CRC-32 checked
 /// `templates.bin` byte buffer owned by `allocator`.
 pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
+    if (!assets.metadata.isValid()) return error.InvalidAssetMetadata;
+
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
 
@@ -194,6 +200,9 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     // Reserve header at offset 0.
     try out.appendNTimes(allocator, 0, @sizeOf(Header));
 
+    const client_ver_ref = try strings.intern(allocator, assets.metadata.client_version);
+    const data_rev_ref = try strings.intern(allocator, assets.metadata.data_revision);
+
     var header: Header = .{
         .magic = magic,
         .version = format_version,
@@ -205,6 +214,10 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
         .stat_pool_count = 0,
         .u32_pool_off = 0,
         .u32_pool_count = 0,
+        .client_version_off = client_ver_ref.off,
+        .client_version_len = client_ver_ref.len,
+        .data_revision_off = data_rev_ref.off,
+        .data_revision_len = data_rev_ref.len,
         .tables = @splat(.{ .off = 0, .count = 0 }),
     };
 
@@ -337,6 +350,7 @@ fn appendSection(comptime T: type, allocator: Allocator, out: *std.ArrayList(u8)
 
 const Validated = struct {
     header: *const Header,
+    metadata: Assets.Metadata,
     strings: []const u8,
     stats: []const Assets.Stat,
     u32s: []const u32,
@@ -352,9 +366,14 @@ fn validateHeader(bytes: []align(4) const u8) !Validated {
 
     const strings = try checkedBytes(bytes, header.string_pool_off, header.string_pool_len);
     if (strings.len == 0 or strings[strings.len - 1] != 0) return error.InvalidTemplateBinary;
+    const metadata: Assets.Metadata = .{
+        .client_version = try stringAt(strings, header.client_version_off, header.client_version_len),
+        .data_revision = try stringAt(strings, header.data_revision_off, header.data_revision_len),
+    };
+    if (!metadata.isValid()) return error.InvalidTemplateBinary;
     const stats = try checkedSlice(Assets.Stat, bytes, header.stat_pool_off, header.stat_pool_count);
     const u32s = try checkedSlice(u32, bytes, header.u32_pool_off, header.u32_pool_count);
-    return .{ .header = header, .strings = strings, .stats = stats, .u32s = u32s };
+    return .{ .header = header, .metadata = metadata, .strings = strings, .stats = stats, .u32s = u32s };
 }
 
 /// Validates `templates.bin` and populates the 10 save-validation tables (zero-copy for POD tables).
@@ -438,6 +457,7 @@ pub fn decodeAllTables(arena: Allocator, bytes: []align(4) const u8, assets: *As
 }
 
 fn decodeSaveSubset(arena: Allocator, bytes: []align(4) const u8, v: Validated, assets: *Assets) !void {
+    assets.metadata = v.metadata;
     const raw_avatars = try tableSlice(RawAvatar, bytes, v.header, .avatars);
     const avatars = try arena.alloc(Assets.Avatar, raw_avatars.len);
     for (raw_avatars, avatars) |raw, *dst| {

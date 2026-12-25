@@ -90,10 +90,13 @@ pub fn apply(arena: Allocator, assets: *const Assets, target: Player.Edit, reque
             for (drafts, specs) |*draft, spec| {
                 draft.* = .{ .id = @fromBackingInt(spec.id), .uid = @fromBackingInt(0x10000 + @as(u32, @intCast(ids.toggleFirstSet().?))), .level = spec.level, .star = spec.star, .refine = spec.refine };
                 try draft.validateSpec(assets);
-                try sync.item.?.weapon_list.append(arena, Messages.packWeapon(draft.*));
+            }
+            try player.weapons.ensureUnusedCapacity(owner, drafts.len);
+            for (drafts) |draft| {
+                try sync.item.?.weapon_list.append(arena, Messages.packWeapon(draft));
             }
             try result.emit(arena, 0, sync);
-            try player.weapons.appendSlice(owner, drafts);
+            player.weapons.appendSliceAssumeCapacity(drafts);
         },
         .discs => |specs| {
             var ids = try freeIds(3000, 0x20000, player.equipment.items, specs.len);

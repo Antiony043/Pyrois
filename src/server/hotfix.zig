@@ -21,6 +21,27 @@ pub const SourceFormat = enum {
     hotfix_json,
 };
 
+pub const AssetRevisionStatus = enum {
+    aligned,
+    client_version_mismatch,
+    data_revision_mismatch,
+};
+
+pub fn checkAssetRevision(
+    asset_client_version: []const u8,
+    asset_data_revision: []const u8,
+    expected_client_version: []const u8,
+    active_data_revision: []const u8,
+) AssetRevisionStatus {
+    if (!std.mem.eql(u8, asset_client_version, expected_client_version)) {
+        return .client_version_mismatch;
+    }
+    if (!std.mem.eql(u8, asset_data_revision, active_data_revision)) {
+        return .data_revision_mismatch;
+    }
+    return .aligned;
+}
+
 pub const Data = struct {
     client_version: []const u8,
     design_data: profile.DesignData,

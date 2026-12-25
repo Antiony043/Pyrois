@@ -12,6 +12,24 @@ pub const Scene = @import("scene.zig");
 pub const World = @import("world.zig");
 pub const TemplateBin = @import("template_bin.zig");
 pub const LoadDiagnostics = @import("load_diagnostics.zig");
+pub const metadata_filename = "metadata.zon";
+
+pub const Metadata = struct {
+    client_version: []const u8 = "",
+    data_revision: []const u8 = "",
+
+    pub fn isValid(meta: Metadata) bool {
+        if (meta.client_version.len == 0 or meta.client_version.len > 64) return false;
+        for (meta.client_version) |c| {
+            if (c < 0x20 or c == 0x7f) return false;
+        }
+        if (meta.data_revision.len == 0 or meta.data_revision.len > 32) return false;
+        for (meta.data_revision) |c| {
+            if (c < '0' or c > '9') return false;
+        }
+        return true;
+    }
+};
 
 pub const Avatar = struct { id: u32, camp: u32, audio_event_replace_param: []const u8 };
 pub const Id = extern struct { id: u32 };
@@ -92,6 +110,7 @@ comptime {
 }
 
 arena: std.heap.ArenaAllocator,
+metadata: Metadata = .{},
 avatars: []const Avatar = &.{},
 buddies: []const Id = &.{},
 battle_avatars: []const BattleAvatar = &.{},
@@ -301,6 +320,7 @@ fn readAlignedExactOptional(arena: Allocator, io: std.Io, dir: std.Io.Dir, sub_p
 }
 
 fn loadSaveTables(assets: *Assets, allocator: Allocator, arena: Allocator, io: std.Io, directory: std.Io.Dir, diag: ?*LoadDiagnostics) !void {
+    assets.metadata = try loadMetadata(allocator, arena, io, directory, diag);
     assets.avatars = try loadSortedTable(Avatar, "id", allocator, arena, io, directory, "AvatarBaseTemplateTb", diag);
     assets.buddies = try loadSortedTable(Id, "id", allocator, arena, io, directory, "BuddyBaseTemplateTb", diag);
     assets.weapons = try loadSortedTable(Weapon, "item_id", allocator, arena, io, directory, "WeaponTemplateTb", diag);
@@ -311,6 +331,35 @@ fn loadSaveTables(assets: *Assets, allocator: Allocator, arena: Allocator, io: s
     assets.levels = try loadSortedTable(Level, "level", allocator, arena, io, directory, "YorozuyaLevelTemplateTb", diag);
     assets.post_girls = try loadSortedTable(Id, "id", allocator, arena, io, directory, "PostGirlConfigTemplateTb", diag);
     assets.forms = try loadSortedTable(Form, "id", allocator, arena, io, directory, "AvatarFormTemplateTb", diag);
+}
+
+fn loadMetadata(gpa: Allocator, arena: Allocator, io: std.Io, directory: std.Io.Dir, diag: ?*LoadDiagnostics) !Metadata {
+    const source = directory.readFileAllocOptions(io, metadata_filename, gpa, .limited(64 * 1024), .of(u8), 0) catch |err| {
+        LoadDiagnostics.recordFile(diag, .asset_table, metadata_filename, 0, 0, "read failed: {t}", .{err});
+        return err;
+    };
+    defer gpa.free(source);
+    var zon_diag: std.zon.parse.Diagnostics = undefined;
+    const parsed = std.zon.parse.fromSlice(Metadata, .{
+        .gpa = gpa,
+        .arena = arena,
+        .source = source,
+        .diagnostics = &zon_diag,
+        .ignore_unknown_fields = false,
+    }) catch |err| {
+        if (err == error.ParseZon and zon_diag.errors.len != 0) {
+            const loc = zon_diag.errors[0].loc;
+            LoadDiagnostics.recordFile(diag, .asset_table, metadata_filename, @intCast(loc.line + 1), @intCast(loc.column + 1), "ZON parse failed", .{});
+        } else {
+            LoadDiagnostics.recordFile(diag, .asset_table, metadata_filename, 0, 0, "metadata decode failed: {t}", .{err});
+        }
+        return err;
+    };
+    if (!parsed.isValid()) {
+        LoadDiagnostics.recordFile(diag, .asset_table, metadata_filename, 0, 0, "invalid client_version or data_revision", .{});
+        return error.InvalidAssetMetadata;
+    }
+    return parsed;
 }
 
 pub fn deinit(assets: *Assets) void {
@@ -470,6 +519,10 @@ fn parseTableWithDiagnostics(
 }
 
 fn validateSaveTables(assets: *const Assets, diag: ?*LoadDiagnostics) !void {
+    if (!assets.metadata.isValid()) {
+        LoadDiagnostics.recordFile(diag, .asset_validate, metadata_filename, 0, 0, "invalid client_version or data_revision", .{});
+        return error.InvalidAssetMetadata;
+    }
     try unique(Avatar, assets.avatars, "id", "AvatarBaseTemplateTb.zon", diag);
     try unique(Id, assets.buddies, "id", "BuddyBaseTemplateTb.zon", diag);
     try unique(Weapon, assets.weapons, "item_id", "WeaponTemplateTb.zon", diag);

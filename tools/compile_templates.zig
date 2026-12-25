@@ -24,6 +24,7 @@ pub fn main(init: std.process.Init) !void {
     defer assets_dir.close(io);
 
     var zon_files: std.ArrayList([]const u8) = .empty;
+    try zon_files.append(arena, try arena.print("{s}/{s}", .{ assets_dir_path, Assets.metadata_filename }));
     {
         var filecfg_dir = try assets_dir.openDir(io, "filecfg", .{ .iterate = true });
         defer filecfg_dir.close(io);

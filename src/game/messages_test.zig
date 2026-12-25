@@ -131,10 +131,40 @@ fn createTwoDiscs(gpa: std.mem.Allocator, assets: *const Assets) !void {
     try std.testing.expectEqual(0x20002, @backingInt(player.equipment.items[2].uid));
 }
 
+fn createTwoWeaponsWithHoles(gpa: std.mem.Allocator, assets: *const Assets) !void {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const weapon_id = assets.weapons[0].item_id;
+    var player: Player = .{ .uid = @fromBackingInt(@as(u32, 8)) };
+    defer player.weapons.deinit(gpa);
+    try player.weapons.appendSlice(gpa, &.{
+        .{ .uid = @fromBackingInt(@as(u32, 0x10001)), .id = @fromBackingInt(weapon_id), .level = 60, .star = 5, .refine = 5 },
+        .{ .uid = @fromBackingInt(@as(u32, 0x1ffff)), .id = @fromBackingInt(weapon_id), .level = 50, .star = 4, .refine = 2 },
+    });
+    const WeaponSpec = std.meta.Child(@FieldType(Admin.Operation, "weapons"));
+    const spec: WeaponSpec = .{ .id = weapon_id, .level = 60, .star = 5, .refine = 1 };
+    var dirty = false;
+    _ = Admin.apply(arena.allocator(), assets, .{ .player = &player, .allocator = gpa, .needs_save = &dirty }, .{ .uid = 8, .operation = .{ .weapons = &.{ spec, spec } } }) catch |err| {
+        try std.testing.expect(!dirty);
+        try std.testing.expectEqual(@as(usize, 2), player.weapons.items.len);
+        return err;
+    };
+    try std.testing.expect(dirty);
+    try std.testing.expectEqual(@as(usize, 4), player.weapons.items.len);
+    // Existing entries stay untouched; holes inside capacity prefix are filled without colliding with 0x10001 or 0x1ffff.
+    try std.testing.expectEqual(@as(u32, 0x10001), @backingInt(player.weapons.items[0].uid));
+    try std.testing.expectEqual(@as(u32, 5), player.weapons.items[0].refine);
+    try std.testing.expectEqual(@as(u32, 0x1ffff), @backingInt(player.weapons.items[1].uid));
+    try std.testing.expectEqual(@as(u32, 2), player.weapons.items[1].refine);
+    try std.testing.expectEqual(@as(u32, 0x10000), @backingInt(player.weapons.items[2].uid));
+    try std.testing.expectEqual(@as(u32, 0x10002), @backingInt(player.weapons.items[3].uid));
+}
+
 test "disc batch owns properties, fills sparse ids and is atomic on allocation failure" {
     var f = try Fixture.init();
     defer f.deinit();
     try std.testing.checkAllAllocationFailures(allocator, createTwoDiscs, .{&f.assets});
+    try std.testing.checkAllAllocationFailures(allocator, createTwoWeaponsWithHoles, .{&f.assets});
 }
 
 test "owned avatar buddy weapon and material reads" {
@@ -1453,6 +1483,73 @@ test "drive disc lock, discard and decompose mutate inventory, emit del IDs and 
     try std.testing.expectEqualSlices(u32, &.{d3}, dec_sync.item.?.del_ids_15.items);
     try expectReceipt(dec_res.outgoing.items[1]);
     try std.testing.expectEqual(@as(usize, 2), f.player.equipment.items.len);
+}
+
+test "decomposing a middle disc leaves a hole that Admin.apply refills without overwriting existing discs" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const base_spec: Admin.DiscSpec = .{
+        .id = 31041,
+        .level = 15,
+        .star = 5,
+        .properties = &.{.{ .key = 11103, .base_value = 550, .add_value = 1 }},
+    };
+    _ = try Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .discs = &.{ base_spec, base_spec, base_spec, base_spec } } });
+    try std.testing.expectEqual(@as(usize, 4), f.player.equipment.items.len);
+    const d0 = @backingInt(f.player.equipment.items[0].uid);
+    const d1 = @backingInt(f.player.equipment.items[1].uid);
+    const d2 = @backingInt(f.player.equipment.items[2].uid);
+    const d3 = @backingInt(f.player.equipment.items[3].uid);
+    try std.testing.expectEqual(@as(u32, 0x20000), d0);
+    try std.testing.expectEqual(@as(u32, 0x20001), d1);
+    try std.testing.expectEqual(@as(u32, 0x20002), d2);
+    try std.testing.expectEqual(@as(u32, 0x20003), d3);
+
+    // Equip d0 on 1011 slot 1, lock d1, keep d3 unlocked, and decompose middle disc d2.
+    _ = try f.request(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = d0 });
+    _ = try f.request(a, pb.EquipLockCsReq{ .equip_uid = d1, .locked = true });
+
+    var decomp: pb.EquipDecomposeCsReq = .{};
+    try decomp.equip_uid_list.append(a, d2);
+    const dec_res = try f.request(a, decomp);
+    try std.testing.expect(dec_res.changed);
+    try std.testing.expectEqual(@as(usize, 3), f.player.equipment.items.len);
+    try std.testing.expect(f.player.equip(@fromBackingInt(d2)) == null);
+
+    // Creating 3 new discs must refill the d2 hole (0x20002) and allocate 0x20004, 0x20005
+    // while preserving d0 (equipped), d1 (locked), and d3 untouched.
+    const new_spec: Admin.DiscSpec = .{
+        .id = 31042,
+        .level = 12,
+        .star = 5,
+        .properties = &.{.{ .key = 12103, .base_value = 316, .add_value = 1 }},
+    };
+    _ = try Admin.apply(a, &f.assets, f.edit(), .{ .uid = 666, .operation = .{ .discs = &.{ new_spec, new_spec, new_spec } } });
+    try std.testing.expectEqual(@as(usize, 6), f.player.equipment.items.len);
+
+    // Existing discs remain intact with original template, level, lock, and equipped state.
+    const kept0 = f.player.equip(@fromBackingInt(d0)).?;
+    const kept1 = f.player.equip(@fromBackingInt(d1)).?;
+    const kept3 = f.player.equip(@fromBackingInt(d3)).?;
+    try std.testing.expectEqual(@as(u32, 31041), @backingInt(kept0.id));
+    try std.testing.expectEqual(@as(u32, 15), kept0.level);
+    try std.testing.expect(kept1.locked);
+    try std.testing.expectEqual(@as(u32, 31041), @backingInt(kept3.id));
+    try std.testing.expectEqual(@as(u32, d0), @backingInt(f.player.avatar(@fromBackingInt(1011)).?.equipment.one));
+
+    // Newly created discs received the refilled hole 0x20002 and fresh 0x20004..0x20005.
+    try std.testing.expectEqual(@as(u32, 0x20002), @backingInt(f.player.equipment.items[3].uid));
+    try std.testing.expectEqual(@as(u32, 0x20004), @backingInt(f.player.equipment.items[4].uid));
+    try std.testing.expectEqual(@as(u32, 0x20005), @backingInt(f.player.equipment.items[5].uid));
+    for (f.player.equipment.items[3..]) |added| {
+        try std.testing.expectEqual(@as(u32, 31042), @backingInt(added.id));
+        try std.testing.expectEqual(@as(u32, 12), added.level);
+    }
+    try f.player.validate(&f.assets);
 }
 
 test "minimalResponseType enforces descriptor cmd_id and SyncBuilder deduplicates updates" {

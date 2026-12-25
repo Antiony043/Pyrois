@@ -1163,6 +1163,25 @@ fn run(host: *Host) !void {
         return err;
     };
     defer assets.deinit();
+    switch (Hotfix.checkAssetRevision(
+        assets.metadata.client_version,
+        assets.metadata.data_revision,
+        client_version,
+        effective_hotfix.cdn.design_data.data_revision,
+    )) {
+        .aligned => std.log.info(
+            "Assets loaded: client={s} data_revision={s}",
+            .{ assets.metadata.client_version, assets.metadata.data_revision },
+        ),
+        .client_version_mismatch => std.log.warn(
+            "Asset client_version mismatch: assets={s} (data_revision={s}), server={s}",
+            .{ assets.metadata.client_version, assets.metadata.data_revision, client_version },
+        ),
+        .data_revision_mismatch => std.log.warn(
+            "Asset data_revision mismatch: assets={s}, active hotfix={s} (template stats may drift from live hotfix)",
+            .{ assets.metadata.data_revision, effective_hotfix.cdn.design_data.data_revision },
+        ),
+    }
     try game.Training.validateOverride(config.training_override, &assets);
     host.publishTrainingOverride(config.training_override);
     host.setRotationOptions(assets.rotations);
