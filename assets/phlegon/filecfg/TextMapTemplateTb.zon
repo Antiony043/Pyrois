@@ -1,0 +1,6437 @@
+.{
+    .{
+        .key = "1009917_Title",
+        .chs = "TBD",
+        .en = "",
+    },
+    .{
+        .key = "69010101_Title",
+        .chs = "诛心",
+        .en = "Spirit Break",
+    },
+    .{
+        .key = "69010102_Title",
+        .chs = "速决",
+        .en = "Swift Resolution",
+    },
+    .{
+        .key = "69010103_Title",
+        .chs = "破招",
+        .en = "Interrupt",
+    },
+    .{
+        .key = "69010201_Title",
+        .chs = "游刃",
+        .en = "Graceful Mastery",
+    },
+    .{
+        .key = "69010202_Title",
+        .chs = "速决",
+        .en = "Swift Resolution",
+    },
+    .{
+        .key = "69010203_Title",
+        .chs = "倾覆",
+        .en = "Overthrow",
+    },
+    .{
+        .key = "69010301_Title",
+        .chs = "异象",
+        .en = "Aberration",
+    },
+    .{
+        .key = "69010302_Title",
+        .chs = "霜雷",
+        .en = "Frosty Thunder",
+    },
+    .{
+        .key = "69010303_Title",
+        .chs = "驰援",
+        .en = "Rapid Aid",
+    },
+    .{
+        .key = "69010401_Title",
+        .chs = "破衡",
+        .en = "Dazing Force",
+    },
+    .{
+        .key = "69010501_Title",
+        .chs = "灼冽",
+        .en = "Blazing Chill",
+    },
+    .{
+        .key = "69010502_Title",
+        .chs = "终袭",
+        .en = "Final Assault",
+    },
+    .{
+        .key = "69010601_Title",
+        .chs = "电火",
+        .en = "Electrospark",
+    },
+    .{
+        .key = "69010602_Title",
+        .chs = "积异",
+        .en = "Anomaly Surge",
+    },
+    .{
+        .key = "69010701_Title",
+        .chs = "锐进",
+        .en = "Swift Advance",
+    },
+    .{
+        .key = "69010801_Title",
+        .chs = "昏惫",
+        .en = "Worn Out",
+    },
+    .{
+        .key = "69010803_Title",
+        .chs = "灼冽",
+        .en = "Blazing Chill",
+    },
+    .{
+        .key = "69010901_Title",
+        .chs = "激变",
+        .en = "Metamorphosis",
+    },
+    .{
+        .key = "69011001_Title",
+        .chs = "蓄变",
+        .en = "Transformation Charge",
+    },
+    .{
+        .key = "69011101_Title",
+        .chs = "狂岚",
+        .en = "Raging Storm",
+    },
+    .{
+        .key = "69011201_Title",
+        .chs = "崩倾",
+        .en = "Collapse",
+    },
+    .{
+        .key = "69011202_Title",
+        .chs = "奏鸣",
+        .en = "Sonata",
+    },
+    .{
+        .key = "69011301_Title",
+        .chs = "凝神",
+        .en = "Meditation",
+    },
+    .{
+        .key = "69011401_Title",
+        .chs = "沉疴",
+        .en = "Lingering Illness",
+    },
+    .{
+        .key = "69011501_Title",
+        .chs = "幻涌",
+        .en = "Illusory Surge",
+    },
+    .{
+        .key = "69011601_Title",
+        .chs = "奇巧",
+        .en = "Artful",
+    },
+    .{
+        .key = "69011701_Title",
+        .chs = "通力",
+        .en = "Power On",
+    },
+    .{
+        .key = "69011801_Title",
+        .chs = "提振",
+        .en = "Power Boost",
+    },
+    .{
+        .key = "69011901_Title",
+        .chs = "倏袭",
+        .en = "Fiery Assault",
+    },
+    .{
+        .key = "69011904_Title",
+        .chs = "驭变",
+        .en = "Harnessing Change",
+    },
+    .{
+        .key = "69012001_Title",
+        .chs = "逐锋",
+        .en = "Chasing Blade",
+    },
+    .{
+        .key = "69012101_Title",
+        .chs = "澄意",
+        .en = "Clarity",
+    },
+    .{
+        .key = "69012201_Title",
+        .chs = "极境",
+        .en = "Pinnacle",
+    },
+    .{
+        .key = "69012301_Title",
+        .chs = "惑梦",
+        .en = "Dream Delusion",
+    },
+    .{
+        .key = "69012401_Title",
+        .chs = "聚元",
+        .en = "Gathering Point",
+    },
+    .{
+        .key = "69012402_Title",
+        .chs = "怒涛",
+        .en = "Raging Waves",
+    },
+    .{
+        .key = "69012403_Title",
+        .chs = "合击",
+        .en = "Combined Attack",
+    },
+    .{
+        .key = "69012501_Title",
+        .chs = "截脉",
+        .en = "Sever Pulse",
+    },
+    .{
+        .key = "69012701_Title",
+        .chs = "破障",
+        .en = "Break Through",
+    },
+    .{
+        .key = "69012702_Title",
+        .chs = "淬体",
+        .en = "Tempering Body",
+    },
+    .{
+        .key = "69012703_Title",
+        .chs = "聚气",
+        .en = "Focus Energy",
+    },
+    .{
+        .key = "69012801_Title",
+        .chs = "异变",
+        .en = "Mutation",
+    },
+    .{
+        .key = "69012901_Title",
+        .chs = "裁夺",
+        .en = "Adjudication",
+    },
+    .{
+        .key = "69012902_Title",
+        .chs = "霜暝",
+        .en = "Frost Night",
+    },
+    .{
+        .key = "69012903_Title",
+        .chs = "破阵",
+        .en = "Formation Breaker",
+    },
+    .{
+        .key = "69012904_Title",
+        .chs = "乘流",
+        .en = "Ride the Current",
+    },
+    .{
+        .key = "69012905_Title",
+        .chs = "威震",
+        .en = "Overwhelming Might",
+    },
+    .{
+        .key = "69013101_Title",
+        .chs = "掠火",
+        .en = "Blazing Sweep",
+    },
+    .{
+        .key = "69013102_Title",
+        .chs = "破势",
+        .en = "Shatterboon",
+    },
+    .{
+        .key = "69013201_Title",
+        .chs = "摧心",
+        .en = "Heartcrusher",
+    },
+    .{
+        .key = "69013202_Title",
+        .chs = "异能",
+        .en = "Psychics",
+    },
+    .{
+        .key = "69013301_Title",
+        .chs = "续变",
+        .en = "Metamorph",
+    },
+    .{
+        .key = "69013302_Title",
+        .chs = "裂魄",
+        .en = "Spectral Rupture",
+    },
+    .{
+        .key = "69013402_Title",
+        .chs = "骤暝",
+        .en = "Sudden Nightfall",
+    },
+    .{
+        .key = "69013501_Title",
+        .chs = "驰闪",
+        .en = "Swift Strike",
+    },
+    .{
+        .key = "69013603_Title",
+        .chs = "焚霜",
+        .en = "Scorching Frost",
+    },
+    .{
+        .key = "69013604_Title",
+        .chs = "破境",
+        .en = "Breakthrough",
+    },
+    .{
+        .key = "69013701_Title",
+        .chs = "授命",
+        .en = "Decree",
+    },
+    .{
+        .key = "69013703_Title",
+        .chs = "异刃",
+        .en = "Singular Blade",
+    },
+    .{
+        .key = "69013801_Title",
+        .chs = "冽锋",
+        .en = "Chilling Edge",
+    },
+    .{
+        .key = "69013901_Title",
+        .chs = "朔风",
+        .en = "Northern Wind",
+    },
+    .{
+        .key = "69013902_Title",
+        .chs = "强袭",
+        .en = "Onslaught",
+    },
+    .{
+        .key = "69014001_Title",
+        .chs = "狩伐",
+        .en = "Huntdown",
+    },
+    .{
+        .key = "69014002_Title",
+        .chs = "溃亡",
+        .en = "Oblivion",
+    },
+    .{
+        .key = "69014003_Title",
+        .chs = "凛息",
+        .en = "Frostbite Breath",
+    },
+    .{
+        .key = "69014101_Title",
+        .chs = "构析",
+        .en = "Deconstruction",
+    },
+    .{
+        .key = "69014102_Title",
+        .chs = "支离",
+        .en = "Shatter",
+    },
+    .{
+        .key = "69014201_Title",
+        .chs = "勠力",
+        .en = "United Strength",
+    },
+    .{
+        .key = "69014202_Title",
+        .chs = "诡袭",
+        .en = "Sneak Attack",
+    },
+    .{
+        .key = "69014301_Title",
+        .chs = "掣霜",
+        .en = "Frost Reins",
+    },
+    .{
+        .key = "69014401_Title",
+        .chs = "冰袭",
+        .en = "Icy Raid",
+    },
+    .{
+        .key = "69014402_Title",
+        .chs = "异变",
+        .en = "Mutation",
+    },
+    .{
+        .key = "69014501_Title",
+        .chs = "极锋",
+        .en = "Ultimate Edge",
+    },
+    .{
+        .key = "69014502_Title",
+        .chs = "蚀烬",
+        .en = "Cinders of Corrosion",
+    },
+    .{
+        .key = "69014503_Title",
+        .chs = "曜霜",
+        .en = "Gleaming Frost",
+    },
+    .{
+        .key = "69014601_Title",
+        .chs = "坍裂",
+        .en = "Collapse",
+    },
+    .{
+        .key = "69014603_Title",
+        .chs = "锐裂",
+        .en = "Sharp Rupture",
+    },
+    .{
+        .key = "69014701_Title",
+        .chs = "凛冽",
+        .en = "Frigidity",
+    },
+    .{
+        .key = "69014702_Title",
+        .chs = "破御",
+        .en = "Defense Crusher",
+    },
+    .{
+        .key = "69014703_Title",
+        .chs = "锋刃",
+        .en = "Knife Edge",
+    },
+    .{
+        .key = "69014801_Title",
+        .chs = "炽陨",
+        .en = "Blazing Descent",
+    },
+    .{
+        .key = "69014802_Title",
+        .chs = "烁穹",
+        .en = "Radiant Sky",
+    },
+    .{
+        .key = "69014803_Title",
+        .chs = "极韵",
+        .en = "Perfect Rhythm",
+    },
+    .{
+        .key = "69014901_Title",
+        .chs = "灼曜",
+        .en = "Blazing Radiance",
+    },
+    .{
+        .key = "69014902_Title",
+        .chs = "岚劫",
+        .en = "Storm Tribulation",
+    },
+    .{
+        .key = "69014903_Title",
+        .chs = "锋蚀",
+        .en = "Corroding Edge",
+    },
+    .{
+        .key = "69015001_Title",
+        .chs = "掠霜",
+        .en = "Sweeping Frost",
+    },
+    .{
+        .key = "69015002_Title",
+        .chs = "奔霆",
+        .en = "Surging Thunder",
+    },
+    .{
+        .key = "69015003_Title",
+        .chs = "极魄",
+        .en = "Spirit Zenith",
+    },
+    .{
+        .key = "69015101_Title",
+        .chs = "淬火",
+        .en = "Temper",
+    },
+    .{
+        .key = "69015102_Title",
+        .chs = "环缭",
+        .en = "Encircle",
+    },
+    .{
+        .key = "69015103_Title",
+        .chs = "炽灭",
+        .en = "Blazing Oblivion",
+    },
+    .{
+        .key = "69015201_Title",
+        .chs = "攻砭",
+        .en = "Pierce",
+    },
+    .{
+        .key = "69015202_Title",
+        .chs = "墟湮",
+        .en = "Ruinveil",
+    },
+    .{
+        .key = "69015203_Title",
+        .chs = "逆涌",
+        .en = "Reverse Surge",
+    },
+    .{
+        .key = "69015301_Title",
+        .chs = "尖峰",
+        .en = "Peak",
+    },
+    .{
+        .key = "69015302_Title",
+        .chs = "电离",
+        .en = "Ionize",
+    },
+    .{
+        .key = "69015303_Title",
+        .chs = "焰绽",
+        .en = "Flame Bloom",
+    },
+    .{
+        .key = "69015401_Title",
+        .chs = "风颂",
+        .en = "",
+    },
+    .{
+        .key = "69015402_Title",
+        .chs = "锐炎",
+        .en = "",
+    },
+    .{
+        .key = "69015403_Title",
+        .chs = "骇网",
+        .en = "",
+    },
+    .{
+        .key = "69015501_Title",
+        .chs = "刃咏",
+        .en = "",
+    },
+    .{
+        .key = "69015502_Title",
+        .chs = "漫放",
+        .en = "",
+    },
+    .{
+        .key = "69015503_Title",
+        .chs = "炽旗",
+        .en = "",
+    },
+    .{
+        .key = "69015601_Title",
+        .chs = "寒影",
+        .en = "",
+    },
+    .{
+        .key = "69015602_Title",
+        .chs = "愿痕",
+        .en = "",
+    },
+    .{
+        .key = "69015603_Title",
+        .chs = "炫光",
+        .en = "",
+    },
+    .{
+        .key = "Alice_SkillList_10_Title",
+        .chs = "终结技：星芒终章",
+        .en = "Ultimate: Starfall Finale",
+    },
+    .{
+        .key = "Alice_SkillList_11_Title",
+        .chs = "快速支援：交替穿刺",
+        .en = "Quick Assist: Intertwined Stab",
+    },
+    .{
+        .key = "Alice_SkillList_12_Title",
+        .chs = "招架支援：对抗防守",
+        .en = "Defensive Assist: Parry Guard",
+    },
+    .{
+        .key = "Alice_SkillList_13_Title",
+        .chs = "支援突击：交叉还击",
+        .en = "Assist Follow-Up: Cross Riposte",
+    },
+    .{
+        .key = "Alice_SkillList_1_Title",
+        .chs = "普通攻击：星仪序曲",
+        .en = "Basic Attack: Celestial Overture",
+    },
+    .{
+        .key = "Alice_SkillList_2_Title",
+        .chs = "普通攻击：星芒圆舞曲",
+        .en = "Basic Attack: Starshine Waltz",
+    },
+    .{
+        .key = "Alice_SkillList_3_Title",
+        .chs = "特殊技：破晓突刺",
+        .en = "Special Attack: Piercing Dawn",
+    },
+    .{
+        .key = "Alice_SkillList_4_Title",
+        .chs = "强化特殊技：极光突刺·北十字",
+        .en = "EX Special Attack: Aurora Thrust - Northern Cross",
+    },
+    .{
+        .key = "Alice_SkillList_5_Title",
+        .chs = "强化特殊技：极光突刺·南十字",
+        .en = "EX Special Attack: Aurora Thrust - Southern Cross",
+    },
+    .{
+        .key = "Alice_SkillList_6_Title",
+        .chs = "闪避：动若脱兔",
+        .en = "Dodge: Jumpy Bunny",
+    },
+    .{
+        .key = "Alice_SkillList_7_Title",
+        .chs = "冲刺攻击：剑舞之风",
+        .en = "Dash Attack: Blade-Dancer's Gale",
+    },
+    .{
+        .key = "Alice_SkillList_8_Title",
+        .chs = "闪避反击：剑闪之仪",
+        .en = "Dodge Counter: Ceremony of Swordlight",
+    },
+    .{
+        .key = "Alice_SkillList_9_Title",
+        .chs = "连携技：星落间章",
+        .en = "Chain Attack: Starfall Intermission",
+    },
+    .{
+        .key = "Anbi_SkillList_10_Title",
+        .chs = "终结技：过载引擎",
+        .en = "Ultimate: Overdrive Engine",
+    },
+    .{
+        .key = "Anbi_SkillList_11_Title",
+        .chs = "快速支援：降雷",
+        .en = "Quick Assist: Thunderfall",
+    },
+    .{
+        .key = "Anbi_SkillList_12_Title",
+        .chs = "招架支援：电光一闪",
+        .en = "Defensive Assist: Flash",
+    },
+    .{
+        .key = "Anbi_SkillList_13_Title",
+        .chs = "支援突击：回旋闪电",
+        .en = "Assist Follow-Up: Lightning Whirl",
+    },
+    .{
+        .key = "Anbi_SkillList_1_Title",
+        .chs = "普通攻击：伏特速攻",
+        .en = "Basic Attack: Turbo Volt",
+    },
+    .{
+        .key = "Anbi_SkillList_2_Title",
+        .chs = "普通攻击：落雷",
+        .en = "Basic Attack: Thunderbolt",
+    },
+    .{
+        .key = "Anbi_SkillList_3_Title",
+        .chs = "特殊技：电光挥击",
+        .en = "Special Attack: Fork Lightning",
+    },
+    .{
+        .key = "Anbi_SkillList_4_Title",
+        .chs = "特殊技：电光挥击（快速发动）",
+        .en = "Special Attack: Fork Lightning (Quick Launch)",
+    },
+    .{
+        .key = "Anbi_SkillList_5_Title",
+        .chs = "强化特殊技：苍雷斩",
+        .en = "EX Special Attack: Lightning Bolt",
+    },
+    .{
+        .key = "Anbi_SkillList_6_Title",
+        .chs = "强化特殊技：苍雷斩（快速发动）",
+        .en = "EX Special Attack: Lightning Bolt (Quick Launch)",
+    },
+    .{
+        .key = "Anbi_SkillList_7_Title",
+        .chs = "冲刺攻击：电弧斩",
+        .en = "Dash Attack: Taser Blast",
+    },
+    .{
+        .key = "Anbi_SkillList_8_Title",
+        .chs = "闪避反击：迅雷",
+        .en = "Dodge Counter: Thunderclap",
+    },
+    .{
+        .key = "Anbi_SkillList_9_Title",
+        .chs = "连携技：电磁引擎",
+        .en = "Chain Attack: Electro Engine",
+    },
+    .{
+        .key = "Anton_SkillList_10_Title",
+        .chs = "终结技：转转转转转！",
+        .en = "Ultimate: Go Go Go Go Go!",
+    },
+    .{
+        .key = "Anton_SkillList_11_Title",
+        .chs = "快速支援：并肩作战",
+        .en = "Quick Assist: Shoulder-To-Shoulder",
+    },
+    .{
+        .key = "Anton_SkillList_12_Title",
+        .chs = "快速支援：援护钻击（爆发状态）",
+        .en = "Quick Assist: Protective Drill (Burst Mode)",
+    },
+    .{
+        .key = "Anton_SkillList_13_Title",
+        .chs = "招架支援：钢腕",
+        .en = "Defensive Assist: Iron Wrist",
+    },
+    .{
+        .key = "Anton_SkillList_14_Title",
+        .chs = "支援突击：极限突进",
+        .en = "Assist Follow-Up: Limit Burst",
+    },
+    .{
+        .key = "Anton_SkillList_1_Title",
+        .chs = "普通攻击：热血上工操",
+        .en = "Basic Attack: Enthusiastic Drills",
+    },
+    .{
+        .key = "Anton_SkillList_2_Title",
+        .chs = "普通攻击：热血上工操（爆发状态）",
+        .en = "Basic Attack: Enthusiastic Drills (Burst Mode)",
+    },
+    .{
+        .key = "Anton_SkillList_3_Title",
+        .chs = "特殊技：兄弟，转起来！",
+        .en = "Special Attack: Spin, Bro!",
+    },
+    .{
+        .key = "Anton_SkillList_4_Title",
+        .chs = "强化特殊技：兄弟，突破天际！",
+        .en = "EX Special Attack: Smash the Horizon, Bro!",
+    },
+    .{
+        .key = "Anton_SkillList_5_Title",
+        .chs = "特殊技：爆发钻击（爆发状态）",
+        .en = "Special Attack: Explosive Drill (Burst Mode)",
+    },
+    .{
+        .key = "Anton_SkillList_6_Title",
+        .chs = "冲刺攻击：硬碰硬",
+        .en = "Dash Attack: Fire With Fire",
+    },
+    .{
+        .key = "Anton_SkillList_7_Title",
+        .chs = "闪避反击：回敬拳击",
+        .en = "Dodge Counter: Retaliation",
+    },
+    .{
+        .key = "Anton_SkillList_8_Title",
+        .chs = "闪避反击：过载钻击（爆发状态）",
+        .en = "Dodge Counter: Overload Drill (Burst Mode)",
+    },
+    .{
+        .key = "Anton_SkillList_9_Title",
+        .chs = "连携技：转转转！",
+        .en = "Chain Attack: Go Go Go!",
+    },
+    .{
+        .key = "Aokaku_SkillList_10_Title",
+        .chs = "终结技：大份鹅鸡斩",
+        .en = "Ultimate: Jumbo Pudding Slash",
+    },
+    .{
+        .key = "Aokaku_SkillList_11_Title",
+        .chs = "快速支援：双人套餐",
+        .en = "Quick Assist: A Set for Two",
+    },
+    .{
+        .key = "Aokaku_SkillList_12_Title",
+        .chs = "招架支援：防守战术",
+        .en = "Defensive Assist: Guarding Tactics",
+    },
+    .{
+        .key = "Aokaku_SkillList_13_Title",
+        .chs = "支援突击：席卷打击",
+        .en = "Assist Follow-Up: Sweeping Strike",
+    },
+    .{
+        .key = "Aokaku_SkillList_1_Title",
+        .chs = "普通攻击：打年糕",
+        .en = "Basic Attack: Making Rice Cakes",
+    },
+    .{
+        .key = "Aokaku_SkillList_2_Title",
+        .chs = "普通攻击：打年糕（霜染刃旗）",
+        .en = "Basic Attack: Making Rice Cakes (Frosted Banner)",
+    },
+    .{
+        .key = "Aokaku_SkillList_3_Title",
+        .chs = "特殊技：吹凉便当",
+        .en = "Special Attack: Cooling Bento",
+    },
+    .{
+        .key = "Aokaku_SkillList_4_Title",
+        .chs = "特殊技：集合啦！",
+        .en = "Special Attack: Rally!",
+    },
+    .{
+        .key = "Aokaku_SkillList_5_Title",
+        .chs = "强化特殊技：扇走蚊虫",
+        .en = "EX Special Attack: Fanning Mosquitoes",
+    },
+    .{
+        .key = "Aokaku_SkillList_6_Title",
+        .chs = "冲刺攻击：对半分",
+        .en = "Dash Attack: 50/50",
+    },
+    .{
+        .key = "Aokaku_SkillList_7_Title",
+        .chs = "冲刺攻击：对半分（霜染刃旗）",
+        .en = "Dash Attack: 50/50 (Frosted Banner)",
+    },
+    .{
+        .key = "Aokaku_SkillList_8_Title",
+        .chs = "闪避反击：别抢零食",
+        .en = "Dodge Counter: Away From My Snacks",
+    },
+    .{
+        .key = "Aokaku_SkillList_9_Title",
+        .chs = "连携技：鹅鸡斩",
+        .en = "Chain Attack: Pudding Slash",
+    },
+    .{
+        .key = "Aria_SkillList_10_Title",
+        .chs = "快速支援：破碎幻梦",
+        .en = "Quick Assist: Shatter Fantasy",
+    },
+    .{
+        .key = "Aria_SkillList_11_Title",
+        .chs = "招架支援：极限救场",
+        .en = "Defensive Assist: Clutch Save",
+    },
+    .{
+        .key = "Aria_SkillList_12_Title",
+        .chs = "支援突击：安可曲目",
+        .en = "Assist Follow-Up: Encore Song",
+    },
+    .{
+        .key = "Aria_SkillList_1_Title",
+        .chs = "普通攻击：甜心律动",
+        .en = "Basic Attack: Sweet Melody",
+    },
+    .{
+        .key = "Aria_SkillList_2_Title",
+        .chs = "普通攻击：绝对音准",
+        .en = "Basic Attack: Perfect Pitch",
+    },
+    .{
+        .key = "Aria_SkillList_3_Title",
+        .chs = "特殊技：全糖电音",
+        .en = "Special Attack: Full-Sugar Electronica",
+    },
+    .{
+        .key = "Aria_SkillList_4_Title",
+        .chs = "强化特殊技：坠入妄想",
+        .en = "EX Special Attack: Fall Into Delusion",
+    },
+    .{
+        .key = "Aria_SkillList_5_Title",
+        .chs = "强化特殊技：光速入坑",
+        .en = "EX Special Attack: Instantly Hooked",
+    },
+    .{
+        .key = "Aria_SkillList_6_Title",
+        .chs = "冲刺攻击：丝滑小连招",
+        .en = "Dash Attack: Silky-Smooth Combo",
+    },
+    .{
+        .key = "Aria_SkillList_7_Title",
+        .chs = "闪避反击：滑动变奏",
+        .en = "Dodge Counter: Slide-Shift Variation",
+    },
+    .{
+        .key = "Aria_SkillList_8_Title",
+        .chs = "连携技：梦幻联动",
+        .en = "Chain Attack: Dream Collab",
+    },
+    .{
+        .key = "Aria_SkillList_9_Title",
+        .chs = "终结技：元气百分百",
+        .en = "Ultimate: 100% Energy",
+    },
+    .{
+        .key = "Astra_SkillList_10_Title",
+        .chs = "终结技：《幻想式奏鸣》",
+        .en = "Ultimate: \"Fantasian Sonata\"",
+    },
+    .{
+        .key = "Astra_SkillList_11_Title",
+        .chs = "快速支援：《一川烟火》",
+        .en = "Quick Assist: \"One Luminous Sky\"",
+    },
+    .{
+        .key = "Astra_SkillList_12_Title",
+        .chs = "回避支援：《两份相惜》",
+        .en = "Evasive Assist: \"Two Hearts\"",
+    },
+    .{
+        .key = "Astra_SkillList_13_Title",
+        .chs = "支援突击：《三生初见》",
+        .en = "Assist Follow-Up: \"Three Lifetimes of Fate\"",
+    },
+    .{
+        .key = "Astra_SkillList_1_Title",
+        .chs = "普通攻击：《随想曲》",
+        .en = "Basic Attack: \"Capriccio\"",
+    },
+    .{
+        .key = "Astra_SkillList_2_Title",
+        .chs = "普通攻击：间奏",
+        .en = "Basic Attack: Interlude",
+    },
+    .{
+        .key = "Astra_SkillList_3_Title",
+        .chs = "普通攻击：副歌",
+        .en = "Basic Attack: Chorus",
+    },
+    .{
+        .key = "Astra_SkillList_4_Title",
+        .chs = "普通攻击：终曲",
+        .en = "Basic Attack: Finale",
+    },
+    .{
+        .key = "Astra_SkillList_5_Title",
+        .chs = "特殊技：《风铃与旧约》",
+        .en = "Special Attack: \"Windchimes & Oaths\"",
+    },
+    .{
+        .key = "Astra_SkillList_6_Title",
+        .chs = "特殊技：《风铃与旧约》",
+        .en = "Special Attack: \"Windchimes & Oaths\"",
+    },
+    .{
+        .key = "Astra_SkillList_7_Title",
+        .chs = "冲刺攻击：《蚀月奏》",
+        .en = "Dash Attack: \"Lunar Eclipse Melody\"",
+    },
+    .{
+        .key = "Astra_SkillList_8_Title",
+        .chs = "闪避反击：《折伞华尔兹》",
+        .en = "Dodge Counter: \"Umbrella Waltz\"",
+    },
+    .{
+        .key = "Astra_SkillList_9_Title",
+        .chs = "连携技：《微醺协奏》",
+        .en = "Chain Attack: \"Tipsy Concerto\"",
+    },
+    .{
+        .key = "Avatar_Female_Size00_XiaoZhao",
+        .chs = "照",
+        .en = "Zhao",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Aokaku",
+        .chs = "苍角",
+        .en = "Soukaku",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Aria",
+        .chs = "爱芮",
+        .en = "Aria",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Azural",
+        .chs = "琉音",
+        .en = "Dialyn",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Clara",
+        .chs = "派派",
+        .en = "Piper",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Corin",
+        .chs = "可琳",
+        .en = "Corin",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Hugie",
+        .chs = "休琪",
+        .en = "",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Jufufu",
+        .chs = "橘福福",
+        .en = "Ju Fufu",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Lucy",
+        .chs = "露西",
+        .en = "Lucy",
+    },
+    .{
+        .key = "Avatar_Female_Size01_NangongYu",
+        .chs = "南宫羽",
+        .en = "Nangong Yu",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Norma",
+        .chs = "诺姆",
+        .en = "Norma",
+    },
+    .{
+        .key = "Avatar_Female_Size01_OokumaMari",
+        .chs = "珂蕾妲",
+        .en = "Koleda",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Pryce",
+        .chs = "洛克茜",
+        .en = "Roxy",
+    },
+    .{
+        .key = "Avatar_Female_Size01_QingYi",
+        .chs = "青衣",
+        .en = "Qingyi",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Summer",
+        .chs = "千夏",
+        .en = "Sunna",
+    },
+    .{
+        .key = "Avatar_Female_Size01_Tsubaki",
+        .chs = "猫又",
+        .en = "Nekomata",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Alice",
+        .chs = "爱丽丝",
+        .en = "Alice",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Anbi",
+        .chs = "安比",
+        .en = "Anby",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Belle",
+        .chs = "铃",
+        .en = "Belle",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Brujas",
+        .chs = "奥菲丝&「鬼火」",
+        .en = "Orphie & Magus",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Burnice",
+        .chs = "柏妮思",
+        .en = "Burnice",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Cissia",
+        .chs = "希希芙",
+        .en = "Cissia",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Claret",
+        .chs = "克拉蕾",
+        .en = "Claret",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Ellen",
+        .chs = "艾莲",
+        .en = "Ellen",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Lindverne",
+        .chs = "林德薇恩",
+        .en = "Lindverne",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Longinus",
+        .chs = "「11号」",
+        .en = "Soldier 11",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Lucia",
+        .chs = "卢西娅",
+        .en = "Lucia",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Nostradamus",
+        .chs = "妮可",
+        .en = "Nicole",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Pheony",
+        .chs = "菲欧妮",
+        .en = "Phoenix",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Remielle",
+        .chs = "蕾米埃尔",
+        .en = "Remielle",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Robin",
+        .chs = "知更鸟",
+        .en = "Robin",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Seed",
+        .chs = "「席德」",
+        .en = "Seed",
+    },
+    .{
+        .key = "Avatar_Female_Size02_SilverAnby",
+        .chs = "零号·安比",
+        .en = "Soldier 0 - Anby",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Unagi",
+        .chs = "雅",
+        .en = "Miyabi",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Vivian",
+        .chs = "薇薇安",
+        .en = "Vivian",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Yuzuha",
+        .chs = "柚叶",
+        .en = "Yuzuha",
+    },
+    .{
+        .key = "Avatar_Female_Size02_Zhenzhen",
+        .chs = "叶瞬光",
+        .en = "Ye Shunguang",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Astra",
+        .chs = "耀嘉音",
+        .en = "Astra Yao",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Caesar",
+        .chs = "凯撒",
+        .en = "Caesar",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Evelyn",
+        .chs = "伊芙琳",
+        .en = "Evelyn",
+    },
+    .{
+        .key = "Avatar_Female_Size03_JaneDoe",
+        .chs = "简",
+        .en = "Jane",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Kafka",
+        .chs = "卡芙卡",
+        .en = "Kafka",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Lisa",
+        .chs = "格莉丝",
+        .en = "Grace",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Promeia",
+        .chs = "普罗米娅",
+        .en = "Promeia",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Pulchra",
+        .chs = "波可娜",
+        .en = "Pulchra",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Rina",
+        .chs = "丽娜",
+        .en = "Rina",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Secilia",
+        .chs = "塞西莉亚",
+        .en = "",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Sigrid",
+        .chs = "希格莉德",
+        .en = "Sigrid",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Sunbringer",
+        .chs = "挽昼",
+        .en = "Sunbringer",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Trigger",
+        .chs = "「扳机」",
+        .en = "Trigger",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Velina",
+        .chs = "维琳娜",
+        .en = "Velina",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Yanagi",
+        .chs = "柳",
+        .en = "Yanagi",
+    },
+    .{
+        .key = "Avatar_Female_Size03_YiXuan",
+        .chs = "仪玄",
+        .en = "Yixuan",
+    },
+    .{
+        .key = "Avatar_Female_Size03_Yidhari",
+        .chs = "伊德海莉",
+        .en = "Yidhari",
+    },
+    .{
+        .key = "Avatar_Female_Size03_ZhuYuan",
+        .chs = "朱鸢",
+        .en = "Zhu Yuan",
+    },
+    .{
+        .key = "Avatar_Male_Size01_Harumasa",
+        .chs = "悠真",
+        .en = "Harumasa",
+    },
+    .{
+        .key = "Avatar_Male_Size01_Seth",
+        .chs = "赛斯",
+        .en = "Seth",
+    },
+    .{
+        .key = "Avatar_Male_Size01_Wise",
+        .chs = "哲",
+        .en = "Wise",
+    },
+    .{
+        .key = "Avatar_Male_Size02_HugoVlad",
+        .chs = "雨果",
+        .en = "Hugo",
+    },
+    .{
+        .key = "Avatar_Male_Size02_Lighter",
+        .chs = "莱特",
+        .en = "Lighter",
+    },
+    .{
+        .key = "Avatar_Male_Size03_Anton",
+        .chs = "安东",
+        .en = "Anton",
+    },
+    .{
+        .key = "Avatar_Male_Size03_BanYue",
+        .chs = "般岳",
+        .en = "Banyue",
+    },
+    .{
+        .key = "Avatar_Male_Size03_Ben",
+        .chs = "本",
+        .en = "Ben",
+    },
+    .{
+        .key = "Avatar_Male_Size03_Billy",
+        .chs = "比利",
+        .en = "Billy",
+    },
+    .{
+        .key = "Avatar_Male_Size03_Lycaon",
+        .chs = "莱卡恩",
+        .en = "Lycaon",
+    },
+    .{
+        .key = "Avatar_Male_Size03_Norano",
+        .chs = "真斗",
+        .en = "Manato",
+    },
+    .{
+        .key = "Avatar_Male_Size03_PanYinhu",
+        .chs = "潘引壶",
+        .en = "Pan Yinhu",
+    },
+    .{
+        .key = "Avatar_Male_Size03_Pyrois",
+        .chs = "佩洛伊斯",
+        .en = "Pyrois",
+    },
+    .{
+        .key = "Avatar_Male_Size03_SPBilly",
+        .chs = "星徽·比利",
+        .en = "Starlight - Billy",
+    },
+    .{
+        .key = "Avatar_Male_Size03_Severian",
+        .chs = "赛维里安",
+        .en = "Severian",
+    },
+    .{
+        .key = "Azural_SkillList_10_Title",
+        .chs = "连携技：迎宾踏垫",
+        .en = "Chain Attack: Welcome Mat",
+    },
+    .{
+        .key = "Azural_SkillList_11_Title",
+        .chs = "终结技：拨打用户即刻停机",
+        .en = "Ultimate: Service Stopped for Number Dialed",
+    },
+    .{
+        .key = "Azural_SkillList_12_Title",
+        .chs = "快速支援：呼叫转移",
+        .en = "Quick Assist: Forward Call",
+    },
+    .{
+        .key = "Azural_SkillList_13_Title",
+        .chs = "招架支援：拒绝通话",
+        .en = "Defensive Assist: Decline Call",
+    },
+    .{
+        .key = "Azural_SkillList_14_Title",
+        .chs = "支援突击：连环呼叫",
+        .en = "Assist Follow-Up: Back-to-Back Calls",
+    },
+    .{
+        .key = "Azural_SkillList_1_Title",
+        .chs = "普通攻击：很高兴为您服务",
+        .en = "Basic Attack: Happy to Be of Service",
+    },
+    .{
+        .key = "Azural_SkillList_2_Title",
+        .chs = "普通攻击：猜拳把戏",
+        .en = "Basic Attack: Rock, Paper, Scissors",
+    },
+    .{
+        .key = "Azural_SkillList_3_Title",
+        .chs = "强化特殊技：送客！",
+        .en = "EX Special Attack: Get Lost!",
+    },
+    .{
+        .key = "Azural_SkillList_4_Title",
+        .chs = "特殊技：欢迎手势",
+        .en = "Special Attack: Welcome Gesture",
+    },
+    .{
+        .key = "Azural_SkillList_5_Title",
+        .chs = "强化特殊技：石头",
+        .en = "EX Special Attack: Rock",
+    },
+    .{
+        .key = "Azural_SkillList_6_Title",
+        .chs = "强化特殊技：剪刀",
+        .en = "EX Special Attack: Scissors",
+    },
+    .{
+        .key = "Azural_SkillList_7_Title",
+        .chs = "强化特殊技：布！",
+        .en = "EX Special Attack: Paper!",
+    },
+    .{
+        .key = "Azural_SkillList_8_Title",
+        .chs = "冲刺攻击：突然来电",
+        .en = "Dash Attack: Sudden Call",
+    },
+    .{
+        .key = "Azural_SkillList_9_Title",
+        .chs = "闪避反击：无法接听",
+        .en = "Dodge Counter: Number Unavailable",
+    },
+    .{
+        .key = "BanYue_SkillList_10_Title",
+        .chs = "强化特殊技：狮子吼",
+        .en = "EX Special Attack: Lion's Roar",
+    },
+    .{
+        .key = "BanYue_SkillList_11_Title",
+        .chs = "强化特殊技：狮子吼",
+        .en = "EX Special Attack: Lion's Roar",
+    },
+    .{
+        .key = "BanYue_SkillList_12_Title",
+        .chs = "强化特殊技：论道",
+        .en = "EX Special Attack: One's Path",
+    },
+    .{
+        .key = "BanYue_SkillList_13_Title",
+        .chs = "强化特殊技：论道",
+        .en = "EX Special Attack: One's Path",
+    },
+    .{
+        .key = "BanYue_SkillList_14_Title",
+        .chs = "强化特殊技：论道",
+        .en = "EX Special Attack: One's Path",
+    },
+    .{
+        .key = "BanYue_SkillList_15_Title",
+        .chs = "强化特殊技：狮子吼·怒",
+        .en = "EX Special Attack: Lion's Roar - Wrath",
+    },
+    .{
+        .key = "BanYue_SkillList_16_Title",
+        .chs = "强化特殊技：山摇·怒",
+        .en = "EX Special Attack: Mountain Tremor - Wrath",
+    },
+    .{
+        .key = "BanYue_SkillList_17_Title",
+        .chs = "普通攻击：倾山",
+        .en = "Basic Attack: Toppling Mountain",
+    },
+    .{
+        .key = "BanYue_SkillList_18_Title",
+        .chs = "普通攻击：摧岳",
+        .en = "Basic Attack: Crushing Peaks",
+    },
+    .{
+        .key = "BanYue_SkillList_19_Title",
+        .chs = "闪避：越岭",
+        .en = "Dodge: Overcome Peaks",
+    },
+    .{
+        .key = "BanYue_SkillList_1_Title",
+        .chs = "普通攻击：峥嵘",
+        .en = "Basic Attack: Towering Peaks",
+    },
+    .{
+        .key = "BanYue_SkillList_20_Title",
+        .chs = "闪避：不动如山",
+        .en = "Dodge: Immovable Mountain",
+    },
+    .{
+        .key = "BanYue_SkillList_21_Title",
+        .chs = "闪避：叫阵",
+        .en = "Dodge: Battle Cry",
+    },
+    .{
+        .key = "BanYue_SkillList_22_Title",
+        .chs = "冲刺攻击：飞砂",
+        .en = "Dash Attack: Scattering Sands",
+    },
+    .{
+        .key = "BanYue_SkillList_23_Title",
+        .chs = "闪避反击：扬砾",
+        .en = "Dodge Counter: Stoneburst",
+    },
+    .{
+        .key = "BanYue_SkillList_24_Title",
+        .chs = "连携技：怒焰",
+        .en = "Chain Attack: Blazing Wrath",
+    },
+    .{
+        .key = "BanYue_SkillList_25_Title",
+        .chs = "终结技：撼天动地",
+        .en = "Ultimate: The World Trembles",
+    },
+    .{
+        .key = "BanYue_SkillList_26_Title",
+        .chs = "快速支援：磐岩",
+        .en = "Quick Assist: Batholith",
+    },
+    .{
+        .key = "BanYue_SkillList_27_Title",
+        .chs = "招架支援：铁壁",
+        .en = "Defensive Assist: Iron Bastion",
+    },
+    .{
+        .key = "BanYue_SkillList_28_Title",
+        .chs = "支援突击：昂霄",
+        .en = "Assist Follow-Up: Lofty Ascent",
+    },
+    .{
+        .key = "BanYue_SkillList_29_Title",
+        .chs = "支援突击：冲霄",
+        .en = "Assist Follow-Up: Pierce Heavens",
+    },
+    .{
+        .key = "BanYue_SkillList_2_Title",
+        .chs = "普通攻击：崔巍",
+        .en = "Basic Attack: Majestic Summit",
+    },
+    .{
+        .key = "BanYue_SkillList_3_Title",
+        .chs = "普通攻击：焚身",
+        .en = "Basic Attack: Immolate",
+    },
+    .{
+        .key = "BanYue_SkillList_4_Title",
+        .chs = "普通攻击：引火",
+        .en = "Basic Attack: Inflame",
+    },
+    .{
+        .key = "BanYue_SkillList_5_Title",
+        .chs = "强化特殊技：山摇",
+        .en = "EX Special Attack: Mountain Tremor",
+    },
+    .{
+        .key = "BanYue_SkillList_6_Title",
+        .chs = "强化特殊技：山摇",
+        .en = "EX Special Attack: Mountain Tremor",
+    },
+    .{
+        .key = "BanYue_SkillList_7_Title",
+        .chs = "强化特殊技：地动",
+        .en = "EX Special Attack: Earth Shaker",
+    },
+    .{
+        .key = "BanYue_SkillList_8_Title",
+        .chs = "强化特殊技：地动",
+        .en = "EX Special Attack: Earth Shaker",
+    },
+    .{
+        .key = "BanYue_SkillList_9_Title",
+        .chs = "强化特殊技：地动",
+        .en = "EX Special Attack: Earth Shaker",
+    },
+    .{
+        .key = "Bangboo_Name_50001",
+        .chs = "伊埃斯",
+        .en = "Eous",
+    },
+    .{
+        .key = "Bangboo_Name_50002",
+        .chs = "06号",
+        .en = "Bangboo 6",
+    },
+    .{
+        .key = "Bangboo_Name_53001",
+        .chs = "企鹅布",
+        .en = "Penguinboo",
+    },
+    .{
+        .key = "Bangboo_Name_53002",
+        .chs = "招财布",
+        .en = "Luckyboo",
+    },
+    .{
+        .key = "Bangboo_Name_53003",
+        .chs = "寻宝布",
+        .en = "Exploreboo",
+    },
+    .{
+        .key = "Bangboo_Name_53004",
+        .chs = "扑击布",
+        .en = "Sumoboo",
+    },
+    .{
+        .key = "Bangboo_Name_53005",
+        .chs = "纸壳布",
+        .en = "Paperboo",
+    },
+    .{
+        .key = "Bangboo_Name_53006",
+        .chs = "纸袋布",
+        .en = "Bagboo",
+    },
+    .{
+        .key = "Bangboo_Name_53007",
+        .chs = "泪眼布",
+        .en = "Cryboo",
+    },
+    .{
+        .key = "Bangboo_Name_53008",
+        .chs = "果核布",
+        .en = "Avocaboo",
+    },
+    .{
+        .key = "Bangboo_Name_53009",
+        .chs = "飞靶布",
+        .en = "Boollseye",
+    },
+    .{
+        .key = "Bangboo_Name_53010",
+        .chs = "电击布",
+        .en = "Electroboo",
+    },
+    .{
+        .key = "Bangboo_Name_53011",
+        .chs = "磁力布",
+        .en = "Magnetiboo",
+    },
+    .{
+        .key = "Bangboo_Name_53012",
+        .chs = "气压布",
+        .en = "Booressure",
+    },
+    .{
+        .key = "Bangboo_Name_53013",
+        .chs = "不良布",
+        .en = "Baddieboo",
+    },
+    .{
+        .key = "Bangboo_Name_53014",
+        .chs = "加班布",
+        .en = "Overtimeboo",
+    },
+    .{
+        .key = "Bangboo_Name_53015",
+        .chs = "格斗布",
+        .en = "Brawlerboo",
+    },
+    .{
+        .key = "Bangboo_Name_53016",
+        .chs = "圣剑布",
+        .en = "Excaliboo",
+    },
+    .{
+        .key = "Bangboo_Name_53017",
+        .chs = "骑士布",
+        .en = "Knightboo",
+    },
+    .{
+        .key = "Bangboo_Name_53019",
+        .chs = "乐玩布",
+        .en = "Bild N. Boolok",
+    },
+    .{
+        .key = "Bangboo_Name_53021",
+        .chs = "幽浮布",
+        .en = "Booltergeist",
+    },
+    .{
+        .key = "Bangboo_Name_54001",
+        .chs = "鲨牙布",
+        .en = "Sharkboo",
+    },
+    .{
+        .key = "Bangboo_Name_54002",
+        .chs = "阿全",
+        .en = "Safety",
+    },
+    .{
+        .key = "Bangboo_Name_54003",
+        .chs = "恶魔布",
+        .en = "Devilboo",
+    },
+    .{
+        .key = "Bangboo_Name_54004",
+        .chs = "巴特勒",
+        .en = "Butler",
+    },
+    .{
+        .key = "Bangboo_Name_54005",
+        .chs = "艾米莉安",
+        .en = "Amillion",
+    },
+    .{
+        .key = "Bangboo_Name_54006",
+        .chs = "飚速布",
+        .en = "Rocketboo",
+    },
+    .{
+        .key = "Bangboo_Name_54008",
+        .chs = "插头布",
+        .en = "Plugboo",
+    },
+    .{
+        .key = "Bangboo_Name_54009",
+        .chs = "共鸣布",
+        .en = "Resonaboo",
+    },
+    .{
+        .key = "Bangboo_Name_54010",
+        .chs = "阿饭",
+        .en = "Biggest Fan",
+    },
+    .{
+        .key = "Bangboo_Name_54011",
+        .chs = "赤红莫库斯",
+        .en = "Red Moccus",
+    },
+    .{
+        .key = "Bangboo_Name_54012",
+        .chs = "阿崔巡查",
+        .en = "Officer Cui",
+    },
+    .{
+        .key = "Bangboo_Name_54013",
+        .chs = "左轮布",
+        .en = "Bangvolver",
+    },
+    .{
+        .key = "Bangboo_Name_54014",
+        .chs = "格列佛探员",
+        .en = "Agent Gulliver",
+    },
+    .{
+        .key = "Bangboo_Name_54015",
+        .chs = "咔嚓仔",
+        .en = "Snap",
+    },
+    .{
+        .key = "Bangboo_Name_54016",
+        .chs = "罗宾",
+        .en = "Robin",
+    },
+    .{
+        .key = "Bangboo_Name_54017",
+        .chs = "狮耶",
+        .en = "Belion",
+    },
+    .{
+        .key = "Bangboo_Name_54018",
+        .chs = "艾丝弥小姐",
+        .en = "Miss Esme",
+    },
+    .{
+        .key = "Bangboo_Name_54019",
+        .chs = "「墨丘利」",
+        .en = "Mercury",
+    },
+    .{
+        .key = "Bangboo_Name_54020",
+        .chs = "比克布利克",
+        .en = "Birkblick",
+    },
+    .{
+        .key = "Bangboo_Name_54021",
+        .chs = "芽芽",
+        .en = "Sprout",
+    },
+    .{
+        .key = "Bangboo_Name_54022",
+        .chs = "超极杰克",
+        .en = "Ultra Jake",
+    },
+    .{
+        .key = "Bangboo_Name_54023",
+        .chs = "艾瑞儿",
+        .en = "Ariel",
+    },
+    .{
+        .key = "Bangboo_Name_54024",
+        .chs = "梦游布",
+        .en = "Sleepwalkerboo",
+    },
+    .{
+        .key = "Bangboo_Name_54025",
+        .chs = "「帕姆」",
+        .en = "Pom-Pom",
+    },
+    .{
+        .key = "Ben_SkillList_10_Title",
+        .chs = "支援突击：违约惩罚",
+        .en = "Assist Follow-Up: Don't Break Contract",
+    },
+    .{
+        .key = "Ben_SkillList_1_Title",
+        .chs = "普通攻击：对账",
+        .en = "Basic Attack: Debt Reconciliation",
+    },
+    .{
+        .key = "Ben_SkillList_2_Title",
+        .chs = "特殊技：拳债统计",
+        .en = "Special Attack: Fiscal Fist",
+    },
+    .{
+        .key = "Ben_SkillList_3_Title",
+        .chs = "强化特殊技：到期还拳",
+        .en = "EX Special Attack: Cashflow Counter",
+    },
+    .{
+        .key = "Ben_SkillList_4_Title",
+        .chs = "冲刺攻击：前来报销",
+        .en = "Dash Attack: Incoming Expense",
+    },
+    .{
+        .key = "Ben_SkillList_5_Title",
+        .chs = "闪避反击：清算",
+        .en = "Dodge Counter: Accounts Settled",
+    },
+    .{
+        .key = "Ben_SkillList_6_Title",
+        .chs = "连携技：盖章，结算",
+        .en = "Chain Attack: Signed and Sealed",
+    },
+    .{
+        .key = "Ben_SkillList_7_Title",
+        .chs = "终结技：拳债，全面清偿",
+        .en = "Ultimate: Complete Payback",
+    },
+    .{
+        .key = "Ben_SkillList_8_Title",
+        .chs = "快速支援：联合追债",
+        .en = "Quick Assist: Joint Account",
+    },
+    .{
+        .key = "Ben_SkillList_9_Title",
+        .chs = "招架支援：分摊风险",
+        .en = "Defensive Assist: Risk Allocation",
+    },
+    .{
+        .key = "Billy_SkillList_10_Title",
+        .chs = "回避支援：闪转步伐",
+        .en = "Evasive Assist: Flash Spin",
+    },
+    .{
+        .key = "Billy_SkillList_11_Title",
+        .chs = "支援突击：要害射击",
+        .en = "Assist Follow-Up: Fatal Shot",
+    },
+    .{
+        .key = "Billy_SkillList_1_Title",
+        .chs = "普通攻击：火力全开",
+        .en = "Basic Attack: Full Firepower",
+    },
+    .{
+        .key = "Billy_SkillList_2_Title",
+        .chs = "特殊技：乖乖站好",
+        .en = "Special Attack: Stand Still",
+    },
+    .{
+        .key = "Billy_SkillList_3_Title",
+        .chs = "强化特殊技：清场时间",
+        .en = "EX Special Attack: Clearance Time",
+    },
+    .{
+        .key = "Billy_SkillList_4_Title",
+        .chs = "冲刺攻击：星-徽-制-裁（散射）",
+        .en = "Dash Attack: Starlight Sanction (Scattered)",
+    },
+    .{
+        .key = "Billy_SkillList_5_Title",
+        .chs = "冲刺攻击：星-徽-制-裁（集中）",
+        .en = "Dash Attack: Starlight Sanction (Focused)",
+    },
+    .{
+        .key = "Billy_SkillList_6_Title",
+        .chs = "闪避反击：公平决斗",
+        .en = "Dodge Counter: Fair Fight",
+    },
+    .{
+        .key = "Billy_SkillList_7_Title",
+        .chs = "连携技：星徽荣耀幻影",
+        .en = "Chain Attack: Starlight Mirage",
+    },
+    .{
+        .key = "Billy_SkillList_8_Title",
+        .chs = "终结技：星徽在此闪耀",
+        .en = "Ultimate: Starlight, Shine Bright",
+    },
+    .{
+        .key = "Billy_SkillList_9_Title",
+        .chs = "快速支援：星徽-同伴之力",
+        .en = "Quick Assist: Power of Teamwork",
+    },
+    .{
+        .key = "Brujas_SkillList_10_Title",
+        .chs = "招架支援：炙刃炽铳",
+        .en = "Defensive Assist: Blazing Gunblade",
+    },
+    .{
+        .key = "Brujas_SkillList_11_Title",
+        .chs = "支援突击：沸热穿刺",
+        .en = "Assist Follow-Up: Boiling Pierce",
+    },
+    .{
+        .key = "Brujas_SkillList_1_Title",
+        .chs = "普通攻击：高压火枪",
+        .en = "Basic Attack: High-Pressure Flamethrower",
+    },
+    .{
+        .key = "Brujas_SkillList_2_Title",
+        .chs = "特殊技：热血满膛",
+        .en = "Special Attack: Blazing Chamber",
+    },
+    .{
+        .key = "Brujas_SkillList_3_Title",
+        .chs = "强化特殊技：小心脚下",
+        .en = "EX Special Attack: Watch Your Step",
+    },
+    .{
+        .key = "Brujas_SkillList_4_Title",
+        .chs = "强化特殊技：蓄热充能",
+        .en = "EX Special Attack: Heat Charge",
+    },
+    .{
+        .key = "Brujas_SkillList_5_Title",
+        .chs = "冲刺攻击：突袭命令",
+        .en = "Dash Attack: Rush Command",
+    },
+    .{
+        .key = "Brujas_SkillList_6_Title",
+        .chs = "闪避反击：反攻战机",
+        .en = "Dodge Counter: Counter Strike Opportunity",
+    },
+    .{
+        .key = "Brujas_SkillList_7_Title",
+        .chs = "连携技：枪管过热",
+        .en = "Chain Attack: Overheated Barrel",
+    },
+    .{
+        .key = "Brujas_SkillList_8_Title",
+        .chs = "终结技：与火共舞",
+        .en = "Ultimate: Dance with Fire",
+    },
+    .{
+        .key = "Brujas_SkillList_9_Title",
+        .chs = "快速支援：焦痕劈斩",
+        .en = "Quick Assist: Searing Slash",
+    },
+    .{
+        .key = "Burnice_SkillList_10_Title",
+        .chs = "快速支援：提神特饮",
+        .en = "Quick Assist: Energizing Specialty Drink",
+    },
+    .{
+        .key = "Burnice_SkillList_11_Title",
+        .chs = "招架支援：烟熏油盅",
+        .en = "Defensive Assist: Smoky Cauldron",
+    },
+    .{
+        .key = "Burnice_SkillList_12_Title",
+        .chs = "支援突击：灼焰甘露",
+        .en = "Assist Follow-Up: Scorching Dew",
+    },
+    .{
+        .key = "Burnice_SkillList_13_Title",
+        .chs = "强化特殊技：灼热抛接法",
+        .en = "EX Special Attack: Intense Heat Tossing Method",
+    },
+    .{
+        .key = "Burnice_SkillList_1_Title",
+        .chs = "普通攻击：炽焰直调式",
+        .en = "Basic Attack: Direct Flame Blend",
+    },
+    .{
+        .key = "Burnice_SkillList_2_Title",
+        .chs = "普通攻击：炽焰搅拌式",
+        .en = "Basic Attack: Mixed Flame Blend",
+    },
+    .{
+        .key = "Burnice_SkillList_3_Title",
+        .chs = "特殊技：灼热熟成法",
+        .en = "Special Attack: Intense Heat Aging Method",
+    },
+    .{
+        .key = "Burnice_SkillList_4_Title",
+        .chs = "强化特殊技：灼热摇荡法",
+        .en = "EX Special Attack: Intense Heat Stirring Method",
+    },
+    .{
+        .key = "Burnice_SkillList_5_Title",
+        .chs = "强化特殊技：灼热摇荡法·双份",
+        .en = "EX Special Attack: Intense Heat Stirring Method - Double Shot",
+    },
+    .{
+        .key = "Burnice_SkillList_6_Title",
+        .chs = "冲刺攻击：危险发酵式",
+        .en = "Dash Attack: Dangerous Fermentation",
+    },
+    .{
+        .key = "Burnice_SkillList_7_Title",
+        .chs = "闪避反击：摇荡闪",
+        .en = "Dodge Counter: Fluttering Steps",
+    },
+    .{
+        .key = "Burnice_SkillList_8_Title",
+        .chs = "连携技：燃油熔焰",
+        .en = "Chain Attack: Fuel-Fed Flame",
+    },
+    .{
+        .key = "Burnice_SkillList_9_Title",
+        .chs = "终结技：纵享盛焰",
+        .en = "Ultimate: Glorious Inferno",
+    },
+    .{
+        .key = "Caesar_SkillList_10_Title",
+        .chs = "连携技：路怒震打",
+        .en = "Chain Attack: Road Rage Slam",
+    },
+    .{
+        .key = "Caesar_SkillList_11_Title",
+        .chs = "终结技：暴君猛击",
+        .en = "Ultimate: Savage Smash",
+    },
+    .{
+        .key = "Caesar_SkillList_12_Title",
+        .chs = "支援技：变道支援",
+        .en = "Assist: Lane Change",
+    },
+    .{
+        .key = "Caesar_SkillList_13_Title",
+        .chs = "招架支援：守御之盾",
+        .en = "Defensive Assist: Aegis Shield",
+    },
+    .{
+        .key = "Caesar_SkillList_14_Title",
+        .chs = "支援突击：支援之锋",
+        .en = "Assist Follow-Up: Aiding Blade",
+    },
+    .{
+        .key = "Caesar_SkillList_15_Title",
+        .chs = "反制支援：蛮力压制",
+        .en = "Counter Assist: Brute Suppression",
+    },
+    .{
+        .key = "Caesar_SkillList_1_Title",
+        .chs = "普通攻击：横行斩打",
+        .en = "Basic Attack: Rampaging Slash",
+    },
+    .{
+        .key = "Caesar_SkillList_2_Title",
+        .chs = "普通攻击：此路不通！",
+        .en = "Basic Attack: Dead End",
+    },
+    .{
+        .key = "Caesar_SkillList_3_Title",
+        .chs = "特殊技：震荡盾击",
+        .en = "Special Attack: Shockwave Shield Bash",
+    },
+    .{
+        .key = "Caesar_SkillList_4_Title",
+        .chs = "特殊技：喧嚣直刺",
+        .en = "Special Attack: Roaring Thrust",
+    },
+    .{
+        .key = "Caesar_SkillList_5_Title",
+        .chs = "强化特殊技：招架反击",
+        .en = "EX Special Attack: Parry Counter",
+    },
+    .{
+        .key = "Caesar_SkillList_6_Title",
+        .chs = "强化特殊技：超强力盾击",
+        .en = "EX Special Attack: Overpowered Shield Bash",
+    },
+    .{
+        .key = "Caesar_SkillList_7_Title",
+        .chs = "强化特殊技：超强力盾击（防御反击）",
+        .en = "EX Special Attack: Overpowered Shield Bash (Retaliation)",
+    },
+    .{
+        .key = "Caesar_SkillList_8_Title",
+        .chs = "冲刺攻击：猪突猛进",
+        .en = "Dash Attack: Hog Rush",
+    },
+    .{
+        .key = "Caesar_SkillList_9_Title",
+        .chs = "闪避反击：以牙还牙",
+        .en = "Dodge Counter: Eye For an Eye",
+    },
+    .{
+        .key = "Cissia_SkillList_10_Title",
+        .chs = "快速支援：报警装置",
+        .en = "Quick Assist: Alarm System",
+    },
+    .{
+        .key = "Cissia_SkillList_11_Title",
+        .chs = "招架支援：牢饭加餐",
+        .en = "Defensive Assist: Extra Prison Rations",
+    },
+    .{
+        .key = "Cissia_SkillList_12_Title",
+        .chs = "支援突击：共犯情谊",
+        .en = "Assist Follow-Up: Partners in Crime",
+    },
+    .{
+        .key = "Cissia_SkillList_1_Title",
+        .chs = "普通攻击：吐信",
+        .en = "Basic Attack: Tongue Flick",
+    },
+    .{
+        .key = "Cissia_SkillList_2_Title",
+        .chs = "普通攻击：蛇吻",
+        .en = "Basic Attack: Serpent's Kiss",
+    },
+    .{
+        .key = "Cissia_SkillList_3_Title",
+        .chs = "特殊技：獠齿",
+        .en = "Special Attack: Bared Fangs",
+    },
+    .{
+        .key = "Cissia_SkillList_4_Title",
+        .chs = "强化特殊技：毒牙",
+        .en = "EX Special Attack: Venomous Bite",
+    },
+    .{
+        .key = "Cissia_SkillList_5_Title",
+        .chs = "强化特殊技：毒牙",
+        .en = "EX Special Attack: Venomous Bite",
+    },
+    .{
+        .key = "Cissia_SkillList_6_Title",
+        .chs = "冲刺攻击：齿痕",
+        .en = "Dash Attack: Bite Mark",
+    },
+    .{
+        .key = "Cissia_SkillList_7_Title",
+        .chs = "闪避反击：反咬一口",
+        .en = "Dodge Counter: Bite Back",
+    },
+    .{
+        .key = "Cissia_SkillList_8_Title",
+        .chs = "连携技：团伙作案",
+        .en = "Chain Attack: Gang Operation",
+    },
+    .{
+        .key = "Cissia_SkillList_9_Title",
+        .chs = "终结技：爬行恐惧",
+        .en = "Ultimate: Ophidiophobia",
+    },
+    .{
+        .key = "Clara_SkillList_10_Title",
+        .chs = "连携技：系好安全带",
+        .en = "Chain Attack: Buckle Up",
+    },
+    .{
+        .key = "Clara_SkillList_11_Title",
+        .chs = "终结技：坐~稳~啦~",
+        .en = "Ultimate: Hold~ On~ Tight~",
+    },
+    .{
+        .key = "Clara_SkillList_12_Title",
+        .chs = "快速支援：点刹",
+        .en = "Quick Assist: Brake Tap",
+    },
+    .{
+        .key = "Clara_SkillList_13_Title",
+        .chs = "招架支援：极限刹车",
+        .en = "Defensive Assist: Emergency Brake",
+    },
+    .{
+        .key = "Clara_SkillList_14_Title",
+        .chs = "支援突击：弯道超车",
+        .en = "Assist Follow-Up: Overtaking Maneuver",
+    },
+    .{
+        .key = "Clara_SkillList_1_Title",
+        .chs = "普通攻击：准备发车",
+        .en = "Basic Attack: Load Up and Roll Out",
+    },
+    .{
+        .key = "Clara_SkillList_2_Title",
+        .chs = "特殊技：轮胎转",
+        .en = "Special Attack: Tire Spin",
+    },
+    .{
+        .key = "Clara_SkillList_3_Title",
+        .chs = "特殊技：轮胎转（快速发动）",
+        .en = "Special Attack: Tire Spin (Quick Launch)",
+    },
+    .{
+        .key = "Clara_SkillList_4_Title",
+        .chs = "特殊技：有亿点重",
+        .en = "Special Attack: One Trillion Tons",
+    },
+    .{
+        .key = "Clara_SkillList_5_Title",
+        .chs = "强化特殊技：引擎转",
+        .en = "EX Special Attack: Engine Spin",
+    },
+    .{
+        .key = "Clara_SkillList_6_Title",
+        .chs = "强化特殊技：引擎转（快速发动）",
+        .en = "EX Special Attack: Engine Spin (Quick Launch)",
+    },
+    .{
+        .key = "Clara_SkillList_7_Title",
+        .chs = "强化特殊技：非常重",
+        .en = "EX Special Attack: Really Heavy",
+    },
+    .{
+        .key = "Clara_SkillList_8_Title",
+        .chs = "冲刺攻击：一脚油门",
+        .en = "Dash Attack: Pedal to the Metal",
+    },
+    .{
+        .key = "Clara_SkillList_9_Title",
+        .chs = "闪避反击：动力漂移",
+        .en = "Dodge Counter: Power Drift",
+    },
+    .{
+        .key = "Claret_SkillList_10_Title",
+        .chs = "闪避反击：血华誓·回锋（[猩红铭刻]下）",
+        .en = "Dodge Counter: Bloodbloom Oath - Returning Edge (In Crimson Inscription)",
+    },
+    .{
+        .key = "Claret_SkillList_11_Title",
+        .chs = "连携技：血华誓·血契共鸣",
+        .en = "Chain Attack: Bloodbloom Oath - Resonant Blood Pact",
+    },
+    .{
+        .key = "Claret_SkillList_12_Title",
+        .chs = "终结技：血华誓·千锤百炼",
+        .en = "Ultimate: Bloodbloom Oath - Trial After Trial",
+    },
+    .{
+        .key = "Claret_SkillList_13_Title",
+        .chs = "快速支援：厄月再临",
+        .en = "Quick Assist: Return of the Dire Moon",
+    },
+    .{
+        .key = "Claret_SkillList_14_Title",
+        .chs = "快速支援：血华誓·厄月再临",
+        .en = "Quick Assist Bloodbloom Oath - Return of the Dire Moon",
+    },
+    .{
+        .key = "Claret_SkillList_15_Title",
+        .chs = "招架支援：不屈炉心",
+        .en = "Defensive Assist: Unyielding Heart of the Furnace",
+    },
+    .{
+        .key = "Claret_SkillList_16_Title",
+        .chs = "反制支援：寸铁不让",
+        .en = "Counter Assist: Give Not an Inch of Steel",
+    },
+    .{
+        .key = "Claret_SkillList_17_Title",
+        .chs = "支援突击：血华誓·无垢熔锋",
+        .en = "Assist Follow-Up: Bloodbloom Oath - Pureforged Edge",
+    },
+    .{
+        .key = "Claret_SkillList_18_Title",
+        .chs = "支援突击：血华誓·琢形",
+        .en = "Assist Follow-Up: Bloodbloom Oath - Hammer Into Shape",
+    },
+    .{
+        .key = "Claret_SkillList_1_Title",
+        .chs = "普通攻击：血锻四式",
+        .en = "Basic Attack: Bloodforging Four Forms",
+    },
+    .{
+        .key = "Claret_SkillList_2_Title",
+        .chs = "普通攻击：血华誓·锻星",
+        .en = "Basic Attack: Bloodbloom Oath - Starforging",
+    },
+    .{
+        .key = "Claret_SkillList_3_Title",
+        .chs = "普通攻击：血华誓·伏钺",
+        .en = "Basic Attack: Bloodbloom Oath - Subduing Axe",
+    },
+    .{
+        .key = "Claret_SkillList_4_Title",
+        .chs = "特殊技：初辉启鸣",
+        .en = "Special Attack: Porcelume's First Call",
+    },
+    .{
+        .key = "Claret_SkillList_5_Title",
+        .chs = "强化特殊技：血华誓·铸锋秘术",
+        .en = "EX Special Attack: Bloodbloom Oath - Secret Forging Techniques",
+    },
+    .{
+        .key = "Claret_SkillList_6_Title",
+        .chs = "特殊技：血华誓·斩金断铁",
+        .en = "Special Attack: Bloodbloom Oath - Cleaving Gold and Iron",
+    },
+    .{
+        .key = "Claret_SkillList_7_Title",
+        .chs = "特殊技：血华誓·葬血强袭",
+        .en = "Special Attack: Bloodbloom Oath - Blood Burial Assault",
+    },
+    .{
+        .key = "Claret_SkillList_8_Title",
+        .chs = "冲刺攻击：淬火",
+        .en = "Dash Attack: Tempering",
+    },
+    .{
+        .key = "Claret_SkillList_9_Title",
+        .chs = "闪避反击：回锋",
+        .en = "Dodge Counter: Returning Edge",
+    },
+    .{
+        .key = "Corin_SkillList_10_Title",
+        .chs = "支援突击：快速清扫",
+        .en = "Assist Follow-Up: Quick Sweep",
+    },
+    .{
+        .key = "Corin_SkillList_1_Title",
+        .chs = "普通攻击：扫除开始",
+        .en = "Basic Attack: Wipeout",
+    },
+    .{
+        .key = "Corin_SkillList_2_Title",
+        .chs = "特殊技：强力清扫",
+        .en = "Special Attack: Clean Sweep",
+    },
+    .{
+        .key = "Corin_SkillList_3_Title",
+        .chs = "强化特殊技：小心裙角",
+        .en = "EX Special Attack: Skirt Alert",
+    },
+    .{
+        .key = "Corin_SkillList_4_Title",
+        .chs = "冲刺攻击：[断]",
+        .en = "Dash Attack: Oopsy-Daisy!",
+    },
+    .{
+        .key = "Corin_SkillList_5_Title",
+        .chs = "闪避反击：[舍]",
+        .en = "Dodge Counter: Nope!",
+    },
+    .{
+        .key = "Corin_SkillList_6_Title",
+        .chs = "连携技：抱歉…",
+        .en = "Chain Attack: Sorry...",
+    },
+    .{
+        .key = "Corin_SkillList_7_Title",
+        .chs = "终结技：非、非常抱歉！",
+        .en = "Ultimate: Very, Very Sorry!",
+    },
+    .{
+        .key = "Corin_SkillList_8_Title",
+        .chs = "快速支援：应急措施",
+        .en = "Quick Assist: Emergency Measures",
+    },
+    .{
+        .key = "Corin_SkillList_9_Title",
+        .chs = "招架支援：请，请让我来！",
+        .en = "Defensive Assist: P—Please allow me!",
+    },
+    .{
+        .key = "Ellen_SkillList_10_Title",
+        .chs = "冲刺攻击：寒潮",
+        .en = "Dash Attack: Cold Snap",
+    },
+    .{
+        .key = "Ellen_SkillList_11_Title",
+        .chs = "闪避反击：暗礁",
+        .en = "Dodge Counter: Reef Rock",
+    },
+    .{
+        .key = "Ellen_SkillList_12_Title",
+        .chs = "连携技：雪崩",
+        .en = "Chain Attack: Avalanche",
+    },
+    .{
+        .key = "Ellen_SkillList_13_Title",
+        .chs = "终结技：永冬狂宴",
+        .en = "Ultimate: Endless Winter",
+    },
+    .{
+        .key = "Ellen_SkillList_14_Title",
+        .chs = "快速支援：护卫鲛",
+        .en = "Quick Assist: Shark Sentinel",
+    },
+    .{
+        .key = "Ellen_SkillList_15_Title",
+        .chs = "招架支援：迎头浪",
+        .en = "Defensive Assist: Wavefront Impact",
+    },
+    .{
+        .key = "Ellen_SkillList_16_Title",
+        .chs = "支援突击：巡洋鲨",
+        .en = "Assist Follow-Up: Shark Cruiser",
+    },
+    .{
+        .key = "Ellen_SkillList_17_Title",
+        .chs = "普通攻击：冰刃浪",
+        .en = "Basic Attack: Glacial Blade Wave",
+    },
+    .{
+        .key = "Ellen_SkillList_18_Title",
+        .chs = "普通攻击：霜锋",
+        .en = "Basic Attack: Icy Blade",
+    },
+    .{
+        .key = "Ellen_SkillList_1_Title",
+        .chs = "普通攻击：利齿修剪法",
+        .en = "Basic Attack: Saw Teeth Trimming",
+    },
+    .{
+        .key = "Ellen_SkillList_2_Title",
+        .chs = "普通攻击：急冻修剪法",
+        .en = "Basic Attack: Flash Freeze Trimming",
+    },
+    .{
+        .key = "Ellen_SkillList_3_Title",
+        .chs = "特殊技：摆尾",
+        .en = "Special Attack: Drift",
+    },
+    .{
+        .key = "Ellen_SkillList_4_Title",
+        .chs = "强化特殊技：横扫",
+        .en = "EX Special Attack: Tail Swipe",
+    },
+    .{
+        .key = "Ellen_SkillList_5_Title",
+        .chs = "强化特殊技：鲨卷风",
+        .en = "EX Special Attack: Sharknami",
+    },
+    .{
+        .key = "Ellen_SkillList_6_Title",
+        .chs = "冲刺：狩猎巡游",
+        .en = "Dash: Roaming Hunt",
+    },
+    .{
+        .key = "Ellen_SkillList_7_Title",
+        .chs = "冲刺攻击：冰渊潜袭",
+        .en = "Dash Attack: Arctic Ambush",
+    },
+    .{
+        .key = "Ellen_SkillList_8_Title",
+        .chs = "冲刺攻击：冰渊潜袭（蓄力）",
+        .en = "Dash Attack: Arctic Ambush (Charged)",
+    },
+    .{
+        .key = "Ellen_SkillList_9_Title",
+        .chs = "冲刺攻击：骇浪",
+        .en = "Dash Attack: Monstrous Wave",
+    },
+    .{
+        .key = "EquipmentSuit_31000_name",
+        .chs = "啄木鸟电音",
+        .en = "Woodpecker Electro",
+    },
+    .{
+        .key = "EquipmentSuit_31100_name",
+        .chs = "河豚电音",
+        .en = "Puffer Electro",
+    },
+    .{
+        .key = "EquipmentSuit_31200_name",
+        .chs = "震星迪斯科",
+        .en = "Shockstar Disco",
+    },
+    .{
+        .key = "EquipmentSuit_31300_name",
+        .chs = "自由蓝调",
+        .en = "Freedom Blues",
+    },
+    .{
+        .key = "EquipmentSuit_31400_name",
+        .chs = "激素朋克",
+        .en = "Hormone Punk",
+    },
+    .{
+        .key = "EquipmentSuit_31500_name",
+        .chs = "灵魂摇滚",
+        .en = "Soul Rock",
+    },
+    .{
+        .key = "EquipmentSuit_31600_name",
+        .chs = "摇摆爵士",
+        .en = "Swing Jazz",
+    },
+    .{
+        .key = "EquipmentSuit_31800_name",
+        .chs = "混沌爵士",
+        .en = "Chaos Jazz",
+    },
+    .{
+        .key = "EquipmentSuit_31900_name",
+        .chs = "原始朋克",
+        .en = "Proto Punk",
+    },
+    .{
+        .key = "EquipmentSuit_32200_name",
+        .chs = "炎狱重金属",
+        .en = "Inferno Metal",
+    },
+    .{
+        .key = "EquipmentSuit_32300_name",
+        .chs = "混沌重金属",
+        .en = "Chaotic Metal",
+    },
+    .{
+        .key = "EquipmentSuit_32400_name",
+        .chs = "雷暴重金属",
+        .en = "Thunder Metal",
+    },
+    .{
+        .key = "EquipmentSuit_32500_name",
+        .chs = "极地重金属",
+        .en = "Polar Metal",
+    },
+    .{
+        .key = "EquipmentSuit_32600_name",
+        .chs = "獠牙重金属",
+        .en = "Fanged Metal",
+    },
+    .{
+        .key = "EquipmentSuit_32700_name",
+        .chs = "折枝剑歌",
+        .en = "Branch & Blade Song",
+    },
+    .{
+        .key = "EquipmentSuit_32800_name",
+        .chs = "静听嘉音",
+        .en = "Astral Voice",
+    },
+    .{
+        .key = "EquipmentSuit_32900_name",
+        .chs = "如影相随",
+        .en = "Shadow Harmony",
+    },
+    .{
+        .key = "EquipmentSuit_33000_name",
+        .chs = "法厄同之歌",
+        .en = "Phaethon's Melody",
+    },
+    .{
+        .key = "EquipmentSuit_33100_name",
+        .chs = "云岿如我",
+        .en = "Yunkui Tales",
+    },
+    .{
+        .key = "EquipmentSuit_33200_name",
+        .chs = "山大王",
+        .en = "King of the Summit",
+    },
+    .{
+        .key = "EquipmentSuit_33300_name",
+        .chs = "拂晓生花",
+        .en = "Dawn's Bloom",
+    },
+    .{
+        .key = "EquipmentSuit_33400_name",
+        .chs = "月光骑士颂",
+        .en = "Moonlight Lullaby",
+    },
+    .{
+        .key = "EquipmentSuit_33500_name",
+        .chs = "沧浪行歌",
+        .en = "White Water Ballad",
+    },
+    .{
+        .key = "EquipmentSuit_33600_name",
+        .chs = "流光咏叹",
+        .en = "Shining Aria",
+    },
+    .{
+        .key = "EquipmentSuit_33700_name",
+        .chs = "雪兔梦游仙境 ",
+        .en = "Bunny in Wonderland",
+    },
+    .{
+        .key = "EquipmentSuit_33800_name",
+        .chs = "囚徒手记",
+        .en = "Notes From the Chained",
+    },
+    .{
+        .key = "EquipmentSuit_33900_name",
+        .chs = "呼啸沙龙",
+        .en = "Wuthering Salon",
+    },
+    .{
+        .key = "EquipmentSuit_34000_name",
+        .chs = "拂晓行纪",
+        .en = "The Sky Ablaze",
+    },
+    .{
+        .key = "EquipmentSuit_34100_name",
+        .chs = "谶羽之誓",
+        .en = "Feathered Fate",
+    },
+    .{
+        .key = "EquipmentSuit_34200_name",
+        .chs = "荆棘玫瑰",
+        .en = "Thorned Rose",
+    },
+    .{
+        .key = "EquipmentSuit_34300_name",
+        .chs = "星之碑",
+        .en = "Monument of the Star",
+    },
+    .{
+        .key = "EquipmentSuit_34400_name",
+        .chs = "赤翼夜曲",
+        .en = "Bloodwing Nocturne",
+    },
+    .{
+        .key = "Evelyn_SkillList_10_Title",
+        .chs = "闪避反击：绞缢反制",
+        .en = "Dodge Counter: Strangling Reversal",
+    },
+    .{
+        .key = "Evelyn_SkillList_11_Title",
+        .chs = "连携技：月辉丝·绊",
+        .en = "Chain Attack: Lunalux - Snare",
+    },
+    .{
+        .key = "Evelyn_SkillList_12_Title",
+        .chs = "终结技：月辉丝·弦音",
+        .en = "Ultimate: Lunalux Garrote - Timbre",
+    },
+    .{
+        .key = "Evelyn_SkillList_13_Title",
+        .chs = "终结技：月辉丝·弦影",
+        .en = "Ultimate: Lunalux Garrote - Shadow",
+    },
+    .{
+        .key = "Evelyn_SkillList_14_Title",
+        .chs = "快速支援：烈锋",
+        .en = "Quick Assist: Fierce Blade",
+    },
+    .{
+        .key = "Evelyn_SkillList_15_Title",
+        .chs = "招架支援：静默掩护",
+        .en = "Defensive Assist: Silent Protection",
+    },
+    .{
+        .key = "Evelyn_SkillList_16_Title",
+        .chs = "支援突击：轨迹干涉",
+        .en = "Assist Follow-Up: Course Disruption",
+    },
+    .{
+        .key = "Evelyn_SkillList_1_Title",
+        .chs = "普通攻击：割弦（一、二、三段）",
+        .en = "Basic Attack: Razor Wire (1st, 2nd, and 3rd hit)",
+    },
+    .{
+        .key = "Evelyn_SkillList_2_Title",
+        .chs = "普通攻击：割弦（四、五段）",
+        .en = "Basic Attack: Razor Wire (4th and 5th hit)",
+    },
+    .{
+        .key = "Evelyn_SkillList_3_Title",
+        .chs = "普通攻击：割弦（束裂式取消引爆）",
+        .en = "Basic Attack: Razor Wire (Binding Sunder canceling explosion)",
+    },
+    .{
+        .key = "Evelyn_SkillList_4_Title",
+        .chs = "普通攻击：绞勒式",
+        .en = "Basic Attack: Garrote",
+    },
+    .{
+        .key = "Evelyn_SkillList_5_Title",
+        .chs = "普通攻击：绞勒式",
+        .en = "Basic Attack: Garrote",
+    },
+    .{
+        .key = "Evelyn_SkillList_6_Title",
+        .chs = "特殊技：锁系控位",
+        .en = "Special Attack: Locked Position",
+    },
+    .{
+        .key = "Evelyn_SkillList_7_Title",
+        .chs = "特殊技：束裂式·I型",
+        .en = "Special Attack: Binding Sunder - First Form",
+    },
+    .{
+        .key = "Evelyn_SkillList_8_Title",
+        .chs = "强化特殊技：束裂式·终型",
+        .en = "EX Special Attack: Binding Sunder - Final Form",
+    },
+    .{
+        .key = "Evelyn_SkillList_9_Title",
+        .chs = "冲刺攻击：穿梭潜袭",
+        .en = "Dash Attack: Piercing Ambush",
+    },
+    .{
+        .key = "Harumasa_SkillList_10_Title",
+        .chs = "闪避反击：藏锋",
+        .en = "Dodge Counter: Hidden Edge",
+    },
+    .{
+        .key = "Harumasa_SkillList_11_Title",
+        .chs = "连携技：会·离",
+        .en = "Chain Attack: Kai - Hanare",
+    },
+    .{
+        .key = "Harumasa_SkillList_12_Title",
+        .chs = "终结技：残心",
+        .en = "Ultimate: Zanshin",
+    },
+    .{
+        .key = "Harumasa_SkillList_13_Title",
+        .chs = "快速支援：穿弦",
+        .en = "Quick Assist: Braced Bow",
+    },
+    .{
+        .key = "Harumasa_SkillList_14_Title",
+        .chs = "招架支援：构身",
+        .en = "Defensive Assist: Yugamae",
+    },
+    .{
+        .key = "Harumasa_SkillList_15_Title",
+        .chs = "支援突击：构身·斩",
+        .en = "Assist Follow-Up: Yugamae - Slash",
+    },
+    .{
+        .key = "Harumasa_SkillList_1_Title",
+        .chs = "普通攻击：穿云（一、二、三段）",
+        .en = "Basic Attack: Cloud Piercer (1st, 2nd, and 3rd hit)",
+    },
+    .{
+        .key = "Harumasa_SkillList_2_Title",
+        .chs = "普通攻击：穿云（四、五段）",
+        .en = "Basic Attack: Cloud Piercer (4th and 5th hit)",
+    },
+    .{
+        .key = "Harumasa_SkillList_3_Title",
+        .chs = "普通攻击：落羽",
+        .en = "Basic Attack: Falling Feather",
+    },
+    .{
+        .key = "Harumasa_SkillList_4_Title",
+        .chs = "普通攻击：落羽",
+        .en = "Basic Attack: Falling Feather",
+    },
+    .{
+        .key = "Harumasa_SkillList_5_Title",
+        .chs = "特殊技：天罗",
+        .en = "Special Attack: Nowhere to Hide",
+    },
+    .{
+        .key = "Harumasa_SkillList_6_Title",
+        .chs = "强化特殊技：地网",
+        .en = "EX Special Attack: Nowhere to Run",
+    },
+    .{
+        .key = "Harumasa_SkillList_7_Title",
+        .chs = "冲刺攻击：飞弦",
+        .en = "Dash Attack: Hiten no Tsuru",
+    },
+    .{
+        .key = "Harumasa_SkillList_8_Title",
+        .chs = "冲刺攻击：飞弦·斩",
+        .en = "Dash Attack: Hiten no Tsuru - Slash",
+    },
+    .{
+        .key = "Harumasa_SkillList_9_Title",
+        .chs = "冲刺攻击：飞弦·斩（快速发动）",
+        .en = "Dash Attack: Hiten no Tsuru - Slash (Quick launch)",
+    },
+    .{
+        .key = "HugoVlad_SkillList_10_Title",
+        .chs = "终结技：渎神者",
+        .en = "Ultimate: Blaspheme",
+    },
+    .{
+        .key = "HugoVlad_SkillList_11_Title",
+        .chs = "快速支援：葬歌",
+        .en = "Quick Assist: Elegy",
+    },
+    .{
+        .key = "HugoVlad_SkillList_12_Title",
+        .chs = "快速支援：葬歌（第二段）",
+        .en = "Quick Assist: Elegy (2nd hit)",
+    },
+    .{
+        .key = "HugoVlad_SkillList_13_Title",
+        .chs = "招架支援：死期未至",
+        .en = "Defensive Assist: The End Has Not Come",
+    },
+    .{
+        .key = "HugoVlad_SkillList_14_Title",
+        .chs = "支援突击：王牌反转",
+        .en = "Assist Follow-Up: Ace Reversal",
+    },
+    .{
+        .key = "HugoVlad_SkillList_1_Title",
+        .chs = "普通攻击：暗渊四重奏（一、二、三段）",
+        .en = "Basic Attack: Dark Abyss Quartet (1st, 2nd, and 3rd hit)",
+    },
+    .{
+        .key = "HugoVlad_SkillList_2_Title",
+        .chs = "普通攻击：暗渊四重奏（第四段）",
+        .en = "Basic Attack: Dark Abyss Quartet (4th hit)",
+    },
+    .{
+        .key = "HugoVlad_SkillList_3_Title",
+        .chs = "普通攻击：暗渊协奏曲",
+        .en = "Basic Attack: Dark Abyss Concerto",
+    },
+    .{
+        .key = "HugoVlad_SkillList_4_Title",
+        .chs = "特殊技：魂狩·断罪",
+        .en = "Special Attack: Soul Hunter - Judgment",
+    },
+    .{
+        .key = "HugoVlad_SkillList_5_Title",
+        .chs = "强化特殊技：魂狩·惩戒",
+        .en = "EX Special Attack: Soul Hunter - Punishment",
+    },
+    .{
+        .key = "HugoVlad_SkillList_6_Title",
+        .chs = "冲刺攻击：诡影·破",
+        .en = "Dash Attack: Phantasm - Shatter",
+    },
+    .{
+        .key = "HugoVlad_SkillList_7_Title",
+        .chs = "闪避反击：诡影·斩",
+        .en = "Dodge Counter: Phantasm - Slash",
+    },
+    .{
+        .key = "HugoVlad_SkillList_8_Title",
+        .chs = "闪避反击：诡影·斩（第二段）",
+        .en = "Dodge Counter: Phantasm - Slash (2nd hit)",
+    },
+    .{
+        .key = "HugoVlad_SkillList_9_Title",
+        .chs = "连携技：命运戏法",
+        .en = "Chain Attack: Trick of Fate",
+    },
+    .{
+        .key = "Item_Weapon_A_1011_Name",
+        .chs = "德玛拉电池Ⅱ型",
+        .en = "Demara Battery Mark II",
+    },
+    .{
+        .key = "Item_Weapon_A_1031_Name",
+        .chs = "聚宝箱",
+        .en = "The Vault",
+    },
+    .{
+        .key = "Item_Weapon_A_1061_Name",
+        .chs = "家政员",
+        .en = "Housekeeper",
+    },
+    .{
+        .key = "Item_Weapon_A_1081_Name",
+        .chs = "仿制星徽引擎",
+        .en = "Starlight Engine Replica",
+    },
+    .{
+        .key = "Item_Weapon_A_1111_Name",
+        .chs = "旋钻机-赤轴",
+        .en = "Drill Rig - Red Axis",
+    },
+    .{
+        .key = "Item_Weapon_A_1121_Name",
+        .chs = "比格气缸",
+        .en = "Big Cylinder",
+    },
+    .{
+        .key = "Item_Weapon_A_1131_Name",
+        .chs = "含羞恶面",
+        .en = "Bashful Demon",
+    },
+    .{
+        .key = "Item_Weapon_A_1151_Name",
+        .chs = "好斗的阿炮",
+        .en = "Kaboom the Cannon",
+    },
+    .{
+        .key = "Item_Weapon_A_1271_Name",
+        .chs = "维序者-特化型",
+        .en = "Peacekeeper - Specialized",
+    },
+    .{
+        .key = "Item_Weapon_A_1281_Name",
+        .chs = "轰鸣座驾",
+        .en = "Roaring Ride",
+    },
+    .{
+        .key = "Item_Weapon_A_1351_Name",
+        .chs = "裁纸刀",
+        .en = "Box Cutter",
+    },
+    .{
+        .key = "Item_Weapon_A_1421_Name",
+        .chs = "震元奇枢",
+        .en = "Tremor Trigram Vessel",
+    },
+    .{
+        .key = "Item_Weapon_A_1441_Name",
+        .chs = "燔火胧夜",
+        .en = "Grill O'Wisp",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_01_Name",
+        .chs = "街头巨星",
+        .en = "Street Superstar",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_02_Name",
+        .chs = "时光切片",
+        .en = "Slice of Time",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_03_Name",
+        .chs = "雨林饕客",
+        .en = "Rainforest Gourmet",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_04_Name",
+        .chs = "星徽引擎",
+        .en = "Starlight Engine",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_05_Name",
+        .chs = "人为刀俎",
+        .en = "Steam Oven",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_06_Name",
+        .chs = "贵重骨核",
+        .en = "Precious Fossilized Core",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_07_Name",
+        .chs = "正版变身器",
+        .en = "Original Transmorpher",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_08_Name",
+        .chs = "双生泣星",
+        .en = "Weeping Gemini",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_09_Name",
+        .chs = "触电唇彩",
+        .en = "Electro-Lip Gloss",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_10_Name",
+        .chs = "兔能环",
+        .en = "Bunny Band",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_11_Name",
+        .chs = "春日融融",
+        .en = "Spring Embrace",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_12_Name",
+        .chs = "幻变魔方",
+        .en = "Puzzle Sphere",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_13_Name",
+        .chs = "鎏金花信",
+        .en = "Gilded Blossom",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_14_Name",
+        .chs = "电波漫步",
+        .en = "Radiowave Journey",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_15_Name",
+        .chs = "强音热望",
+        .en = "Marcato Desire",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_16_Name",
+        .chs = "光影刻刀",
+        .en = "Reel Projector",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_17_Name",
+        .chs = "喵运当头",
+        .en = "Catty Luck",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_18_Name",
+        .chs = "咚哒回声",
+        .en = "Boisterous Echoes",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_19_Name",
+        .chs = "青漪灵鼎",
+        .en = "Cauldron of Clarity",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_20_Name",
+        .chs = "炎炙沸釜",
+        .en = "The Simmering Pot",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_21_Name",
+        .chs = "血髓秘匣",
+        .en = "Bloodmarrow Coffer",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_22_Name",
+        .chs = "烛光诡计",
+        .en = "Candlelit Scheme",
+    },
+    .{
+        .key = "Item_Weapon_A_Common_24_Name",
+        .chs = "满分观众",
+        .en = "Perfect Audience",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_01_Name",
+        .chs = "「月相」-望",
+        .en = "[Lunar] Pleniluna",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_02_Name",
+        .chs = "「月相」-晦",
+        .en = "[Lunar] Decrescent",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_03_Name",
+        .chs = "「月相」-朔",
+        .en = "[Lunar] Noviluna",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_04_Name",
+        .chs = "「残响」-Ⅰ型",
+        .en = "[Reverb] Mark I",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_05_Name",
+        .chs = "「残响」-Ⅱ型",
+        .en = "[Reverb] Mark II",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_06_Name",
+        .chs = "「残响」-Ⅲ型",
+        .en = "[Reverb] Mark III",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_07_Name",
+        .chs = "「湍流」-铳型",
+        .en = "[Vortex] Revolver",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_08_Name",
+        .chs = "「湍流」-矢型",
+        .en = "[Vortex] Arrow",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_09_Name",
+        .chs = "「湍流」-斧型",
+        .en = "[Vortex] Hatchet",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_10_Name",
+        .chs = "「电磁暴」-壹式",
+        .en = "[Magnetic Storm] Alpha",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_11_Name",
+        .chs = "「电磁暴」-贰式",
+        .en = "[Magnetic Storm] Bravo",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_12_Name",
+        .chs = "「电磁暴」-叁式",
+        .en = "[Magnetic Storm] Charlie",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_13_Name",
+        .chs = "「恒等式」-本格",
+        .en = "[Identity] Base",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_14_Name",
+        .chs = "「恒等式」-变格",
+        .en = "[Identity] Inflection",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_15_Name",
+        .chs = "「灰烬」-钴蓝",
+        .en = "[Cinder] Cobalt",
+    },
+    .{
+        .key = "Item_Weapon_B_Common_16_Name",
+        .chs = "「月相」-弦",
+        .en = "[Lunar] Semiluna",
+    },
+    .{
+        .key = "Item_Weapon_S_1021_Name",
+        .chs = "钢铁肉垫",
+        .en = "Steel Cushion",
+    },
+    .{
+        .key = "Item_Weapon_S_1041_Name",
+        .chs = "硫磺石",
+        .en = "The Brimstone",
+    },
+    .{
+        .key = "Item_Weapon_S_1051_Name",
+        .chs = "海妖摇篮",
+        .en = "Kraken's Cradle",
+    },
+    .{
+        .key = "Item_Weapon_S_1071_Name",
+        .chs = "奔袭獠牙",
+        .en = "Tusks of Fury",
+    },
+    .{
+        .key = "Item_Weapon_S_1091_Name",
+        .chs = "霰落星殿",
+        .en = "Hailstorm Shrine",
+    },
+    .{
+        .key = "Item_Weapon_S_1101_Name",
+        .chs = "燃狱齿轮",
+        .en = "Hellfire Gears",
+    },
+    .{
+        .key = "Item_Weapon_S_1141_Name",
+        .chs = "拘缚者",
+        .en = "The Restrained",
+    },
+    .{
+        .key = "Item_Weapon_S_1161_Name",
+        .chs = "焰心桂冠",
+        .en = "Blazing Laurel",
+    },
+    .{
+        .key = "Item_Weapon_S_1171_Name",
+        .chs = "灼心摇壶",
+        .en = "Flamemaker Shaker",
+    },
+    .{
+        .key = "Item_Weapon_S_1181_Name",
+        .chs = "嵌合编译器",
+        .en = "Fusion Compiler",
+    },
+    .{
+        .key = "Item_Weapon_S_1191_Name",
+        .chs = "深海访客",
+        .en = "Deep Sea Visitor",
+    },
+    .{
+        .key = "Item_Weapon_S_1201_Name",
+        .chs = "残心青囊",
+        .en = "Zanshin Herb Case",
+    },
+    .{
+        .key = "Item_Weapon_S_1211_Name",
+        .chs = "啜泣摇篮",
+        .en = "Weeping Cradle",
+    },
+    .{
+        .key = "Item_Weapon_S_1221_Name",
+        .chs = "时流贤者",
+        .en = "Timeweaver",
+    },
+    .{
+        .key = "Item_Weapon_S_1241_Name",
+        .chs = "防暴者Ⅵ型",
+        .en = "Riot Suppressor Mark VI",
+    },
+    .{
+        .key = "Item_Weapon_S_1251_Name",
+        .chs = "玉壶青冰",
+        .en = "Ice-Jade Teapot",
+    },
+    .{
+        .key = "Item_Weapon_S_1261_Name",
+        .chs = "淬锋钳刺",
+        .en = "Sharpened Stinger",
+    },
+    .{
+        .key = "Item_Weapon_S_1291_Name",
+        .chs = "千面日陨",
+        .en = "Myriad Eclipse",
+    },
+    .{
+        .key = "Item_Weapon_S_1301_Name",
+        .chs = "嚣枪喧焰",
+        .en = "Bellicose Blaze",
+    },
+    .{
+        .key = "Item_Weapon_S_1311_Name",
+        .chs = "玲珑妆匣",
+        .en = "Elegant Vanity",
+    },
+    .{
+        .key = "Item_Weapon_S_1321_Name",
+        .chs = "心弦夜响",
+        .en = "Heartstring Nocturne",
+    },
+    .{
+        .key = "Item_Weapon_S_1331_Name",
+        .chs = "飞鸟星梦",
+        .en = "Flight of Fancy",
+    },
+    .{
+        .key = "Item_Weapon_S_1341_Name",
+        .chs = "半糖雪兔",
+        .en = "Half-Sugar Bunny",
+    },
+    .{
+        .key = "Item_Weapon_S_1361_Name",
+        .chs = "索魂影眸",
+        .en = "Spectral Gaze",
+    },
+    .{
+        .key = "Item_Weapon_S_1371_Name",
+        .chs = "青溟笼舍",
+        .en = "Qingming Birdcage",
+    },
+    .{
+        .key = "Item_Weapon_S_1381_Name",
+        .chs = "牺牲洁纯",
+        .en = "Severed Innocence",
+    },
+    .{
+        .key = "Item_Weapon_S_1391_Name",
+        .chs = "福虓炉炉",
+        .en = "Roaring Fur-nace",
+    },
+    .{
+        .key = "Item_Weapon_S_1401_Name",
+        .chs = "十方锻星",
+        .en = "Practiced Perfection",
+    },
+    .{
+        .key = "Item_Weapon_S_1411_Name",
+        .chs = "狸法七变化",
+        .en = "Metanukimorphosis",
+    },
+    .{
+        .key = "Item_Weapon_S_1431_Name",
+        .chs = "云霓孤光",
+        .en = "Cloudcleave Radiance",
+    },
+    .{
+        .key = "Item_Weapon_S_1451_Name",
+        .chs = "铸梦炉歌",
+        .en = "Dreamlit Hearth",
+    },
+    .{
+        .key = "Item_Weapon_S_1461_Name",
+        .chs = "机巧心种",
+        .en = "Cordis Germina",
+    },
+    .{
+        .key = "Item_Weapon_S_1471_Name",
+        .chs = "怒目金刚",
+        .en = "Wrathful Vajra",
+    },
+    .{
+        .key = "Item_Weapon_S_1481_Name",
+        .chs = "昨夜来电",
+        .en = "Yesterday Calls",
+    },
+    .{
+        .key = "Item_Weapon_S_1491_Name",
+        .chs = "思络成歌",
+        .en = "Thoughtbop",
+    },
+    .{
+        .key = "Item_Weapon_S_1501_Name",
+        .chs = "壳中之灵",
+        .en = "Angel in the Shell",
+    },
+    .{
+        .key = "Item_Weapon_S_1511_Name",
+        .chs = "霓虹妄想",
+        .en = "Neon Fantasies",
+    },
+    .{
+        .key = "Item_Weapon_S_1521_Name",
+        .chs = "鳞齿寻踪",
+        .en = "Serpentine Seeker",
+    },
+    .{
+        .key = "Item_Weapon_S_1531_Name",
+        .chs = "辉骑面铠",
+        .en = "Starlight Rider Faceplate",
+    },
+    .{
+        .key = "Item_Weapon_S_1541_Name",
+        .chs = "朔月裁霜",
+        .en = "Frostfall Sickle",
+    },
+    .{
+        .key = "Item_Weapon_S_1561_Name",
+        .chs = "琳琅鎏心",
+        .en = "Joyau Dore",
+    },
+    .{
+        .key = "Item_Weapon_S_1571_Name",
+        .chs = "首席跟班",
+        .en = "Chief Sidekick",
+    },
+    .{
+        .key = "Item_Weapon_S_1581_Name",
+        .chs = "空羽复归之诗",
+        .en = "Ode of Resurrected Wings",
+    },
+    .{
+        .key = "Item_Weapon_S_1591_Name",
+        .chs = "骁骑礼赞",
+        .en = "Knight's Extolment",
+    },
+    .{
+        .key = "Item_Weapon_S_1601_Name",
+        .chs = "蜃炎梦火",
+        .en = "Dragonfire Mirage",
+    },
+    .{
+        .key = "Item_Weapon_S_1611_Name",
+        .chs = "猩红渴望",
+        .en = "Crimson Thirst",
+    },
+    .{
+        .key = "Item_Weapon_S_1621_Name",
+        .chs = "绯月银棺",
+        .en = "Crimson Moon Casket",
+    },
+    .{
+        .key = "Item_Weapon_S_1631_Name",
+        .chs = "禁罪囚笼",
+        .en = "Incarcerating Grip",
+    },
+    .{
+        .key = "Item_Weapon_S_1641_Name",
+        .chs = "涅槃初翎",
+        .en = "Plume of Rebirth",
+    },
+    .{
+        .key = "Item_Weapon_S_1651_Name",
+        .chs = "蛛蜕遗歌",
+        .en = "Requiem Araneae",
+    },
+    .{
+        .key = "Item_Weapon_S_1661_Name",
+        .chs = "星韵流彩",
+        .en = "Iridescent Starsong",
+    },
+    .{
+        .key = "Item_Weapon_S_1671_Name",
+        .chs = "沧心遗珠 ",
+        .en = "Lost Pearl of the Ocean's Heart",
+    },
+    .{
+        .key = "Item_Weapon_S_1691_Name",
+        .chs = "...",
+        .en = "",
+    },
+    .{
+        .key = "Item_Weapon_S_Common_01_Name",
+        .chs = "加农转子",
+        .en = "Cannon Rotor",
+    },
+    .{
+        .key = "Item_Weapon_S_Common_02_Name",
+        .chs = "逍遥游球",
+        .en = "Unfettered Game Ball",
+    },
+    .{
+        .key = "Item_Weapon_S_Common_03_Name",
+        .chs = "左轮转子",
+        .en = "Six Shooter",
+    },
+    .{
+        .key = "Item_Weapon_S_Common_04_Name",
+        .chs = "日冕遗蜕",
+        .en = "Sol Exuvia",
+    },
+    .{
+        .key = "JaneDoe_SkillList_10_Title",
+        .chs = "终结技：终幕演出",
+        .en = "Ultimate: Final Curtain",
+    },
+    .{
+        .key = "JaneDoe_SkillList_11_Title",
+        .chs = "快速支援：乌刺",
+        .en = "Quick Assist: Dark Thorn",
+    },
+    .{
+        .key = "JaneDoe_SkillList_12_Title",
+        .chs = "快速支援：勾手跳",
+        .en = "Quick Assist: Lutz Jump",
+    },
+    .{
+        .key = "JaneDoe_SkillList_13_Title",
+        .chs = "招架支援：最后防线",
+        .en = "Defensive Assist: Last Defense",
+    },
+    .{
+        .key = "JaneDoe_SkillList_14_Title",
+        .chs = "支援突击：疾风扫",
+        .en = "Assist Follow-Up: Gale Sweep",
+    },
+    .{
+        .key = "JaneDoe_SkillList_15_Title",
+        .chs = "强化特殊技：掠空-强袭",
+        .en = "EX Special Attack: Aerial Sweep - Onslaught",
+    },
+    .{
+        .key = "JaneDoe_SkillList_1_Title",
+        .chs = "普通攻击：跳步刃舞",
+        .en = "Basic Attack: Dancing Blades",
+    },
+    .{
+        .key = "JaneDoe_SkillList_2_Title",
+        .chs = "普通攻击：萨霍夫跳",
+        .en = "Basic Attack: Salchow Jump",
+    },
+    .{
+        .key = "JaneDoe_SkillList_3_Title",
+        .chs = "特殊技：掠空",
+        .en = "Special Attack: Aerial Sweep",
+    },
+    .{
+        .key = "JaneDoe_SkillList_4_Title",
+        .chs = "强化特殊技：掠空-横扫",
+        .en = "EX Special Attack: Aerial Sweep - Clearout",
+    },
+    .{
+        .key = "JaneDoe_SkillList_5_Title",
+        .chs = "冲刺攻击：刀刃跳",
+        .en = "Dash Attack: Edge Jump",
+    },
+    .{
+        .key = "JaneDoe_SkillList_6_Title",
+        .chs = "冲刺攻击：虚像突刺",
+        .en = "Dash Attack: Phantom Thrust",
+    },
+    .{
+        .key = "JaneDoe_SkillList_7_Title",
+        .chs = "闪避反击：疾影",
+        .en = "Dodge Counter: Swift Shadow",
+    },
+    .{
+        .key = "JaneDoe_SkillList_8_Title",
+        .chs = "闪避反击：疾影连舞",
+        .en = "Dodge Counter: Swift Shadow Dance",
+    },
+    .{
+        .key = "JaneDoe_SkillList_9_Title",
+        .chs = "连携技：罪孽生花",
+        .en = "Chain Attack: Flowers of Sin",
+    },
+    .{
+        .key = "Jufufu_SkillList_10_Title",
+        .chs = "快速支援：怒决蹯",
+        .en = "Quick Assist: Decisive Stomp",
+    },
+    .{
+        .key = "Jufufu_SkillList_11_Title",
+        .chs = "招架支援：岿然虎踞",
+        .en = "Defensive Assist: Steadfast Crouching Tiger",
+    },
+    .{
+        .key = "Jufufu_SkillList_12_Title",
+        .chs = "支援突击：彪形焰颌",
+        .en = "Assist Follow-Up: Feral Blazing Maw",
+    },
+    .{
+        .key = "Jufufu_SkillList_1_Title",
+        .chs = "普通攻击：恶虎七式·燎身爪（一、二、三段）",
+        .en = "Basic Attack: Tiger Seven Forms - Flaming Claw (1st, 2nd, and 3rd hit)",
+    },
+    .{
+        .key = "Jufufu_SkillList_2_Title",
+        .chs = "普通攻击：恶虎七式·燎身爪（第四段）",
+        .en = "Basic Attack: Tiger Seven Forms - Flaming Claw (4th hit)",
+    },
+    .{
+        .key = "Jufufu_SkillList_3_Title",
+        .chs = "特殊技：恶虎七式·下山虎",
+        .en = "Special Attack: Tiger Seven Forms - Mountain-Descending Tiger",
+    },
+    .{
+        .key = "Jufufu_SkillList_4_Title",
+        .chs = "强化特殊技：恶虎七式改·下山猛虎",
+        .en = "EX Special Attack: Tiger Seven Forms Alt - Mountain-Descending Savage Tiger",
+    },
+    .{
+        .key = "Jufufu_SkillList_5_Title",
+        .chs = "冲刺攻击：恶虎七式·虎奔",
+        .en = "Dash Attack: Tiger Seven Forms - Tiger Charge",
+    },
+    .{
+        .key = "Jufufu_SkillList_6_Title",
+        .chs = "冲刺攻击：恶虎七式·山君鼎戏",
+        .en = "Dash Attack: Tiger Seven Forms - Mountain King's Game",
+    },
+    .{
+        .key = "Jufufu_SkillList_7_Title",
+        .chs = "闪避反击：恶虎七式·离火回峰",
+        .en = "Dodge Counter: Tiger Seven Forms - Reignited Mountain",
+    },
+    .{
+        .key = "Jufufu_SkillList_8_Title",
+        .chs = "连携技：虎釜崩",
+        .en = "Chain Attack: Tiger Cauldron Collapse",
+    },
+    .{
+        .key = "Jufufu_SkillList_9_Title",
+        .chs = "终结技：恶虎七式·猛虎炸开花",
+        .en = "Ultimate: Tiger Seven Forms - Raging Tiger Explosion",
+    },
+    .{
+        .key = "Kafka_SkillList_10_Title",
+        .chs = "冲刺攻击：掠夺",
+        .en = "Dash Attack: Plunder",
+    },
+    .{
+        .key = "Kafka_SkillList_11_Title",
+        .chs = "闪避反击：倏逝",
+        .en = "Dodge Counter: Ephemeral",
+    },
+    .{
+        .key = "Kafka_SkillList_12_Title",
+        .chs = "连携技：月色协奏",
+        .en = "Chain Attack: Moonlight Concerto",
+    },
+    .{
+        .key = "Kafka_SkillList_13_Title",
+        .chs = "终结技：致昨日的挽歌",
+        .en = "Ultimate: Requiem for Yesterday",
+    },
+    .{
+        .key = "Kafka_SkillList_14_Title",
+        .chs = "快速支援：摩挲",
+        .en = "Quick Assist: Caress",
+    },
+    .{
+        .key = "Kafka_SkillList_15_Title",
+        .chs = "招架支援：支配",
+        .en = "Defensive Assist: Dominance",
+    },
+    .{
+        .key = "Kafka_SkillList_16_Title",
+        .chs = "支援突击：独白",
+        .en = "Assist Follow-Up: Monologue",
+    },
+    .{
+        .key = "Kafka_SkillList_1_Title",
+        .chs = "普通攻击：折磨",
+        .en = "Basic Attack: Torture",
+    },
+    .{
+        .key = "Kafka_SkillList_2_Title",
+        .chs = "普通攻击：失序回响",
+        .en = "Basic Attack: Discordant Echo",
+    },
+    .{
+        .key = "Kafka_SkillList_3_Title",
+        .chs = "特殊技：暮夜猎曲",
+        .en = "Special Attack: Nocturne Hunt",
+    },
+    .{
+        .key = "Kafka_SkillList_4_Title",
+        .chs = "特殊技：暮夜猎曲·狂想",
+        .en = "Special Attack: Nocturne Hunt - Delirium",
+    },
+    .{
+        .key = "Kafka_SkillList_5_Title",
+        .chs = "强化特殊技：暮夜猎曲·宣叙",
+        .en = "EX Special Attack: Nocturne Hunt - Recitative",
+    },
+    .{
+        .key = "Kafka_SkillList_6_Title",
+        .chs = "强化特殊技：暮夜猎曲·咏叹",
+        .en = "EX Special Attack: Nocturne Hunt - Aria",
+    },
+    .{
+        .key = "Kafka_SkillList_7_Title",
+        .chs = "强化特殊技：暮夜猎曲·宣叙（末轮）",
+        .en = "EX Special Attack: Nocturne Hunt - Recitative (Final Round)",
+    },
+    .{
+        .key = "Kafka_SkillList_8_Title",
+        .chs = "强化特殊技：暮夜猎曲·咏叹（末轮）",
+        .en = "EX Special Attack: Nocturne Hunt - Aria (Final Round)",
+    },
+    .{
+        .key = "Kafka_SkillList_9_Title",
+        .chs = "闪避：逐影",
+        .en = "Dodge: Shadow Pursuit",
+    },
+    .{
+        .key = "Lighter_SkillList_10_Title",
+        .chs = "终结技：W式桂冠终火",
+        .en = "Ultimate: W-Form Crowned Inferno",
+    },
+    .{
+        .key = "Lighter_SkillList_11_Title",
+        .chs = "快速支援：烈闪-守",
+        .en = "Quick Assist: Blazing Flash - Guard",
+    },
+    .{
+        .key = "Lighter_SkillList_12_Title",
+        .chs = "招架支援：瞬破",
+        .en = "Defensive Assist: Swift Break",
+    },
+    .{
+        .key = "Lighter_SkillList_13_Title",
+        .chs = "支援突击：骸突-刺",
+        .en = "Assist Follow-Up: Charging Slam - Stab",
+    },
+    .{
+        .key = "Lighter_SkillList_1_Title",
+        .chs = "普通攻击：L式轰鸣拳",
+        .en = "Basic Attack: L-Form Thundering Fist",
+    },
+    .{
+        .key = "Lighter_SkillList_2_Title",
+        .chs = "闪避：匿影滑步（垫步闪避）",
+        .en = "Dodge: Shadowed Slide (Shuffle Dodge)",
+    },
+    .{
+        .key = "Lighter_SkillList_3_Title",
+        .chs = "特殊技：V式日轮升拳",
+        .en = "Special Attack: V-Form Sunrise Uppercut",
+    },
+    .{
+        .key = "Lighter_SkillList_4_Title",
+        .chs = "特殊技：V式日轮升拳（组合拳）",
+        .en = "Special Attack: V-Form Sunrise Uppercut (Punch Combo)",
+    },
+    .{
+        .key = "Lighter_SkillList_5_Title",
+        .chs = "强化特殊技：V式日轮升拳-全冲程",
+        .en = "EX Special Attack: V-Form Sunrise Uppercut - Full Distance",
+    },
+    .{
+        .key = "Lighter_SkillList_6_Title",
+        .chs = "强化特殊技：V式日轮升拳-全冲程（组合拳）",
+        .en = "EX Special Attack: V-Form Sunrise Uppercut - Full Distance (Punch Combo)",
+    },
+    .{
+        .key = "Lighter_SkillList_7_Title",
+        .chs = "冲刺攻击：骸突",
+        .en = "Dash Attack: Charging Slam",
+    },
+    .{
+        .key = "Lighter_SkillList_8_Title",
+        .chs = "闪避反击：烈闪",
+        .en = "Dodge Counter: Blazing Flash",
+    },
+    .{
+        .key = "Lighter_SkillList_9_Title",
+        .chs = "连携技：V式灼日炎",
+        .en = "Chain Attack: V-Form Scorching Sun",
+    },
+    .{
+        .key = "Lisa_SkillList_10_Title",
+        .chs = "支援突击：反击电针",
+        .en = "Assist Follow-Up: Counter Volt Needle",
+    },
+    .{
+        .key = "Lisa_SkillList_1_Title",
+        .chs = "普通攻击：高压射钉",
+        .en = "Basic Attack: High-Pressure Spike",
+    },
+    .{
+        .key = "Lisa_SkillList_2_Title",
+        .chs = "特殊技：工程清障",
+        .en = "Special Attack: Obstruction Removal",
+    },
+    .{
+        .key = "Lisa_SkillList_3_Title",
+        .chs = "强化特殊技：超规工程清障",
+        .en = "EX Special Attack: Supercharged Obstruction Removal",
+    },
+    .{
+        .key = "Lisa_SkillList_4_Title",
+        .chs = "冲刺攻击：突击检查",
+        .en = "Dash Attack: Quick Inspection",
+    },
+    .{
+        .key = "Lisa_SkillList_5_Title",
+        .chs = "闪避反击：违章处罚",
+        .en = "Dodge Counter: Violation Penalty",
+    },
+    .{
+        .key = "Lisa_SkillList_6_Title",
+        .chs = "连携技：协作施工",
+        .en = "Chain Attack: Collaborative Construction",
+    },
+    .{
+        .key = "Lisa_SkillList_7_Title",
+        .chs = "终结技：工程爆破请勿接近",
+        .en = "Ultimate: Demolition Blast - Beware",
+    },
+    .{
+        .key = "Lisa_SkillList_8_Title",
+        .chs = "快速支援：事故解决方案",
+        .en = "Quick Assist: Incident Management",
+    },
+    .{
+        .key = "Lisa_SkillList_9_Title",
+        .chs = "回避支援：快速风险响应",
+        .en = "Evasive Assist: Rapid Risk Response",
+    },
+    .{
+        .key = "Longinus_SkillList_10_Title",
+        .chs = "招架支援：巩固防线",
+        .en = "Defensive Assist: Hold the Line",
+    },
+    .{
+        .key = "Longinus_SkillList_11_Title",
+        .chs = "支援突击：重燃",
+        .en = "Assist Follow-Up: Reignition",
+    },
+    .{
+        .key = "Longinus_SkillList_12_Title",
+        .chs = "普通攻击:火力充能",
+        .en = "Basic Attack: Fire Charge",
+    },
+    .{
+        .key = "Longinus_SkillList_13_Title",
+        .chs = "普通攻击:烈焰奔袭",
+        .en = "Basic Attack: Blazing Rush",
+    },
+    .{
+        .key = "Longinus_SkillList_14_Title",
+        .chs = "普通攻击:火力迸发",
+        .en = "Basic Attack: Fire Assault",
+    },
+    .{
+        .key = "Longinus_SkillList_1_Title",
+        .chs = "普通攻击：热身火花",
+        .en = "Basic Attack: Warmup Sparks",
+    },
+    .{
+        .key = "Longinus_SkillList_2_Title",
+        .chs = "普通攻击：火力镇压",
+        .en = "Basic Attack: Fire Suppression",
+    },
+    .{
+        .key = "Longinus_SkillList_3_Title",
+        .chs = "特殊技：烈火",
+        .en = "Special Attack: Raging Fire",
+    },
+    .{
+        .key = "Longinus_SkillList_4_Title",
+        .chs = "强化特殊技：盛燃烈火",
+        .en = "EX Special Attack: Fervent Fire",
+    },
+    .{
+        .key = "Longinus_SkillList_5_Title",
+        .chs = "冲刺攻击：炽火",
+        .en = "Dash Attack: Blazing Fire",
+    },
+    .{
+        .key = "Longinus_SkillList_6_Title",
+        .chs = "闪避反击：逆火",
+        .en = "Dodge Counter: Backdraft",
+    },
+    .{
+        .key = "Longinus_SkillList_7_Title",
+        .chs = "连携技：昂扬烈焰",
+        .en = "Chain Attack: Uplifting Flame",
+    },
+    .{
+        .key = "Longinus_SkillList_8_Title",
+        .chs = "终结技：轰鸣烈焰",
+        .en = "Ultimate: Bellowing Flame",
+    },
+    .{
+        .key = "Longinus_SkillList_9_Title",
+        .chs = "快速支援：火力掩护",
+        .en = "Quick Assist: Covering Fire",
+    },
+    .{
+        .key = "Lucia_SkillList_10_Title",
+        .chs = "支援突击：绘梦和声",
+        .en = "Assist Follow-Up: Harmony of Painted Dreams",
+    },
+    .{
+        .key = "Lucia_SkillList_1_Title",
+        .chs = "普通攻击：星轨连击",
+        .en = "Basic Attack: Orbital Combo",
+    },
+    .{
+        .key = "Lucia_SkillList_2_Title",
+        .chs = "特殊技：死神协奏曲·风暴",
+        .en = "Special Attack: Symphony of the Reaper - Storm",
+    },
+    .{
+        .key = "Lucia_SkillList_3_Title",
+        .chs = "强化特殊技：死神协奏曲·破晓",
+        .en = "EX Special Attack: Symphony of the Reaper - Daybreak",
+    },
+    .{
+        .key = "Lucia_SkillList_4_Title",
+        .chs = "冲刺攻击：折光",
+        .en = "Dash Attack: Refraction",
+    },
+    .{
+        .key = "Lucia_SkillList_5_Title",
+        .chs = "闪避反击：星尘回响",
+        .en = "Dodge Counter: Stardust Echo",
+    },
+    .{
+        .key = "Lucia_SkillList_6_Title",
+        .chs = "连携技：璀色剧场",
+        .en = "Chain Attack: Stage of Brilliance",
+    },
+    .{
+        .key = "Lucia_SkillList_7_Title",
+        .chs = "终结技：进击，大铠甲！",
+        .en = "Ultimate: Charge, Great Armor!",
+    },
+    .{
+        .key = "Lucia_SkillList_8_Title",
+        .chs = "快速支援：迷雾重击",
+        .en = "Quick Assist: Crushing Mist",
+    },
+    .{
+        .key = "Lucia_SkillList_9_Title",
+        .chs = "招架支援：幻梦之声",
+        .en = "Defensive Assist: Voice of Illusory Dreams",
+    },
+    .{
+        .key = "Lucy_SkillList_10_Title",
+        .chs = "快速支援：触身球！",
+        .en = "Quick Assist: Hit By Pitch!",
+    },
+    .{
+        .key = "Lucy_SkillList_11_Title",
+        .chs = "招架支援：安全上垒！",
+        .en = "Defensive Assist: Safe on Base!",
+    },
+    .{
+        .key = "Lucy_SkillList_12_Title",
+        .chs = "支援突击：触垒得分！",
+        .en = "Assist Follow-Up: Scored a Run!",
+    },
+    .{
+        .key = "Lucy_SkillList_1_Title",
+        .chs = "普通攻击：淑女的球棍",
+        .en = "Basic Attack: Lady's Bat",
+    },
+    .{
+        .key = "Lucy_SkillList_2_Title",
+        .chs = "特殊技：安打！（平直球）",
+        .en = "Special Attack: Solid Hit! (Line Drive)",
+    },
+    .{
+        .key = "Lucy_SkillList_3_Title",
+        .chs = "特殊技：安打！（高飞球）",
+        .en = "Special Attack: Solid Hit! (Fly Ball)",
+    },
+    .{
+        .key = "Lucy_SkillList_4_Title",
+        .chs = "强化特殊技：全垒打！（平直球）",
+        .en = "EX Special Attack: Home Run! (Line Drive)",
+    },
+    .{
+        .key = "Lucy_SkillList_5_Title",
+        .chs = "强化特殊技：全垒打！（高飞球）",
+        .en = "EX Special Attack: Home Run! (Fly Ball)",
+    },
+    .{
+        .key = "Lucy_SkillList_6_Title",
+        .chs = "冲刺攻击：豪勇猪突！",
+        .en = "Dash Attack: Fearless Boar!",
+    },
+    .{
+        .key = "Lucy_SkillList_7_Title",
+        .chs = "闪避反击：獠牙折转！",
+        .en = "Dodge Counter: Returning Tusk!",
+    },
+    .{
+        .key = "Lucy_SkillList_8_Title",
+        .chs = "连携技：大满贯！",
+        .en = "Chain Attack: Grand Slam!",
+    },
+    .{
+        .key = "Lucy_SkillList_9_Title",
+        .chs = "终结技：再见全垒打！",
+        .en = "Ultimate: Walk-Off Home Run!",
+    },
+    .{
+        .key = "Lycaon_SkillList_10_Title",
+        .chs = "招架支援：狩猎干预",
+        .en = "Defensive Assist: Disrupted Hunt",
+    },
+    .{
+        .key = "Lycaon_SkillList_11_Title",
+        .chs = "支援突击：复仇反扑",
+        .en = "Assist Follow-Up: Vengeful Counterattack",
+    },
+    .{
+        .key = "Lycaon_SkillList_12_Title",
+        .chs = "支援突击：复仇反扑·冰舞",
+        .en = "Assist Follow-Up: Vengeful Counterattack - Glacial Waltz",
+    },
+    .{
+        .key = "Lycaon_SkillList_1_Title",
+        .chs = "普通攻击：狩月舞步",
+        .en = "Basic Attack: Moon Hunter",
+    },
+    .{
+        .key = "Lycaon_SkillList_2_Title",
+        .chs = "普通攻击：狩月舞步（蓄力）",
+        .en = "Basic Attack: Moon Hunter (Charged)",
+    },
+    .{
+        .key = "Lycaon_SkillList_3_Title",
+        .chs = "特殊技：追猎时刻",
+        .en = "Special Attack: Time to Hunt",
+    },
+    .{
+        .key = "Lycaon_SkillList_4_Title",
+        .chs = "强化特殊技：狂猎时刻",
+        .en = "EX Special Attack: Thrill of the Hunt",
+    },
+    .{
+        .key = "Lycaon_SkillList_5_Title",
+        .chs = "冲刺攻击：保持清洁",
+        .en = "Dash Attack: Keep it Clean",
+    },
+    .{
+        .key = "Lycaon_SkillList_6_Title",
+        .chs = "闪避反击：礼仪教导",
+        .en = "Dodge Counter: Etiquette Manual",
+    },
+    .{
+        .key = "Lycaon_SkillList_7_Title",
+        .chs = "连携技：遵命",
+        .en = "Chain Attack: As You Wish",
+    },
+    .{
+        .key = "Lycaon_SkillList_8_Title",
+        .chs = "终结技：不辱使命",
+        .en = "Ultimate: Mission Complete",
+    },
+    .{
+        .key = "Lycaon_SkillList_9_Title",
+        .chs = "快速支援：狼群",
+        .en = "Quick Assist: Wolf Pack",
+    },
+    .{
+        .key = "NangongYu_SkillList_10_Title",
+        .chs = "招架支援：完美舞步",
+        .en = "Defensive Assist: Perfected Choreography",
+    },
+    .{
+        .key = "NangongYu_SkillList_11_Title",
+        .chs = "支援突击：即兴演出",
+        .en = "Assist Follow-Up: Improvised Performance",
+    },
+    .{
+        .key = "NangongYu_SkillList_1_Title",
+        .chs = "普通攻击：流星舞步",
+        .en = "Basic Attack: Shooting Star Step",
+    },
+    .{
+        .key = "NangongYu_SkillList_2_Title",
+        .chs = "普通攻击：可爱地雷飞天撞",
+        .en = "Basic Attack: Adorable Explosive Impact",
+    },
+    .{
+        .key = "NangongYu_SkillList_3_Title",
+        .chs = "特殊技：有点沉重的爱意",
+        .en = "Special Attack: The Weight of Love",
+    },
+    .{
+        .key = "NangongYu_SkillList_4_Title",
+        .chs = "强化特殊技：相当沉重的爱意",
+        .en = "EX Special Attack: The Unbearable Weight of Love",
+    },
+    .{
+        .key = "NangongYu_SkillList_5_Title",
+        .chs = "冲刺攻击：回转流星",
+        .en = "Dash Attack: Spinning Meteor",
+    },
+    .{
+        .key = "NangongYu_SkillList_6_Title",
+        .chs = "闪避反击：流星华尔兹",
+        .en = "Dodge Counter: Asteroid Waltz",
+    },
+    .{
+        .key = "NangongYu_SkillList_7_Title",
+        .chs = "连携技：慧星引力",
+        .en = "Chain Attack: Comet Gravity",
+    },
+    .{
+        .key = "NangongYu_SkillList_8_Title",
+        .chs = "终结技：流落星群",
+        .en = "Ultimate: Meteor Shower",
+    },
+    .{
+        .key = "NangongYu_SkillList_9_Title",
+        .chs = "快速支援：救场技巧",
+        .en = "Quick Assist: Emergency Save",
+    },
+    .{
+        .key = "Norano_SkillList_10_Title",
+        .chs = "终结技：无想荒魂",
+        .en = "Ultimate: Musou Aratama",
+    },
+    .{
+        .key = "Norano_SkillList_11_Title",
+        .chs = "快速支援：孤影·归阵",
+        .en = "Quick Assist: Lone Shadow - Regroup",
+    },
+    .{
+        .key = "Norano_SkillList_12_Title",
+        .chs = "招架支援：孤影·岳峙",
+        .en = "Defensive Assist: Lone Shadow - Mountain Stand",
+    },
+    .{
+        .key = "Norano_SkillList_13_Title",
+        .chs = "支援突击：孤影·断獠",
+        .en = "Assist Follow-Up: Lone Shadow - Breaking Fang",
+    },
+    .{
+        .key = "Norano_SkillList_1_Title",
+        .chs = "普通攻击：炽风斩",
+        .en = "Basic Attack: Blazing Wind Slash",
+    },
+    .{
+        .key = "Norano_SkillList_2_Title",
+        .chs = "普通攻击：炽风·胧切",
+        .en = "Basic Attack: Blazing Wind - Misty Slash",
+    },
+    .{
+        .key = "Norano_SkillList_3_Title",
+        .chs = "特殊技：归烬",
+        .en = "Special Attack: Return to Ashes",
+    },
+    .{
+        .key = "Norano_SkillList_4_Title",
+        .chs = "特殊技：归烬·舍身",
+        .en = "Special Attack: Return to Ashes - Sacrifice",
+    },
+    .{
+        .key = "Norano_SkillList_5_Title",
+        .chs = "强化特殊技：归烬·天坠",
+        .en = "EX Special Attack: Return to Ashes - Fall",
+    },
+    .{
+        .key = "Norano_SkillList_6_Title",
+        .chs = "闪避：曜刃",
+        .en = "Dodge: Radiant Blade",
+    },
+    .{
+        .key = "Norano_SkillList_7_Title",
+        .chs = "冲刺攻击：曜刃·残心",
+        .en = "Dash Attack: Radiant Blade - Zanshin",
+    },
+    .{
+        .key = "Norano_SkillList_8_Title",
+        .chs = "闪避反击：曜刃·掠阵",
+        .en = "Dodge Counter: Radiant Blade - Battle Sweep",
+    },
+    .{
+        .key = "Norano_SkillList_9_Title",
+        .chs = "连携技：极炽炎爆",
+        .en = "Chain Attack: Blazing Eruption",
+    },
+    .{
+        .key = "Norma_SkillList_10_Title",
+        .chs = "招架支援：技术壁垒",
+        .en = "Defensive Assist: Technological Bastion",
+    },
+    .{
+        .key = "Norma_SkillList_11_Title",
+        .chs = "支援突击：技术压制",
+        .en = "Assist Follow-Up: Technological Suppression",
+    },
+    .{
+        .key = "Norma_SkillList_1_Title",
+        .chs = "普通攻击：工程保险",
+        .en = "Basic Attack: Engineering Insurance",
+    },
+    .{
+        .key = "Norma_SkillList_2_Title",
+        .chs = "普通攻击：帽子把戏",
+        .en = "Basic Attack: Hat Trick",
+    },
+    .{
+        .key = "Norma_SkillList_3_Title",
+        .chs = "特殊技：高温熔断",
+        .en = "Special Attack: Thermal Shutdown",
+    },
+    .{
+        .key = "Norma_SkillList_4_Title",
+        .chs = "强化特殊技：嗯呢弹幕",
+        .en = "EX Special Attack: En-Nah Barrage",
+    },
+    .{
+        .key = "Norma_SkillList_5_Title",
+        .chs = "冲刺攻击：死线冲刺",
+        .en = "Dash Attack: Deadline Rush",
+    },
+    .{
+        .key = "Norma_SkillList_6_Title",
+        .chs = "闪避反击：合规测试",
+        .en = "Dodge Counter: Compliance Testing",
+    },
+    .{
+        .key = "Norma_SkillList_7_Title",
+        .chs = "连携技：冲击钻探",
+        .en = "Chain Attack: Impact Drill",
+    },
+    .{
+        .key = "Norma_SkillList_8_Title",
+        .chs = "终结技：优势火力学说",
+        .en = "Ultimate: Doctrine of Superior Firepower",
+    },
+    .{
+        .key = "Norma_SkillList_9_Title",
+        .chs = "快速支援：隆隆援护",
+        .en = "Quick Assist: Roaring Backup",
+    },
+    .{
+        .key = "Nostradamus_SkillList_10_Title",
+        .chs = "终结技：特制以太榴弹",
+        .en = "Ultimate: Ether Grenade",
+    },
+    .{
+        .key = "Nostradamus_SkillList_11_Title",
+        .chs = "快速支援：救急炮击",
+        .en = "Quick Assist: Emergency Bombard",
+    },
+    .{
+        .key = "Nostradamus_SkillList_12_Title",
+        .chs = "招架支援：狡兔出手！",
+        .en = "Defensive Assist: The Hare Strikes Back!",
+    },
+    .{
+        .key = "Nostradamus_SkillList_13_Title",
+        .chs = "支援突击：趁虚而入",
+        .en = "Assist Follow-Up: Window of Opportunity",
+    },
+    .{
+        .key = "Nostradamus_SkillList_1_Title",
+        .chs = "普通攻击：狡兔连打",
+        .en = "Basic Attack: Cunning Combo",
+    },
+    .{
+        .key = "Nostradamus_SkillList_2_Title",
+        .chs = "普通攻击：为所欲为",
+        .en = "Basic Attack: Do As I Please",
+    },
+    .{
+        .key = "Nostradamus_SkillList_3_Title",
+        .chs = "特殊技：糖衣炮弹",
+        .en = "Special Attack: Sugarcoated Bullet",
+    },
+    .{
+        .key = "Nostradamus_SkillList_4_Title",
+        .chs = "强化特殊技：夹心糖衣炮弹",
+        .en = "EX Special Attack: Stuffed Sugarcoated Bullet",
+    },
+    .{
+        .key = "Nostradamus_SkillList_5_Title",
+        .chs = "闪避上弹",
+        .en = "Dodge Reload",
+    },
+    .{
+        .key = "Nostradamus_SkillList_6_Title",
+        .chs = "冲刺攻击：惊喜开箱·散射",
+        .en = "Dash Attack: Jack in the Box (Scattered)",
+    },
+    .{
+        .key = "Nostradamus_SkillList_7_Title",
+        .chs = "冲刺攻击：惊喜开箱·集中",
+        .en = "Dash Attack: Jack in the Box (Focused)",
+    },
+    .{
+        .key = "Nostradamus_SkillList_8_Title",
+        .chs = "闪避反击：牵制炮击",
+        .en = "Dodge Counter: Diverted Bombard",
+    },
+    .{
+        .key = "Nostradamus_SkillList_9_Title",
+        .chs = "连携技：高价以太爆弹",
+        .en = "Chain Attack: Ether Shellacking",
+    },
+    .{
+        .key = "OfficialName_Monster_Awakener",
+        .chs = "魇缚者·叶释渊",
+        .en = "Ye Shiyuan the Thrall",
+    },
+    .{
+        .key = "OfficialName_Monster_ClonedBlackWolf",
+        .chs = "复写体·猎血清道夫",
+        .en = "Rewritten - Sanguine Sweeper",
+    },
+    .{
+        .key = "OfficialName_Monster_ComplexCorrupted",
+        .chs = "未知复合侵蚀体",
+        .en = "Unknown Corruption Complex",
+    },
+    .{
+        .key = "OfficialName_Monster_Cottus",
+        .chs = "初生死路屠夫",
+        .en = "Newborn Dead End Butcher",
+    },
+    .{
+        .key = "OfficialName_Monster_CottusGrey",
+        .chs = "死路屠夫",
+        .en = "Dead End Butcher",
+    },
+    .{
+        .key = "OfficialName_Monster_DurahanBoss",
+        .chs = "恶名·杜拉罕",
+        .en = "Notorious - Dullahan",
+    },
+    .{
+        .key = "OfficialName_Monster_GirReborn",
+        .chs = "基塔布鲁·滞变畸兽",
+        .en = "Girtablullu - Stagnant Aberrant",
+    },
+    .{
+        .key = "OfficialName_Monster_GirReborn_HC",
+        .chs = "异构·基塔布鲁·滞变畸兽",
+        .en = "Integrated - Girtablullu - Stagnant Aberrant",
+    },
+    .{
+        .key = "OfficialName_Monster_Girtablu",
+        .chs = "基塔布鲁",
+        .en = "Girtablullu",
+    },
+    .{
+        .key = "OfficialName_Monster_Girtablu_HC",
+        .chs = "异构·基塔布鲁",
+        .en = "Integrated - Girtablullu",
+    },
+    .{
+        .key = "OfficialName_Monster_GraymaneCenturion",
+        .chs = "猎血清道夫",
+        .en = "Sanguine Sweeper",
+    },
+    .{
+        .key = "OfficialName_Monster_HollowHeretics",
+        .chs = "异构·以太异体·特里薇亚",
+        .en = "",
+    },
+    .{
+        .key = "OfficialName_Monster_HollowVenger",
+        .chs = "以太异体·特里薇亚",
+        .en = "Etheric Other - Truvia",
+    },
+    .{
+        .key = "OfficialName_Monster_IsoldetheDefiler",
+        .chs = "「亵渎者」",
+        .en = "The Defiler",
+    },
+    .{
+        .key = "OfficialName_Monster_Larval",
+        .chs = "库萨里库",
+        .en = "Kusarikku",
+    },
+    .{
+        .key = "OfficialName_Monster_Larval_EX",
+        .chs = "异构·库萨里库",
+        .en = "Integrated - Kusarikku",
+    },
+    .{
+        .key = "OfficialName_Monster_MentorMevorakh",
+        .chs = "秽息司祭",
+        .en = "Miasma Priest",
+    },
+    .{
+        .key = "OfficialName_Monster_Mutant",
+        .chs = "焚昼余火·法厄同",
+        .en = "Phaethon of the Scorched Horizon",
+    },
+    .{
+        .key = "OfficialName_Monster_Mutant_HC",
+        .chs = "异构·焚昼余火·法厄同",
+        .en = "Integrated - Phaethon of the Scorched Horizon",
+    },
+    .{
+        .key = "OfficialName_Monster_NamelessOne",
+        .chs = "秽息妖鬼·名可名",
+        .en = "Miasmic Fiend - Unfathomable",
+    },
+    .{
+        .key = "OfficialName_Monster_NotoriousCottus",
+        .chs = "恶名·死路屠夫",
+        .en = "Notorious - Dead End Butcher",
+    },
+    .{
+        .key = "OfficialName_Monster_NotoriousMarionette",
+        .chs = "恶名·冥宁芙",
+        .en = "Notorious - Marionette",
+    },
+    .{
+        .key = "OfficialName_Monster_NotoriousPompey",
+        .chs = "恶名·庞培",
+        .en = "Notorious - Pompey",
+    },
+    .{
+        .key = "OfficialName_Monster_SacrificeBringer",
+        .chs = "牲鬼·布林格",
+        .en = "Sacrifice - Bringer",
+    },
+    .{
+        .key = "OfficialName_Monster_SymbioticEtherealSinner",
+        .chs = "熔狱行赭",
+        .en = "Infernal Revenant",
+    },
+    .{
+        .key = "OfficialName_Monster_Transgressor",
+        .chs = "新生之结·无名容盏",
+        .en = "Newborn Chain - Nameless Kelim",
+    },
+    .{
+        .key = "OfficialName_Monster_TyphonDestroyer",
+        .chs = "自律强袭单位·「提丰·破坏者型」",
+        .en = "Autonomous Assault Unit - Typhon Destroyer",
+    },
+    .{
+        .key = "OfficialName_Monster_TyrantPompey",
+        .chs = "「霸主侵蚀体·庞培」",
+        .en = "Corrupted Overlord - Pompey",
+    },
+    .{
+        .key = "OfficialName_Monster_Vesper",
+        .chs = "叛律孤歌·薇斯珀",
+        .en = "Discordant Solo - Vesper",
+    },
+    .{
+        .key = "OfficialName_Monster_Vessel",
+        .chs = "太初梦魇·「始主」",
+        .en = "Primordial Nightmare - \"The Creator\"",
+    },
+    .{
+        .key = "OfficialName_Monster_WanderingHunter",
+        .chs = "彷徨猎手",
+        .en = "Wandering Hunter",
+    },
+    .{
+        .key = "OokumaMari_SkillList_10_Title",
+        .chs = "快速支援：让我来",
+        .en = "Quick Assist: Coming Thru!",
+    },
+    .{
+        .key = "OokumaMari_SkillList_11_Title",
+        .chs = "招架支援：护身锤",
+        .en = "Defensive Assist: Protective Hammer",
+    },
+    .{
+        .key = "OokumaMari_SkillList_12_Title",
+        .chs = "支援突击：锤钟",
+        .en = "Assist Follow-Up: Hammer Bell",
+    },
+    .{
+        .key = "OokumaMari_SkillList_1_Title",
+        .chs = "普通攻击：砸扁，粉碎",
+        .en = "Basic Attack: Smash 'n' Bash",
+    },
+    .{
+        .key = "OokumaMari_SkillList_2_Title",
+        .chs = "特殊技：爆破！铁锤时间",
+        .en = "Special Attack: Hammer Time",
+    },
+    .{
+        .key = "OokumaMari_SkillList_3_Title",
+        .chs = "特殊技：爆破！铁锤时间（快速引爆）",
+        .en = "Special Attack: Hammer Time (Quick Detonation)",
+    },
+    .{
+        .key = "OokumaMari_SkillList_4_Title",
+        .chs = "强化特殊技：沸腾熔炉",
+        .en = "EX Special Attack: Boiling Furnace",
+    },
+    .{
+        .key = "OokumaMari_SkillList_5_Title",
+        .chs = "强化特殊技：沸腾熔炉（快速引爆）",
+        .en = "EX Special Attack: Boiling Furnace (Quick Detonation)",
+    },
+    .{
+        .key = "OokumaMari_SkillList_6_Title",
+        .chs = "冲刺攻击：给我颤抖",
+        .en = "Dash Attack: Tremble!",
+    },
+    .{
+        .key = "OokumaMari_SkillList_7_Title",
+        .chs = "闪避反击：别小看我",
+        .en = "Dodge Counter: Don't Look Down on Me",
+    },
+    .{
+        .key = "OokumaMari_SkillList_8_Title",
+        .chs = "连携技：天崩-地裂",
+        .en = "Chain Attack: Natural Disaster",
+    },
+    .{
+        .key = "OokumaMari_SkillList_9_Title",
+        .chs = "终结技：锤进地心",
+        .en = "Ultimate: Hammerquake",
+    },
+    .{
+        .key = "PanYinhu_SkillList_10_Title",
+        .chs = "招架支援：见敌卸甲",
+        .en = "Defensive Assist: Intimidating Presence",
+    },
+    .{
+        .key = "PanYinhu_SkillList_11_Title",
+        .chs = "支援突击：借势打势",
+        .en = "Assist Follow-Up: Ride the Momentum",
+    },
+    .{
+        .key = "PanYinhu_SkillList_1_Title",
+        .chs = "普通攻击：极意连打",
+        .en = "Basic Attack: Unyielding Strikes",
+    },
+    .{
+        .key = "PanYinhu_SkillList_2_Title",
+        .chs = "特殊技：爆音点穴指",
+        .en = "Special Attack: Sonic Pressure-Point Strike",
+    },
+    .{
+        .key = "PanYinhu_SkillList_3_Title",
+        .chs = "特殊技：断脉破穴手（有[破劲]点时）",
+        .en = "Special Attack: Touch of Death (With Break Force)",
+    },
+    .{
+        .key = "PanYinhu_SkillList_4_Title",
+        .chs = "强化特殊技：贴山震脉靠",
+        .en = "EX Special Attack: Mountainous Pulse Strike",
+    },
+    .{
+        .key = "PanYinhu_SkillList_5_Title",
+        .chs = "冲刺攻击：热油鼎盛",
+        .en = "Dash Attack: Sizzling Oil Supreme",
+    },
+    .{
+        .key = "PanYinhu_SkillList_6_Title",
+        .chs = "闪避反击：移峰倒海",
+        .en = "Dodge Counter: Moving Mountains and Seas",
+    },
+    .{
+        .key = "PanYinhu_SkillList_7_Title",
+        .chs = "连携技：锅气灌顶",
+        .en = "Chain Attack: Anointed With Wok Steam",
+    },
+    .{
+        .key = "PanYinhu_SkillList_8_Title",
+        .chs = "终结技：满汉全席！",
+        .en = "Ultimate: A Feast Fit for an Emperor!",
+    },
+    .{
+        .key = "PanYinhu_SkillList_9_Title",
+        .chs = "快速支援：抬头见喜",
+        .en = "Quick Assist: Lift Your Gaze to Good Fortune",
+    },
+    .{
+        .key = "Pheony_SkillList_10_Title",
+        .chs = "闪避：飘摇",
+        .en = "Dodge: Drifting Sway",
+    },
+    .{
+        .key = "Pheony_SkillList_11_Title",
+        .chs = "连携技：绝处逢生",
+        .en = "Chain Attack: Last-Minute Salvation",
+    },
+    .{
+        .key = "Pheony_SkillList_12_Title",
+        .chs = "终结技：万死重明",
+        .en = "Ultimate: Perpetual Resurrection",
+    },
+    .{
+        .key = "Pheony_SkillList_13_Title",
+        .chs = "烬火追魂",
+        .en = "Soul-Searching Blaze",
+    },
+    .{
+        .key = "Pheony_SkillList_14_Title",
+        .chs = "快速支援：急救",
+        .en = "Quick Assist: Emergency Aid",
+    },
+    .{
+        .key = "Pheony_SkillList_15_Title",
+        .chs = "招架支援：久病成医",
+        .en = "Defensive Assist: Patient Turned Doctor",
+    },
+    .{
+        .key = "Pheony_SkillList_16_Title",
+        .chs = "支援突击：再生疗法",
+        .en = "Assist Follow-Up: Regeneration Therapy",
+    },
+    .{
+        .key = "Pheony_SkillList_1_Title",
+        .chs = "普通攻击：裁生",
+        .en = "Basic Attack: Sever Life",
+    },
+    .{
+        .key = "Pheony_SkillList_2_Title",
+        .chs = "普通攻击：熔毁",
+        .en = "Basic Attack: Meltdown",
+    },
+    .{
+        .key = "Pheony_SkillList_3_Title",
+        .chs = "普通攻击：焚罪",
+        .en = "Basic Attack: Purifying Flame",
+    },
+    .{
+        .key = "Pheony_SkillList_4_Title",
+        .chs = "特殊技：掠火",
+        .en = "Special Attack: Fire Sweep",
+    },
+    .{
+        .key = "Pheony_SkillList_5_Title",
+        .chs = "强化特殊技：燎斩",
+        .en = "EX Special Attack: Blazing Slash",
+    },
+    .{
+        .key = "Pheony_SkillList_6_Title",
+        .chs = "强化特殊技：眩焰",
+        .en = "EX Special Attack: Dazzling Flare",
+    },
+    .{
+        .key = "Pheony_SkillList_7_Title",
+        .chs = "强化特殊技：坠阳",
+        .en = "EX Special Attack: Falling Sun",
+    },
+    .{
+        .key = "Pheony_SkillList_8_Title",
+        .chs = "冲刺攻击：倾身",
+        .en = "Dash Attack: Lunge",
+    },
+    .{
+        .key = "Pheony_SkillList_9_Title",
+        .chs = "闪避反击：业火两渡",
+        .en = "Dodge Counter: Twin Passage of Karmic Fire",
+    },
+    .{
+        .key = "Promeia_SkillList_10_Title",
+        .chs = "闪避反击：蝠跃",
+        .en = "Dodge Counter: Soaring Bat",
+    },
+    .{
+        .key = "Promeia_SkillList_11_Title",
+        .chs = "连携技：倒悬清算",
+        .en = "Chain Attack: Hanging Judgment",
+    },
+    .{
+        .key = "Promeia_SkillList_12_Title",
+        .chs = "终结技：彻骨磔罚",
+        .en = "Ultimate: Glaciating Impalement",
+    },
+    .{
+        .key = "Promeia_SkillList_13_Title",
+        .chs = "快速支援：折袭",
+        .en = "Quick Assist: Ambushing Strike",
+    },
+    .{
+        .key = "Promeia_SkillList_14_Title",
+        .chs = "招架支援：禁令",
+        .en = "Defensive Assist: Injunction",
+    },
+    .{
+        .key = "Promeia_SkillList_15_Title",
+        .chs = "支援突击：截兵",
+        .en = "Assist Follow-Up: Intercepting Strike",
+    },
+    .{
+        .key = "Promeia_SkillList_1_Title",
+        .chs = "普通攻击：偏锋",
+        .en = "Basic Attack: Sweeping Edge",
+    },
+    .{
+        .key = "Promeia_SkillList_2_Title",
+        .chs = "普通攻击：旋刃",
+        .en = "Basic Attack: Whirling Blade",
+    },
+    .{
+        .key = "Promeia_SkillList_3_Title",
+        .chs = "特殊技：处刑式·寒芒乍现",
+        .en = "Special Attack: Execution - Cold Flash",
+    },
+    .{
+        .key = "Promeia_SkillList_4_Title",
+        .chs = "强化特殊技：处刑式·封喉霜径",
+        .en = "EX Special Attack: Execution - Glacial Death",
+    },
+    .{
+        .key = "Promeia_SkillList_5_Title",
+        .chs = "强化特殊技：处刑式·匿影",
+        .en = "EX Special Attack: Execution - Shrouded in Shadow",
+    },
+    .{
+        .key = "Promeia_SkillList_6_Title",
+        .chs = "特殊技：处刑式·坠霜",
+        .en = "Special Attack: Execution - Descending Frost",
+    },
+    .{
+        .key = "Promeia_SkillList_7_Title",
+        .chs = "特殊技：处刑式·重霜",
+        .en = "Special Attack: Execution - Layered Frost",
+    },
+    .{
+        .key = "Promeia_SkillList_8_Title",
+        .chs = "强化特殊技：处刑式·绝裁",
+        .en = "EX Special Attack: Execution - Merciless Judgment",
+    },
+    .{
+        .key = "Promeia_SkillList_9_Title",
+        .chs = "冲刺攻击：掠命",
+        .en = "Dash Attack: Grim Reap",
+    },
+    .{
+        .key = "Pryce_SkillList_10_Title",
+        .chs = "快速支援：听凭差遣",
+        .en = "Quick Assist: At Your Service",
+    },
+    .{
+        .key = "Pryce_SkillList_11_Title",
+        .chs = "招架支援：为您分忧",
+        .en = "Defensive Assist: Allow Me to Assist",
+    },
+    .{
+        .key = "Pryce_SkillList_12_Title",
+        .chs = "支援突击：午夜守则",
+        .en = "Assist Follow-Up: Midnight Code",
+    },
+    .{
+        .key = "Pryce_SkillList_13_Title",
+        .chs = "支援技：还要加班？",
+        .en = "Assist: More Overtime?",
+    },
+    .{
+        .key = "Pryce_SkillList_1_Title",
+        .chs = "普通攻击：烦请留步",
+        .en = "Basic Attack: Do Stay a While",
+    },
+    .{
+        .key = "Pryce_SkillList_2_Title",
+        .chs = "特殊技：劳驾",
+        .en = "Special Attack: Much Obliged",
+    },
+    .{
+        .key = "Pryce_SkillList_3_Title",
+        .chs = "强化特殊技：小心风寒",
+        .en = "EX Special Attack: Don't Catch a Chill",
+    },
+    .{
+        .key = "Pryce_SkillList_4_Title",
+        .chs = "强化特殊技：敬请安息",
+        .en = "EX Special Attack: Kindly Rest in Peace",
+    },
+    .{
+        .key = "Pryce_SkillList_5_Title",
+        .chs = "特殊技：恕不远送",
+        .en = "Special Attack: Forgive Me for Not Seeing You Off",
+    },
+    .{
+        .key = "Pryce_SkillList_6_Title",
+        .chs = "冲刺攻击：失礼",
+        .en = "Dash Attack: Forgive My Rudeness",
+    },
+    .{
+        .key = "Pryce_SkillList_7_Title",
+        .chs = "闪避反击：礼尚往来",
+        .en = "Dodge Counter: Returned Courtesy",
+    },
+    .{
+        .key = "Pryce_SkillList_8_Title",
+        .chs = "连携技：葬风巨锤",
+        .en = "Chain Attack: Gale-Burial Great Hammer",
+    },
+    .{
+        .key = "Pryce_SkillList_9_Title",
+        .chs = "终结技：葬夜安魂曲",
+        .en = "Ultimate: Requiem for the Night-Burial",
+    },
+    .{
+        .key = "Pulchra_SkillList_10_Title",
+        .chs = "回避支援：雇佣合同·作战外包",
+        .en = "Evasive Assist: Contract - Outsourced Combat",
+    },
+    .{
+        .key = "Pulchra_SkillList_11_Title",
+        .chs = "支援突击：单独计价",
+        .en = "Assist Follow-Up: Independent Pricing",
+    },
+    .{
+        .key = "Pulchra_SkillList_1_Title",
+        .chs = "普通攻击：捷击",
+        .en = "Basic Attack: Swift Strike",
+    },
+    .{
+        .key = "Pulchra_SkillList_2_Title",
+        .chs = "普通攻击：跃击",
+        .en = "Basic Attack: Leaping Strike",
+    },
+    .{
+        .key = "Pulchra_SkillList_3_Title",
+        .chs = "特殊技：噬爪",
+        .en = "Special Attack: Rending Claw",
+    },
+    .{
+        .key = "Pulchra_SkillList_4_Title",
+        .chs = "强化特殊技：噬爪·瞬步",
+        .en = "EX Special Attack: Rending Claw - Flashstep",
+    },
+    .{
+        .key = "Pulchra_SkillList_5_Title",
+        .chs = "冲刺攻击：先下手为强",
+        .en = "Dash Attack: First Strike Advantage",
+    },
+    .{
+        .key = "Pulchra_SkillList_6_Title",
+        .chs = "闪避反击：睚眦必报",
+        .en = "Dodge Counter: Relentless Retribution",
+    },
+    .{
+        .key = "Pulchra_SkillList_7_Title",
+        .chs = "连携技：嗨，想不到吧",
+        .en = "Chain Attack: Hey, Didn't Expect That, Right?",
+    },
+    .{
+        .key = "Pulchra_SkillList_8_Title",
+        .chs = "终结技：噢，游戏时间",
+        .en = "Ultimate: Oh, Time to Play?",
+    },
+    .{
+        .key = "Pulchra_SkillList_9_Title",
+        .chs = "快速支援：雇佣合同·保镖业务",
+        .en = "Quick Assist: Contract - Bodyguard",
+    },
+    .{
+        .key = "Pyrois_SkillList_10_Title",
+        .chs = "终结技：无拘剑势",
+        .en = "Ultimate: Unbound Swordstorm",
+    },
+    .{
+        .key = "Pyrois_SkillList_11_Title",
+        .chs = "终结技：永陷幽囚",
+        .en = "Ultimate: Eternal Imprisonment",
+    },
+    .{
+        .key = "Pyrois_SkillList_12_Title",
+        .chs = "快速支援：黄昏禁卫",
+        .en = "Quick Assist: Duskguard",
+    },
+    .{
+        .key = "Pyrois_SkillList_13_Title",
+        .chs = "招架支援：悍兽铁御",
+        .en = "Defensive Assist: Ironhide Behemoth",
+    },
+    .{
+        .key = "Pyrois_SkillList_14_Title",
+        .chs = "支援突击：重睹天日",
+        .en = "Assist Follow-Up: Return to Daylight",
+    },
+    .{
+        .key = "Pyrois_SkillList_1_Title",
+        .chs = "普通攻击：余晖",
+        .en = "Basic Attack: Emberglow",
+    },
+    .{
+        .key = "Pyrois_SkillList_2_Title",
+        .chs = "普通攻击：天光",
+        .en = "Basic Attack: Celestial Light",
+    },
+    .{
+        .key = "Pyrois_SkillList_3_Title",
+        .chs = "特殊技：残照",
+        .en = "Special Attack: Fading Rays",
+    },
+    .{
+        .key = "Pyrois_SkillList_4_Title",
+        .chs = "强化特殊技：日华",
+        .en = "EX Special Attack: Sun's Halo",
+    },
+    .{
+        .key = "Pyrois_SkillList_5_Title",
+        .chs = "冲刺攻击：旭日",
+        .en = "Dash Attack: Sunrise",
+    },
+    .{
+        .key = "Pyrois_SkillList_6_Title",
+        .chs = "闪避反击：破晓",
+        .en = "Dodge Counter: Daybreak",
+    },
+    .{
+        .key = "Pyrois_SkillList_7_Title",
+        .chs = "连携技：行军仪仗",
+        .en = "Chain Attack: Ceremonial March",
+    },
+    .{
+        .key = "Pyrois_SkillList_8_Title",
+        .chs = "终结技：万军诛绝",
+        .en = "Ultimate: Total Annihilation",
+    },
+    .{
+        .key = "Pyrois_SkillList_9_Title",
+        .chs = "终结技：凯旋坦途",
+        .en = "Ultimate: Triumphant Return",
+    },
+    .{
+        .key = "QingYi_SkillList_10_Title",
+        .chs = "快速支援：风入松",
+        .en = "Quick Assist: Wind Through the Pines",
+    },
+    .{
+        .key = "QingYi_SkillList_11_Title",
+        .chs = "招架支援：锦上花",
+        .en = "Defensive Assist: Graceful Embellishment",
+    },
+    .{
+        .key = "QingYi_SkillList_12_Title",
+        .chs = "支援突击：清江引",
+        .en = "Assist Follow-Up: Song of the Clear River",
+    },
+    .{
+        .key = "QingYi_SkillList_1_Title",
+        .chs = "普通攻击：一煞",
+        .en = "Basic Attack: Penultimate",
+    },
+    .{
+        .key = "QingYi_SkillList_2_Title",
+        .chs = "普通攻击：醉花云",
+        .en = "Basic Attack: Enchanted Blossoms",
+    },
+    .{
+        .key = "QingYi_SkillList_3_Title",
+        .chs = "普通攻击：醉花月云转",
+        .en = "Basic Attack: Enchanted Moonlit Blossoms",
+    },
+    .{
+        .key = "QingYi_SkillList_4_Title",
+        .chs = "特殊技：昼锦堂",
+        .en = "Special Attack: Sunlit Glory",
+    },
+    .{
+        .key = "QingYi_SkillList_5_Title",
+        .chs = "强化特殊技：月上海棠",
+        .en = "EX Special Attack: Moonlit Begonia",
+    },
+    .{
+        .key = "QingYi_SkillList_6_Title",
+        .chs = "冲刺攻击：入破",
+        .en = "Dash Attack: Breach",
+    },
+    .{
+        .key = "QingYi_SkillList_7_Title",
+        .chs = "闪避反击：意不尽",
+        .en = "Dodge Counter: Lingering Sentiments",
+    },
+    .{
+        .key = "QingYi_SkillList_8_Title",
+        .chs = "连携技：太平令",
+        .en = "Chain Attack: Tranquil Serenade",
+    },
+    .{
+        .key = "QingYi_SkillList_9_Title",
+        .chs = "终结技：八声甘州",
+        .en = "Ultimate: Eight Sounds of Ganzhou",
+    },
+    .{
+        .key = "Remielle_SkillList_10_Title",
+        .chs = "连携技：交叠舞步",
+        .en = "Chain Attack: Interwoven Dance Steps",
+    },
+    .{
+        .key = "Remielle_SkillList_11_Title",
+        .chs = "终结技：缭乱终幕",
+        .en = "Ultimate: Dazzling Curtain Call",
+    },
+    .{
+        .key = "Remielle_SkillList_12_Title",
+        .chs = "支援技：花羽轮舞",
+        .en = "Assist: Flower & Feather Dance",
+    },
+    .{
+        .key = "Remielle_SkillList_13_Title",
+        .chs = "快速支援： 片羽新生",
+        .en = "Quick Assist: Featherglow Rebirth",
+    },
+    .{
+        .key = "Remielle_SkillList_14_Title",
+        .chs = "招架支援：浮光掠影",
+        .en = "Defensive Assist: Fleeting Light",
+    },
+    .{
+        .key = "Remielle_SkillList_15_Title",
+        .chs = "支援突击：眠醒残明",
+        .en = "Assist Follow-Up: Awakening Glimmer",
+    },
+    .{
+        .key = "Remielle_SkillList_1_Title",
+        .chs = "普通攻击：蹁跹",
+        .en = "Basic Attack: Leap",
+    },
+    .{
+        .key = "Remielle_SkillList_2_Title",
+        .chs = "普通攻击：独舞",
+        .en = "Basic Attack: Solo Dance",
+    },
+    .{
+        .key = "Remielle_SkillList_3_Title",
+        .chs = "普通攻击：垂虹",
+        .en = "Basic Attack: Rainbow's End",
+    },
+    .{
+        .key = "Remielle_SkillList_4_Title",
+        .chs = "普通攻击：惊鸿",
+        .en = "Basic Attack: Fleeting Grace",
+    },
+    .{
+        .key = "Remielle_SkillList_5_Title",
+        .chs = "特殊技：薄明",
+        .en = "Special Attack: Sliver of Light",
+    },
+    .{
+        .key = "Remielle_SkillList_6_Title",
+        .chs = "强化特殊技：曙色颂",
+        .en = "EX Special Attack: Ode to Dawn",
+    },
+    .{
+        .key = "Remielle_SkillList_7_Title",
+        .chs = "特殊技：曙色颂·转辉",
+        .en = "Special Attack: Ode to Dawn - Radiant Turn",
+    },
+    .{
+        .key = "Remielle_SkillList_8_Title",
+        .chs = "冲刺攻击：锐芒",
+        .en = "Dash Attack: Keen Light",
+    },
+    .{
+        .key = "Remielle_SkillList_9_Title",
+        .chs = "闪避反击：对影",
+        .en = "Dodge Counter: Mirrored Shadow",
+    },
+    .{
+        .key = "Rina_SkillList_10_Title",
+        .chs = "回避支援：三拍的库朗特",
+        .en = "Evasive Assist: Triple Meter Courante",
+    },
+    .{
+        .key = "Rina_SkillList_11_Title",
+        .chs = "支援突击：四拍的加沃特",
+        .en = "Assist Follow-Up: Quadruple Meter Gavotte",
+    },
+    .{
+        .key = "Rina_SkillList_1_Title",
+        .chs = "普通攻击：痛打呆子",
+        .en = "Basic Attack: Whack the Dimwit",
+    },
+    .{
+        .key = "Rina_SkillList_2_Title",
+        .chs = "普通攻击：赶走傻瓜",
+        .en = "Basic Attack: Shoo the Fool",
+    },
+    .{
+        .key = "Rina_SkillList_3_Title",
+        .chs = "特殊技：砸扁笨蛋",
+        .en = "Special Attack: Beat the Blockhead",
+    },
+    .{
+        .key = "Rina_SkillList_4_Title",
+        .chs = "强化特殊技：笨蛋消失魔法",
+        .en = "EX Special Attack: Dimwit Disappearing Trick",
+    },
+    .{
+        .key = "Rina_SkillList_5_Title",
+        .chs = "冲刺攻击：突然惊吓",
+        .en = "Dash Attack: Sudden Surprise",
+    },
+    .{
+        .key = "Rina_SkillList_6_Title",
+        .chs = "闪避反击：邦布回魂",
+        .en = "Dodge Counter: Bangboo Callback",
+    },
+    .{
+        .key = "Rina_SkillList_7_Title",
+        .chs = "连携技：侍者守则",
+        .en = "Chain Attack: Code of Conduct",
+    },
+    .{
+        .key = "Rina_SkillList_8_Title",
+        .chs = "终结技：女王的侍从们",
+        .en = "Ultimate: The Queen's Attendants",
+    },
+    .{
+        .key = "Rina_SkillList_9_Title",
+        .chs = "快速支援：二拍的阿勒芒德",
+        .en = "Quick Assist: Duple Meter Allemande",
+    },
+    .{
+        .key = "Robin_SkillList_10_Title",
+        .chs = "反制支援：不息和鸣",
+        .en = "Counter Assist: Neverending Harmony",
+    },
+    .{
+        .key = "Robin_SkillList_11_Title",
+        .chs = "支援突击：闪耀应援",
+        .en = "Assist Follow-Up: Shining Aid",
+    },
+    .{
+        .key = "Robin_SkillList_1_Title",
+        .chs = "普通攻击：轻奏连音",
+        .en = "Basic Attack: Gentle Notes",
+    },
+    .{
+        .key = "Robin_SkillList_2_Title",
+        .chs = "特殊技：万籁与我同歌",
+        .en = "Special Attack: All Voices Sing With Me",
+    },
+    .{
+        .key = "Robin_SkillList_3_Title",
+        .chs = "冲刺攻击：飘羽踏音",
+        .en = "Dash Attack: Musical Featherstep",
+    },
+    .{
+        .key = "Robin_SkillList_4_Title",
+        .chs = "闪避反击：闪烁节拍",
+        .en = "Dodge Counter: Twinkling Rhythm",
+    },
+    .{
+        .key = "Robin_SkillList_5_Title",
+        .chs = "登场技：星耀时刻",
+        .en = "Entry Skill: Moment of Starglow",
+    },
+    .{
+        .key = "Robin_SkillList_6_Title",
+        .chs = "连携技：强音重拍",
+        .en = "Chain Attack: Booming Beat",
+    },
+    .{
+        .key = "Robin_SkillList_7_Title",
+        .chs = "终结技：星辰协奏曲",
+        .en = "Ultimate: Stellar Concerto",
+    },
+    .{
+        .key = "Robin_SkillList_8_Title",
+        .chs = "快速支援：临时登场",
+        .en = "Quick Assist: Last-Minute Entrance",
+    },
+    .{
+        .key = "Robin_SkillList_9_Title",
+        .chs = "招架支援：音浪回荡",
+        .en = "Defensive Assist: Soundwave Reverb",
+    },
+    .{
+        .key = "SPBilly_SkillList_10_Title",
+        .chs = "闪避反击：尾焰全旋",
+        .en = "Dodge Counter: Afterfire Spin",
+    },
+    .{
+        .key = "SPBilly_SkillList_11_Title",
+        .chs = "连携技：骑士漫步",
+        .en = "Chain Attack: Knight's Swagger",
+    },
+    .{
+        .key = "SPBilly_SkillList_12_Title",
+        .chs = "终结技：骑士飞踢",
+        .en = "Ultimate: Starlight Knight Flying Kick",
+    },
+    .{
+        .key = "SPBilly_SkillList_13_Title",
+        .chs = "快速支援：星徽-羁绊之力",
+        .en = "Quick Assist: Starlight - Power of Bonds",
+    },
+    .{
+        .key = "SPBilly_SkillList_14_Title",
+        .chs = "招架支援：英雄登台",
+        .en = "Defensive Assist: Hero's Entrance",
+    },
+    .{
+        .key = "SPBilly_SkillList_15_Title",
+        .chs = "支援突击：反派退场",
+        .en = "Assist Follow-Up: Villain's Exit",
+    },
+    .{
+        .key = "SPBilly_SkillList_1_Title",
+        .chs = "普通攻击：骑士斗技",
+        .en = "Basic Attack: Knight's Technique",
+    },
+    .{
+        .key = "SPBilly_SkillList_2_Title",
+        .chs = "普通攻击：最高马力星光",
+        .en = "Basic Attack: Full-Throttle Starlight",
+    },
+    .{
+        .key = "SPBilly_SkillList_3_Title",
+        .chs = "特殊技：动力压制",
+        .en = "Special Attack: Drive Suppression",
+    },
+    .{
+        .key = "SPBilly_SkillList_4_Title",
+        .chs = "特殊技：脱缰",
+        .en = "Special Attack: Run Wild",
+    },
+    .{
+        .key = "SPBilly_SkillList_5_Title",
+        .chs = "强化特殊技：抓地轮毂",
+        .en = "EX Special Attack: High-Traction Wheels",
+    },
+    .{
+        .key = "SPBilly_SkillList_6_Title",
+        .chs = "强化特殊技：摇曳步伐",
+        .en = "EX Special Attack: Rocking Footwork",
+    },
+    .{
+        .key = "SPBilly_SkillList_7_Title",
+        .chs = "强化特殊技：孤轮特技",
+        .en = "EX Special Attack: Cool Wheelie",
+    },
+    .{
+        .key = "SPBilly_SkillList_8_Title",
+        .chs = "冲刺攻击：星-徽-惩-戒",
+        .en = "Dash Attack: Starlight Retribution",
+    },
+    .{
+        .key = "SPBilly_SkillList_9_Title",
+        .chs = "闪避反击：决斗之王",
+        .en = "Dodge Counter: Duel King",
+    },
+    .{
+        .key = "Seed_SkillList_10_Title",
+        .chs = "闪避反击：裂萼纷华",
+        .en = "Dodge Counter: Blossom Burst",
+    },
+    .{
+        .key = "Seed_SkillList_11_Title",
+        .chs = "连携技：落霰风暴",
+        .en = "Chain Attack: Tempest of Frosty Petals",
+    },
+    .{
+        .key = "Seed_SkillList_12_Title",
+        .chs = "终结技：机芯花园·绽放！",
+        .en = "Ultimate: Clockwork Garden - Bloom!",
+    },
+    .{
+        .key = "Seed_SkillList_13_Title",
+        .chs = "快速支援：花雨齐射",
+        .en = "Quick Assist: Barrage of Raining Flowers",
+    },
+    .{
+        .key = "Seed_SkillList_14_Title",
+        .chs = "招架支援：雏华屏障",
+        .en = "Defensive Assist: Sprouting Barrier",
+    },
+    .{
+        .key = "Seed_SkillList_15_Title",
+        .chs = "支援突击：绯芯爆裂",
+        .en = "Assist Follow-Up: Crimson Core Burst",
+    },
+    .{
+        .key = "Seed_SkillList_1_Title",
+        .chs = "普通攻击：霜蕊轮舞（一、二段）",
+        .en = "Basic Attack: Chrysanthemum Wheel Dance (1st and 2nd hit)",
+    },
+    .{
+        .key = "Seed_SkillList_2_Title",
+        .chs = "普通攻击：霜蕊轮舞（三、四段）",
+        .en = "Basic Attack: Chrysanthemum Wheel Dance (3rd and 4th Hit)",
+    },
+    .{
+        .key = "Seed_SkillList_3_Title",
+        .chs = "普通攻击：落华·重戮",
+        .en = "Basic Attack: Falling Petals - Slaughter",
+    },
+    .{
+        .key = "Seed_SkillList_4_Title",
+        .chs = "普通攻击：落华·崩坠",
+        .en = "Basic Attack: Falling Petals - Downfall",
+    },
+    .{
+        .key = "Seed_SkillList_5_Title",
+        .chs = "特殊技：苍霜零落",
+        .en = "Special Attack: Withered in Frost",
+    },
+    .{
+        .key = "Seed_SkillList_6_Title",
+        .chs = "强化特殊技：铁萼雨幕",
+        .en = "EX Special Attack: Raining Iron Petals",
+    },
+    .{
+        .key = "Seed_SkillList_7_Title",
+        .chs = "强化特殊技：铁萼雨幕·离",
+        .en = "EX Special Attack: Raining Iron Petals - Away",
+    },
+    .{
+        .key = "Seed_SkillList_8_Title",
+        .chs = "闪避：踏瓣花游",
+        .en = "Dodge: Running on Petals",
+    },
+    .{
+        .key = "Seed_SkillList_9_Title",
+        .chs = "冲刺攻击：磁陨轮舞",
+        .en = "Dash Attack: Magnetic Wheel Dance",
+    },
+    .{
+        .key = "Seth_SkillList_10_Title",
+        .chs = "招架支援：迅雷盾",
+        .en = "Defensive Assist: Thundershield",
+    },
+    .{
+        .key = "Seth_SkillList_11_Title",
+        .chs = "支援突击：治安裁决",
+        .en = "Assist Follow-Up: Public Security Ruling",
+    },
+    .{
+        .key = "Seth_SkillList_12_Title",
+        .chs = "反制支援：惊雷镇暴",
+        .en = "Counter Assist: Thunderclap Suppressor",
+    },
+    .{
+        .key = "Seth_SkillList_1_Title",
+        .chs = "普通攻击：雷霆击",
+        .en = "Basic Attack: Lightning Strike",
+    },
+    .{
+        .key = "Seth_SkillList_2_Title",
+        .chs = "普通攻击：雷霆击-感电",
+        .en = "Basic Attack: Lightning Strike - Electrified",
+    },
+    .{
+        .key = "Seth_SkillList_3_Title",
+        .chs = "特殊技：电光盾冲",
+        .en = "Special Attack: Thunder Shield Rush",
+    },
+    .{
+        .key = "Seth_SkillList_4_Title",
+        .chs = "强化特殊技：电光盾冲-高伏特",
+        .en = "EX Special Attack: Thunder Shield Rush - High Voltage",
+    },
+    .{
+        .key = "Seth_SkillList_5_Title",
+        .chs = "冲刺攻击：电光突袭",
+        .en = "Dash Attack: Thunder Assault",
+    },
+    .{
+        .key = "Seth_SkillList_6_Title",
+        .chs = "闪避反击：以退为进",
+        .en = "Dodge Counter: Retreat to Advance",
+    },
+    .{
+        .key = "Seth_SkillList_7_Title",
+        .chs = "连携技：最终制裁",
+        .en = "Chain Attack: Final Judgment",
+    },
+    .{
+        .key = "Seth_SkillList_8_Title",
+        .chs = "终结技：正义必胜",
+        .en = "Ultimate: Justice Prevails",
+    },
+    .{
+        .key = "Seth_SkillList_9_Title",
+        .chs = "快速支援：武力支援",
+        .en = "Quick Assist: Armed Support",
+    },
+    .{
+        .key = "Severian_SkillList_10_Title",
+        .chs = "终结技：戮灭的风灾",
+        .en = "Ultimate: Annihilating Windstorm",
+    },
+    .{
+        .key = "Severian_SkillList_11_Title",
+        .chs = "快速支援：火线调令",
+        .en = "Quick Assist: Field Orders",
+    },
+    .{
+        .key = "Severian_SkillList_12_Title",
+        .chs = "招架支援：寻衅禁止",
+        .en = "Defensive Assist: Provocation Prohibited",
+    },
+    .{
+        .key = "Severian_SkillList_13_Title",
+        .chs = "支援突击：以戈止戈",
+        .en = "Assist Follow-Up: Fight Force with Force",
+    },
+    .{
+        .key = "Severian_SkillList_14_Title",
+        .chs = "登场技：清场时刻",
+        .en = "Entry Skill: Clear Out",
+    },
+    .{
+        .key = "Severian_SkillList_1_Title",
+        .chs = "普通攻击：疾锋",
+        .en = "Basic Attack: Swift Edge",
+    },
+    .{
+        .key = "Severian_SkillList_2_Title",
+        .chs = "普通攻击：烈旋",
+        .en = "Basic Attack: Raging Whirlwind",
+    },
+    .{
+        .key = "Severian_SkillList_3_Title",
+        .chs = "普通攻击：苍风影猎",
+        .en = "Basic Attack: Azure Wind's Shadowhunt",
+    },
+    .{
+        .key = "Severian_SkillList_4_Title",
+        .chs = "特殊技：瞬风斩破",
+        .en = "Special Attack: Gale Rend",
+    },
+    .{
+        .key = "Severian_SkillList_5_Title",
+        .chs = "强化特殊技：瞬风裂毁",
+        .en = "EX Special Attack: Swiftwind Rupture",
+    },
+    .{
+        .key = "Severian_SkillList_6_Title",
+        .chs = "冲刺攻击：凛袭",
+        .en = "Dash Attack: Sheer Assault",
+    },
+    .{
+        .key = "Severian_SkillList_7_Title",
+        .chs = "闪避反击：梢杀",
+        .en = "Dodge Counter: Fatal End",
+    },
+    .{
+        .key = "Severian_SkillList_8_Title",
+        .chs = "闪避：写意",
+        .en = "Dodge: Spontaneity",
+    },
+    .{
+        .key = "Severian_SkillList_9_Title",
+        .chs = "连携技：冽刃收割",
+        .en = "Chain Attack: Coldblade Reap",
+    },
+    .{
+        .key = "Sigrid_SkillList_10_Title",
+        .chs = "快速支援：巡戍铁卫",
+        .en = "Quick Assist: Iron Sentinel",
+    },
+    .{
+        .key = "Sigrid_SkillList_11_Title",
+        .chs = "招架支援：凛然不侵",
+        .en = "Defensive Assist: Dauntless Cold",
+    },
+    .{
+        .key = "Sigrid_SkillList_12_Title",
+        .chs = "支援突击：冰饕",
+        .en = "Assist Follow-Up: Devouring Frost",
+    },
+    .{
+        .key = "Sigrid_SkillList_1_Title",
+        .chs = "普通攻击：凛冽枪尖",
+        .en = "Basic Attack: Frost-Tipped Spear",
+    },
+    .{
+        .key = "Sigrid_SkillList_2_Title",
+        .chs = "敛枪式",
+        .en = "Converging Spear",
+    },
+    .{
+        .key = "Sigrid_SkillList_3_Title",
+        .chs = "特殊技：冰花",
+        .en = "Special Attack: Frostflower",
+    },
+    .{
+        .key = "Sigrid_SkillList_4_Title",
+        .chs = "强化特殊技：乱琼",
+        .en = "EX Special Attack: Scattered Jade",
+    },
+    .{
+        .key = "Sigrid_SkillList_5_Title",
+        .chs = "强化特殊技：碎玉",
+        .en = "EX Special Attack: Shattered Jade",
+    },
+    .{
+        .key = "Sigrid_SkillList_6_Title",
+        .chs = "冲刺攻击：逐风",
+        .en = "Dash Attack: Windchase",
+    },
+    .{
+        .key = "Sigrid_SkillList_7_Title",
+        .chs = "闪避反击：回马枪",
+        .en = "Dodge Counter: Counterthrust",
+    },
+    .{
+        .key = "Sigrid_SkillList_8_Title",
+        .chs = "连携技：冰凌卷地",
+        .en = "Chain Attack: Encroaching Ice",
+    },
+    .{
+        .key = "Sigrid_SkillList_9_Title",
+        .chs = "终结技：霜天",
+        .en = "Ultimate: Frozen Heavens",
+    },
+    .{
+        .key = "SilverAnby_SkillList_10_Title",
+        .chs = "快速支援：云闪",
+        .en = "Quick Assist: Cloud Flash",
+    },
+    .{
+        .key = "SilverAnby_SkillList_11_Title",
+        .chs = "招架支援：逆极反袭",
+        .en = "Defensive Assist: Counter Surge",
+    },
+    .{
+        .key = "SilverAnby_SkillList_12_Title",
+        .chs = "支援突击：直击先导",
+        .en = "Assist Follow-Up: Conducting Blow",
+    },
+    .{
+        .key = "SilverAnby_SkillList_1_Title",
+        .chs = "普通攻击：电击穿",
+        .en = "Basic Attack: Penetrating Shock",
+    },
+    .{
+        .key = "SilverAnby_SkillList_2_Title",
+        .chs = "特殊技：星雷",
+        .en = "Special Attack: Celestial Thunder",
+    },
+    .{
+        .key = "SilverAnby_SkillList_3_Title",
+        .chs = "特殊技：苍光",
+        .en = "Special Attack: Azure Flash",
+    },
+    .{
+        .key = "SilverAnby_SkillList_4_Title",
+        .chs = "特殊技：雷殛",
+        .en = "Special Attack: Thunder Smite",
+    },
+    .{
+        .key = "SilverAnby_SkillList_5_Title",
+        .chs = "强化特殊技：极雷断空",
+        .en = "EX Special Attack: Sundering Bolt",
+    },
+    .{
+        .key = "SilverAnby_SkillList_6_Title",
+        .chs = "冲刺攻击：奔流",
+        .en = "Dash Attack: Torrent",
+    },
+    .{
+        .key = "SilverAnby_SkillList_7_Title",
+        .chs = "闪避反击：地闪回击",
+        .en = "Dodge Counter: Ground Flash Counter",
+    },
+    .{
+        .key = "SilverAnby_SkillList_8_Title",
+        .chs = "连携技：疾跃落雷",
+        .en = "Chain Attack: Leaping Thunderstrike",
+    },
+    .{
+        .key = "SilverAnby_SkillList_9_Title",
+        .chs = "终结技：斩空掠电",
+        .en = "Ultimate: Voidstrike",
+    },
+    .{
+        .key = "Summer_SkillList_10_Title",
+        .chs = "快速支援：狂音连打",
+        .en = "Quick Assist: Sonic Beatdown",
+    },
+    .{
+        .key = "Summer_SkillList_11_Title",
+        .chs = "招架支援：上台恐惧症",
+        .en = "Defensive Assist: Stage Fright",
+    },
+    .{
+        .key = "Summer_SkillList_12_Title",
+        .chs = "支援突击：弹跳练习",
+        .en = "Assist Follow-Up: Jump Training",
+    },
+    .{
+        .key = "Summer_SkillList_1_Title",
+        .chs = "普通攻击：鬼马流星锤",
+        .en = "Basic Attack: Mischief Meteor Hammer",
+    },
+    .{
+        .key = "Summer_SkillList_2_Title",
+        .chs = "特殊技：星星发射",
+        .en = "Special Attack: Star Shooter",
+    },
+    .{
+        .key = "Summer_SkillList_3_Title",
+        .chs = "强化特殊技：泡泡糖轰炸",
+        .en = "EX Special Attack: Bubblegum Barrage",
+    },
+    .{
+        .key = "Summer_SkillList_4_Title",
+        .chs = "强化特殊技：特别拍照技巧",
+        .en = "EX Special Attack: Special Photography Technique",
+    },
+    .{
+        .key = "Summer_SkillList_5_Title",
+        .chs = "强化特殊技：特别拍照技巧（快速衔接）",
+        .en = "EX Special Attack: Special Photography Technique (Quick Chain)",
+    },
+    .{
+        .key = "Summer_SkillList_6_Title",
+        .chs = "冲刺攻击：冲天锤",
+        .en = "Dash Attack: Skyward Hammer",
+    },
+    .{
+        .key = "Summer_SkillList_7_Title",
+        .chs = "闪避反击：妄想三振",
+        .en = "Dodge Counter: Delusion Strikeout",
+    },
+    .{
+        .key = "Summer_SkillList_8_Title",
+        .chs = "连携技：别惹猫咪",
+        .en = "Chain Attack: Don't Mess With the Cat",
+    },
+    .{
+        .key = "Summer_SkillList_9_Title",
+        .chs = "终结技：通通砸碎！",
+        .en = "Ultimate: Smash It All!",
+    },
+    .{
+        .key = "Sunbringer_SkillList_10_Title",
+        .chs = "强化特殊技：燃灯·晦尽",
+        .en = "EX Special Attack: Kindled Light - Fading Darkness",
+    },
+    .{
+        .key = "Sunbringer_SkillList_11_Title",
+        .chs = "强化特殊技：燃灯·晦尽（改）",
+        .en = "EX Special Attack: Kindled Light - Fading Darkness (Modified)",
+    },
+    .{
+        .key = "Sunbringer_SkillList_12_Title",
+        .chs = "强化特殊技：燃灯·永昼之炬",
+        .en = "EX Special Attack: Kindled Light - Torch of Eternal Day",
+    },
+    .{
+        .key = "Sunbringer_SkillList_13_Title",
+        .chs = "冲刺攻击：虚空斩进",
+        .en = "Dash Attack: Void Cleave",
+    },
+    .{
+        .key = "Sunbringer_SkillList_14_Title",
+        .chs = "冲刺攻击：虚实逆转",
+        .en = "Dash Attack: Reality Reversal",
+    },
+    .{
+        .key = "Sunbringer_SkillList_15_Title",
+        .chs = "冲刺攻击：巡征·影域穿袭",
+        .en = "Dash Attack: Expedition - Shadowrealm Assault",
+    },
+    .{
+        .key = "Sunbringer_SkillList_16_Title",
+        .chs = "闪避反击：潜火渐炽",
+        .en = "Dodge Counter: Rising Embers",
+    },
+    .{
+        .key = "Sunbringer_SkillList_17_Title",
+        .chs = "闪避反击：冷焰凝锋",
+        .en = "Dodge Counter: Frostflame Edge",
+    },
+    .{
+        .key = "Sunbringer_SkillList_18_Title",
+        .chs = "连携技：「筑万众之梦」",
+        .en = "Chain Attack: \"A Dream for All\"",
+    },
+    .{
+        .key = "Sunbringer_SkillList_19_Title",
+        .chs = "连携技：「以挽昼之名」",
+        .en = "Chain Attack: \"In the Name of Sunbringer\"",
+    },
+    .{
+        .key = "Sunbringer_SkillList_1_Title",
+        .chs = "普通攻击：斩棘",
+        .en = "Basic Attack: Thornbreak",
+    },
+    .{
+        .key = "Sunbringer_SkillList_20_Title",
+        .chs = "终结技：「此行，共赴前路」",
+        .en = "Ultimate: \"Face the Road Ahead, Together\"",
+    },
+    .{
+        .key = "Sunbringer_SkillList_21_Title",
+        .chs = "终结技：「此愿，重塑万象」",
+        .en = "Ultimate: \"This Wish, Shall Reshape the World\"",
+    },
+    .{
+        .key = "Sunbringer_SkillList_22_Title",
+        .chs = "快速支援：无畏驰援",
+        .en = "Quick Assist: Fearless Aid",
+    },
+    .{
+        .key = "Sunbringer_SkillList_23_Title",
+        .chs = "快速支援：锋芒所向",
+        .en = "Quick Assist: Blade's Path",
+    },
+    .{
+        .key = "Sunbringer_SkillList_24_Title",
+        .chs = "招架支援：坚守之誓",
+        .en = "Defensive Assist: Vow of Protection",
+    },
+    .{
+        .key = "Sunbringer_SkillList_25_Title",
+        .chs = "支援突击：不灭热忱",
+        .en = "Assist Follow-Up: Unfaltering Zeal",
+    },
+    .{
+        .key = "Sunbringer_SkillList_26_Title",
+        .chs = "支援突击：虔志如初",
+        .en = "Assist Follow-Up: Unwavering Devotion",
+    },
+    .{
+        .key = "Sunbringer_SkillList_27_Title",
+        .chs = "反制支援：希望堡垒",
+        .en = "Counter Assist: Bastion of Hope",
+    },
+    .{
+        .key = "Sunbringer_SkillList_28_Title",
+        .chs = "支援突击：灯塔，立于苍穹",
+        .en = "Assist Follow-Up: Lighthouse in the Sky",
+    },
+    .{
+        .key = "Sunbringer_SkillList_2_Title",
+        .chs = "普通攻击：执旌",
+        .en = "Basic Attack: Flagbearer",
+    },
+    .{
+        .key = "Sunbringer_SkillList_3_Title",
+        .chs = "普通攻击：掷光",
+        .en = "Basic Attack: Hurled Light",
+    },
+    .{
+        .key = "Sunbringer_SkillList_4_Title",
+        .chs = "普通攻击：执旌·聚锋",
+        .en = "Basic Attack: Flagbearer - Gathering Blades",
+    },
+    .{
+        .key = "Sunbringer_SkillList_5_Title",
+        .chs = "特殊技：焚夜",
+        .en = "Special Attack: Nightburn",
+    },
+    .{
+        .key = "Sunbringer_SkillList_6_Title",
+        .chs = "特殊技：燃灯",
+        .en = "Special Attack: Kindled Light",
+    },
+    .{
+        .key = "Sunbringer_SkillList_7_Title",
+        .chs = "强化特殊技：焚夜·曦生",
+        .en = "EX Special Attack: Nightburn - Dawnrise",
+    },
+    .{
+        .key = "Sunbringer_SkillList_8_Title",
+        .chs = "强化特殊技：焚夜·曦生（改）",
+        .en = "EX Special Attack: Nightburn - Dawnrise (Modified)",
+    },
+    .{
+        .key = "Sunbringer_SkillList_9_Title",
+        .chs = "强化特殊技：焚夜·长暗终焉",
+        .en = "EX Special Attack: Nightburn - Eternal Darkness's Demise",
+    },
+    .{
+        .key = "Trigger_SkillList_10_Title",
+        .chs = "快速支援：冷枪援护",
+        .en = "Quick Assist: Cold-Bore Cover Fire",
+    },
+    .{
+        .key = "Trigger_SkillList_11_Title",
+        .chs = "招架支援：死线偏移",
+        .en = "Defensive Assist: Delaying Demise",
+    },
+    .{
+        .key = "Trigger_SkillList_12_Title",
+        .chs = "支援突击：殛雷穿心",
+        .en = "Assist Follow-Up: Piercing Thunder",
+    },
+    .{
+        .key = "Trigger_SkillList_1_Title",
+        .chs = "普通攻击：冷膛射击（一、二、三段）",
+        .en = "Basic Attack: Cold-Bore Shot (1st, 2nd, and 3rd hit)",
+    },
+    .{
+        .key = "Trigger_SkillList_2_Title",
+        .chs = "普通攻击：冷膛射击（第四段）",
+        .en = "Basic Attack: Cold-Bore Shot (4th hit)",
+    },
+    .{
+        .key = "Trigger_SkillList_3_Title",
+        .chs = "普通攻击：无音狙杀",
+        .en = "Basic Attack: Silenced Shot",
+    },
+    .{
+        .key = "Trigger_SkillList_4_Title",
+        .chs = "特殊技：幽闪",
+        .en = "Special Attack: Spectral Flash",
+    },
+    .{
+        .key = "Trigger_SkillList_5_Title",
+        .chs = "强化特殊技：幽闪花葬",
+        .en = "EX Special Attack: Flash Burial",
+    },
+    .{
+        .key = "Trigger_SkillList_6_Title",
+        .chs = "冲刺攻击：怨魂返",
+        .en = "Dash Attack: Vengeful Specter",
+    },
+    .{
+        .key = "Trigger_SkillList_7_Title",
+        .chs = "闪避反击：极魂罚",
+        .en = "Dodge Counter: Condemned Soul",
+    },
+    .{
+        .key = "Trigger_SkillList_8_Title",
+        .chs = "连携技：冥河之引",
+        .en = "Chain Attack: Stygian Guide",
+    },
+    .{
+        .key = "Trigger_SkillList_9_Title",
+        .chs = "终结技：冥府挽歌",
+        .en = "Ultimate: Underworld Requiem",
+    },
+    .{
+        .key = "Tsubaki_SkillList_10_Title",
+        .chs = "招架支援：应激防御",
+        .en = "Defensive Assist: Desperate Defense",
+    },
+    .{
+        .key = "Tsubaki_SkillList_11_Title",
+        .chs = "支援突击：迅影",
+        .en = "Assist Follow-Up: Shadow Strike",
+    },
+    .{
+        .key = "Tsubaki_SkillList_12_Title",
+        .chs = "闪避：尾巴失踪术",
+        .en = "Dodge: Disappearing Tail",
+    },
+    .{
+        .key = "Tsubaki_SkillList_13_Title",
+        .chs = "闪避反击：绒爪穿刺",
+        .en = "Dodge Counter: Fluffy Piercing Claw",
+    },
+    .{
+        .key = "Tsubaki_SkillList_1_Title",
+        .chs = "普通攻击：猫猫爪刺",
+        .en = "Basic Attack: Kitty Slash",
+    },
+    .{
+        .key = "Tsubaki_SkillList_2_Title",
+        .chs = "普通攻击：赤色之刃",
+        .en = "Basic Attack: Crimson Blade",
+    },
+    .{
+        .key = "Tsubaki_SkillList_3_Title",
+        .chs = "特殊技：奇袭",
+        .en = "Special Attack: Surprise Attack",
+    },
+    .{
+        .key = "Tsubaki_SkillList_4_Title",
+        .chs = "强化特殊技：超~凶奇袭！",
+        .en = "EX Special Attack: Super Surprise Attack!",
+    },
+    .{
+        .key = "Tsubaki_SkillList_5_Title",
+        .chs = "冲刺攻击：你在看哪边？",
+        .en = "Dash Attack: Over Here!",
+    },
+    .{
+        .key = "Tsubaki_SkillList_6_Title",
+        .chs = "闪避反击：虚影双刺",
+        .en = "Dodge Counter: Phantom Claws",
+    },
+    .{
+        .key = "Tsubaki_SkillList_7_Title",
+        .chs = "连携技：刃爪挥击",
+        .en = "Chain Attack: Claw Swipe",
+    },
+    .{
+        .key = "Tsubaki_SkillList_8_Title",
+        .chs = "终结技：刃爪强袭",
+        .en = "Ultimate: Claw Smash",
+    },
+    .{
+        .key = "Tsubaki_SkillList_9_Title",
+        .chs = "快速支援：借用猫爪",
+        .en = "Quick Assist: Cat's Paw",
+    },
+    .{
+        .key = "Unagi_SkillList_10_Title",
+        .chs = "快速支援：花信风",
+        .en = "Quick Assist: Dancing Petals",
+    },
+    .{
+        .key = "Unagi_SkillList_11_Title",
+        .chs = "招架支援：花筏",
+        .en = "Defensive Assist: Drifting Petals",
+    },
+    .{
+        .key = "Unagi_SkillList_12_Title",
+        .chs = "支援突击：花辞",
+        .en = "Assist Follow-Up: Falling Petals",
+    },
+    .{
+        .key = "Unagi_SkillList_1_Title",
+        .chs = "普通攻击：风花（一、二段）",
+        .en = "Basic Attack: Kazahana (1st and 2nd hit)",
+    },
+    .{
+        .key = "Unagi_SkillList_2_Title",
+        .chs = "普通攻击：风花（三、四、五段）",
+        .en = "Basic Attack: Kazahana (3rd, 4th, and 5th hit)",
+    },
+    .{
+        .key = "Unagi_SkillList_3_Title",
+        .chs = "普通攻击：霜月",
+        .en = "Basic Attack: Shimotsuki",
+    },
+    .{
+        .key = "Unagi_SkillList_4_Title",
+        .chs = "特殊技：深雪",
+        .en = "Special Attack: Miyuki",
+    },
+    .{
+        .key = "Unagi_SkillList_5_Title",
+        .chs = "强化特殊技：飞雪",
+        .en = "EX Special Attack: Hisetsu",
+    },
+    .{
+        .key = "Unagi_SkillList_6_Title",
+        .chs = "冲刺攻击：冬蜂",
+        .en = "Dash Attack: Fuyubachi",
+    },
+    .{
+        .key = "Unagi_SkillList_7_Title",
+        .chs = "闪避反击：寒雀",
+        .en = "Dodge Counter: Kan Suzume",
+    },
+    .{
+        .key = "Unagi_SkillList_8_Title",
+        .chs = "连携技：春临",
+        .en = "Chain Attack: Spring's Call",
+    },
+    .{
+        .key = "Unagi_SkillList_9_Title",
+        .chs = "终结技：名残雪",
+        .en = "Ultimate: Lingering Snow",
+    },
+    .{
+        .key = "Velina_SkillList_10_Title",
+        .chs = "快速支援：紧急预案",
+        .en = "Quick Assist: Emergency Protocol",
+    },
+    .{
+        .key = "Velina_SkillList_11_Title",
+        .chs = "招架支援：裁量干预",
+        .en = "Defensive Assist: Judicious Intervention",
+    },
+    .{
+        .key = "Velina_SkillList_12_Title",
+        .chs = "支援突击：谈判技巧",
+        .en = "Assist Follow-Up: Negotiation Techniques",
+    },
+    .{
+        .key = "Velina_SkillList_1_Title",
+        .chs = "普通攻击：扇舞",
+        .en = "Basic Attack: Dancing Fans",
+    },
+    .{
+        .key = "Velina_SkillList_2_Title",
+        .chs = "特殊技：风切变·激浊",
+        .en = "Special Attack: Wind Shear - Purging Surge",
+    },
+    .{
+        .key = "Velina_SkillList_3_Title",
+        .chs = "强化特殊技：风切变·扬清",
+        .en = "EX Special Attack: Wind Shear - Purifying Rise",
+    },
+    .{
+        .key = "Velina_SkillList_4_Title",
+        .chs = "强化特殊技：风切变·三重绝息",
+        .en = "EX Special Attack: Wind Shear - Triple Deathblow",
+    },
+    .{
+        .key = "Velina_SkillList_5_Title",
+        .chs = "强化特殊技：风切变·风暴眼",
+        .en = "EX Special Attack: Wind Shear - Eye of the Storm",
+    },
+    .{
+        .key = "Velina_SkillList_6_Title",
+        .chs = "冲刺攻击：踏风",
+        .en = "Dash Attack: Gale Step",
+    },
+    .{
+        .key = "Velina_SkillList_7_Title",
+        .chs = "闪避反击：折云",
+        .en = "Dodge Counter: Cloudrend",
+    },
+    .{
+        .key = "Velina_SkillList_8_Title",
+        .chs = "连携技：旋舞华章",
+        .en = "Chain Attack: Thousandfold Spiral",
+    },
+    .{
+        .key = "Velina_SkillList_9_Title",
+        .chs = "终结技：聆听呼啸",
+        .en = "Ultimate: Heed the Tempest",
+    },
+    .{
+        .key = "Vivian_SkillList_10_Title",
+        .chs = "终结技：飞鸟鸣颂",
+        .en = "Ultimate: Soaring Bird's Song",
+    },
+    .{
+        .key = "Vivian_SkillList_11_Title",
+        .chs = "快速支援：凛羽之护",
+        .en = "Quick Assist: Frostwing Guard",
+    },
+    .{
+        .key = "Vivian_SkillList_12_Title",
+        .chs = "招架支援：银伞列阵",
+        .en = "Defensive Assist: Silver Umbrella Formation",
+    },
+    .{
+        .key = "Vivian_SkillList_13_Title",
+        .chs = "支援突击：裁决羽刃",
+        .en = "Assist Follow-Up: Featherblade Execution",
+    },
+    .{
+        .key = "Vivian_SkillList_14_Title",
+        .chs = "强化特殊技：裙裾浮游·坠袭",
+        .en = "EX Special Attack: Fluttering Frock - Plunge",
+    },
+    .{
+        .key = "Vivian_SkillList_15_Title",
+        .chs = "强化特殊技：淑女礼仪·翩旋",
+        .en = "EX Special Attack: Noblewoman - Twirl",
+    },
+    .{
+        .key = "Vivian_SkillList_1_Title",
+        .chs = "普通攻击：翎羽拂击（一、二、三段）",
+        .en = "Basic Attack: Feathered Strike (1st, 2nd, and 3rd hit)",
+    },
+    .{
+        .key = "Vivian_SkillList_2_Title",
+        .chs = "普通攻击：翎羽拂击（第四段）",
+        .en = "Basic Attack: Feathered Strike (4th hit)",
+    },
+    .{
+        .key = "Vivian_SkillList_3_Title",
+        .chs = "普通攻击：淑女礼仪·舞步",
+        .en = "Basic Attack: Noblewoman - Waltz",
+    },
+    .{
+        .key = "Vivian_SkillList_4_Title",
+        .chs = "普通攻击：裙裾浮游·悬落",
+        .en = "Basic Attack: Fluttering Frock - Suspension",
+    },
+    .{
+        .key = "Vivian_SkillList_5_Title",
+        .chs = "特殊技：银羽咏叹",
+        .en = "Special Attack: Song of Silver Wings",
+    },
+    .{
+        .key = "Vivian_SkillList_6_Title",
+        .chs = "强化特殊技：堇花悼亡",
+        .en = "EX Special Attack: Violet Requiem",
+    },
+    .{
+        .key = "Vivian_SkillList_7_Title",
+        .chs = "冲刺攻击：银刺舞曲",
+        .en = "Dash Attack: Silver Thorned Melody",
+    },
+    .{
+        .key = "Vivian_SkillList_8_Title",
+        .chs = "闪避反击：羽刃反振",
+        .en = "Dodge Counter: Wingblade Reverb",
+    },
+    .{
+        .key = "Vivian_SkillList_9_Title",
+        .chs = "连携技：星羽和声",
+        .en = "Chain Attack: Chorus of Celestial Wings",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_10_Title",
+        .chs = "快速支援：查漏补缺",
+        .en = "Quick Assist: Patch the Gaps",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_11_Title",
+        .chs = "招架支援：霜婵镇场",
+        .en = "Defensive Assist: Frostveil Suppression",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_12_Title",
+        .chs = "支援突击：凛光返照",
+        .en = "Assist Follow-Up: Frostlight Reflection",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_1_Title",
+        .chs = "普通攻击：凛冽裁决",
+        .en = "Basic Attack: Glacial Judgment",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_2_Title",
+        .chs = "普通攻击：最终裁决",
+        .en = "Basic Attack: Final Verdict",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_3_Title",
+        .chs = "特殊技：碎冰溢寒",
+        .en = "Special Attack: Shatterfrost Surge",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_4_Title",
+        .chs = "强化特殊技：流霜冻土",
+        .en = "EX Special Attack: Frostflow Tundra",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_5_Title",
+        .chs = "冲刺攻击：弹跳冲刺",
+        .en = "Dash Attack: Bouncing Dash",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_6_Title",
+        .chs = "闪避反击：倏忽闪",
+        .en = "Dodge Counter: Swift Blink",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_7_Title",
+        .chs = "连携技：临时合作",
+        .en = "Chain Attack: Temporary Alliance",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_8_Title",
+        .chs = "终结技：兔兔连斩",
+        .en = "Ultimate: Bunny Barrage",
+    },
+    .{
+        .key = "XiaoZhao_SkillList_9_Title",
+        .chs = "登场技：霜迸",
+        .en = "Entry Skill: Burst of Frost",
+    },
+    .{
+        .key = "Yanagi_SkillList_10_Title",
+        .chs = "终结技：雷影天华",
+        .en = "Ultimate: Raiei Tenge",
+    },
+    .{
+        .key = "Yanagi_SkillList_11_Title",
+        .chs = "快速支援：风华斩",
+        .en = "Quick Assist: Blade of Elegance",
+    },
+    .{
+        .key = "Yanagi_SkillList_12_Title",
+        .chs = "招架支援：流光反",
+        .en = "Defensive Assist: Radiant Reversal",
+    },
+    .{
+        .key = "Yanagi_SkillList_13_Title",
+        .chs = "支援突击：飞絮刺",
+        .en = "Assist Follow-Up: Weeping Willow Stab",
+    },
+    .{
+        .key = "Yanagi_SkillList_1_Title",
+        .chs = "普通攻击：夜见尊神乐（一、二段）",
+        .en = "Basic Attack: Tsukuyomi Kagura (1st, 2nd Hit)",
+    },
+    .{
+        .key = "Yanagi_SkillList_2_Title",
+        .chs = "普通攻击：夜见尊神乐（三、四、五段）",
+        .en = "Basic Attack: Tsukuyomi Kagura (3rd, 4th, 5th Hit)",
+    },
+    .{
+        .key = "Yanagi_SkillList_3_Title",
+        .chs = "特殊技：流转",
+        .en = "Special Attack: Ruten",
+    },
+    .{
+        .key = "Yanagi_SkillList_4_Title",
+        .chs = "特殊技：流转（快速切换）",
+        .en = "Special Attack: Ruten (Quick Switch)",
+    },
+    .{
+        .key = "Yanagi_SkillList_5_Title",
+        .chs = "特殊技：流转（抵挡攻击）",
+        .en = "Special Attack: Ruten (Blocking an Attack)",
+    },
+    .{
+        .key = "Yanagi_SkillList_6_Title",
+        .chs = "强化特殊技：月华流转",
+        .en = "EX Special Attack: Gekka Ruten",
+    },
+    .{
+        .key = "Yanagi_SkillList_7_Title",
+        .chs = "冲刺攻击：飞掠",
+        .en = "Dash Attack: Fleeting Flight",
+    },
+    .{
+        .key = "Yanagi_SkillList_8_Title",
+        .chs = "闪避反击：疾反",
+        .en = "Dodge Counter: Rapid Retaliation",
+    },
+    .{
+        .key = "Yanagi_SkillList_9_Title",
+        .chs = "连携技：星月相随",
+        .en = "Chain Attack: Celestial Harmony",
+    },
+    .{
+        .key = "YiXuan_SkillList_10_Title",
+        .chs = "连携技：玄墨迅击",
+        .en = "Chain Attack: Auric Ink Rush",
+    },
+    .{
+        .key = "YiXuan_SkillList_11_Title",
+        .chs = "终结技：符法千重",
+        .en = "Ultimate: Endless Talisman Suppression",
+    },
+    .{
+        .key = "YiXuan_SkillList_12_Title",
+        .chs = "终结技：青溟云影",
+        .en = "Ultimate: Qingming Skyshade",
+    },
+    .{
+        .key = "YiXuan_SkillList_13_Title",
+        .chs = "快速支援：流云影身",
+        .en = "Quick Assist: Cloudstream Shadow",
+    },
+    .{
+        .key = "YiXuan_SkillList_14_Title",
+        .chs = "招架支援：清霄劲",
+        .en = "Defensive Assist: Clear Sky Surge",
+    },
+    .{
+        .key = "YiXuan_SkillList_15_Title",
+        .chs = "支援突击：霄云迅击",
+        .en = "Assist Follow-Up: Celestial Cloud Blitz",
+    },
+    .{
+        .key = "YiXuan_SkillList_1_Title",
+        .chs = "普通攻击：霄云劲（一、二、三、四、五段）",
+        .en = "Basic Attack: Cirrus Strike (1st, 2nd, 3rd, 4th, and 5th hit)",
+    },
+    .{
+        .key = "YiXuan_SkillList_2_Title",
+        .chs = "普通攻击：墨影凝云",
+        .en = "Basic Attack: Ink‐Veil Cloud Coalescence",
+    },
+    .{
+        .key = "YiXuan_SkillList_3_Title",
+        .chs = "普通攻击：玄墨极阵",
+        .en = "Basic Attack: Auric Array",
+    },
+    .{
+        .key = "YiXuan_SkillList_4_Title",
+        .chs = "特殊技：烬影诀",
+        .en = "Special Attack: Shadow-Ignition",
+    },
+    .{
+        .key = "YiXuan_SkillList_5_Title",
+        .chs = "强化特殊技：墨痕化形",
+        .en = "EX Special Attack: Ink Manifestation",
+    },
+    .{
+        .key = "YiXuan_SkillList_6_Title",
+        .chs = "强化特殊技：凝云术",
+        .en = "EX Special Attack: Cloud-Shaper",
+    },
+    .{
+        .key = "YiXuan_SkillList_7_Title",
+        .chs = "闪避：隐云身法",
+        .en = "Dodge: Hidden Cloud Technique",
+    },
+    .{
+        .key = "YiXuan_SkillList_8_Title",
+        .chs = "闪避：清霄同游",
+        .en = "Dodge: Nimbus Step",
+    },
+    .{
+        .key = "YiXuan_SkillList_9_Title",
+        .chs = "闪避反击：除祟一击",
+        .en = "Dodge Counter: Banishing Blow",
+    },
+    .{
+        .key = "Yidhari_SkillList_10_Title",
+        .chs = "强化特殊技：极寒重碾",
+        .en = "EX Special Attack: Glacial Crush",
+    },
+    .{
+        .key = "Yidhari_SkillList_11_Title",
+        .chs = "闪避：迁梦",
+        .en = "Dodge: Dreamshift",
+    },
+    .{
+        .key = "Yidhari_SkillList_12_Title",
+        .chs = "冲刺攻击：霜华突撼",
+        .en = "Dash Attack: Frostbloom Impact",
+    },
+    .{
+        .key = "Yidhari_SkillList_13_Title",
+        .chs = "闪避反击：冰曳回震",
+        .en = "Dodge Counter: Icehaul Reverb",
+    },
+    .{
+        .key = "Yidhari_SkillList_14_Title",
+        .chs = "连携技：踱寒践约",
+        .en = "Chain Attack: Frostbound Oath",
+    },
+    .{
+        .key = "Yidhari_SkillList_15_Title",
+        .chs = "终结技：终幕·惘事渡却",
+        .en = "Ultimate: Final Act - Crossing the River of Regret",
+    },
+    .{
+        .key = "Yidhari_SkillList_16_Title",
+        .chs = "快速支援：撼霜驰援",
+        .en = "Quick Assist: Frostshock Reinforcement",
+    },
+    .{
+        .key = "Yidhari_SkillList_17_Title",
+        .chs = "招架支援：闪震格拒",
+        .en = "Defensive Assist: Flashquake Rejection",
+    },
+    .{
+        .key = "Yidhari_SkillList_18_Title",
+        .chs = "支援突击：冰袭痛击",
+        .en = "Assist Follow-Up: Glacial Onslaught",
+    },
+    .{
+        .key = "Yidhari_SkillList_1_Title",
+        .chs = "普通攻击：碎惘沉击",
+        .en = "Basic Attack: Crushing Strike",
+    },
+    .{
+        .key = "Yidhari_SkillList_2_Title",
+        .chs = "普通攻击：霜寒拥覆",
+        .en = "Basic Attack: Frostbite Embrace",
+    },
+    .{
+        .key = "Yidhari_SkillList_3_Title",
+        .chs = "普通攻击：霜寒拥覆（快速）",
+        .en = "Basic Attack: Frostbite Embrace (Quick)",
+    },
+    .{
+        .key = "Yidhari_SkillList_4_Title",
+        .chs = "特殊技：断想",
+        .en = "Special Attack: Cease Thoughts",
+    },
+    .{
+        .key = "Yidhari_SkillList_5_Title",
+        .chs = "强化特殊技：缠霜",
+        .en = "EX Special Attack: Frost Coil",
+    },
+    .{
+        .key = "Yidhari_SkillList_6_Title",
+        .chs = "特殊技：溯寒追碾",
+        .en = "Special Attack: Surging Cold, Crushing Pursuit",
+    },
+    .{
+        .key = "Yidhari_SkillList_7_Title",
+        .chs = "特殊技：溯寒追碾",
+        .en = "Special Attack: Surging Cold, Crushing Pursuit",
+    },
+    .{
+        .key = "Yidhari_SkillList_8_Title",
+        .chs = "特殊技：溯寒追碾（必定触发[溯寒]）",
+        .en = "Special Attack: Surging Cold, Crushing Pursuit (Always triggers Surging Cold)",
+    },
+    .{
+        .key = "Yidhari_SkillList_9_Title",
+        .chs = "强化特殊技：极寒重碾",
+        .en = "EX Special Attack: Glacial Crush",
+    },
+    .{
+        .key = "Yuzuha_SkillList_10_Title",
+        .chs = "快速支援：甜点时间",
+        .en = "Quick Assist: Dessert Time",
+    },
+    .{
+        .key = "Yuzuha_SkillList_11_Title",
+        .chs = "招架支援：趣能补给",
+        .en = "Defensive Assist: Replenish Your Fun",
+    },
+    .{
+        .key = "Yuzuha_SkillList_12_Title",
+        .chs = "支援突击：来块曲奇",
+        .en = "Assist Follow-Up: We Have Cookies",
+    },
+    .{
+        .key = "Yuzuha_SkillList_13_Title",
+        .chs = "支援突击：夹心硬糖射击",
+        .en = "Assist Follow-Up: Stuffed Hard Candy Shot",
+    },
+    .{
+        .key = "Yuzuha_SkillList_1_Title",
+        .chs = "普通攻击：狸之爪（一、二、三、四、五段）",
+        .en = "Basic Attack: Tanuki Claws (1st, 2nd, 3rd, 4th, and 5th hit)",
+    },
+    .{
+        .key = "Yuzuha_SkillList_2_Title",
+        .chs = "普通攻击：狸之帐",
+        .en = "Basic Attack: Tanuki Cloak",
+    },
+    .{
+        .key = "Yuzuha_SkillList_3_Title",
+        .chs = "特殊技：软糖轰击",
+        .en = "Special Attack: Gummy Bombardment",
+    },
+    .{
+        .key = "Yuzuha_SkillList_4_Title",
+        .chs = "强化特殊技：小心蛀牙",
+        .en = "EX Special Attack: Cavity Alert",
+    },
+    .{
+        .key = "Yuzuha_SkillList_5_Title",
+        .chs = "强化特殊技：小心蛀牙，就是现在！",
+        .en = "EX Special Attack: Cavity Alert, Right Now!",
+    },
+    .{
+        .key = "Yuzuha_SkillList_6_Title",
+        .chs = "闪避：吓到了吗？",
+        .en = "Dodge: Did I Scare You?",
+    },
+    .{
+        .key = "Yuzuha_SkillList_7_Title",
+        .chs = "闪避反击：报复开始~",
+        .en = "Dodge Counter: Time for Payback~",
+    },
+    .{
+        .key = "Yuzuha_SkillList_8_Title",
+        .chs = "连携技：恶作剧合战",
+        .en = "Chain Attack: Prank Assault",
+    },
+    .{
+        .key = "Yuzuha_SkillList_9_Title",
+        .chs = "终结技：不投降就捣乱",
+        .en = "Ultimate: Surrender or Suffer the Mischief",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_10_Title",
+        .chs = "特殊技：明心境·拂衣去",
+        .en = "Special Attack: Enlightened Mind - Clean Exit",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_11_Title",
+        .chs = "强化特殊技：明心境·飞光",
+        .en = "EX Special Attack: Enlightened Mind - Soaring Light",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_12_Title",
+        .chs = "强化特殊技：明心境·归尘",
+        .en = "EX Special Attack: Enlightened Mind - Return to Dust",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_13_Title",
+        .chs = "闪避反击：燕袭",
+        .en = "Dodge Counter: Swallow Strike",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_14_Title",
+        .chs = "冲刺攻击：如影疾行",
+        .en = "Dash Attack: Phantasm Dash",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_15_Title",
+        .chs = "连携技：斩邪祟",
+        .en = "Chain Attack: Smite the Wicked",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_16_Title",
+        .chs = "连携技：明心境·掣惊雷",
+        .en = "Chain Attack: Enlightened Mind - Lure Thunder",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_17_Title",
+        .chs = "终结技：逐云惊霆",
+        .en = "Ultimate: Chasing Storms",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_18_Title",
+        .chs = "终结技：斩妄开天",
+        .en = "Ultimate: Cleaving Heavens",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_19_Title",
+        .chs = "登场技：照影",
+        .en = "Entry Skill: Illuminating Darkness",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_1_Title",
+        .chs = "普通攻击：快剑",
+        .en = "Basic Attack: Swiftedge",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_20_Title",
+        .chs = "快速支援：援守",
+        .en = "Quick Assist: Support Guard",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_21_Title",
+        .chs = "快速支援：明心境·策应",
+        .en = "Quick Assist: Enlightened Mind - Tactical Support",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_22_Title",
+        .chs = "招架支援：归去时",
+        .en = "Defensive Assist: When I Return",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_23_Title",
+        .chs = "支援突击：止戈",
+        .en = "Assist Follow-Up: Cease Hostility",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_24_Title",
+        .chs = "支援突击：明心境·抱一",
+        .en = "Assist Follow-Up: Enlightened Mind - Unification",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_2_Title",
+        .chs = "普通攻击：流云剑意",
+        .en = "Basic Attack: Cloudstream Sword Will",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_3_Title",
+        .chs = "普通攻击：明心境·分水行",
+        .en = "Basic Attack: Enlightened Mind - Splitting Currents",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_4_Title",
+        .chs = "普通攻击：明心境·扶摇势",
+        .en = "Basic Attack: Enlightened Mind - Skyward Ascent",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_5_Title",
+        .chs = "普通攻击：明心境·斩流光",
+        .en = "Basic Attack: Enlightened Mind - Sunderlight",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_6_Title",
+        .chs = "普通攻击：明心境·斩流光 灭",
+        .en = "Basic Attack: Enlightened Mind - Sunderlight Annihilation",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_7_Title",
+        .chs = "普通攻击：明心境·斩流光 极",
+        .en = "Basic Attack: Enlightened Mind - Sunderlight Maximum",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_8_Title",
+        .chs = "特殊技：引沧澜",
+        .en = "Special Attack: Guiding Tides",
+    },
+    .{
+        .key = "Zhenzhen_SkillList_9_Title",
+        .chs = "强化特殊技：定风波",
+        .en = "EX Special Attack: Gale Suppression",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_10_Title",
+        .chs = "快速支援：掩护射击",
+        .en = "Quick Assist: Covering Shot",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_11_Title",
+        .chs = "回避支援：警戒援护",
+        .en = "Evasive Assist: Guarded Backup",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_12_Title",
+        .chs = "支援突击：自卫还击",
+        .en = "Assist Follow-Up: Defensive Counter",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_1_Title",
+        .chs = "普通攻击：不许动！",
+        .en = "Basic Attack: Don't Move!",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_2_Title",
+        .chs = "普通攻击：请勿抵抗",
+        .en = "Basic Attack: Please Do Not Resist",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_3_Title",
+        .chs = "特殊技：鹿弹射击",
+        .en = "Special Attack: Buckshot Blast",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_4_Title",
+        .chs = "强化特殊技：全弹连射",
+        .en = "EX Special Attack: Full Barrage",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_5_Title",
+        .chs = "冲刺攻击：火力奇袭",
+        .en = "Dash Attack: Firepower Offensive",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_6_Title",
+        .chs = "冲刺攻击：火力压制",
+        .en = "Dash Attack: Overwhelming Firepower",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_7_Title",
+        .chs = "闪避反击：火力震爆",
+        .en = "Dodge Counter: Fire Blast",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_8_Title",
+        .chs = "连携技：歼灭模式",
+        .en = "Chain Attack: Eradication Mode",
+    },
+    .{
+        .key = "ZhuYuan_SkillList_9_Title",
+        .chs = "终结技：歼灭模式MAX ",
+        .en = "Ultimate: Max Eradication Mode",
+    },
+}

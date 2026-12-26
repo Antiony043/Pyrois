@@ -132,7 +132,7 @@ test "saveFile, resolveEffective version fallback, and removeFile work cleanly" 
     try std.testing.expectEqual(Hotfix.Source.builtin, implicit.source);
     try std.testing.expectError(error.FileNotFound, Hotfix.resolveEffective(allocator, io, hotfix_path, true));
 
-    // Save valid 3.5.1 hotfix and verify external load.
+    // Save valid active-version hotfix and verify external load.
     var up = try Hotfix.parseSource(allocator, sample_upstream_zon);
     defer up.deinit();
     const merged = Hotfix.mergeForApply(up.data, null, true, true);

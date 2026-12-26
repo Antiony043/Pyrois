@@ -1,9 +1,7 @@
 const std = @import("std");
 const pb = @import("protobuf.zig");
 const verify = @import("verify.zig");
-const end_battle_sample = @import("fixtures/end_battle_1623.zig").bytes;
 const active_end_battle_sample = @import("root.zig").test_end_battle_sample;
-const is_351 = std.mem.eql(u8, pb.main_desc.client_version, "CNBetaWin3.5.1");
 
 fn Number(comptime T: type, comptime xor: u32) type {
     return struct {
@@ -54,9 +52,9 @@ test "truncated packed value is not a valid repeated list" {
     try std.testing.expectError(error.EndOfStream, pb.decode(.main, List, arena.allocator(), &reader));
 }
 
-// Reference wire bytes for CNBetaWin3.5.1 (documented in
-// src/protocol/fixtures/protobuf/README.md). Aethon omits unconsumed wire
-// fields so we verify decoding the reference bytes on 3.5.1 and full round-trip fidelity on all versions.
+// Reference wire bytes for the stable PacketHead are documented in
+// src/protocol/fixtures/protobuf/README.md. Here we verify full round-trip
+// fidelity on the active descriptor alongside the stable PacketHead encoding.
 test "reference token response and stable packet header" {
     const response: pb.main.PlayerGetTokenScRsp = .{
         .sign = "fixture-sign",
@@ -68,17 +66,8 @@ test "reference token response and stable packet header" {
     };
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    if (is_351) {
-        const token_bytes = &[_]u8{ 0x7a, 0x0c, 0x66, 0x69, 0x78, 0x74, 0x75, 0x72, 0x65, 0x2d, 0x73, 0x69, 0x67, 0x6e, 0x18, 0x8a, 0x18, 0x38, 0x8f, 0x54, 0x70, 0xe2, 0x34, 0x30, 0x94, 0x17, 0x5a, 0x0c, 0x66, 0x69, 0x78, 0x74, 0x75, 0x72, 0x65, 0x2d, 0x72, 0x61, 0x6e, 0x64 };
-        var ref_reader: std.Io.Reader = .fixed(token_bytes);
-        const decoded = try pb.decode(.main, pb.main.PlayerGetTokenScRsp, arena.allocator(), &ref_reader);
-        try std.testing.expectEqualDeep(response, decoded);
-        try std.testing.expectEqual(@as(?u16, 8116), pb.cmdId(pb.main.PlayerGetTokenScRsp));
-        try std.testing.expectEqual(@as(?u16, 5794), pb.cmdId(pb.main.PlayerGetTokenCsReq));
-    } else {
-        try std.testing.expectEqual(@as(?u16, 8734), pb.cmdId(pb.main.PlayerGetTokenScRsp));
-        try std.testing.expectEqual(@as(?u16, 6698), pb.cmdId(pb.main.PlayerGetTokenCsReq));
-    }
+    try std.testing.expectEqual(@as(?u16, 8734), pb.cmdId(pb.main.PlayerGetTokenScRsp));
+    try std.testing.expectEqual(@as(?u16, 6698), pb.cmdId(pb.main.PlayerGetTokenCsReq));
     const reencoded = try pb.encodeAlloc(.main, arena.allocator(), response);
     var reader2: std.Io.Reader = .fixed(reencoded);
     try std.testing.expectEqualDeep(response, try pb.decode(.main, pb.main.PlayerGetTokenScRsp, arena.allocator(), &reader2));
@@ -367,9 +356,6 @@ test "real 3277B EndBattleCsReq decodes FightResult and BattleStatistics faithfu
     const a = arena_state.allocator();
 
     try std.testing.expectEqual(@as(usize, 3277), active_end_battle_sample.len);
-    if (is_351) {
-        try std.testing.expectEqualSlices(u8, &end_battle_sample, &active_end_battle_sample);
-    }
     const req = try pb.decodeBorrowed(.main, pb.main.EndBattleCsReq, a, &active_end_battle_sample);
     const fr = req.fight_result.?;
     try std.testing.expectEqual(@as(i32, 1), fr.result);
@@ -385,6 +371,14 @@ test "real 3277B EndBattleCsReq decodes FightResult and BattleStatistics faithfu
     try std.testing.expectEqual(@as(u32, 1651), stats.avatar_list.items[0].avatar_id);
     try std.testing.expectEqual(@as(i64, 3367434), stats.avatar_list.items[0].damage);
     try std.testing.expectEqual(@as(usize, 12), stats.avatar_list.items[0].skill_list.items.len);
+    try std.testing.expectEqual(@as(i64, 688474), stats.avatar_list.items[0].skill_damage);
+    try std.testing.expectEqual(@as(usize, 2), stats.avatar_list.items[0].anomaly_list.items.len);
+    try std.testing.expectEqual(@as(i64, 490881), stats.avatar_list.items[0].anomaly_list.items[0].damage);
+    try std.testing.expectEqual(@as(i64, 2188079), stats.avatar_list.items[0].anomaly_list.items[1].damage);
+    var anomaly_sum: i64 = 0;
+    for (stats.avatar_list.items[0].anomaly_list.items) |entry| anomaly_sum += entry.damage;
+    try std.testing.expectEqual(@as(i64, 2678960), anomaly_sum);
+    try std.testing.expectEqual(stats.avatar_list.items[0].damage, stats.avatar_list.items[0].skill_damage + anomaly_sum);
     try std.testing.expectEqual(@as(u32, 1661), stats.avatar_list.items[1].avatar_id);
     try std.testing.expectEqual(@as(i64, 157878), stats.avatar_list.items[1].damage);
     try std.testing.expectEqual(@as(usize, 3), stats.avatar_list.items[1].skill_list.items.len);
@@ -397,29 +391,16 @@ test "avatar weapon position and time vectors" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    var buffer: [256]u8 = undefined;
     var reader: std.Io.Reader = .fixed("");
 
     var avatar: pb.main.GetAvatarDataScRsp = .init;
     try avatar.avatar_list.append(allocator, .{ .id = 1011, .level = 60, .rank = 6, .cur_weapon_uid = 20001, .unlocked_talent_num = 6 });
-    if (is_351) {
-        const avatar_bytes = try std.fmt.hexToBytes(&buffer, "5a2d3095ea0120a83f58a27d080018f35b38f84368fc4128a00b789875a015a41f902bc601a87e00c01c9802980a0010fe3c");
-        reader = .fixed(avatar_bytes);
-        const decoded_avatar = try pb.decode(.main, pb.main.GetAvatarDataScRsp, allocator, &reader);
-        try std.testing.expectEqualDeep(avatar.avatar_list.items, decoded_avatar.avatar_list.items);
-    }
     const rt_avatar = try pb.encodeAlloc(.main, allocator, avatar);
     reader = .fixed(rt_avatar);
     try std.testing.expectEqualDeep(avatar.avatar_list.items, (try pb.decode(.main, pb.main.GetAvatarDataScRsp, allocator, &reader)).avatar_list.items);
 
     var weapon: pb.main.GetWeaponDataScRsp = .init;
     try weapon.weapon_list.append(allocator, .{ .id = 12001, .uid = 20001, .level = 60, .star = 5, .refine_level = 5 });
-    if (is_351) {
-        const weapon_bytes = try std.fmt.hexToBytes(&buffer, "20ab28521538b70960873740e063580020f1e70128a35e109a33");
-        reader = .fixed(weapon_bytes);
-        const decoded_weapon = try pb.decode(.main, pb.main.GetWeaponDataScRsp, allocator, &reader);
-        try std.testing.expectEqualDeep(weapon.weapon_list.items, decoded_weapon.weapon_list.items);
-    }
     const rt_weapon = try pb.encodeAlloc(.main, allocator, weapon);
     reader = .fixed(rt_weapon);
     try std.testing.expectEqualDeep(weapon.weapon_list.items, (try pb.decode(.main, pb.main.GetWeaponDataScRsp, allocator, &reader)).weapon_list.items);
@@ -427,15 +408,6 @@ test "avatar weapon position and time vectors" {
     var pos: pb.main.SavePosInMainCityCsReq = .{ .section_id = 1, .real_save = true, .position = .init };
     try pos.position.?.position.appendSlice(allocator, &.{ 1.5, -2.0, 3.0 });
     try pos.position.?.rotation.appendSlice(allocator, &.{ 0.0, 90.0, 0.0 });
-    if (is_351) {
-        const position_bytes = try std.fmt.hexToBytes(&buffer, "68a92710012a3609000000000000f83f0900000000000000c0090000000000000840110000000000000000110000000000805640110000000000000000");
-        reader = .fixed(position_bytes);
-        const decoded_pos = try pb.decode(.main, pb.main.SavePosInMainCityCsReq, allocator, &reader);
-        try std.testing.expect(decoded_pos.real_save);
-        try std.testing.expectEqual(1, decoded_pos.section_id);
-        try std.testing.expectEqualSlices(f64, &.{ 1.5, -2, 3 }, decoded_pos.position.?.position.items);
-        try std.testing.expectEqualSlices(f64, &.{ 0, 90, 0 }, decoded_pos.position.?.rotation.items);
-    }
     const rt_pos = try pb.encodeAlloc(.main, allocator, pos);
     reader = .fixed(rt_pos);
     const decoded_pos2 = try pb.decode(.main, pb.main.SavePosInMainCityCsReq, allocator, &reader);
@@ -444,11 +416,6 @@ test "avatar weapon position and time vectors" {
     try std.testing.expectEqualSlices(f64, &.{ 1.5, -2, 3 }, decoded_pos2.position.?.position.items);
     try std.testing.expectEqualSlices(f64, &.{ 0, 90, 0 }, decoded_pos2.position.?.rotation.items);
 
-    if (is_351) {
-        try expectEncoding(.main, pb.main.ModMainCityTimeCsReq{ .time_period = 3 }, &.{ 0x10, 0xf5, 0x69 });
-        reader = .fixed(&.{ 0x10, 0xf5, 0x69 });
-        try std.testing.expectEqual(3, (try pb.decode(.main, pb.main.ModMainCityTimeCsReq, allocator, &reader)).time_period);
-    }
     const rt_time = try pb.encodeAlloc(.main, allocator, pb.main.ModMainCityTimeCsReq{ .time_period = 3 });
     reader = .fixed(rt_time);
     try std.testing.expectEqual(@as(u32, 3), (try pb.decode(.main, pb.main.ModMainCityTimeCsReq, allocator, &reader)).time_period);
@@ -570,4 +537,221 @@ test "decode and decodeBorrowed enforce maximum message nesting depth" {
     var deep_reader: std.Io.Reader = .fixed(too_deep);
     try std.testing.expectError(error.Malformed, pb.decode(.main, Node, a, &deep_reader));
     try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, Node, a, too_deep));
+}
+
+test "KeyValue encodes #1 key #2 value and roundtrips Aethon map messages" {
+    const SubMsg = struct {
+        pub const init: @This() = .{};
+        pub const count_field_desc: pb.FieldDesc = .{ .number = 1 };
+        count: u32 = 0,
+    };
+    const MapMsg = struct {
+        pub const init: @This() = .{};
+        pub const u32_i32_field_desc: pb.FieldDesc = .{ .number = 1 };
+        pub const str_i32_field_desc: pb.FieldDesc = .{ .number = 2 };
+        pub const u32_u64_field_desc: pb.FieldDesc = .{ .number = 3 };
+        pub const u32_str_field_desc: pb.FieldDesc = .{ .number = 4 };
+        pub const u32_sub_field_desc: pb.FieldDesc = .{ .number = 5 };
+        u32_i32: std.ArrayList(pb.KeyValue(u32, i32)) = .empty,
+        str_i32: std.ArrayList(pb.KeyValue([]const u8, i32)) = .empty,
+        u32_u64: std.ArrayList(pb.KeyValue(u32, u64)) = .empty,
+        u32_str: std.ArrayList(pb.KeyValue(u32, []const u8)) = .empty,
+        u32_sub: std.ArrayList(pb.KeyValue(u32, ?SubMsg)) = .empty,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Exact wire byte check against manual #1 key / #2 value encoding
+    const StrIntOnly = struct {
+        pub const init: @This() = .{};
+        pub const entries_field_desc: pb.FieldDesc = .{ .number = 1 };
+        entries: std.ArrayList(pb.KeyValue([]const u8, i32)) = .empty,
+    };
+    var manual_msg: StrIntOnly = .init;
+    try manual_msg.entries.append(a, .{ .key = "k", .value = 7 });
+    // field 1 (0x0a), len 5, [key #1 (0x0a), len 1, 'k', val #2 (0x10), 7]
+    try expectEncoding(.main, manual_msg, &.{ 0x0a, 0x05, 0x0a, 0x01, 'k', 0x10, 0x07 });
+
+    var msg: MapMsg = .init;
+    try msg.u32_i32.append(a, .{ .key = 10, .value = -5 });
+    try msg.str_i32.append(a, .{ .key = "OpenType", .value = 1 });
+    try msg.u32_u64.append(a, .{ .key = 42, .value = 0x1_0000_0001 });
+    try msg.u32_str.append(a, .{ .key = 2813, .value = "abc" });
+    try msg.u32_sub.append(a, .{ .key = 1, .value = null });
+    try msg.u32_sub.append(a, .{ .key = 2, .value = .{ .count = 9 } });
+
+    const wire = try pb.encodeAlloc(.main, a, msg);
+    try std.testing.expectEqual(wire.len, pb.encodingLength(.main, msg));
+
+    var reader: std.Io.Reader = .fixed(wire);
+    const dec_stream = try pb.decode(.main, MapMsg, a, &reader);
+    try std.testing.expectEqualDeep(msg, dec_stream);
+
+    const dec_borrowed = try pb.decodeBorrowed(.main, MapMsg, a, wire);
+    try std.testing.expectEqualDeep(msg, dec_borrowed);
+
+    // Roundtrip real Aethon map messages
+    var entity: pb.main.SceneEntityInfo = .init;
+    try entity.member_variables.append(a, .{ .key = "OpenType", .value = 0 });
+    const entity_wire = try pb.encodeAlloc(.main, a, entity);
+    var entity_r: std.Io.Reader = .fixed(entity_wire);
+    try std.testing.expectEqualDeep(entity, try pb.decode(.main, pb.main.SceneEntityInfo, a, &entity_r));
+    try std.testing.expectEqualDeep(entity, try pb.decodeBorrowed(.main, pb.main.SceneEntityInfo, a, entity_wire));
+
+    var input_settings: pb.main.InputSettings = .init;
+    try input_settings.input_key_map.append(a, .{ .key = 7, .value = -1 });
+    var sys_settings: pb.main.SystemSettings = .init;
+    try sys_settings.input_settings_map.append(a, .{ .key = 1, .value = input_settings });
+    const sys_wire = try pb.encodeAlloc(.main, a, sys_settings);
+    var sys_r: std.Io.Reader = .fixed(sys_wire);
+    try std.testing.expectEqualDeep(sys_settings, try pb.decode(.main, pb.main.SystemSettings, a, &sys_r));
+    try std.testing.expectEqualDeep(sys_settings, try pb.decodeBorrowed(.main, pb.main.SystemSettings, a, sys_wire));
+
+    var video: pb.main.VideoGetInfoScRsp = .init;
+    try video.video_key_map.append(a, .{ .key = 11, .value = 999 });
+    try video.video_key_v2_map.append(a, .{ .key = 2813, .value = "v2" });
+    const video_wire = try pb.encodeAlloc(.main, a, video);
+    var video_r: std.Io.Reader = .fixed(video_wire);
+    try std.testing.expectEqualDeep(video, try pb.decode(.main, pb.main.VideoGetInfoScRsp, a, &video_r));
+    try std.testing.expectEqualDeep(video, try pb.decodeBorrowed(.main, pb.main.VideoGetInfoScRsp, a, video_wire));
+
+    var hadal_summary: pb.main.HadalDungeonSummary = .init;
+    try hadal_summary.battle_data_record_map.append(a, .{
+        .key = 89001011,
+        .value = .{ .buddy_member_data = .{ .buddy_id = 54024, .damage = 1234 } },
+    });
+    const hadal_wire = try pb.encodeAlloc(.main, a, hadal_summary);
+    var hadal_r: std.Io.Reader = .fixed(hadal_wire);
+    try std.testing.expectEqualDeep(hadal_summary, try pb.decode(.main, pb.main.HadalDungeonSummary, a, &hadal_r));
+    try std.testing.expectEqualDeep(hadal_summary, try pb.decodeBorrowed(.main, pb.main.HadalDungeonSummary, a, hadal_wire));
+}
+
+test "zig_zag encoding handles sint32 sint64 boundaries xor and packed repeated" {
+    const Sint32 = struct {
+        pub const init: @This() = .{};
+        pub const value_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0, .encoding = .zig_zag };
+        value: i32 = 0,
+    };
+    const Sint64 = struct {
+        pub const init: @This() = .{};
+        pub const value_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0, .encoding = .zig_zag };
+        value: i64 = 0,
+    };
+    const Sint32Xor = struct {
+        pub const init: @This() = .{};
+        pub const value_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0x55, .encoding = .zig_zag };
+        value: i32 = 0,
+    };
+    const Sint32XorMax = struct {
+        pub const init: @This() = .{};
+        pub const value_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0xffffffff, .encoding = .zig_zag };
+        value: i32 = 0,
+    };
+    const Sint64Xor = struct {
+        pub const init: @This() = .{};
+        pub const value_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0x55, .encoding = .zig_zag };
+        value: i64 = 0,
+    };
+    const Sint64XorMax = struct {
+        pub const init: @This() = .{};
+        pub const value_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0xffffffff, .encoding = .zig_zag };
+        value: i64 = 0,
+    };
+
+    const cases32 = [_]struct { value: i32, bytes: []const u8 }{
+        .{ .value = 0, .bytes = &.{ 0x08, 0x00 } },
+        .{ .value = -1, .bytes = &.{ 0x08, 0x01 } },
+        .{ .value = 1, .bytes = &.{ 0x08, 0x02 } },
+        .{ .value = -2, .bytes = &.{ 0x08, 0x03 } },
+        .{ .value = std.math.maxInt(i32), .bytes = &.{ 0x08, 0xfe, 0xff, 0xff, 0xff, 0x0f } },
+        .{ .value = std.math.minInt(i32), .bytes = &.{ 0x08, 0xff, 0xff, 0xff, 0xff, 0x0f } },
+    };
+    for (cases32) |case| {
+        try expectEncoding(.main, Sint32{ .value = case.value }, case.bytes);
+        var reader: std.Io.Reader = .fixed(case.bytes);
+        try std.testing.expectEqual(case.value, (try pb.decode(.main, Sint32, std.testing.allocator, &reader)).value);
+        try std.testing.expectEqual(case.value, (try pb.decodeBorrowed(.main, Sint32, std.testing.allocator, case.bytes)).value);
+    }
+
+    const cases64 = [_]struct { value: i64, bytes: []const u8 }{
+        .{ .value = 0, .bytes = &.{ 0x08, 0x00 } },
+        .{ .value = -1, .bytes = &.{ 0x08, 0x01 } },
+        .{ .value = 1, .bytes = &.{ 0x08, 0x02 } },
+        .{ .value = -2, .bytes = &.{ 0x08, 0x03 } },
+        .{ .value = std.math.maxInt(i64), .bytes = &.{ 0x08, 0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01 } },
+        .{ .value = std.math.minInt(i64), .bytes = &.{ 0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01 } },
+    };
+    for (cases64) |case| {
+        try expectEncoding(.main, Sint64{ .value = case.value }, case.bytes);
+        var reader: std.Io.Reader = .fixed(case.bytes);
+        try std.testing.expectEqual(case.value, (try pb.decode(.main, Sint64, std.testing.allocator, &reader)).value);
+        try std.testing.expectEqual(case.value, (try pb.decodeBorrowed(.main, Sint64, std.testing.allocator, case.bytes)).value);
+    }
+
+    // Overflow varint (0x1_0000_0000) must be rejected for zig_zag i32
+    const overflow32 = [_]u8{ 0x08, 0x80, 0x80, 0x80, 0x80, 0x10 };
+    var ov_reader: std.Io.Reader = .fixed(&overflow32);
+    try std.testing.expectError(error.Malformed, pb.decode(.main, Sint32, std.testing.allocator, &ov_reader));
+    try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, Sint32, std.testing.allocator, &overflow32));
+
+    // Roundtrip with non-zero xor masks
+    const vals32 = [_]i32{ 0, -1, 1, std.math.minInt(i32), std.math.maxInt(i32) };
+    inline for (.{ Sint32Xor, Sint32XorMax }) |Msg| {
+        for (vals32) |v| {
+            const wire = try pb.encodeAlloc(.main, std.testing.allocator, Msg{ .value = v });
+            defer std.testing.allocator.free(wire);
+            try std.testing.expectEqual(wire.len, pb.encodingLength(.main, Msg{ .value = v }));
+            var r: std.Io.Reader = .fixed(wire);
+            try std.testing.expectEqual(v, (try pb.decode(.main, Msg, std.testing.allocator, &r)).value);
+            try std.testing.expectEqual(v, (try pb.decodeBorrowed(.main, Msg, std.testing.allocator, wire)).value);
+        }
+    }
+    const vals64 = [_]i64{ 0, -1, 1, std.math.minInt(i64), std.math.maxInt(i64) };
+    inline for (.{ Sint64Xor, Sint64XorMax }) |Msg| {
+        for (vals64) |v| {
+            const wire = try pb.encodeAlloc(.main, std.testing.allocator, Msg{ .value = v });
+            defer std.testing.allocator.free(wire);
+            try std.testing.expectEqual(wire.len, pb.encodingLength(.main, Msg{ .value = v }));
+            var r: std.Io.Reader = .fixed(wire);
+            try std.testing.expectEqual(v, (try pb.decode(.main, Msg, std.testing.allocator, &r)).value);
+            try std.testing.expectEqual(v, (try pb.decodeBorrowed(.main, Msg, std.testing.allocator, wire)).value);
+        }
+    }
+
+    // Packed repeated sint32
+    const PackedSint32 = struct {
+        pub const init: @This() = .{};
+        pub const values_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0, .encoding = .zig_zag };
+        values: std.ArrayList(i32) = .empty,
+    };
+    const packed_wire = [_]u8{ 0x0a, 0x04, 0x00, 0x01, 0x02, 0x03 };
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var pr: std.Io.Reader = .fixed(&packed_wire);
+    const dec_stream = try pb.decode(.main, PackedSint32, arena.allocator(), &pr);
+    try std.testing.expectEqualSlices(i32, &.{ 0, -1, 1, -2 }, dec_stream.values.items);
+    const dec_borrowed = try pb.decodeBorrowed(.main, PackedSint32, arena.allocator(), &packed_wire);
+    try std.testing.expectEqualSlices(i32, &.{ 0, -1, 1, -2 }, dec_borrowed.values.items);
+
+    // Schema verification accepts valid zig_zag i32/i64 descriptors
+    const ZigZagSchema = struct {
+        pub const Sample = struct {
+            pub const pb_desc_name = "Sample";
+            delta: i32 = 0,
+            big_delta: i64 = 0,
+            pub const init: @This() = .{};
+        };
+    };
+    const ZigZagDesc = struct {
+        pub const schema_magic = "AETHON01";
+        pub const client_version = "CNBetaWinZigZag";
+        pub const pe_timestamp: u32 = 1;
+        pub const Sample = struct {
+            pub const delta_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0, .encoding = .zig_zag };
+            pub const big_delta_field_desc: pb.FieldDesc = .{ .number = 2, .xor = 0, .encoding = .zig_zag };
+        };
+    };
+    comptime verify.verifyAethonSchema(ZigZagSchema, ZigZagDesc);
 }

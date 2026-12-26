@@ -39,11 +39,63 @@ pub const ManagementCommand = union(enum) {
     kick: u32,
     save: u32,
     edit: struct { uid: u32, source: []const u8 },
+    apply_loadout: struct { uid: u32, source: []const u8 },
     schedule: []const u8,
     backup: BackupRequest,
     delete_account: Backups.Deletion,
     training_override: game.Training.TrainingOverride,
+    practice_override: game.Hadal.PracticeOverride,
 };
+pub const BattleSummary = game.Session.BattleSummary;
+pub const BattleLoadoutSnapshot = game.Loadout.BattleLoadoutSnapshot;
+pub const battle_history_capacity: usize = 16;
+
+pub const BattleRecord = struct {
+    summary: BattleSummary = .{},
+    loadout: BattleLoadoutSnapshot = .{},
+};
+
+const BattleHistory = struct {
+    entries: [battle_history_capacity]BattleRecord = @splat(.{}),
+    next_index: usize = 0,
+    count: usize = 0,
+    next_seq: u64 = 1,
+
+    fn append(self: *BattleHistory, summary: BattleSummary, loadout: BattleLoadoutSnapshot) u64 {
+        var entry: BattleRecord = .{ .summary = summary, .loadout = loadout };
+        const seq = self.next_seq;
+        self.next_seq +|= 1;
+        entry.summary.seq = seq;
+        self.entries[self.next_index] = entry;
+        self.next_index = (self.next_index + 1) % battle_history_capacity;
+        if (self.count < battle_history_capacity) self.count += 1;
+        return seq;
+    }
+
+    fn latest(self: *const BattleHistory) ?BattleSummary {
+        if (self.count == 0) return null;
+        const idx = if (self.next_index == 0) battle_history_capacity - 1 else self.next_index - 1;
+        return self.entries[idx].summary;
+    }
+
+    fn copyNewestFirst(self: *const BattleHistory, out: []BattleSummary) usize {
+        const n = @min(self.count, out.len);
+        for (0..n) |i| {
+            const back = i + 1;
+            const idx = (self.next_index + battle_history_capacity - back) % battle_history_capacity;
+            out[i] = self.entries[idx].summary;
+        }
+        return n;
+    }
+
+    fn recordAtNewest(self: *const BattleHistory, index_from_latest: usize) ?BattleRecord {
+        if (index_from_latest >= self.count) return null;
+        const back = index_from_latest + 1;
+        const idx = (self.next_index + battle_history_capacity - back) % battle_history_capacity;
+        return self.entries[idx];
+    }
+};
+
 pub const Snapshot = struct {
     state: State = .stopped,
     player_uid: u32 = 0,
@@ -55,6 +107,9 @@ pub const Snapshot = struct {
     admin_token: u64 = 0,
     schedule_zones: [schedule_nodes.len]u32 = (game.Hadal.Calendar{}).zones,
     training_override: game.Training.TrainingOverride = .none,
+    practice_override: game.Hadal.PracticeOverride = .none,
+    battle_summary_seq: u64 = 0,
+    battle_summary_count: u16 = 0,
     hotfix: Hotfix.Summary = .{},
     admin_result: [256:0]u8 = @splat(0),
     detail: [512:0]u8 = @splat(0),
@@ -79,6 +134,8 @@ pub const Host = struct {
     player_ids: std.ArrayList(u32) = .empty,
     player_view: ?PlayerView = null,
     rotations: []const game.Assets.Rotation = &.{}, // borrowed while the worker owns Assets
+    assets: ?*const game.Assets = null, // borrowed while the worker owns Assets
+    battle_history: BattleHistory = .{},
     on_update: ?*const fn () void = null,
     mutex: Io.Mutex = .init,
     view: Snapshot = .{},
@@ -114,6 +171,9 @@ pub const Host = struct {
         host.view.admin_ok = false;
         host.view.admin_token = 0;
         host.view.admin_result[0] = 0;
+        host.battle_history = .{};
+        host.view.battle_summary_seq = 0;
+        host.view.battle_summary_count = 0;
         host.mutex.unlock(host.io);
         host.publish(.starting, 0, false, false, serverText("正在加载配置与版本输入", "Loading configuration and version data"), .{});
         host.finished.reset();
@@ -199,6 +259,13 @@ pub const Host = struct {
         return host.view.admin_token;
     }
 
+    pub fn submitPracticeOverride(host: *Host, override: game.Hadal.PracticeOverride) !u64 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .practice_override = override });
+        return host.view.admin_token;
+    }
+
     pub fn submitBackupForDirectory(host: *Host, uid: ?u32, label: []const u8, expected_data: []const u8) !void {
         try host.submitForDirectory(.{ .backup = .{ .uid = uid, .label = label } }, expected_data);
     }
@@ -226,6 +293,7 @@ pub const Host = struct {
         if (host.view.admin_pending) return error.ManagementBusy;
         const input: ?[]const u8 = switch (command) {
             .edit => |edit| edit.source,
+            .apply_loadout => |req| req.source,
             .schedule => |source| source,
             .backup => |req| blk: {
                 if (req.label.len > 128) return error.OperationTooLarge;
@@ -235,19 +303,21 @@ pub const Host = struct {
                 if (host.view.online and host.view.player_uid == selection.account.uid) return error.AccountOnline;
                 break :blk null;
             },
-            .kick, .save, .inspect, .training_override => null,
+            .kick, .save, .inspect, .training_override, .practice_override => null,
         };
         if (input) |source| if (source.len > 128 * 1024) return error.OperationTooLarge;
         host.pending_command = switch (command) {
             .edit => |edit| .{ .edit = .{ .uid = edit.uid, .source = try host.allocator.dupe(u8, edit.source) } },
+            .apply_loadout => |req| .{ .apply_loadout = .{ .uid = req.uid, .source = try host.allocator.dupe(u8, req.source) } },
             .schedule => |source| .{ .schedule = try host.allocator.dupe(u8, source) },
             .backup => |req| .{ .backup = .{ .uid = req.uid, .label = if (req.label.len != 0) try host.allocator.dupe(u8, req.label) else "" } },
             else => command,
         };
         host.admin_target = switch (command) {
             .edit => |edit| edit.uid,
+            .apply_loadout => |req| req.uid,
             .save, .kick, .inspect => |uid| uid,
-            .schedule, .training_override => 0,
+            .schedule, .training_override, .practice_override => 0,
             .backup => |req| req.uid orelse 0,
             .delete_account => |selection| selection.account.uid,
         };
@@ -321,6 +391,102 @@ pub const Host = struct {
         if (host.on_update) |notify| notify();
     }
 
+    fn publishPracticeOverride(host: *Host, override: game.Hadal.PracticeOverride) void {
+        host.mutex.lockUncancelable(host.io);
+        host.view.practice_override = override;
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
+    fn setAssets(host: *Host, assets_ptr: ?*const game.Assets) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.assets = assets_ptr;
+    }
+
+    fn copyTruncated(buf: []u8, text: []const u8) []const u8 {
+        var len = @min(buf.len, text.len);
+        if (len < text.len) {
+            while (len > 0 and (text[len] & 0xC0) == 0x80) len -= 1;
+        }
+        @memcpy(buf[0..len], text[0..len]);
+        return buf[0..len];
+    }
+
+    pub fn resolveAvatarName(host: *Host, avatar_id: u32, buf: []u8) ?[]const u8 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const assets_ptr = host.assets orelse return null;
+        const avatar = assets_ptr.findAvatar(avatar_id) orelse return null;
+        const locale: game.Assets.Locale = if (isEnglishConsole()) .en else .zh_cn;
+        const label = assets_ptr.resolveText(avatar.name, locale) orelse return null;
+        if (label.len == 0) return null;
+        return copyTruncated(buf, label);
+    }
+
+    pub fn resolveSkillName(host: *Host, skill_id: u32, skill_type: u32, buf: []u8) []const u8 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        if (host.assets) |assets_ptr| {
+            const locale: game.Assets.Locale = if (isEnglishConsole()) .en else .zh_cn;
+            if (assets_ptr.resolveSkillLabel(skill_id, locale)) |label| {
+                if (label.len != 0) return copyTruncated(buf, label);
+            }
+            const resolved_type: u32 = if (assets_ptr.findAvatarSkillName(skill_id)) |sk|
+                (if (sk.skill_type != 0) sk.skill_type else skill_type)
+            else
+                skill_type;
+            return formatSkillFallback(buf, skill_id, resolved_type);
+        }
+        return formatSkillFallback(buf, skill_id, skill_type);
+    }
+
+    fn formatSkillFallback(buf: []u8, skill_id: u32, skill_type: u32) []const u8 {
+        const kind: []const u8 = switch (skill_type) {
+            1 => "Normal",
+            2 => "Evade",
+            3 => "Assist",
+            4 => "Special",
+            5 => "EX/Ult",
+            6 => "Chain",
+            7 => "Core",
+            else => "Skill",
+        };
+        return std.fmt.bufPrint(buf, "{s} #{d}", .{ kind, skill_id }) catch kind;
+    }
+
+    pub fn recordBattleSummary(host: *Host, summary: BattleSummary) u64 {
+        return host.recordBattleRecord(summary, .{});
+    }
+
+    pub fn recordBattleRecord(host: *Host, summary: BattleSummary, loadout: BattleLoadoutSnapshot) u64 {
+        host.mutex.lockUncancelable(host.io);
+        const seq = host.battle_history.append(summary, loadout);
+        host.view.battle_summary_seq = seq;
+        host.view.battle_summary_count = @intCast(host.battle_history.count);
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+        return seq;
+    }
+
+    pub fn latestBattleSummary(host: *Host) ?BattleSummary {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.latest();
+    }
+
+    pub fn copyBattleSummaries(host: *Host, out: []BattleSummary) usize {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.copyNewestFirst(out);
+    }
+
+    pub fn copyBattleRecord(host: *Host, index_from_latest: usize) ?BattleRecord {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.recordAtNewest(index_from_latest);
+    }
+
     fn publishHotfixSummary(host: *Host, summary: Hotfix.Summary) void {
         host.mutex.lockUncancelable(host.io);
         host.view.hotfix = summary;
@@ -364,9 +530,10 @@ pub const Host = struct {
         };
         if (host.pending_command) |command| switch (command) {
             .edit => |edit| host.allocator.free(edit.source),
+            .apply_loadout => |req| host.allocator.free(req.source),
             .schedule => |source| host.allocator.free(source),
             .backup => |req| if (req.label.len != 0) host.allocator.free(req.label),
-            .kick, .save, .inspect, .delete_account, .training_override => {},
+            .kick, .save, .inspect, .delete_account, .training_override, .practice_override => {},
         };
         host.pending_command = null;
         host.management_done.set(host.io);
@@ -507,6 +674,7 @@ const Runtime = struct {
     dispatch: *const http.Dispatch,
     calendar: game.Hadal.Calendar,
     training_override: game.Training.TrainingOverride = .none,
+    practice_override: game.Hadal.PracticeOverride = .none,
     connection: ?Connection = null,
     // Retained across failed saves; accepting another account is forbidden.
     unsaved: ?*Store.Record = null,
@@ -786,7 +954,7 @@ const Runtime = struct {
         const head = try pb.decodeBorrowed(.stable, pb.stable.PacketHead, a, decoded.head);
         connection.trace(.{ .kind = .rx, .cmd = decoded.command, .packet = head.packet_id, .ack = head.ack_packet_id });
         const account = connection.account.?;
-        const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar, &runtime.training_override) catch |err| switch (err) {
+        const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar, &runtime.training_override, &runtime.practice_override) catch |err| switch (err) {
             error.UnsupportedCommand => {
                 if (!runtime.unhandled_ids.isSet(decoded.command)) {
                     if (runtime.host.on_game_trace != null) {
@@ -822,6 +990,11 @@ const Runtime = struct {
         if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
             runtime.game_save_due = now +% 1000;
         try runtime.queueMessages(connection, result);
+        if (result.battle_summary) |summary| {
+            var published = summary;
+            published.uid = if (account.data.player) |p| @backingInt(p.uid) else account.data.id;
+            _ = runtime.host.recordBattleRecord(published, result.battle_loadout orelse .{});
+        }
         return if (result.logout_requested) .logout else .handled;
     }
 
@@ -836,10 +1009,14 @@ const Runtime = struct {
         const target = host.admin_target;
         const active = runtime.online();
         const matches = if (active) |c| c.account.?.data.id == target else false;
-        if (command == .edit or command == .kick) try host.verifySubmittedSession(matches);
+        if (command == .edit or command == .apply_loadout or command == .kick) try host.verifySubmittedSession(matches);
         if (command == .edit) {
             if (matches) return runtime.applyEdit(active);
             return runtime.applyEdit(null);
+        }
+        if (command == .apply_loadout) {
+            if (matches) return runtime.applyLoadout(active);
+            return runtime.applyLoadout(null);
         }
         switch (command) {
             .delete_account => |selection| {
@@ -937,7 +1114,24 @@ const Runtime = struct {
                 host.publishTrainingOverride(override);
                 host.finishAdmin(true, serverText("VR 训练覆写已更新，下次进入 VR 训练生效。", "VR training override updated; takes effect on next VR training entry."), .{});
             },
-            .edit => unreachable,
+            .practice_override => |override| {
+                try game.Hadal.validatePracticeOverride(override, runtime.assets);
+                var doc: ?Config.Document = Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
+                    error.FileNotFound => null,
+                    else => return err,
+                };
+                defer if (doc) |*d| d.deinit();
+                var paths = if (doc) |d| d.paths else Config.Paths{};
+                paths.practice_override = override;
+                try Config.savePaths(host.allocator, host.io, host.config_path, paths);
+                runtime.practice_override = override;
+                host.publishPracticeOverride(override);
+                switch (override) {
+                    .none => host.finishAdmin(true, serverText("木桩本 Boss 练习覆写已关闭。", "Wood dummy Boss practice override disabled."), .{}),
+                    .target => |t| host.finishAdmin(true, serverText("木桩本练习目标已更新（zone {d} / layer {d} / buff {d}），下次进本或重开生效。", "Practice target updated (zone {d} / layer {d} / buff {d}); applies on next entry or retry."), .{ t.zone_id, t.layer_index, t.layer_item_id }),
+                }
+            },
+            .edit, .apply_loadout => unreachable,
         }
     }
 
@@ -1010,6 +1204,55 @@ const Runtime = struct {
             .discs => |items| .{ serverText("驱动盘", "Drive Discs"), items.len },
         };
         host.finishAdmin(true, serverText("UID {d}：已处理 {s} x {d}（{s}）", "UID {d}: {s} x {d} ({s})"), .{ request.uid, action, count, if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline") });
+    }
+
+    fn applyLoadout(runtime: *Runtime, connection: ?*Connection) !void {
+        const host = runtime.host;
+        const uid = host.admin_target;
+        const account = try runtime.findPlayer(uid);
+        if (connection) |c| {
+            if (c.account != account) return error.PlayerNotOnline;
+        }
+        if (runtime.unsaved == account or (connection == null and account.dirty)) return error.RetrySaveFirst;
+        var arena: std.heap.ArenaAllocator = .init(host.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const source = host.pending_command.?.apply_loadout.source;
+        var diag: std.zon.parse.Diagnostics = undefined;
+        const spec = game.Loadout.parseWithDiagnostics(host.allocator, a, source, &diag) catch |err| {
+            if (err == error.ParseZon and diag.errors.len != 0) {
+                const loc = diag.errors[0].loc;
+                host.finishAdmin(false, serverText("UID {d}：配装文件第 {d} 行第 {d} 列格式错误。", "UID {d}: invalid loadout file at line {d}, column {d}."), .{ uid, loc.line + 1, loc.column + 1 });
+                return;
+            }
+            return err;
+        };
+        const outcome = try game.Loadout.apply(a, runtime.assets, account.editPlayer(), spec);
+        if (account.dirty) runtime.store.saveSynced(account) catch |err| {
+            if (runtime.current == account) runtime.unsaved = account;
+            runtime.report(.running, serverText("账号保存失败：{t}，请重试保存", "Account save failed ({t}). Retry saving."), .{err});
+            host.finishAdmin(false, serverText("UID {d}：配装已应用但保存失败（{t}），未同步到客户端。请重试保存后重新登录。", "UID {d}: loadout applied in memory but save failed ({t}). Retry saving and sign in again."), .{ uid, err });
+            return;
+        };
+        if (connection) |c| {
+            runtime.report(.running, serverText("在线账号已保存", "Online account saved"), .{});
+            runtime.queueMessages(c, outcome.result) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：配装已保存，但在线同步发送失败（{t}），请重新登录查看。", "UID {d}: loadout saved, but online sync failed to queue ({t}). Sign in again to refresh."), .{ uid, err });
+                return;
+            };
+            runtime.flush(milliseconds(host.io)) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：配装已保存，同步包发送失败（{t}），请重登确认。", "UID {d}: loadout saved, but sync send failed ({t}). Check in game."), .{ uid, err });
+                return;
+            };
+        }
+        host.finishAdmin(true, serverText("UID {d}：配装完成（保留 {d} / 复用 {d} / 新建 {d} / 卸下 {d}，{s}）", "UID {d}: loadout applied (kept {d}, reused {d}, created {d}, unequipped {d}, {s})"), .{
+            uid,
+            outcome.counts.kept,
+            outcome.counts.reused,
+            outcome.counts.created,
+            outcome.counts.unequipped,
+            if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline"),
+        });
     }
 
     fn flush(runtime: *Runtime, now: u32) !void {
@@ -1184,8 +1427,12 @@ fn run(host: *Host) !void {
     }
     try game.Training.validateOverride(config.training_override, &assets);
     host.publishTrainingOverride(config.training_override);
+    try game.Hadal.validatePracticeOverride(config.practice_override, &assets);
+    host.publishPracticeOverride(config.practice_override);
     host.setRotationOptions(assets.rotations);
     defer host.setRotationOptions(&.{});
+    host.setAssets(&assets);
+    defer host.setAssets(null);
     var data_dir = try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
     defer data_dir.close(io);
     var lease = Store.Lease.acquire(io, data_dir) catch |err| {
@@ -1237,6 +1484,7 @@ fn run(host: *Host) !void {
         .dispatch = &dispatch,
         .calendar = calendar,
         .training_override = config.training_override,
+        .practice_override = config.practice_override,
         .packet_arena = .init(gpa),
         .kcp_output = .init(gpa),
     };
@@ -1361,6 +1609,8 @@ fn serve(runtime: *Runtime) !void {
                             }
                         } else if (host.pending_command != null and host.pending_command.? == .training_override) {
                             host.finishAdmin(false, serverText("VR 训练覆写保存失败（{t}）。", "Could not save VR training override ({t})."), .{err});
+                        } else if (host.pending_command != null and host.pending_command.? == .practice_override) {
+                            host.finishAdmin(false, serverText("木桩本练习覆写未更新（{t}）。", "Practice override unchanged ({t})."), .{err});
                         } else if (err == error.TargetSessionChanged) {
                             host.finishAdmin(false, serverText("UID {d}：登录状态已变化，操作未执行。请刷新后重试。", "UID {d}: session changed. Refresh and retry."), .{host.admin_target});
                         } else host.finishAdmin(false, serverText("UID {d}：操作失败（{t}）。", "UID {d}: operation failed ({t})."), .{ host.admin_target, err });
@@ -1452,4 +1702,86 @@ test "schedule rejection messages identify entrance, zone ID and mismatch kind" 
 
     host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 620661, .kind = .not_assault_entrance });
     try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&host.view.admin_result, 0), "入口 1") != null);
+}
+
+test "battle summary ring buffer wraps oldest entries, returns newest-first and notifies observers" {
+    const Observer = struct {
+        var count: usize = 0;
+        fn notify() void {
+            count += 1;
+        }
+    };
+    Observer.count = 0;
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused", .on_update = Observer.notify };
+    try std.testing.expectEqual(@as(?BattleSummary, null), host.latestBattleSummary());
+
+    for (1..21) |i| {
+        const seq = host.recordBattleSummary(.{
+            .uid = 7,
+            .scene_id = @intCast(19800100 + i),
+            .duration_ms = 10_000,
+            .total_damage = i * 1000,
+            .total_dps = i * 100,
+        });
+        try std.testing.expectEqual(@as(u64, i), seq);
+    }
+
+    const snap = host.snapshot();
+    try std.testing.expectEqual(@as(u64, 20), snap.battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, battle_history_capacity), snap.battle_summary_count);
+    try std.testing.expectEqual(@as(usize, 20), Observer.count);
+
+    const latest = host.latestBattleSummary().?;
+    try std.testing.expectEqual(@as(u64, 20), latest.seq);
+    try std.testing.expectEqual(@as(u32, 19800120), latest.scene_id);
+
+    var buf: [battle_history_capacity]BattleSummary = undefined;
+    const copied = host.copyBattleSummaries(&buf);
+    try std.testing.expectEqual(battle_history_capacity, copied);
+    for (0..copied) |i| {
+        try std.testing.expectEqual(@as(u64, 20 - i), buf[i].seq);
+    }
+}
+
+test "battle summary concurrent snapshots remain monotonic and bounded" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+    const Writer = struct {
+        fn run(h: *Host) void {
+            for (1..201) |i| {
+                _ = h.recordBattleSummary(.{
+                    .uid = 9,
+                    .duration_ms = 1000,
+                    .total_damage = i * 10,
+                    .total_dps = i * 10,
+                });
+            }
+        }
+    };
+    const Reader = struct {
+        fn run(h: *Host) void {
+            var prev_seq: u64 = 0;
+            var out: [battle_history_capacity]BattleSummary = undefined;
+            for (0..200) |_| {
+                const snap = h.snapshot();
+                std.debug.assert(snap.battle_summary_seq >= prev_seq);
+                std.debug.assert(snap.battle_summary_count <= battle_history_capacity);
+                prev_seq = snap.battle_summary_seq;
+                const n = h.copyBattleSummaries(&out);
+                std.debug.assert(n <= battle_history_capacity);
+                if (n > 1) for (1..n) |j| {
+                    std.debug.assert(out[j - 1].seq == out[j].seq + 1);
+                };
+                if (h.latestBattleSummary()) |latest| {
+                    std.debug.assert(latest.uid == 9);
+                    std.debug.assert(latest.seq >= prev_seq);
+                }
+            }
+        }
+    };
+    var wf = try std.testing.io.concurrent(Writer.run, .{&host});
+    var rf = try std.testing.io.concurrent(Reader.run, .{&host});
+    wf.await(std.testing.io);
+    rf.await(std.testing.io);
+    try std.testing.expectEqual(@as(u64, 200), host.snapshot().battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, battle_history_capacity), host.snapshot().battle_summary_count);
 }

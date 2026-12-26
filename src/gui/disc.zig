@@ -12,7 +12,7 @@ pub const Stat = struct {
     key: u32,
     name: [:0]const u8,
     english_name: [:0]const u8,
-    main_slots: []const u8,
+    main_slot_mask: u8,
     main_base: u32,
     sub_base: u32,
     pub fn label(stat: Stat) [:0]const u8 {
@@ -20,7 +20,7 @@ pub const Stat = struct {
     }
 
     pub fn acceptsMain(stat: Stat, slot: u8) bool {
-        return slot >= 1 and slot <= 6 and std.mem.findScalar(u8, stat.main_slots, '0' + slot) != null;
+        return slot >= 1 and slot <= 6 and (stat.main_slot_mask & (@as(u8, 1) << @intCast(slot - 1))) != 0;
     }
 
     pub fn referenceBase(stat: Stat, main: bool) u32 {
@@ -28,35 +28,200 @@ pub const Stat = struct {
         return if (preferred != 0) preferred else if (main) stat.sub_base else stat.main_base;
     }
 };
-pub const stats = [_]Stat{
+
+fn slotMask(slots: []const u8) u8 {
+    var mask: u8 = 0;
+    for (slots) |ch| {
+        if (ch >= '1' and ch <= '6') mask |= @as(u8, 1) << @intCast(ch - '1');
+    }
+    return mask;
+}
+
+const fallback_stats = [_]Stat{
     // Slot-bound primary & flat/percent core stats
-    .{ .key = 11103, .name = "生命值", .english_name = "HP", .main_slots = "1", .main_base = 550, .sub_base = 112 },
-    .{ .key = 11102, .name = "生命值百分比", .english_name = "HP %", .main_slots = "456", .main_base = 750, .sub_base = 300 },
-    .{ .key = 12103, .name = "攻击力", .english_name = "ATK", .main_slots = "2", .main_base = 79, .sub_base = 19 },
-    .{ .key = 12102, .name = "攻击力百分比", .english_name = "ATK %", .main_slots = "456", .main_base = 750, .sub_base = 300 },
-    .{ .key = 13103, .name = "防御力", .english_name = "DEF", .main_slots = "3", .main_base = 46, .sub_base = 15 },
-    .{ .key = 13102, .name = "防御力百分比", .english_name = "DEF %", .main_slots = "456", .main_base = 1200, .sub_base = 480 },
+    .{ .key = 11103, .name = "生命值", .english_name = "HP", .main_slot_mask = slotMask("1"), .main_base = 550, .sub_base = 112 },
+    .{ .key = 11102, .name = "生命值百分比", .english_name = "HP %", .main_slot_mask = slotMask("456"), .main_base = 750, .sub_base = 300 },
+    .{ .key = 12103, .name = "攻击力", .english_name = "ATK", .main_slot_mask = slotMask("2"), .main_base = 79, .sub_base = 19 },
+    .{ .key = 12102, .name = "攻击力百分比", .english_name = "ATK %", .main_slot_mask = slotMask("456"), .main_base = 750, .sub_base = 300 },
+    .{ .key = 13103, .name = "防御力", .english_name = "DEF", .main_slot_mask = slotMask("3"), .main_base = 46, .sub_base = 15 },
+    .{ .key = 13102, .name = "防御力百分比", .english_name = "DEF %", .main_slot_mask = slotMask("456"), .main_base = 1200, .sub_base = 480 },
     // Critical, penetration, anomaly, and utility stats
-    .{ .key = 20103, .name = "暴击率", .english_name = "CRIT Rate", .main_slots = "4", .main_base = 600, .sub_base = 240 },
-    .{ .key = 21103, .name = "暴击伤害", .english_name = "CRIT DMG", .main_slots = "4", .main_base = 1200, .sub_base = 480 },
-    .{ .key = 23203, .name = "穿透值", .english_name = "PEN", .main_slots = "", .main_base = 0, .sub_base = 9 },
-    .{ .key = 23103, .name = "穿透率", .english_name = "PEN Ratio", .main_slots = "5", .main_base = 600, .sub_base = 0 },
-    .{ .key = 31203, .name = "异常精通", .english_name = "Anomaly Proficiency", .main_slots = "4", .main_base = 23, .sub_base = 9 },
-    .{ .key = 31402, .name = "异常掌控", .english_name = "Anomaly Mastery", .main_slots = "6", .main_base = 750, .sub_base = 0 },
-    .{ .key = 30502, .name = "能量自动回复", .english_name = "Energy Regen", .main_slots = "6", .main_base = 1500, .sub_base = 0 },
-    .{ .key = 12202, .name = "冲击力", .english_name = "Impact", .main_slots = "6", .main_base = 450, .sub_base = 0 },
+    .{ .key = 20103, .name = "暴击率", .english_name = "CRIT Rate", .main_slot_mask = slotMask("4"), .main_base = 600, .sub_base = 240 },
+    .{ .key = 21103, .name = "暴击伤害", .english_name = "CRIT DMG", .main_slot_mask = slotMask("4"), .main_base = 1200, .sub_base = 480 },
+    .{ .key = 23203, .name = "穿透值", .english_name = "PEN", .main_slot_mask = slotMask(""), .main_base = 0, .sub_base = 9 },
+    .{ .key = 23103, .name = "穿透率", .english_name = "PEN Ratio", .main_slot_mask = slotMask("5"), .main_base = 600, .sub_base = 0 },
+    .{ .key = 31203, .name = "异常精通", .english_name = "Anomaly Proficiency", .main_slot_mask = slotMask("4"), .main_base = 23, .sub_base = 9 },
+    .{ .key = 31402, .name = "异常掌控", .english_name = "Anomaly Mastery", .main_slot_mask = slotMask("6"), .main_base = 750, .sub_base = 0 },
+    .{ .key = 30502, .name = "能量自动回复", .english_name = "Energy Regen", .main_slot_mask = slotMask("6"), .main_base = 1500, .sub_base = 0 },
+    .{ .key = 12202, .name = "冲击力", .english_name = "Impact", .main_slot_mask = slotMask("6"), .main_base = 450, .sub_base = 0 },
     // Elemental DMG bonuses ordered by attribute progression
-    .{ .key = 31503, .name = "物理伤害加成", .english_name = "Physical DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
-    .{ .key = 31603, .name = "火属性伤害加成", .english_name = "Fire DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
-    .{ .key = 31703, .name = "冰属性伤害加成", .english_name = "Ice DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
-    .{ .key = 31803, .name = "电属性伤害加成", .english_name = "Electric DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
-    .{ .key = 31903, .name = "以太伤害加成", .english_name = "Ether DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
-    .{ .key = 32303, .name = "风属性伤害加成", .english_name = "Wind DMG Bonus", .main_slots = "5", .main_base = 750, .sub_base = 0 },
+    .{ .key = 31503, .name = "物理伤害加成", .english_name = "Physical DMG Bonus", .main_slot_mask = slotMask("5"), .main_base = 750, .sub_base = 0 },
+    .{ .key = 31603, .name = "火属性伤害加成", .english_name = "Fire DMG Bonus", .main_slot_mask = slotMask("5"), .main_base = 750, .sub_base = 0 },
+    .{ .key = 31703, .name = "冰属性伤害加成", .english_name = "Ice DMG Bonus", .main_slot_mask = slotMask("5"), .main_base = 750, .sub_base = 0 },
+    .{ .key = 31803, .name = "电属性伤害加成", .english_name = "Electric DMG Bonus", .main_slot_mask = slotMask("5"), .main_base = 750, .sub_base = 0 },
+    .{ .key = 31903, .name = "以太伤害加成", .english_name = "Ether DMG Bonus", .main_slot_mask = slotMask("5"), .main_base = 750, .sub_base = 0 },
+    .{ .key = 32303, .name = "风属性伤害加成", .english_name = "Wind DMG Bonus", .main_slot_mask = slotMask("5"), .main_base = 750, .sub_base = 0 },
 };
 
+pub const max_stats: usize = 32;
+
+pub const Rules = struct {
+    stats: [max_stats]Stat = undefined,
+    stat_len: usize = 0,
+    max_upgrades: [3]u8 = .{ 3, 4, 5 },
+    main_bases: [3][max_stats]u32 = @splat(@splat(0)),
+    sub_bases: [3][max_stats]u32 = @splat(@splat(0)),
+
+    fn findOrAppend(rules: *Rules, key: u32) !usize {
+        for (rules.stats[0..rules.stat_len], 0..) |s, i| {
+            if (s.key == key) return i;
+        }
+        if (rules.stat_len >= max_stats) return error.TooManyDiscStats;
+        const idx = rules.stat_len;
+        var zh: [:0]const u8 = "未知属性";
+        var en: [:0]const u8 = "Unknown Stat";
+        for (fallback_stats) |fb| {
+            if (fb.key == key) {
+                zh = fb.name;
+                en = fb.english_name;
+                break;
+            }
+        }
+        rules.stats[idx] = .{
+            .key = key,
+            .name = zh,
+            .english_name = en,
+            .main_slot_mask = 0,
+            .main_base = 0,
+            .sub_base = 0,
+        };
+        rules.stat_len += 1;
+        return idx;
+    }
+
+    pub fn fromTables(
+        pools: []const game.Assets.EquipmentPropertyPool,
+        slot_rules: []const game.Assets.EquipmentSlotRule,
+    ) !Rules {
+        if (pools.len == 0 or slot_rules.len == 0) return error.EmptyDiscRules;
+        var out: Rules = .{};
+        // Seed known keys in canonical display order so UI dropdowns remain stable.
+        for (fallback_stats) |fb| {
+            var present = false;
+            for (pools) |row| {
+                if (row.property_id == fb.key) {
+                    present = true;
+                    break;
+                }
+            }
+            if (present) _ = try out.findOrAppend(fb.key);
+        }
+        var seen_quality: [3]bool = @splat(false);
+        for (slot_rules) |sr| {
+            if (sr.rarity < 2 or sr.rarity > 4 or sr.slot < 1 or sr.slot > 6) continue;
+            const qi: usize = @intCast(sr.rarity - 2);
+            const cap = sr.maxSubUpgrades();
+            if (cap == 0 or cap > 15) return error.InvalidDiscRule;
+            out.max_upgrades[qi] = @intCast(cap);
+            seen_quality[qi] = true;
+
+            const main_pool = game.Assets.equipmentPropertyPoolIn(pools, sr.main_pool_id);
+            for (main_pool) |row| {
+                if (row.base_value < 0) return error.InvalidDiscRule;
+                const idx = try out.findOrAppend(row.property_id);
+                const val: u32 = @intCast(row.base_value);
+                out.main_bases[qi][idx] = val;
+                if (sr.rarity == 4) {
+                    out.stats[idx].main_slot_mask |= @as(u8, 1) << @intCast(sr.slot - 1);
+                    out.stats[idx].main_base = val;
+                }
+            }
+            const sub_pool = game.Assets.equipmentPropertyPoolIn(pools, sr.sub_pool_id);
+            for (sub_pool) |row| {
+                if (row.base_value < 0) return error.InvalidDiscRule;
+                const idx = try out.findOrAppend(row.property_id);
+                const val: u32 = @intCast(row.base_value);
+                out.sub_bases[qi][idx] = val;
+                if (sr.rarity == 4) {
+                    out.stats[idx].sub_base = val;
+                }
+            }
+        }
+        for (seen_quality) |ok| {
+            if (!ok) return error.InvalidDiscRule;
+        }
+        return out;
+    }
+
+    pub fn activeSlice(rules: *const Rules) []const Stat {
+        return rules.stats[0..rules.stat_len];
+    }
+
+    pub fn maxSubUpgrades(rules: *const Rules, quality: Quality) u8 {
+        return rules.max_upgrades[@backingInt(quality) - 2];
+    }
+
+    pub fn mainBaseFor(rules: *const Rules, quality: Quality, key: u32) ?u32 {
+        const qi: usize = @backingInt(quality) - 2;
+        for (rules.stats[0..rules.stat_len], 0..) |s, i| {
+            if (s.key == key) return if (rules.main_bases[qi][i] != 0) rules.main_bases[qi][i] else null;
+        }
+        return null;
+    }
+
+    pub fn subBaseFor(rules: *const Rules, quality: Quality, key: u32) ?u32 {
+        const qi: usize = @backingInt(quality) - 2;
+        for (rules.stats[0..rules.stat_len], 0..) |s, i| {
+            if (s.key == key) return if (rules.sub_bases[qi][i] != 0) rules.sub_bases[qi][i] else null;
+        }
+        return null;
+    }
+};
+
+var active_rules: ?Rules = null;
+
+pub fn syncFromCatalog(catalog: *const game.Assets.TemplateBin.GuiCatalog) void {
+    active_rules = Rules.fromTables(catalog.equipment_property_pools, catalog.equipment_slot_rules) catch |err| {
+        std.log.warn("Drive disc rules load skipped, using fallback: {t}", .{err});
+        return;
+    };
+}
+
+pub fn resetRules() void {
+    active_rules = null;
+}
+
+pub fn activeStats() []const Stat {
+    if (active_rules) |*r| return r.activeSlice();
+    return &fallback_stats;
+}
+
 pub fn statByKey(key: u32) ?Stat {
-    for (stats) |stat| if (stat.key == key) return stat;
+    for (activeStats()) |stat| if (stat.key == key) return stat;
     return null;
+}
+
+pub fn maxSubUpgrades(quality: Quality) u8 {
+    if (active_rules) |*r| return r.maxSubUpgrades(quality);
+    return switch (quality) {
+        .b => 3,
+        .a => 4,
+        .s => 5,
+    };
+}
+
+pub fn mainBaseFor(quality: Quality, key: u32) ?u32 {
+    if (active_rules) |*r| return r.mainBaseFor(quality, key);
+    if (quality != .s) return null;
+    const s = statByKey(key) orelse return null;
+    return if (s.main_base != 0) s.main_base else null;
+}
+
+pub fn subBaseFor(quality: Quality, key: u32) ?u32 {
+    if (active_rules) |*r| return r.subBaseFor(quality, key);
+    if (quality != .s) return null;
+    const s = statByKey(key) orelse return null;
+    return if (s.sub_base != 0) s.sub_base else null;
 }
 
 /// Quality digits match equipment/slot/rarity rows in the reference
@@ -113,7 +278,7 @@ pub const Normal = struct {
         if (!main.acceptsMain(draft.slot)) return error.InvalidMain;
         properties[0] = .{ .key = main.key, .base_value = main.main_base, .add_value = 1 };
         var count: usize = 1;
-        var remaining: u8 = 5;
+        var remaining: u8 = maxSubUpgrades(.s);
         for (draft.subs) |sub| {
             if (sub.key == 0) {
                 if (sub.rolls != 0) return error.InvalidSubstat;
@@ -138,9 +303,10 @@ pub fn random(rng: std.Random, suit: u32, fixed_slot: ?u8, properties: *[5]Prope
         if (chosen < 1 or chosen > 6) return error.InvalidSlot;
         break :blk chosen;
     } else rng.intRangeAtMost(u8, 1, 6);
-    var pool: [stats.len]Stat = undefined;
+    const all_stats = activeStats();
+    var pool: [max_stats]Stat = undefined;
     var count: usize = 0;
-    for (stats) |stat| {
+    for (all_stats) |stat| {
         if (!stat.acceptsMain(slot)) continue;
         pool[count] = stat;
         count += 1;
@@ -148,13 +314,14 @@ pub fn random(rng: std.Random, suit: u32, fixed_slot: ?u8, properties: *[5]Prope
     const main = pool[rng.uintLessThan(usize, count)];
     properties[0] = .{ .key = main.key, .base_value = main.main_base, .add_value = 1 };
     count = 0;
-    for (stats) |stat| {
+    for (all_stats) |stat| {
         if (stat.key == main.key or stat.sub_base == 0) continue;
         pool[count] = stat;
         count += 1;
     }
     rng.shuffleWithIndex(Stat, pool[0..count], usize);
-    const total_upgrades = rng.intRangeAtMost(usize, 4, 5);
+    const cap = maxSubUpgrades(.s);
+    const total_upgrades = rng.intRangeAtMost(usize, if (cap > 1) cap - 1 else cap, cap);
     var upgrades: [4]u32 = .{ 0, 0, 0, 0 };
     for (0..total_upgrades) |_| upgrades[rng.uintLessThan(usize, 4)] += 1;
     for (properties[1..], pool[0..4], upgrades) |*prop, stat, extra| {
@@ -268,7 +435,11 @@ test "free disc selection applies and survives save validation with its exact pr
     var assets = try game.Assets.load(a, io, asset_dir);
     defer assets.deinit();
     // Every combination offered by the named picker exists in the fixed inputs.
-    for (@import("names.zig").entries(.disc)) |set| {
+    const Names = @import("names.zig");
+    try Names.loadFromDir(a, io, asset_dir);
+    defer Names.deinit();
+    try std.testing.expect(Names.entries(.disc).len == 32);
+    for (Names.entries(.disc)) |set| {
         var choice: Free = .{ .suit = set.id };
         for ([_]Quality{ .b, .a, .s }) |quality| {
             choice.quality = quality;

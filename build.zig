@@ -24,15 +24,9 @@ pub fn build(b: *std.Build) void {
     });
     const optimize = b.standardOptimizeOption(.{});
     const default_assets_subdir = "assets/phlegon";
-    const ClientVersion = enum { cnbeta351, cnbeta353 };
-    const client_version = b.option(ClientVersion, "client_version", "Target client protocol & offset version (default: cnbeta353)") orelse .cnbeta353;
-    const protocol_options = b.addOptions();
-    protocol_options.addOption(ClientVersion, "client_version", client_version);
-    const protocol_options_module = protocol_options.createModule();
     const logging = b.createModule(.{ .root_source_file = b.path("src/logging.zig"), .target = target, .optimize = optimize });
     const client_process = b.createModule(.{ .root_source_file = b.path("src/client/process.zig"), .target = target, .optimize = optimize });
     const client_profile = b.createModule(.{ .root_source_file = b.path("Eous/src/profile.zig"), .target = target, .optimize = optimize });
-    client_profile.addImport("eous_options", protocol_options_module);
     const client_files = b.createModule(.{ .root_source_file = b.path("src/client/files.zig"), .target = target, .optimize = optimize });
     const client_patch = b.createModule(.{ .root_source_file = b.path("src/client/patch.zig"), .target = target, .optimize = optimize });
     client_patch.addImport("client_profile", client_profile);
@@ -86,7 +80,6 @@ pub fn build(b: *std.Build) void {
     tests.dependOn(unit_tests);
     tests.dependOn(integration_tests);
     const protocol = b.createModule(.{ .root_source_file = b.path("src/protocol/root.zig"), .target = target, .optimize = optimize });
-    protocol.addImport("protocol_options", protocol_options_module);
     protocol.addAnonymousImport("initial_xorpad", .{ .root_source_file = b.path(default_assets_subdir ++ "/initial_xorpad.bytes") });
     unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = protocol })).step);
     const game = b.createModule(.{ .root_source_file = b.path("src/game/root.zig"), .target = target, .optimize = optimize });
@@ -173,7 +166,6 @@ pub fn build(b: *std.Build) void {
                 .optimize = optimize,
             }),
         });
-        current_corona.root_module.addImport("eous_options", protocol_options_module);
         current_corona.root_module.linkSystemLibrary("kernel32", .{ .use_pkg_config = .no });
         const previous_corona = b.addLibrary(.{
             .name = "patch-previous-corona-fixture",

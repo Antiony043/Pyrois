@@ -8,7 +8,7 @@
   </p>
 </div>
 
-面向 Windows x64 的本地单人服务端与原生桌面工作台，当前支持客户端版本 `CNBetaWin3.5.3`（并支持通过 `-Dclient_version=cnbeta351` 构建 `CNBetaWin3.5.1` 兼容版本）。协议定义、游戏数据与客户端连接偏移基于 **ReversedRooms** 开源项目的研究成果（上游仓库与固定提交见 [THIRD_PARTY.md](THIRD_PARTY.md)）；Pyrois 专注于原生中文桌面管理端、本地存档备份与开箱体验，内置 [Phaethon](https://github.com/Antiony043/Phaethon)、[Eous](https://github.com/Antiony043/Eous) 与 [Zift](https://github.com/DynamiByte/Zift)。
+面向 Windows x64 的本地单人服务端与原生桌面工作台，当前支持客户端版本 `CNBetaWin3.5.3`。协议定义、游戏数据与客户端连接偏移基于 **ReversedRooms** 开源项目的研究成果（上游仓库与固定提交见 [THIRD_PARTY.md](THIRD_PARTY.md)）；Pyrois 专注于原生中文桌面管理端、本地存档备份与开箱体验，内置 [Phaethon](https://github.com/Antiony043/Phaethon)、[Eous](https://github.com/Antiony043/Eous) 与 [Zift](https://github.com/DynamiByte/Zift)。
 
 ## 下载与快速开始
 

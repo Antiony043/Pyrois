@@ -31,6 +31,7 @@ pub const Outgoing = context.Outgoing;
 pub const Result = context.Result;
 pub const minimalResponseType = context.minimalResponseType;
 pub const SyncBuilder = context.SyncBuilder;
+pub const packAvatar = pack.packAvatar;
 pub const packWeapon = pack.packWeapon;
 pub const packDisc = pack.packDisc;
 pub const finishChange = pack.finishChange;
@@ -302,6 +303,7 @@ pub fn handle(
     unix_ms: i64,
     calendar: *const hadal.Calendar,
     training_override: *const Training.TrainingOverride,
+    practice_override: *const hadal.PracticeOverride,
 ) !Result {
     const idx = std.sort.binarySearch(DispatchEntry, dispatch_entries, command, struct {
         fn cmp(target: u16, entry: DispatchEntry) std.math.Order {
@@ -318,6 +320,7 @@ pub fn handle(
         .unix_ms = unix_ms,
         .calendar = calendar,
         .training_override = training_override,
+        .practice_override = practice_override,
     };
     return handler(&env, body);
 }

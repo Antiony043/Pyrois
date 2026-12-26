@@ -4,7 +4,7 @@
     "client_version": "CNBetaWin3.5.3",
     "license": "AGPL-3.0",
     "acquired": "2026-12-23",
-    "method": "4 preserved upstream/converted baseline inputs (LICENSE, initial_xorpad.bytes, graphs/*.zon) + 40 CNBetaWin3.5.3 Phlegon templates & world binaries converted from upstream open-source game data (CovenantOfDayat/assets CNBetaWin3.5.3-r1 & analytics-server, LF normalized; rmpb retired to Aethon)",
+    "method": "4 preserved upstream/converted baseline inputs (LICENSE, initial_xorpad.bytes, graphs/*.zon) + 46 CNBetaWin3.5.3 Phlegon templates & world binaries converted from upstream open-source game data (CovenantOfDayat/assets CNBetaWin3.5.3-r1 & analytics-server, LF normalized; rmpb retired to Aethon)",
     "source_repository": "https://git.xeondev.com/remielle/remielle-legacy",
     "supplementary_source": {
         "project": "Zigie / Zinni (CovenantOfDayat/zinni)",
@@ -127,8 +127,8 @@
             "source_commit": "CNBetaWin3.5.3-r1",
             "source_path": "TemplateTb/EquipmentSuitTemplateTb",
             "origin": "converted",
-            "bytes": 7943,
-            "sha256": "3a28e9fb7e0f37314aa45f52d911e03dc16655dcda756c00392664772452c507",
+            "bytes": 9351,
+            "sha256": "e3d4ddff96b8239d6aebdd9b7396b58aad8fa5facf2fe7defb650bf9760cc7cf",
             "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3, cross-checked against analytics-server 4d9a6dc)"
         },
         {
@@ -434,6 +434,60 @@
             "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3, cross-checked against analytics-server 4d9a6dc)",
             "bytes": 785,
             "sha256": "824416bcc5ca8222619407336be14299ba4322bca65a88ecfddec1bc662e2b84"
+        },
+        {
+            "path": "assets/phlegon/filecfg/HadalRoomBuffTemplateTb.zon",
+            "source_commit": "CNBetaWin3.5.3-r1",
+            "source_path": "TemplateTb/HadalRoomBuffTemplateTb",
+            "origin": "converted",
+            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3)",
+            "bytes": 26983,
+            "sha256": "93fc038b54c80adb610946c3c3c40f72da2b7336bfba374de00847dcd27b237f"
+        },
+        {
+            "path": "assets/phlegon/filecfg/HadalBuffTemplateTb.zon",
+            "source_commit": "CNBetaWin3.5.3-r1",
+            "source_path": "TemplateTb/HadalBuffTemplateTb",
+            "origin": "converted",
+            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3)",
+            "bytes": 8396,
+            "sha256": "1e5d06095c02598a5e3d182a4e2f0720d3e024a55b4d957a5aaba0e965dc7362"
+        },
+        {
+            "path": "assets/phlegon/filecfg/EquipmentPropertyPoolTemplateTb.zon",
+            "source_commit": "CNBetaWin3.5.3-r1",
+            "source_path": "TemplateTb/EquipmentPropertyPoolTemplateTb",
+            "origin": "converted",
+            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3)",
+            "bytes": 14534,
+            "sha256": "ac3c359161a2cccd9db6839545c5b335eb8893a85636fd1814fd9508f2925324"
+        },
+        {
+            "path": "assets/phlegon/filecfg/EquipmentSlotRuleTemplateTb.zon",
+            "source_commit": "CNBetaWin3.5.3-r1",
+            "source_path": "TemplateTb/EquipmentSlotRuleTemplateTb",
+            "origin": "converted",
+            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3)",
+            "bytes": 3293,
+            "sha256": "977cf3ba20e4d686b3e3a46da92392f93e133f5206fd521d96da62a50431b36f"
+        },
+        {
+            "path": "assets/phlegon/filecfg/AvatarSkillNameTemplateTb.zon",
+            "source_commit": "CNBetaWin3.5.3-r1",
+            "source_path": "TemplateTb/AvatarSkillNameTemplateTb",
+            "origin": "converted",
+            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3)",
+            "bytes": 239946,
+            "sha256": "469cee0003b45f3e598a013f6a3488eefd932f1627a878671a03914eef5e413d"
+        },
+        {
+            "path": "assets/phlegon/filecfg/TextMapTemplateTb.zon",
+            "source_commit": "CNBetaWin3.5.3-r1",
+            "source_path": "TextMap/CHS+EN (7-domain filtered)",
+            "origin": "converted",
+            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3)",
+            "bytes": 184095,
+            "sha256": "1d100af2ef66d4f17b7aaf8d0684ded79bf7a97d3e57b87ca77d94430f363356"
         }
     ]
 }

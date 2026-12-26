@@ -1,6 +1,7 @@
 pub const Assets = @import("assets.zig");
 pub const Player = @import("player.zig");
 pub const Admin = @import("admin.zig");
+pub const Loadout = @import("loadout.zig");
 pub const Messages = @import("messages.zig");
 pub const Hadal = @import("hadal.zig");
 pub const World = @import("world.zig");

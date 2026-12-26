@@ -31,7 +31,9 @@ pub const Metadata = struct {
     }
 };
 
-pub const Avatar = struct { id: u32, camp: u32, audio_event_replace_param: []const u8 };
+pub const Locale = enum { zh_cn, en };
+
+pub const Avatar = struct { id: u32, camp: u32, name: []const u8 = "", audio_event_replace_param: []const u8 };
 pub const Id = extern struct { id: u32 };
 pub const Stat = extern struct { property: u32, value: i32 };
 pub const BattleAvatar = extern struct {
@@ -61,14 +63,15 @@ pub const Passive = struct { skill_id: u32, propertys: []const Stat };
 pub const WeaponLevel = extern struct { rarity: u32, level: u32, rate: i32 };
 pub const WeaponStar = extern struct { rarity: u32, star: u32, rand_rate: i32, star_rate: i32 };
 pub const DiscLevel = extern struct { rarity: u32, level: u32, property_rate: i32 };
-pub const Suit = struct { id: u32, primary_condition: u32, primary_suit_propertys: []const Stat };
-pub const Layer = extern struct {
+pub const Suit = struct { id: u32, name: []const u8 = "", primary_condition: u32, primary_suit_propertys: []const Stat };
+pub const Layer = struct {
     entrance_id: u32,
     zone_id: u32,
     layer_id: u32,
     layer_index: u32,
     group_id: u32 = 0,
     sub_layer_index: u32 = 0,
+    name: []const u8 = "",
 };
 pub const Form = extern struct { id: u32, avatar_id: u32 };
 pub const BigScenePortal = extern struct { id: u32, area_id: u32 };
@@ -86,8 +89,49 @@ pub const BossBattleDifficulty = extern struct {
     pub const boss_type: u32 = 1;
     pub const double_elite_type: u32 = 3;
 };
-pub const Weapon = extern struct { base_property: Stat, rand_property: Stat, item_id: u32, avatar_id: u32, star_limit: u32, refine_limit: u32 };
+pub const Weapon = struct {
+    base_property: Stat,
+    rand_property: Stat,
+    item_id: u32,
+    avatar_id: u32,
+    star_limit: u32,
+    refine_limit: u32,
+    weapon_name: []const u8 = "",
+};
 pub const Equipment = extern struct { item_id: u32 };
+pub const HadalRoomBuff = struct { room_id: u32, buff_ids: []const u32 };
+pub const HadalBuff = struct { id: u32, title_key: []const u8 };
+pub const EquipmentPropertyPool = extern struct {
+    id: u32,
+    pool_id: u32,
+    weight: u32,
+    property_id: u32,
+    base_value: i32,
+};
+pub const EquipmentSlotRule = extern struct {
+    id: u32,
+    rarity: u32,
+    slot: u32,
+    main_pool_id: u32,
+    sub_pool_id: u32,
+    upgrade_step: u32,
+    max_level: u32,
+
+    pub fn maxSubUpgrades(rule: EquipmentSlotRule) u32 {
+        return if (rule.upgrade_step == 0) 0 else rule.max_level / rule.upgrade_step;
+    }
+};
+pub const AvatarSkillName = struct {
+    skill_id: u32,
+    avatar_id: u32,
+    skill_type: u32,
+    title_key: []const u8,
+};
+pub const TextMapEntry = struct {
+    key: []const u8,
+    chs: [:0]const u8,
+    en: [:0]const u8,
+};
 pub const Awakening = extern struct { id: u32, avatar_id: u32 };
 pub const Skin = extern struct { id: u32, avatar_id: u32 };
 pub const Section = struct { section_id: u32, name: []const u8, default_transform: []const u8 };
@@ -98,11 +142,11 @@ pub const AreaGroup = struct { area_group_id: u32, is_map_visible: bool };
 
 comptime {
     for ([_]type{
-        Id,                   Stat,      BattleAvatar, Advance,   WeaponLevel,
-        WeaponStar,           DiscLevel, Layer,        Form,      BigScenePortal,
-        BattleEvent,          PlayType,  DefaultNpc,   ZoneQuest, Training,
-        BossBattleDifficulty, Weapon,    Equipment,    Awakening, Skin,
-        Teleport,             Level,     Area,
+        Id,         Stat,                  BattleAvatar,      Advance,        WeaponLevel,
+        WeaponStar, DiscLevel,             Form,              BigScenePortal, BattleEvent,
+        PlayType,   DefaultNpc,            ZoneQuest,         Training,       BossBattleDifficulty,
+        Equipment,  Awakening,             Skin,              Teleport,       Level,
+        Area,       EquipmentPropertyPool, EquipmentSlotRule,
     }) |Pod| {
         std.debug.assert(@alignOf(Pod) <= 4);
         std.debug.assert(std.meta.hasUniqueRepresentation(Pod));
@@ -155,6 +199,12 @@ play_types: []const PlayType = &.{},
 play_types_by_local: []const PlayType = &.{},
 layer_infos: []const LayerInfo = &.{},
 default_npcs: []const DefaultNpc = &.{},
+hadal_room_buffs: []const HadalRoomBuff = &.{},
+hadal_buffs: []const HadalBuff = &.{},
+equipment_property_pools: []const EquipmentPropertyPool = &.{},
+equipment_slot_rules: []const EquipmentSlotRule = &.{},
+avatar_skill_names: []const AvatarSkillName = &.{},
+text_map: []const TextMapEntry = &.{},
 world: World = .{},
 
 /// Directory is borrowed during loading. All tables/strings are subsequently
@@ -208,7 +258,7 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
     return assets;
 }
 
-/// Parses and validates all 37 `.zon` template tables directly from `directory` (`filecfg/*.zon`)
+/// Parses and validates all 43 `.zon` template tables directly from `directory` (`filecfg/*.zon`)
 /// without loading scene graphs or world binaries. Used by `tools/compile_templates.zig`.
 pub fn loadZonTablesOnly(allocator: Allocator, io: std.Io, directory: std.Io.Dir) !Assets {
     var assets: Assets = .{ .arena = .init(allocator) };
@@ -279,6 +329,38 @@ fn loadAllZonTables(assets: *Assets, allocator: Allocator, arena: Allocator, io:
     assets.play_types = try loadSortedTable(PlayType, "id", allocator, arena, io, directory, "PlayTypeMappingTemplateTb", diag);
     assets.layer_infos = try loadSortedTable(LayerInfo, "layer_id", allocator, arena, io, directory, "LayerInfoTemplateTb", diag);
     assets.default_npcs = try loadSortedTable2(DefaultNpc, "section_id", "tag_id", allocator, arena, io, directory, "MainCityDefaultNpcTb", diag);
+    assets.hadal_room_buffs = try loadSortedTable(HadalRoomBuff, "room_id", allocator, arena, io, directory, "HadalRoomBuffTemplateTb", diag);
+    assets.hadal_buffs = try loadSortedTable(HadalBuff, "id", allocator, arena, io, directory, "HadalBuffTemplateTb", diag);
+    assets.equipment_property_pools = try loadSortedTable2(EquipmentPropertyPool, "pool_id", "property_id", allocator, arena, io, directory, "EquipmentPropertyPoolTemplateTb", diag);
+    assets.equipment_slot_rules = try loadSortedTable2(EquipmentSlotRule, "rarity", "slot", allocator, arena, io, directory, "EquipmentSlotRuleTemplateTb", diag);
+    assets.avatar_skill_names = try loadSortedTable(AvatarSkillName, "skill_id", allocator, arena, io, directory, "AvatarSkillNameTemplateTb", diag);
+    assets.text_map = try loadTextMapTable(allocator, arena, io, directory, diag);
+}
+
+fn loadTextMapTable(gpa: Allocator, arena: Allocator, io: std.Io, dir: std.Io.Dir, diag: ?*LoadDiagnostics) ![]const TextMapEntry {
+    const RawEntry = struct { key: []const u8, chs: []const u8, en: []const u8 };
+    const raw = try loadTableMutable(RawEntry, gpa, arena, io, dir, "TextMapTemplateTb", diag);
+    const out = try arena.alloc(TextMapEntry, raw.len);
+    for (raw, out) |item, *dst| {
+        if (std.mem.findScalar(u8, item.key, 0) != null or
+            std.mem.findScalar(u8, item.chs, 0) != null or
+            std.mem.findScalar(u8, item.en, 0) != null)
+        {
+            LoadDiagnostics.recordFile(diag, .asset_table, "TextMapTemplateTb.zon", 0, 0, "embedded NUL byte in text map entry", .{});
+            return error.InvalidTemplateString;
+        }
+        dst.* = .{
+            .key = item.key,
+            .chs = try arena.dupeSentinel(u8, item.chs, 0),
+            .en = try arena.dupeSentinel(u8, item.en, 0),
+        };
+    }
+    std.sort.pdq(TextMapEntry, out, {}, struct {
+        fn lessThan(_: void, a: TextMapEntry, b: TextMapEntry) bool {
+            return std.mem.order(u8, a.key, b.key) == .lt;
+        }
+    }.lessThan);
+    return out;
 }
 
 fn findFreeTraining(trainings: []const Training, diag: ?*LoadDiagnostics) !Training {
@@ -612,6 +694,32 @@ pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !
     try unique(PlayType, assets.play_types, "id", "PlayTypeMappingTemplateTb.zon", diag);
     try unique(LayerInfo, assets.layer_infos, "layer_id", "LayerInfoTemplateTb.zon", diag);
     try unique2(DefaultNpc, assets.default_npcs, "section_id", "tag_id", "MainCityDefaultNpcTb.zon", diag);
+    try unique(HadalRoomBuff, assets.hadal_room_buffs, "room_id", "HadalRoomBuffTemplateTb.zon", diag);
+    try unique(HadalBuff, assets.hadal_buffs, "id", "HadalBuffTemplateTb.zon", diag);
+    try unique2(EquipmentPropertyPool, assets.equipment_property_pools, "pool_id", "property_id", "EquipmentPropertyPoolTemplateTb.zon", diag);
+    try unique2(EquipmentSlotRule, assets.equipment_slot_rules, "rarity", "slot", "EquipmentSlotRuleTemplateTb.zon", diag);
+    try unique(AvatarSkillName, assets.avatar_skill_names, "skill_id", "AvatarSkillNameTemplateTb.zon", diag);
+    try validateTextMap(assets.text_map, diag);
+    for (assets.hadal_room_buffs) |room| {
+        for (room.buff_ids) |buff_id| {
+            if (assets.findHadalBuff(buff_id) == null) {
+                LoadDiagnostics.recordFile(diag, .asset_validate, "HadalRoomBuffTemplateTb.zon", 0, 0, "room buff references missing buff metadata", .{});
+                return error.InvalidReference;
+            }
+        }
+    }
+    for (assets.equipment_slot_rules) |rule| {
+        if (rule.slot < 1 or rule.slot > 6 or rule.upgrade_step == 0 or rule.max_level % rule.upgrade_step != 0) {
+            LoadDiagnostics.recordFile(diag, .asset_validate, "EquipmentSlotRuleTemplateTb.zon", 0, 0, "invalid disc slot rule", .{});
+            return error.InvalidTemplate;
+        }
+        if (equipmentPropertyPoolIn(assets.equipment_property_pools, rule.main_pool_id).len == 0 or
+            equipmentPropertyPoolIn(assets.equipment_property_pools, rule.sub_pool_id).len == 0)
+        {
+            LoadDiagnostics.recordFile(diag, .asset_validate, "EquipmentSlotRuleTemplateTb.zon", 0, 0, "disc slot rule references empty property pool", .{});
+            return error.InvalidReference;
+        }
+    }
     for (assets.default_npcs) |entry| {
         if (assets.findSection(entry.section_id) == null) {
             LoadDiagnostics.record(diag, .asset_validate, null, entry.section_id, null, "default npc references missing section", .{});
@@ -667,6 +775,34 @@ pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !
                 },
                 .open_ui => {},
             };
+        }
+    }
+}
+
+fn validateTextMap(entries: []const TextMapEntry, diag: ?*LoadDiagnostics) !void {
+    for (entries, 0..) |entry, i| {
+        if (entry.key.len == 0) {
+            LoadDiagnostics.recordFile(diag, .asset_validate, "TextMapTemplateTb.zon", 0, 0, "empty text map key", .{});
+            return error.InvalidTemplateString;
+        }
+        if (std.mem.findScalar(u8, entry.key, 0) != null or
+            std.mem.findScalar(u8, entry.chs, 0) != null or
+            std.mem.findScalar(u8, entry.en, 0) != null)
+        {
+            LoadDiagnostics.recordFile(diag, .asset_validate, "TextMapTemplateTb.zon", 0, 0, "embedded NUL in text map", .{});
+            return error.InvalidTemplateString;
+        }
+        if (i == 0) continue;
+        switch (std.mem.order(u8, entries[i - 1].key, entry.key)) {
+            .lt => {},
+            .eq => {
+                LoadDiagnostics.recordFile(diag, .asset_validate, "TextMapTemplateTb.zon", 0, 0, "duplicate text map key", .{});
+                return error.DuplicateTemplateId;
+            },
+            .gt => {
+                LoadDiagnostics.recordFile(diag, .asset_validate, "TextMapTemplateTb.zon", 0, 0, "unsorted text map table", .{});
+                return error.UnsortedTemplateTable;
+            },
         }
     }
 }
@@ -892,4 +1028,84 @@ pub fn findZoneQuest(assets: *const Assets, layer_id: u32) ?*const ZoneQuest {
     }.cmp);
     if (idx < assets.zone_quests.len and assets.zone_quests[idx].layer_id == layer_id) return &assets.zone_quests[idx];
     return null;
+}
+
+pub fn findHadalRoomBuffIn(rows: []const HadalRoomBuff, room_id: u32) ?*const HadalRoomBuff {
+    return binaryFind(HadalRoomBuff, rows, "room_id", room_id);
+}
+pub fn findHadalRoomBuff(assets: *const Assets, room_id: u32) ?*const HadalRoomBuff {
+    return findHadalRoomBuffIn(assets.hadal_room_buffs, room_id);
+}
+pub fn findHadalBuffIn(rows: []const HadalBuff, id: u32) ?*const HadalBuff {
+    return binaryFind(HadalBuff, rows, "id", id);
+}
+pub fn findHadalBuff(assets: *const Assets, id: u32) ?*const HadalBuff {
+    return findHadalBuffIn(assets.hadal_buffs, id);
+}
+pub fn isValidHadalRoomBuffIn(room_buffs: []const HadalRoomBuff, room_id: u32, buff_id: u32) bool {
+    const row = findHadalRoomBuffIn(room_buffs, room_id) orelse return false;
+    return std.mem.findScalar(u32, row.buff_ids, buff_id) != null;
+}
+pub fn isValidHadalRoomBuff(assets: *const Assets, room_id: u32, buff_id: u32) bool {
+    return isValidHadalRoomBuffIn(assets.hadal_room_buffs, room_id, buff_id);
+}
+pub fn findEquipmentSlotRuleIn(rows: []const EquipmentSlotRule, rarity: u32, slot: u32) ?*const EquipmentSlotRule {
+    return binaryFind2(EquipmentSlotRule, rows, "rarity", "slot", rarity, slot);
+}
+pub fn findEquipmentSlotRule(assets: *const Assets, rarity: u32, slot: u32) ?*const EquipmentSlotRule {
+    return findEquipmentSlotRuleIn(assets.equipment_slot_rules, rarity, slot);
+}
+pub fn equipmentPropertyPoolIn(rows: []const EquipmentPropertyPool, pool_id: u32) []const EquipmentPropertyPool {
+    const start = std.sort.lowerBound(EquipmentPropertyPool, rows, pool_id, struct {
+        fn cmp(target: u32, item: EquipmentPropertyPool) std.math.Order {
+            return std.math.order(target, item.pool_id);
+        }
+    }.cmp);
+    var end = start;
+    while (end < rows.len and rows[end].pool_id == pool_id) : (end += 1) {}
+    return rows[start..end];
+}
+pub fn equipmentPropertyPool(assets: *const Assets, pool_id: u32) []const EquipmentPropertyPool {
+    return equipmentPropertyPoolIn(assets.equipment_property_pools, pool_id);
+}
+pub fn findEquipmentPropertyIn(rows: []const EquipmentPropertyPool, pool_id: u32, property_id: u32) ?*const EquipmentPropertyPool {
+    return binaryFind2(EquipmentPropertyPool, rows, "pool_id", "property_id", pool_id, property_id);
+}
+pub fn findEquipmentProperty(assets: *const Assets, pool_id: u32, property_id: u32) ?*const EquipmentPropertyPool {
+    return findEquipmentPropertyIn(assets.equipment_property_pools, pool_id, property_id);
+}
+pub fn findAvatarSkillNameIn(rows: []const AvatarSkillName, skill_id: u32) ?*const AvatarSkillName {
+    return binaryFind(AvatarSkillName, rows, "skill_id", skill_id);
+}
+pub fn findAvatarSkillName(assets: *const Assets, skill_id: u32) ?*const AvatarSkillName {
+    return findAvatarSkillNameIn(assets.avatar_skill_names, skill_id);
+}
+pub fn findTextIn(rows: []const TextMapEntry, key: []const u8) ?*const TextMapEntry {
+    const idx = std.sort.binarySearch(TextMapEntry, rows, key, struct {
+        fn cmp(target: []const u8, item: TextMapEntry) std.math.Order {
+            return std.mem.order(u8, target, item.key);
+        }
+    }.cmp) orelse return null;
+    return &rows[idx];
+}
+pub fn findText(assets: *const Assets, key: []const u8) ?*const TextMapEntry {
+    return findTextIn(assets.text_map, key);
+}
+pub fn resolveTextIn(rows: []const TextMapEntry, key: []const u8, locale: Locale) ?[:0]const u8 {
+    if (key.len == 0) return null;
+    const entry = findTextIn(rows, key) orelse return null;
+    return switch (locale) {
+        .zh_cn => if (entry.chs.len != 0) entry.chs else if (entry.en.len != 0) entry.en else null,
+        .en => if (entry.en.len != 0) entry.en else if (entry.chs.len != 0) entry.chs else null,
+    };
+}
+pub fn resolveText(assets: *const Assets, key: []const u8, locale: Locale) ?[:0]const u8 {
+    return resolveTextIn(assets.text_map, key, locale);
+}
+pub fn resolveSkillLabelIn(skills: []const AvatarSkillName, text_map: []const TextMapEntry, skill_id: u32, locale: Locale) ?[:0]const u8 {
+    const skill = findAvatarSkillNameIn(skills, skill_id) orelse return null;
+    return resolveTextIn(text_map, skill.title_key, locale);
+}
+pub fn resolveSkillLabel(assets: *const Assets, skill_id: u32, locale: Locale) ?[:0]const u8 {
+    return resolveSkillLabelIn(assets.avatar_skill_names, assets.text_map, skill_id, locale);
 }

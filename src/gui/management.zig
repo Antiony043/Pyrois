@@ -532,7 +532,7 @@ fn submit(panel: *Panel, host: *core.Host, cmd: core.ManagementCommand, override
         .edit => .edit,
         .save => .save,
         .kick, .schedule, .backup => .other,
-        .delete_account, .training_override => unreachable,
+        .delete_account, .training_override, .practice_override, .apply_loadout => unreachable,
     };
     panel.pending_context = switch (cmd) {
         .inspect => null,
@@ -541,7 +541,7 @@ fn submit(panel: *Panel, host: *core.Host, cmd: core.ManagementCommand, override
         .kick => |uid| .{ .page = panel.page, .uid = uid, .kind = .disconnect },
         .schedule => .{ .page = .schedule, .uid = null, .kind = .schedule },
         .backup => |req| .{ .page = panel.page, .uid = req.uid, .kind = .backup },
-        .delete_account, .training_override => unreachable,
+        .delete_account, .training_override, .practice_override, .apply_loadout => unreachable,
     };
     panel.local_error[0] = 0;
 }
@@ -735,9 +735,10 @@ fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, runn
     }
 }
 
-fn matchesEntry(search: []const u8, name: ?[:0]const u8, id: u32) bool {
+fn matchesEntry(search: []const u8, chs: ?[:0]const u8, en: ?[:0]const u8, id: u32) bool {
     if (search.len == 0) return true;
-    if (name) |n| if (std.ascii.findIgnoreCase(n, search) != null) return true;
+    if (chs) |n| if (std.ascii.findIgnoreCase(n, search) != null) return true;
+    if (en) |n| if (std.ascii.findIgnoreCase(n, search) != null) return true;
     var buffer: [32]u8 = undefined;
     const digits = i18n.bufPrintTruncate(&buffer, "{d}", .{id});
     return std.mem.find(u8, digits, search) != null;
@@ -824,9 +825,9 @@ fn pickWeapon(panel: *Panel) void {
     var found = false;
     const search = std.mem.sliceTo(&draft.weapon_search, 0);
     if (visible) while (choices.next()) |entry| {
-        if (Names.isBRankWeapon(entry.id) or !matchesEntry(search, entry.name, entry.id)) continue;
+        if (Names.isBRankWeapon(entry.id) or !matchesEntry(search, entry.chs, entry.en, entry.id)) continue;
         found = true;
-        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.name, entry.id), draft.weapon.id == entry.id)) {
+        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.label(Names.currentLocale()), entry.id), draft.weapon.id == entry.id)) {
             draft.weapon.id = entry.id;
             gui.pyrois_gui_close_popup();
         }
@@ -866,10 +867,10 @@ fn chooseAvatar(panel: *Panel) void {
         const search = std.mem.sliceTo(&draft.search, 0);
         for (panel.data.avatar_choices) |item| {
             const owned_id = @backingInt(item.id);
-            const name = Names.lookup(.avatar, owned_id);
-            if (!matchesEntry(search, name, owned_id)) continue;
+            const entry = Names.lookupEntry(.avatar, owned_id);
+            if (!matchesEntry(search, if (entry) |e| e.chs else null, if (entry) |e| e.en else null, owned_id)) continue;
             found = true;
-            const label = format(&buffer, "{s} · ID {d} · 等级 {d}###agent-{d}", "{s} · ID {d} · Level {d}###agent-{d}", .{ name orelse tr("未知名称", "Unknown name"), owned_id, item.level, owned_id });
+            const label = format(&buffer, "{s} · ID {d} · 等级 {d}###agent-{d}", "{s} · ID {d} · Level {d}###agent-{d}", .{ if (entry) |e| e.label(Names.currentLocale()) else tr("未知名称", "Unknown name"), owned_id, item.level, owned_id });
             if (gui.pyrois_gui_selectable(label, id == owned_id)) {
                 editor.fill(item.*);
                 draft.avatar_input = null;
@@ -889,7 +890,7 @@ fn chooseSet(suit: *u32) void {
     defer gui.pyrois_gui_end_control_combo();
     var choices = Names.byDescendingId(.disc);
     while (choices.next()) |entry| {
-        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.name, entry.id), suit.* == entry.id)) suit.* = entry.id;
+        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.label(Names.currentLocale()), entry.id), suit.* == entry.id)) suit.* = entry.id;
     }
 }
 
@@ -905,7 +906,7 @@ fn chooseSlot(slot: *u8) void {
 fn updateMain(draft: *Disc.Normal) void {
     if (Disc.statByKey(draft.main)) |current| if (current.acceptsMain(draft.slot)) return;
     draft.main = 0;
-    if (draft.slot <= 3) for (Disc.stats) |stat| {
+    if (draft.slot <= 3) for (Disc.activeStats()) |stat| {
         if (stat.acceptsMain(draft.slot)) {
             draft.main = stat.key;
             break;
@@ -943,7 +944,7 @@ fn drawNormalDisc(draft: *Disc.Normal, properties: *[5]Property) ?game.Admin.Dis
         const label = if (Disc.statByKey(draft.main)) |s| s.label() else tr("请选择主属性", "Choose a main stat");
         if (gui.pyrois_gui_control_combo(tr("主属性", "Main stat"), label, 300, false)) {
             defer gui.pyrois_gui_end_control_combo();
-            for (Disc.stats) |s| if (s.acceptsMain(draft.slot) and gui.pyrois_gui_selectable(s.label(), draft.main == s.key)) {
+            for (Disc.activeStats()) |s| if (s.acceptsMain(draft.slot) and gui.pyrois_gui_selectable(s.label(), draft.main == s.key)) {
                 draft.main = s.key;
             };
         }
@@ -958,7 +959,7 @@ fn drawNormalDisc(draft: *Disc.Normal, properties: *[5]Property) ?game.Admin.Dis
         if (gui.pyrois_gui_control_combo(subLabel(@intCast(i)), name, 300, false)) {
             defer gui.pyrois_gui_end_control_combo();
             if (gui.pyrois_gui_selectable(tr("不添加", "None"), sub.key == 0)) sub.* = .{};
-            for (Disc.stats) |s| {
+            for (Disc.activeStats()) |s| {
                 if (s.sub_base == 0 or s.key == draft.main) continue;
                 const other_row = for (draft.subs, 0..) |other, j| {
                     if (j != i and other.key == s.key) break true;
@@ -969,7 +970,7 @@ fn drawNormalDisc(draft: *Disc.Normal, properties: *[5]Property) ?game.Admin.Dis
         gui.pyrois_gui_begin_disabled(sub.key == 0);
         var total: u32 = 0;
         for (draft.subs) |item| total += item.rolls;
-        switch (stepRoll(i, sub.rolls, false, total < 5)) {
+        switch (stepRoll(i, sub.rolls, false, total < Disc.maxSubUpgrades(.s))) {
             -1 => sub.rolls -= 1,
             1 => sub.rolls += 1,
             else => {},
@@ -1031,7 +1032,7 @@ fn chooseFreeStat(label: [*:0]const u8, p: *PlayerDraft, row: usize) void {
     if (!gui.pyrois_gui_control_combo(label, preview, 300, false)) return;
     defer gui.pyrois_gui_end_control_combo();
     if (row != 0 and gui.pyrois_gui_selectable(tr("不添加", "None"), key == 0)) selectFreeRow(p, row, null);
-    for (Disc.stats) |stat| {
+    for (Disc.activeStats()) |stat| {
         if (gui.pyrois_gui_selectable(stat.label(), key == stat.key) and key != stat.key) selectFreeRow(p, row, stat);
     }
 }
@@ -1445,6 +1446,8 @@ test "refresh reads the retained offline target and inspects a new selection onl
 
 test "equipment pickers list descending IDs and manual W-Engine creation excludes fixed B ranks" {
     const a = std.testing.allocator;
+    try Names.loadFromDirPath(a, std.testing.io, "assets/phlegon");
+    defer Names.deinit();
     var arena = std.heap.ArenaAllocator.init(a);
     defer arena.deinit();
     const source = try std.Io.Dir.cwd().readFileAllocOptions(std.testing.io, "assets/phlegon/filecfg/WeaponTemplateTb.zon", a, .unlimited, .of(u8), 0);

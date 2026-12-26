@@ -7,6 +7,8 @@ test {
     _ = @import("load_diagnostics.zig");
     _ = @import("assets_test.zig");
     _ = @import("hadal.zig");
+    _ = @import("loadout.zig");
+    _ = @import("session.zig");
     _ = @import("player_test.zig");
     _ = @import("messages_test.zig");
 }

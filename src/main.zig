@@ -1,6 +1,7 @@
 const std = @import("std");
 const gui = @import("gui/native.zig");
 const Management = @import("gui/management.zig");
+const Names = @import("gui/names.zig");
 const ClientLauncher = @import("gui/client_launcher.zig");
 const ClientPanel = @import("gui/client_manager.zig");
 const Navigation = @import("gui/navigation.zig");
@@ -239,6 +240,8 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     host.auto_backup.store(settings.saved.auto_backup, .release);
     var setup: Setup = .{};
     setup.refresh(host, launcher.path);
+    Names.reloadForHost(host);
+    defer Names.deinit();
     if (!setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
         if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
             setup.refresh(host, launcher.path);
@@ -345,6 +348,9 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         const launcher_hash = std.hash.Wyhash.hash(0, launcher.path orelse "");
         if (launcher_hash != previous_launcher_hash or settings.client_check_seq != previous_client_check_seq or (snapshot.state == .failed and previous_state != .failed)) {
             setup.refresh(host, launcher.path);
+            if (!Names.isLoaded() and setup.assets == .ready) {
+                Names.reloadForHost(host);
+            }
             if (done and !setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
                 if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
                     setup.refresh(host, launcher.path);

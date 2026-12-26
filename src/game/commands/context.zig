@@ -27,6 +27,8 @@ pub const Outgoing = struct {
 pub const Result = struct {
     outgoing: std.ArrayList(Outgoing) = .empty,
     logout_requested: bool = false,
+    battle_summary: ?Session.BattleSummary = null,
+    battle_loadout: ?@import("../loadout.zig").BattleLoadoutSnapshot = null,
 
     pub fn emit(result: *Result, arena: Allocator, reply_to: u32, message: anytype) !void {
         const body_len = std.math.cast(usize, codec.encodingLength(.main, message)) orelse return error.OutOfMemory;
@@ -77,6 +79,7 @@ pub const DispatchEnv = struct {
     unix_ms: i64,
     calendar: *const hadal.Calendar,
     training_override: *const Training.TrainingOverride,
+    practice_override: *const hadal.PracticeOverride,
 };
 
 pub fn shortTypeName(comptime T: type) []const u8 {
@@ -158,6 +161,10 @@ pub const Context = struct {
 
     pub fn trainingOverride(self: *const Context) Training.TrainingOverride {
         return self.env.training_override.*;
+    }
+
+    pub fn practiceOverride(self: *const Context) hadal.PracticeOverride {
+        return self.env.practice_override.*;
     }
 
     pub fn notify(self: *Context, message: anytype) !void {
@@ -249,6 +256,20 @@ pub const SyncBuilder = struct {
     pub fn addEquip(self: *SyncBuilder, arena: Allocator, info: pb.EquipInfo) !void {
         if (self.sync.item == null) self.sync.item = .{};
         const list = &self.sync.item.?.equip_list;
+        for (list.items) |*existing| {
+            if (existing.uid == info.uid) {
+                existing.* = info;
+                self.dirty = true;
+                return;
+            }
+        }
+        try list.append(arena, info);
+        self.dirty = true;
+    }
+
+    pub fn addWeapon(self: *SyncBuilder, arena: Allocator, info: pb.WeaponInfo) !void {
+        if (self.sync.item == null) self.sync.item = .{};
+        const list = &self.sync.item.?.weapon_list;
         for (list.items) |*existing| {
             if (existing.uid == info.uid) {
                 existing.* = info;
