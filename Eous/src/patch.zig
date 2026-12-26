@@ -1,5 +1,4 @@
 const std = @import("std");
-const profile = @import("profile.zig");
 const win32 = @import("win32.zig");
 
 /// 14-byte RIP-relative indirect jump (`ff 25 00 00 00 00 <u64>`);
@@ -48,28 +47,31 @@ pub fn jump(destination: usize) [size]u8 {
 /// The caller publishes this original entry before installing the permanent
 /// detour and owns it for as long as the replacement can be called.
 /// Uses strict W^X transitions (RW allocation -> copy -> RX + FlushInstructionCache).
-pub fn prepareDeviceFpOriginal(entry: usize, status: *win32.Status) TrampolineError!*anyopaque {
+pub fn prepareDeviceFpOriginal(entry: usize, prefix: []const u8, status: *win32.Status) TrampolineError!*anyopaque {
     status.clear();
-    const prefix = profile.device_fp_prefix;
-    if (!std.mem.eql(u8, @as(*const [prefix.len]u8, @ptrFromInt(entry)), &prefix)) {
+    if (prefix.len < size) return error.UnexpectedDeviceFpPrologue;
+    const total_len = std.math.add(usize, prefix.len, size) catch return error.UnexpectedDeviceFpPrologue;
+    if (!std.mem.eql(u8, @as([*]const u8, @ptrFromInt(entry))[0..prefix.len], prefix)) {
         return error.UnexpectedDeviceFpPrologue;
     }
-    const bytes = prefix ++ jump(entry + prefix.len);
+    const detour = jump(entry + prefix.len);
     const code = win32.kernel32.VirtualAlloc(
         null,
-        bytes.len,
+        total_len,
         .{ .COMMIT = true, .RESERVE = true },
         .{ .READWRITE = true },
     ) orelse return status.fail(error.AllocationFailed);
     errdefer _ = win32.kernel32.VirtualFree(code, 0, .{ .RELEASE = true });
 
-    @memcpy(@as([*]u8, @ptrCast(code))[0..bytes.len], &bytes);
+    const dst: [*]u8 = @ptrCast(code);
+    @memcpy(dst[0..prefix.len], prefix);
+    @memcpy(dst[prefix.len..total_len], &detour);
 
     var previous: win32.PAGE = .{};
-    if (win32.kernel32.VirtualProtect(code, bytes.len, .{ .EXECUTE_READ = true }, &previous) == .FALSE) {
+    if (win32.kernel32.VirtualProtect(code, total_len, .{ .EXECUTE_READ = true }, &previous) == .FALSE) {
         return status.fail(error.ProtectCodeFailed);
     }
-    if (win32.kernel32.FlushInstructionCache(win32.kernel32.GetCurrentProcess(), code, bytes.len) == .FALSE) {
+    if (win32.kernel32.FlushInstructionCache(win32.kernel32.GetCurrentProcess(), code, total_len) == .FALSE) {
         return status.fail(error.FlushInstructionsFailed);
     }
     return code;

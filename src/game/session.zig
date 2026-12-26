@@ -6,6 +6,7 @@
 // Copyright (c) 2026 ReversedRooms. Modified 2026-11 by Antiony043 (Pyrois).
 // See ../../vendor/remielle/LICENSE.
 
+const std = @import("std");
 const World = @import("world.zig");
 
 cur_battle: ?ActiveBattle = null,
@@ -50,6 +51,108 @@ pub const TrainingBattle = struct {
     requested_quest_id: u32 = 0,
     avatars: RoomAvatars = .{},
     buddy_id: u32 = 0,
+    retry_count: u32 = 0,
+};
+
+pub const BattleMode = enum(u8) {
+    unknown,
+    hadal,
+    boss_battle,
+    double_elite,
+    training,
+};
+
+pub const BattleDataSource = enum(u8) {
+    none,
+    hadal_rooms,
+    battle_data_record,
+    battle_stats,
+};
+
+/// Pure-value settlement snapshot stored inside Host's bounded ring buffer.
+pub const BattleSummary = struct {
+    pub const max_members: usize = 8;
+    pub const max_top_skills: usize = 5;
+
+    pub const SkillEntry = struct {
+        skill_id: u32 = 0,
+        skill_type: u32 = 0,
+        damage: u64 = 0,
+    };
+
+    pub const Member = struct {
+        id: u32 = 0,
+        is_buddy: bool = false,
+        damage: u64 = 0,
+        dps: u64 = 0,
+        anomaly_damage: u64 = 0,
+        stun: u32 = 0,
+        anomaly: u32 = 0,
+        recover: u32 = 0,
+        shield: u32 = 0,
+        top_skill_count: u8 = 0,
+        top_skills: [max_top_skills]SkillEntry = @splat(.{}),
+
+        pub fn skillDamage(m: Member) u64 {
+            return m.damage -| m.anomaly_damage;
+        }
+
+        pub fn topSkills(m: *const Member) []const SkillEntry {
+            return m.top_skills[0..m.top_skill_count];
+        }
+    };
+
+    seq: u64 = 0,
+    ended_unix_ms: i64 = 0,
+    uid: u32 = 0,
+    mode: BattleMode = .unknown,
+    source: BattleDataSource = .none,
+    quest_id: u32 = 0,
+    scene_id: u32 = 0,
+    zone_id: u32 = 0,
+    layer_index: u32 = 0,
+    retry_count: u32 = 0,
+    from_wood_dummy: bool = false,
+    result: i32 = 0,
+    star: i32 = 0,
+    duration_ms: u64 = 0,
+    total_damage: u64 = 0,
+    total_dps: u64 = 0,
+    room_count: u8 = 0,
+    member_count: u8 = 0,
+    degraded: bool = false,
+    truncated: bool = false,
+    members: [max_members]Member = @splat(.{}),
+
+    comptime {
+        std.debug.assert(@sizeOf(BattleSummary) <= 2048);
+    }
+
+    pub fn computeDps(damage: u64, duration_ms: u64) u64 {
+        if (duration_ms == 0) return 0;
+        const num: u128 = @as(u128, damage) * 1000 + @as(u128, duration_ms) / 2;
+        return @intCast(@min(num / @as(u128, duration_ms), std.math.maxInt(u64)));
+    }
+
+    pub fn sharePercentX10(damage: u64, total_damage: u64) u64 {
+        if (total_damage == 0) return 0;
+        const num: u128 = @as(u128, damage) * 1000 + @as(u128, total_damage) / 2;
+        return @intCast(@min(num / @as(u128, total_damage), 1000));
+    }
+
+    pub fn appendMember(summary: *BattleSummary, member: Member) void {
+        summary.total_damage +|= member.damage;
+        if (summary.member_count < max_members) {
+            summary.members[summary.member_count] = member;
+            summary.member_count += 1;
+        } else {
+            summary.truncated = true;
+        }
+    }
+
+    pub fn memberSlice(summary: *const BattleSummary) []const Member {
+        return summary.members[0..summary.member_count];
+    }
 };
 
 pub const RoomSummary = struct {
@@ -108,12 +211,15 @@ pub const HadalOptions = struct {
     play_type_id: u32,
     local_play_type: u32,
     enemy_scale: u32,
+    from_wood_dummy: bool = false,
+    wood_dummy_item_id: u32 = 0,
 };
 
 pub const HadalBattle = struct {
     options: HadalOptions,
     room_count: usize = 0,
     rooms: [2]RoomSummary = undefined,
+    retry_count: u32 = 0,
 
     pub fn init(options: HadalOptions) HadalBattle {
         return .{ .options = options };
@@ -200,3 +306,28 @@ pub const ViewObjects = struct {
         return false;
     }
 };
+
+test "BattleSummary.sharePercentX10 and computeDps handle edge cases without overflow" {
+    try std.testing.expectEqual(@as(u64, 0), BattleSummary.sharePercentX10(0, 0));
+    try std.testing.expectEqual(@as(u64, 0), BattleSummary.sharePercentX10(500, 0));
+    try std.testing.expectEqual(@as(u64, 0), BattleSummary.sharePercentX10(0, 1_000));
+    try std.testing.expectEqual(@as(u64, 1), BattleSummary.sharePercentX10(1, 2_000));
+    try std.testing.expectEqual(@as(u64, 0), BattleSummary.sharePercentX10(1, 2_001));
+    try std.testing.expectEqual(@as(u64, 333), BattleSummary.sharePercentX10(1, 3));
+    try std.testing.expectEqual(@as(u64, 667), BattleSummary.sharePercentX10(2, 3));
+    try std.testing.expectEqual(@as(u64, 500), BattleSummary.sharePercentX10(1, 2));
+    try std.testing.expectEqual(@as(u64, 893), BattleSummary.sharePercentX10(3_367_434, 3_769_909));
+    try std.testing.expectEqual(@as(u64, 42), BattleSummary.sharePercentX10(157_878, 3_769_909));
+    try std.testing.expectEqual(@as(u64, 65), BattleSummary.sharePercentX10(244_597, 3_769_909));
+    try std.testing.expectEqual(@as(u64, 1000), BattleSummary.sharePercentX10(500, 500));
+    try std.testing.expectEqual(@as(u64, 1000), BattleSummary.sharePercentX10(999, 500));
+    const max_u64 = std.math.maxInt(u64);
+    try std.testing.expectEqual(@as(u64, 1000), BattleSummary.sharePercentX10(max_u64, max_u64));
+    try std.testing.expectEqual(@as(u64, 500), BattleSummary.sharePercentX10(max_u64 / 2, max_u64));
+
+    try std.testing.expectEqual(@as(u64, 0), BattleSummary.computeDps(1000, 0));
+    try std.testing.expectEqual(@as(u64, 84_801), BattleSummary.computeDps(3_367_434, 39_710));
+    try std.testing.expectEqual(@as(u64, 3_976), BattleSummary.computeDps(157_878, 39_710));
+    try std.testing.expectEqual(@as(u64, 6_160), BattleSummary.computeDps(244_597, 39_710));
+    try std.testing.expectEqual(@as(u64, 94_936), BattleSummary.computeDps(3_769_909, 39_710));
+}

@@ -1,6 +1,7 @@
 const std = @import("std");
 const gui = @import("gui/native.zig");
 const Management = @import("gui/management.zig");
+const Names = @import("gui/names.zig");
 const ClientLauncher = @import("gui/client_launcher.zig");
 const ClientPanel = @import("gui/client_manager.zig");
 const Navigation = @import("gui/navigation.zig");
@@ -239,6 +240,8 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     host.auto_backup.store(settings.saved.auto_backup, .release);
     var setup: Setup = .{};
     setup.refresh(host, launcher.path);
+    Names.reloadForHost(host);
+    defer Names.deinit();
     if (!setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
         if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
             setup.refresh(host, launcher.path);
@@ -254,7 +257,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     var logs: Logs = .{ .allocator = host.allocator, .io = host.io, .journal = journal, .on_update = wakeGui };
     defer logs.deinit();
     var notifications: Notifications = .{};
-    var pending: ?LeaveAction = null;
+    var pending: LeavePrompt = .{};
     var service_request: ?ServiceRequest = null;
     var audio_guard: AudioGuardPrompt = .{};
     var workspace: Workspace = .{
@@ -297,7 +300,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
             backups.dismissDialog();
             clients.dismissConfirmation();
             audio_guard.dismiss();
-            pending = .close;
+            pending.request(.close);
         }
         const snapshot = host.snapshot();
         const now_ms = std.Io.Clock.awake.now(host.io).toMilliseconds();
@@ -345,6 +348,9 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         const launcher_hash = std.hash.Wyhash.hash(0, launcher.path orelse "");
         if (launcher_hash != previous_launcher_hash or settings.client_check_seq != previous_client_check_seq or (snapshot.state == .failed and previous_state != .failed)) {
             setup.refresh(host, launcher.path);
+            if (!Names.isLoaded() and setup.assets == .ready) {
+                Names.reloadForHost(host);
+            }
             if (done and !setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
                 if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
                     setup.refresh(host, launcher.path);
@@ -384,6 +390,27 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
 }
 
 pub const LeaveAction = union(enum) { page: Navigation.Page, child: Management.Page, close };
+pub const LeavePrompt = struct {
+    action: ?LeaveAction = null,
+    open_requested: bool = false,
+
+    pub fn request(self: *LeavePrompt, action: LeaveAction) void {
+        const opening = self.action == null;
+        self.action = action;
+        if (opening) self.open_requested = true;
+    }
+
+    pub fn takeOpenRequest(self: *LeavePrompt) bool {
+        if (!self.open_requested) return false;
+        self.open_requested = false;
+        return self.action != null;
+    }
+
+    pub fn dismiss(self: *LeavePrompt) void {
+        self.action = null;
+        self.open_requested = false;
+    }
+};
 pub const ServiceRequest = enum { start, retry_save };
 pub const AudioGuardAction = enum { start_server, launch_game };
 pub const AudioGuardPrompt = struct {
@@ -418,7 +445,7 @@ pub const Workspace = struct {
     clients: *ClientPanel,
     logs: *Logs,
     notifications: *Notifications,
-    pending: *?LeaveAction,
+    pending: *LeavePrompt,
     service_request: *?ServiceRequest,
     audio_guard: *AudioGuardPrompt,
 
@@ -442,10 +469,10 @@ pub const Workspace = struct {
             const visible = gui.pyrois_gui_begin_sidebar(@intCast(w.navigation.rowCount()));
             defer gui.pyrois_gui_end_child();
             if (visible) {
-                if (w.navigation.draw(w.management)) |request| w.pending.* = switch (request) {
+                if (w.navigation.draw(w.management)) |request| w.pending.request(switch (request) {
                     .page => |page| .{ .page = page },
                     .child => |child| .{ .child = child },
-                };
+                });
                 gui.pyrois_gui_sidebar_footer(std.fmt.comptimePrint("v{s}", .{release.version}));
             }
         }
@@ -507,7 +534,7 @@ pub const Workspace = struct {
                 const msg_seq: ?u32 = if (w.clients.busy()) null else w.clients.message_seq;
                 const log_seq = w.logs.feedback_seq;
                 if (w.clients.draw(w.host, w.launcher, closing or w.backups.busy(), w.logs, .{ .version = release.version, .service_state = @tagName(snapshot.state), .client_running = w.launcher.client_state == .running, .unsaved = snapshot.dirty })) {
-                    w.pending.* = .{ .page = .settings };
+                    w.pending.request(.{ .page = .settings });
                 }
                 if (msg_seq) |prev| if (!w.clients.busy() and !w.clients.ok and w.clients.message[0] != 0 and w.clients.message_seq != prev) publishClientResult(w.notifications, w.clients, now_ms);
                 if (w.logs.task == null and w.logs.feedback_seq != log_seq) publishOriginal(w.notifications, .logs, false, "未能导出诊断。", "Cannot export diagnostics.", std.mem.sliceTo(&w.logs.feedback, 0), now_ms);
@@ -521,11 +548,13 @@ pub const Workspace = struct {
     }
 
     fn drawLeaveDialogs(w: *Workspace, exit_prompt: *bool, closing: *bool) void {
-        if (w.pending.* != null) {
+        if (w.pending.action) |action| {
             if (w.settings.dirty()) {
-                gui.pyrois_gui_open_popup(tr("未保存的设置###UnsavedPreferences", "Unsaved preferences###UnsavedPreferences"));
+                if (w.pending.takeOpenRequest()) {
+                    gui.pyrois_gui_open_popup(tr("未保存的设置###UnsavedPreferences", "Unsaved preferences###UnsavedPreferences"));
+                }
             } else {
-                switch (w.pending.*.?) {
+                switch (action) {
                     .page => |page| {
                         w.navigation.page = page;
                         if (page == .backup) w.backups.more_files = false;
@@ -541,7 +570,7 @@ pub const Workspace = struct {
                         } else exit_prompt.* = true;
                     },
                 }
-                w.pending.* = null;
+                w.pending.dismiss();
             }
         }
         if (gui.pyrois_gui_begin_popup(tr("未保存的设置###UnsavedPreferences", "Unsaved preferences###UnsavedPreferences"))) {
@@ -563,7 +592,7 @@ pub const Workspace = struct {
                 gui.pyrois_gui_close_popup();
             }
             if (gui.pyrois_gui_form_button(tr("继续编辑", "Keep editing"), 92, .ghost, true)) {
-                w.pending.* = null;
+                w.pending.dismiss();
                 gui.pyrois_gui_close_popup();
             }
             if (!w.settings.result_ok and w.settings.message[0] != 0) gui.pyrois_gui_text(w.settings.messageText());
@@ -678,7 +707,7 @@ pub const Workspace = struct {
     fn beginServerStart(w: *Workspace) void {
         if (w.settings.saved.launch_with_service and w.launcher.path == null) {
             w.settings.setMessage(.{ "请先在设置里配置游戏路径。", "Choose your game path in Settings first." }, .{});
-            w.pending.* = .{ .page = .settings };
+            w.pending.request(.{ .page = .settings });
         } else {
             w.service_request.* = .start;
             w.host.start() catch |err| std.log.err("Could not start the Phaethon worker ({t})", .{err});
@@ -1173,4 +1202,28 @@ test "audio cache guard prompt defers popup open to workspace scope and clears o
     prompt.dismiss();
     try std.testing.expect(!prompt.takeOpenRequest());
     try std.testing.expect(prompt.action == null);
+}
+
+test "leave prompt opens unsaved preferences popup once per session and clears on dismiss" {
+    var prompt: LeavePrompt = .{};
+    try std.testing.expect(!prompt.takeOpenRequest());
+    try std.testing.expect(prompt.action == null);
+
+    prompt.request(.{ .page = .run });
+    try std.testing.expect(prompt.takeOpenRequest());
+    try std.testing.expect(!prompt.takeOpenRequest());
+    try std.testing.expectEqual(@as(?LeaveAction, .{ .page = .run }), prompt.action);
+
+    // Updating the pending action while the modal is already open must not re-fire OpenPopup.
+    prompt.request(.close);
+    try std.testing.expect(!prompt.takeOpenRequest());
+    try std.testing.expectEqual(@as(?LeaveAction, .close), prompt.action);
+
+    prompt.dismiss();
+    try std.testing.expect(!prompt.takeOpenRequest());
+    try std.testing.expect(prompt.action == null);
+
+    prompt.request(.{ .child = .discs });
+    try std.testing.expect(prompt.takeOpenRequest());
+    try std.testing.expectEqual(@as(?LeaveAction, .{ .child = .discs }), prompt.action);
 }

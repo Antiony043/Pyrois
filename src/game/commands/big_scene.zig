@@ -386,7 +386,7 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
     const batch_limit = 128;
     var batch: pb.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
     try batch.entity_list.ensureTotalCapacity(arena, @min(total_members, batch_limit));
-    var open_type_entry = [1]pb.StringIntEntry{.{ .key = "OpenType", .value = 0 }};
+    var open_type_entry = [1]pb.KeyValue([]const u8, i32){.{ .key = "OpenType", .value = 0 }};
     for (resolved.items) |entry| {
         const gid = entry.gid;
         const group = entry.group;

@@ -1875,3 +1875,206 @@ test "PlayerLogoutNotify saves dirty state immediately, frees session for relogi
     try std.testing.expect(verified_false);
     try stopHost(&f.host);
 }
+
+test "practice_override hot-switches wood dummy battle, rejects invalid buff, and persists across restart" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.start();
+    const a = f.arena.allocator();
+
+    // 1. Submit valid override via Host.submitPracticeOverride and confirm snapshot updates.
+    const valid_target: game.Hadal.PracticeOverride = .{ .target = .{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 69015401 } };
+    _ = try f.host.submitPracticeOverride(valid_target);
+    const deadline_ok = nowMs() + 5000;
+    while (f.host.snapshot().admin_pending) {
+        if (nowMs() >= deadline_ok) return error.AdminTimeout;
+        try io.sleep(.fromMilliseconds(10), .awake);
+    }
+    const snap_ok = f.host.snapshot();
+    try std.testing.expect(snap_ok.admin_ok);
+    try std.testing.expectEqualDeep(valid_target, snap_ok.practice_override);
+
+    // 2. Invalid buff is rejected and preserves active override.
+    const snap_bad = try manage(&f, .{ .practice_override = .{ .target = .{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 999999 } } }, false);
+    try std.testing.expectEqualDeep(valid_target, snap_bad.practice_override);
+
+    // 3. Authenticated client enters wood dummy 890011 -> overridden to 6905411 L1 69015401, settles, hot-switches to 6905421, retries.
+    const account = try accountFrom(try login(a, "practice-override-user", "secret123"));
+    var client = try Client.connect();
+    defer client.deinit();
+    try client.authenticate(a, account);
+    _ = try client.enterWorld(a);
+
+    var start: pb.StartHadalZoneBattleCsReq = .{
+        .zone_id = game.Hadal.wood_dummy_zone_id,
+        .layer_index = 1,
+        .layer_item_id = 1009917,
+    };
+    try start.first_room_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const start_id = try client.send(a, start);
+    const enter1 = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
+    try std.testing.expectEqual(@as(u32, 6905411), enter1.scene.?.hadal_zone_scene_data.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 69015401), enter1.scene.?.hadal_zone_scene_data.?.layer_item_id);
+    const start_rsp_msg = try client.receive(a);
+    try std.testing.expectEqual(start_id, start_rsp_msg.head.ack_packet_id);
+    try std.testing.expectEqual(@as(i32, 0), (try start_rsp_msg.decode(pb.StartHadalZoneBattleScRsp, a)).retcode);
+
+    const end_id = try client.send(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1 } });
+    while (true) {
+        const msg = try client.receive(a);
+        if (msg.head.ack_packet_id == end_id) {
+            try std.testing.expectEqual(@as(i32, 0), (try msg.decode(pb.EndBattleScRsp, a)).retcode);
+            break;
+        }
+    }
+
+    const next_target: game.Hadal.PracticeOverride = .{ .target = .{ .zone_id = 6905421, .layer_index = 1, .layer_item_id = 0 } };
+    const snap_next = try manage(&f, .{ .practice_override = next_target }, true);
+    try std.testing.expectEqualDeep(next_target, snap_next.practice_override);
+
+    const retry_id = try client.send(a, pb.RestartHadalZoneBattleCsReq{});
+    const enter2 = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
+    try std.testing.expectEqual(@as(u32, 6905421), enter2.scene.?.hadal_zone_scene_data.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 0), enter2.scene.?.hadal_zone_scene_data.?.layer_item_id);
+    const retry_rsp_msg = try client.receive(a);
+    try std.testing.expectEqual(retry_id, retry_rsp_msg.head.ack_packet_id);
+    try std.testing.expectEqual(@as(i32, 0), (try retry_rsp_msg.decode(pb.RestartHadalZoneBattleScRsp, a)).retcode);
+
+    // 4. Restart Host and verify practice_override persisted in phaethon.zon.
+    try stopHost(&f.host);
+    try f.start();
+    try std.testing.expectEqualDeep(next_target, f.host.snapshot().practice_override);
+    try stopHost(&f.host);
+}
+
+test "KCP EndBattle publishes BattleSummary to Host ring buffer and resolves asset names" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.start();
+    const a = f.arena.allocator();
+
+    // Host has borrowed Assets while running so avatar/skill names resolve without src/gui/.
+    var name_buf: [128]u8 = undefined;
+    try std.testing.expect(f.host.resolveAvatarName(1011, &name_buf) != null);
+    var skill_buf: [128]u8 = undefined;
+    const skill_label = f.host.resolveSkillName(1011001, 1, &skill_buf);
+    try std.testing.expect(skill_label.len > 0);
+
+    const account = try accountFrom(try login(a, "battle-summary-kcp", "secret123"));
+    var client = try Client.connect();
+    defer client.deinit();
+    try client.authenticate(a, account);
+    _ = try client.enterWorld(a);
+
+    var start: pb.StartTrainingQuestCsReq = .{ .quest_id = 12254000 };
+    try start.avatar_id_list.append(a, 1011);
+    const start_id = try client.send(a, start);
+    _ = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
+    try client.ack(a, start_id);
+
+    const end_id = try client.sendBody(a, codec.cmdId(pb.EndBattleCsReq).?, &protocol.test_end_battle_sample);
+    while (true) {
+        const msg = try client.receive(a);
+        if (msg.head.ack_packet_id == end_id) {
+            try std.testing.expectEqual(@as(i32, 0), (try msg.decode(pb.EndBattleScRsp, a)).retcode);
+            break;
+        }
+    }
+
+    const snap = f.host.snapshot();
+    try std.testing.expectEqual(@as(u64, 1), snap.battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, 1), snap.battle_summary_count);
+    const latest = f.host.latestBattleSummary().?;
+    try std.testing.expectEqual(account.id, latest.uid);
+    try std.testing.expectEqual(game.Session.BattleMode.training, latest.mode);
+    try std.testing.expectEqual(@as(u64, 3_769_909), latest.total_damage);
+    try std.testing.expectEqual(@as(u64, 94_936), latest.total_dps);
+    try std.testing.expectEqual(@as(u64, 2_678_960), latest.memberSlice()[0].anomaly_damage);
+
+    try stopHost(&f.host);
+}
+
+test "apply_loadout syncs atomically, re-plans live against TOCTOU, and battle snapshot captures pre-swap gear" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    try f.start();
+    const a = f.arena.allocator();
+
+    const account = try accountFrom(try login(a, "loadout-kcp-user", "secret123"));
+    var client = try Client.connect();
+    defer client.deinit();
+    try client.authenticate(a, account);
+    _ = try client.enterWorld(a);
+
+    const loadout_src =
+        \\.{
+        \\    .version = 1,
+        \\    .avatars = .{
+        \\        .{
+        \\            .id = 1011,
+        \\            .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+        \\            .discs = .{
+        \\                .{
+        \\                    .slot = 1,
+        \\                    .id = 31041,
+        \\                    .level = 15,
+        \\                    .star = 5,
+        \\                    .properties = .{
+        \\                        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        \\                        .{ .key = 12103, .base_value = 19, .add_value = 3 },
+        \\                    },
+        \\                },
+        \\            },
+        \\        },
+        \\    },
+        \\}
+    ;
+
+    // 1. Apply loadout online -> reuses starter weapon 14001, creates disc 31041, single PlayerSyncScNotify.
+    const snap1 = try manage(&f, .{ .apply_loadout = .{ .uid = account.id, .source = loadout_src } }, true);
+    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&snap1.admin_result, 0), "created 1") != null or
+        std.mem.find(u8, std.mem.sliceTo(&snap1.admin_result, 0), "新建 1") != null);
+    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&snap1.admin_result, 0), "reused 1") != null or
+        std.mem.find(u8, std.mem.sliceTo(&snap1.admin_result, 0), "复用 1") != null);
+    const sync_msg = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+    try std.testing.expectEqual(@as(usize, 0), sync_msg.item.?.weapon_list.items.len);
+    try std.testing.expectEqual(@as(usize, 1), sync_msg.item.?.equip_list.items.len);
+    try std.testing.expectEqual(@as(usize, 1), sync_msg.avatar.?.avatar_list.items.len);
+
+    // 2. Second identical apply is idempotent (kept 2, created 0).
+    const snap2 = try manage(&f, .{ .apply_loadout = .{ .uid = account.id, .source = loadout_src } }, true);
+    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&snap2.admin_result, 0), "created 0") != null or
+        std.mem.find(u8, std.mem.sliceTo(&snap2.admin_result, 0), "新建 0") != null);
+
+    // 3. Battle snapshot captures weapon 14001 at EndBattle time BEFORE post-battle gear change.
+    var start: pb.StartTrainingQuestCsReq = .{ .quest_id = 12254000 };
+    try start.avatar_id_list.append(a, 1011);
+    const start_id = try client.send(a, start);
+    _ = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
+    try client.ack(a, start_id);
+    const end_id = try client.send(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1, .total_time = 5_000 } });
+    while (true) {
+        const msg = try client.receive(a);
+        if (msg.head.ack_packet_id == end_id) break;
+    }
+
+    // Now clear avatar 1011's gear via apply_loadout (TOCTOU simulation: live state changes after battle).
+    const clear_src = ".{ .version = 1, .avatars = .{ .{ .id = 1011, .weapon = null, .discs = .{} } } }";
+    _ = try manage(&f, .{ .apply_loadout = .{ .uid = account.id, .source = clear_src } }, true);
+    _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+
+    // Battle record #1 still holds the battle-time weapon 14001 and disc 31041!
+    const rec = f.host.copyBattleRecord(0).?;
+    try std.testing.expectEqual(@as(u8, 1), rec.loadout.avatar_count);
+    try std.testing.expectEqual(@as(u32, 1011), rec.loadout.avatars[0].avatar_id);
+    try std.testing.expectEqual(@as(u32, 14001), rec.loadout.avatars[0].weapon.?.id);
+    try std.testing.expectEqual(@as(u32, 31041), rec.loadout.avatars[0].discs[0].?.id);
+
+    // Re-applying original loadout now REUSES the idle items (created 0, reused 2).
+    const snap3 = try manage(&f, .{ .apply_loadout = .{ .uid = account.id, .source = loadout_src } }, true);
+    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&snap3.admin_result, 0), "reused 2") != null or
+        std.mem.find(u8, std.mem.sliceTo(&snap3.admin_result, 0), "复用 2") != null);
+    _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+
+    try stopHost(&f.host);
+}

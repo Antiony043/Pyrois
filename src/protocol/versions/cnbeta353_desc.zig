@@ -515,11 +515,6 @@ pub const SceneMonsterInfo = struct {
     pub const monster_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
 };
 
-pub const StringIntEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
 pub const Vector3 = struct {
     pub const x_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
     pub const y_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
@@ -895,6 +890,12 @@ pub const AvatarContributionInfo = struct {
     pub const contribution_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
+pub const BattleAnomalyStats = struct {
+    pub const anomaly_type_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
+    pub const count_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const damage_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+};
+
 pub const BattleAvatarStats = struct {
     pub const avatar_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
     pub const alive_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
@@ -903,6 +904,8 @@ pub const BattleAvatarStats = struct {
     pub const damage_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
     pub const skill_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
     pub const cur_hp_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+    pub const skill_damage_field_desc: FieldDesc = .{ .number = 25, .xor = 0 };
+    pub const anomaly_list_field_desc: FieldDesc = .{ .number = 29, .xor = 0 };
 };
 
 pub const BattleBuddyStats = struct {
@@ -913,11 +916,6 @@ pub const BattleBuddyStats = struct {
 pub const BattleDataRecord = struct {
     pub const avatar_member_list_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
     pub const buddy_member_data_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const BattleDataRecordMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
 pub const BattleInfo = struct {
@@ -1238,18 +1236,8 @@ pub const GetWishlistDataScRsp = struct {
 
 pub const HollowData = struct {};
 
-pub const InputKeyMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
 pub const InputSettings = struct {
     pub const input_key_map_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
-};
-
-pub const InputSettingsMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
 pub const MiscData = struct {
@@ -1334,36 +1322,4 @@ pub const VideoGetInfoScRsp = struct {
     pub const retcode_field_desc: FieldDesc = .{ .number = 11, .xor = 3744 };
     pub const video_key_map_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
     pub const video_key_v2_map_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
-};
-
-// --- Named Protobuf Map Entries ---
-
-pub const AvatarUnitInfoPropertiesEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const BuddyUnitInfoPropertiesEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const LayerRecordBattleDataRecordMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const NpcInfoInteractsInfoEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const VideoGetInfoScRspVideoKeyMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const VideoGetInfoScRspVideoKeyV2MapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };

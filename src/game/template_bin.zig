@@ -15,7 +15,7 @@ comptime {
 
 pub const filename = "templates.bin";
 pub const magic: [8]u8 = "PYROIST1".*;
-pub const format_version: u32 = 1;
+pub const format_version: u32 = 3;
 
 pub const Section = extern struct {
     off: u32,
@@ -67,6 +67,13 @@ pub const TableId = enum(usize) {
     play_types = 34,
     layer_infos = 35,
     default_npcs = 36,
+    // Catalog & localization tables (37..42)
+    hadal_room_buffs = 37,
+    hadal_buffs = 38,
+    equipment_property_pools = 39,
+    equipment_slot_rules = 40,
+    avatar_skill_names = 41,
+    text_map = 42,
 };
 
 pub const table_count = @typeInfo(TableId).@"enum".field_names.len;
@@ -82,11 +89,15 @@ pub const Header = extern struct {
     stat_pool_count: u32,
     u32_pool_off: u32,
     u32_pool_count: u32,
+    client_version_off: u32,
+    client_version_len: u32,
+    data_revision_off: u32,
+    data_revision_len: u32,
     tables: [table_count]Section,
 
     comptime {
         std.debug.assert(@offsetOf(Header, "string_pool_off") == 20);
-        std.debug.assert(@sizeOf(Header) == 44 + table_count * 8);
+        std.debug.assert(@sizeOf(Header) == 60 + table_count * 8);
         std.debug.assert(std.meta.hasUniqueRepresentation(Header));
     }
 };
@@ -94,11 +105,28 @@ pub const Header = extern struct {
 const RawAvatar = extern struct {
     id: u32,
     camp: u32,
+    name_off: u32,
+    name_len: u32,
     audio_off: u32,
     audio_len: u32,
 
     comptime {
         std.debug.assert(std.meta.hasUniqueRepresentation(RawAvatar));
+    }
+};
+
+const RawWeapon = extern struct {
+    base_property: Assets.Stat,
+    rand_property: Assets.Stat,
+    item_id: u32,
+    avatar_id: u32,
+    star_limit: u32,
+    refine_limit: u32,
+    name_off: u32,
+    name_len: u32,
+
+    comptime {
+        std.debug.assert(std.meta.hasUniqueRepresentation(RawWeapon));
     }
 };
 
@@ -126,12 +154,74 @@ const RawPassive = extern struct {
 
 const RawSuit = extern struct {
     id: u32,
+    name_off: u32,
+    name_len: u32,
     primary_condition: u32,
     stats_start: u32,
     stats_len: u32,
 
     comptime {
         std.debug.assert(std.meta.hasUniqueRepresentation(RawSuit));
+    }
+};
+
+const RawLayer = extern struct {
+    entrance_id: u32,
+    zone_id: u32,
+    layer_id: u32,
+    layer_index: u32,
+    group_id: u32,
+    sub_layer_index: u32,
+    name_off: u32,
+    name_len: u32,
+
+    comptime {
+        std.debug.assert(std.meta.hasUniqueRepresentation(RawLayer));
+    }
+};
+
+const RawHadalRoomBuff = extern struct {
+    room_id: u32,
+    buffs_start: u32,
+    buffs_len: u32,
+
+    comptime {
+        std.debug.assert(std.meta.hasUniqueRepresentation(RawHadalRoomBuff));
+    }
+};
+
+const RawHadalBuff = extern struct {
+    id: u32,
+    title_off: u32,
+    title_len: u32,
+
+    comptime {
+        std.debug.assert(std.meta.hasUniqueRepresentation(RawHadalBuff));
+    }
+};
+
+const RawAvatarSkillName = extern struct {
+    skill_id: u32,
+    avatar_id: u32,
+    skill_type: u32,
+    title_off: u32,
+    title_len: u32,
+
+    comptime {
+        std.debug.assert(std.meta.hasUniqueRepresentation(RawAvatarSkillName));
+    }
+};
+
+const RawTextMapEntry = extern struct {
+    key_off: u32,
+    key_len: u32,
+    chs_off: u32,
+    chs_len: u32,
+    en_off: u32,
+    en_len: u32,
+
+    comptime {
+        std.debug.assert(std.meta.hasUniqueRepresentation(RawTextMapEntry));
     }
 };
 
@@ -178,9 +268,11 @@ const StringPoolBuilder = struct {
     }
 };
 
-/// Encodes all 37 sorted template tables from `assets` into an aligned, CRC-32 checked
+/// Encodes all 43 sorted template tables from `assets` into an aligned, CRC-32 checked
 /// `templates.bin` byte buffer owned by `allocator`.
 pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
+    if (!assets.metadata.isValid()) return error.InvalidAssetMetadata;
+
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
 
@@ -194,6 +286,9 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     // Reserve header at offset 0.
     try out.appendNTimes(allocator, 0, @sizeOf(Header));
 
+    const client_ver_ref = try strings.intern(allocator, assets.metadata.client_version);
+    const data_rev_ref = try strings.intern(allocator, assets.metadata.data_revision);
+
     var header: Header = .{
         .magic = magic,
         .version = format_version,
@@ -205,6 +300,10 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
         .stat_pool_count = 0,
         .u32_pool_off = 0,
         .u32_pool_count = 0,
+        .client_version_off = client_ver_ref.off,
+        .client_version_len = client_ver_ref.len,
+        .data_revision_off = data_rev_ref.off,
+        .data_revision_len = data_rev_ref.len,
         .tables = @splat(.{ .off = 0, .count = 0 }),
     };
 
@@ -212,8 +311,25 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     const raw_avatars = try allocator.alloc(RawAvatar, assets.avatars.len);
     defer allocator.free(raw_avatars);
     for (assets.avatars, raw_avatars) |item, *dst| {
+        const n = try strings.intern(allocator, item.name);
         const s = try strings.intern(allocator, item.audio_event_replace_param);
-        dst.* = .{ .id = item.id, .camp = item.camp, .audio_off = s.off, .audio_len = s.len };
+        dst.* = .{ .id = item.id, .camp = item.camp, .name_off = n.off, .name_len = n.len, .audio_off = s.off, .audio_len = s.len };
+    }
+
+    const raw_weapons = try allocator.alloc(RawWeapon, assets.weapons.len);
+    defer allocator.free(raw_weapons);
+    for (assets.weapons, raw_weapons) |item, *dst| {
+        const n = try strings.intern(allocator, item.weapon_name);
+        dst.* = .{
+            .base_property = item.base_property,
+            .rand_property = item.rand_property,
+            .item_id = item.item_id,
+            .avatar_id = item.avatar_id,
+            .star_limit = item.star_limit,
+            .refine_limit = item.refine_limit,
+            .name_off = n.off,
+            .name_len = n.len,
+        };
     }
 
     const raw_sections = try allocator.alloc(RawSection, assets.sections.len);
@@ -235,9 +351,26 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     const raw_suits = try allocator.alloc(RawSuit, assets.suits.len);
     defer allocator.free(raw_suits);
     for (assets.suits, raw_suits) |item, *dst| {
+        const n = try strings.intern(allocator, item.name);
         const start: u32 = @intCast(stats.items.len);
         try stats.appendSlice(allocator, item.primary_suit_propertys);
-        dst.* = .{ .id = item.id, .primary_condition = item.primary_condition, .stats_start = start, .stats_len = @intCast(item.primary_suit_propertys.len) };
+        dst.* = .{ .id = item.id, .name_off = n.off, .name_len = n.len, .primary_condition = item.primary_condition, .stats_start = start, .stats_len = @intCast(item.primary_suit_propertys.len) };
+    }
+
+    const raw_zone_layers = try allocator.alloc(RawLayer, assets.zone_layers.len);
+    defer allocator.free(raw_zone_layers);
+    for (assets.zone_layers, raw_zone_layers) |item, *dst| {
+        const n = try strings.intern(allocator, item.name);
+        dst.* = .{
+            .entrance_id = item.entrance_id,
+            .zone_id = item.zone_id,
+            .layer_id = item.layer_id,
+            .layer_index = item.layer_index,
+            .group_id = item.group_id,
+            .sub_layer_index = item.sub_layer_index,
+            .name_off = n.off,
+            .name_len = n.len,
+        };
     }
 
     const raw_layers = try allocator.alloc(RawLayerInfo, assets.layer_infos.len);
@@ -252,6 +385,44 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     defer allocator.free(raw_area_groups);
     for (assets.area_groups, raw_area_groups) |item, *dst| {
         dst.* = .{ .area_group_id = item.area_group_id, .is_map_visible = @intFromBool(item.is_map_visible) };
+    }
+
+    const raw_room_buffs = try allocator.alloc(RawHadalRoomBuff, assets.hadal_room_buffs.len);
+    defer allocator.free(raw_room_buffs);
+    for (assets.hadal_room_buffs, raw_room_buffs) |item, *dst| {
+        const start: u32 = @intCast(u32s.items.len);
+        try u32s.appendSlice(allocator, item.buff_ids);
+        dst.* = .{ .room_id = item.room_id, .buffs_start = start, .buffs_len = @intCast(item.buff_ids.len) };
+    }
+
+    const raw_hadal_buffs = try allocator.alloc(RawHadalBuff, assets.hadal_buffs.len);
+    defer allocator.free(raw_hadal_buffs);
+    for (assets.hadal_buffs, raw_hadal_buffs) |item, *dst| {
+        const t = try strings.intern(allocator, item.title_key);
+        dst.* = .{ .id = item.id, .title_off = t.off, .title_len = t.len };
+    }
+
+    const raw_skill_names = try allocator.alloc(RawAvatarSkillName, assets.avatar_skill_names.len);
+    defer allocator.free(raw_skill_names);
+    for (assets.avatar_skill_names, raw_skill_names) |item, *dst| {
+        const t = try strings.intern(allocator, item.title_key);
+        dst.* = .{ .skill_id = item.skill_id, .avatar_id = item.avatar_id, .skill_type = item.skill_type, .title_off = t.off, .title_len = t.len };
+    }
+
+    const raw_text_map = try allocator.alloc(RawTextMapEntry, assets.text_map.len);
+    defer allocator.free(raw_text_map);
+    for (assets.text_map, raw_text_map) |item, *dst| {
+        const k = try strings.intern(allocator, item.key);
+        const c = try strings.intern(allocator, item.chs);
+        const e = try strings.intern(allocator, item.en);
+        dst.* = .{
+            .key_off = k.off,
+            .key_len = k.len,
+            .chs_off = c.off,
+            .chs_len = c.len,
+            .en_off = e.off,
+            .en_len = e.len,
+        };
     }
 
     // Emit pools (4-byte aligned).
@@ -272,10 +443,10 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     header.string_pool_len = @intCast(strings.bytes.items.len);
     try out.appendSlice(allocator, strings.bytes.items);
 
-    // Emit all 37 table sections (4-byte aligned).
+    // Emit all 43 table sections (4-byte aligned).
     header.tables[@backingInt(TableId.avatars)] = try appendSection(RawAvatar, allocator, &out, raw_avatars);
     header.tables[@backingInt(TableId.buddies)] = try appendSection(Assets.Id, allocator, &out, assets.buddies);
-    header.tables[@backingInt(TableId.weapons)] = try appendSection(Assets.Weapon, allocator, &out, assets.weapons);
+    header.tables[@backingInt(TableId.weapons)] = try appendSection(RawWeapon, allocator, &out, raw_weapons);
     header.tables[@backingInt(TableId.equipment)] = try appendSection(Assets.Equipment, allocator, &out, assets.equipment);
     header.tables[@backingInt(TableId.awakenings)] = try appendSection(Assets.Awakening, allocator, &out, assets.awakenings);
     header.tables[@backingInt(TableId.skins)] = try appendSection(Assets.Skin, allocator, &out, assets.skins);
@@ -291,7 +462,7 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     header.tables[@backingInt(TableId.weapon_stars)] = try appendSection(Assets.WeaponStar, allocator, &out, assets.weapon_stars);
     header.tables[@backingInt(TableId.disc_levels)] = try appendSection(Assets.DiscLevel, allocator, &out, assets.disc_levels);
     header.tables[@backingInt(TableId.suits)] = try appendSection(RawSuit, allocator, &out, raw_suits);
-    header.tables[@backingInt(TableId.zone_layers)] = try appendSection(Assets.Layer, allocator, &out, assets.zone_layers);
+    header.tables[@backingInt(TableId.zone_layers)] = try appendSection(RawLayer, allocator, &out, raw_zone_layers);
     header.tables[@backingInt(TableId.zone_quests)] = try appendSection(Assets.ZoneQuest, allocator, &out, assets.zone_quests);
     header.tables[@backingInt(TableId.trainings)] = try appendSection(Assets.Training, allocator, &out, assets.trainings);
     header.tables[@backingInt(TableId.activity_battles)] = try appendSection(Assets.Training, allocator, &out, assets.activity_battles);
@@ -311,6 +482,12 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     header.tables[@backingInt(TableId.play_types)] = try appendSection(Assets.PlayType, allocator, &out, assets.play_types);
     header.tables[@backingInt(TableId.layer_infos)] = try appendSection(RawLayerInfo, allocator, &out, raw_layers);
     header.tables[@backingInt(TableId.default_npcs)] = try appendSection(Assets.DefaultNpc, allocator, &out, assets.default_npcs);
+    header.tables[@backingInt(TableId.hadal_room_buffs)] = try appendSection(RawHadalRoomBuff, allocator, &out, raw_room_buffs);
+    header.tables[@backingInt(TableId.hadal_buffs)] = try appendSection(RawHadalBuff, allocator, &out, raw_hadal_buffs);
+    header.tables[@backingInt(TableId.equipment_property_pools)] = try appendSection(Assets.EquipmentPropertyPool, allocator, &out, assets.equipment_property_pools);
+    header.tables[@backingInt(TableId.equipment_slot_rules)] = try appendSection(Assets.EquipmentSlotRule, allocator, &out, assets.equipment_slot_rules);
+    header.tables[@backingInt(TableId.avatar_skill_names)] = try appendSection(RawAvatarSkillName, allocator, &out, raw_skill_names);
+    header.tables[@backingInt(TableId.text_map)] = try appendSection(RawTextMapEntry, allocator, &out, raw_text_map);
 
     try alignOut(allocator, &out);
     header.total_bytes = @intCast(out.items.len);
@@ -337,6 +514,7 @@ fn appendSection(comptime T: type, allocator: Allocator, out: *std.ArrayList(u8)
 
 const Validated = struct {
     header: *const Header,
+    metadata: Assets.Metadata,
     strings: []const u8,
     stats: []const Assets.Stat,
     u32s: []const u32,
@@ -352,9 +530,14 @@ fn validateHeader(bytes: []align(4) const u8) !Validated {
 
     const strings = try checkedBytes(bytes, header.string_pool_off, header.string_pool_len);
     if (strings.len == 0 or strings[strings.len - 1] != 0) return error.InvalidTemplateBinary;
+    const metadata: Assets.Metadata = .{
+        .client_version = try stringAt(strings, header.client_version_off, header.client_version_len),
+        .data_revision = try stringAt(strings, header.data_revision_off, header.data_revision_len),
+    };
+    if (!metadata.isValid()) return error.InvalidTemplateBinary;
     const stats = try checkedSlice(Assets.Stat, bytes, header.stat_pool_off, header.stat_pool_count);
     const u32s = try checkedSlice(u32, bytes, header.u32_pool_off, header.u32_pool_count);
-    return .{ .header = header, .strings = strings, .stats = stats, .u32s = u32s };
+    return .{ .header = header, .metadata = metadata, .strings = strings, .stats = stats, .u32s = u32s };
 }
 
 /// Validates `templates.bin` and populates the 10 save-validation tables (zero-copy for POD tables).
@@ -363,7 +546,7 @@ pub fn decodeSaveTables(arena: Allocator, bytes: []align(4) const u8, assets: *A
     try decodeSaveSubset(arena, bytes, v, assets);
 }
 
-/// Validates `templates.bin` and populates all 37 template tables (zero-copy for all 31 POD tables
+/// Validates `templates.bin` and populates all 43 template tables (zero-copy for POD tables
 /// and all string/stat/u32 pool slices).
 pub fn decodeAllTables(arena: Allocator, bytes: []align(4) const u8, assets: *Assets) !void {
     const v = try validateHeader(bytes);
@@ -391,13 +574,27 @@ pub fn decodeAllTables(arena: Allocator, bytes: []align(4) const u8, assets: *As
     for (raw_suits, suits) |raw, *dst| {
         dst.* = .{
             .id = raw.id,
+            .name = try stringAt(v.strings, raw.name_off, raw.name_len),
             .primary_condition = raw.primary_condition,
             .primary_suit_propertys = try subSlice(Assets.Stat, v.stats, raw.stats_start, raw.stats_len),
         };
     }
     assets.suits = suits;
 
-    assets.zone_layers = try tableSlice(Assets.Layer, bytes, v.header, .zone_layers);
+    const raw_zone_layers = try tableSlice(RawLayer, bytes, v.header, .zone_layers);
+    const zone_layers = try arena.alloc(Assets.Layer, raw_zone_layers.len);
+    for (raw_zone_layers, zone_layers) |raw, *dst| {
+        dst.* = .{
+            .entrance_id = raw.entrance_id,
+            .zone_id = raw.zone_id,
+            .layer_id = raw.layer_id,
+            .layer_index = raw.layer_index,
+            .group_id = raw.group_id,
+            .sub_layer_index = raw.sub_layer_index,
+            .name = try stringAt(v.strings, raw.name_off, raw.name_len),
+        };
+    }
+    assets.zone_layers = zone_layers;
     assets.zone_quests = try tableSlice(Assets.ZoneQuest, bytes, v.header, .zone_quests);
     assets.trainings = try tableSlice(Assets.Training, bytes, v.header, .trainings);
     assets.activity_battles = try tableSlice(Assets.Training, bytes, v.header, .activity_battles);
@@ -435,22 +632,95 @@ pub fn decodeAllTables(arena: Allocator, bytes: []align(4) const u8, assets: *As
     assets.layer_infos = layer_infos;
 
     assets.default_npcs = try tableSlice(Assets.DefaultNpc, bytes, v.header, .default_npcs);
+    assets.hadal_room_buffs = try decodeHadalRoomBuffs(arena, bytes, v);
+    assets.hadal_buffs = try decodeHadalBuffs(arena, bytes, v);
+    assets.equipment_property_pools = try tableSlice(Assets.EquipmentPropertyPool, bytes, v.header, .equipment_property_pools);
+    assets.equipment_slot_rules = try tableSlice(Assets.EquipmentSlotRule, bytes, v.header, .equipment_slot_rules);
+    assets.avatar_skill_names = try decodeAvatarSkillNames(arena, bytes, v);
+    assets.text_map = try decodeTextMap(arena, bytes, v);
+}
+
+fn decodeHadalRoomBuffs(arena: Allocator, bytes: []align(4) const u8, v: Validated) ![]const Assets.HadalRoomBuff {
+    const raw = try tableSlice(RawHadalRoomBuff, bytes, v.header, .hadal_room_buffs);
+    const out = try arena.alloc(Assets.HadalRoomBuff, raw.len);
+    for (raw, out) |item, *dst| {
+        dst.* = .{
+            .room_id = item.room_id,
+            .buff_ids = try subSlice(u32, v.u32s, item.buffs_start, item.buffs_len),
+        };
+    }
+    return out;
+}
+
+fn decodeHadalBuffs(arena: Allocator, bytes: []align(4) const u8, v: Validated) ![]const Assets.HadalBuff {
+    const raw = try tableSlice(RawHadalBuff, bytes, v.header, .hadal_buffs);
+    const out = try arena.alloc(Assets.HadalBuff, raw.len);
+    for (raw, out) |item, *dst| {
+        dst.* = .{
+            .id = item.id,
+            .title_key = try stringAt(v.strings, item.title_off, item.title_len),
+        };
+    }
+    return out;
+}
+
+fn decodeAvatarSkillNames(arena: Allocator, bytes: []align(4) const u8, v: Validated) ![]const Assets.AvatarSkillName {
+    const raw = try tableSlice(RawAvatarSkillName, bytes, v.header, .avatar_skill_names);
+    const out = try arena.alloc(Assets.AvatarSkillName, raw.len);
+    for (raw, out) |item, *dst| {
+        dst.* = .{
+            .skill_id = item.skill_id,
+            .avatar_id = item.avatar_id,
+            .skill_type = item.skill_type,
+            .title_key = try stringAt(v.strings, item.title_off, item.title_len),
+        };
+    }
+    return out;
+}
+
+fn decodeTextMap(arena: Allocator, bytes: []align(4) const u8, v: Validated) ![]const Assets.TextMapEntry {
+    const raw = try tableSlice(RawTextMapEntry, bytes, v.header, .text_map);
+    const out = try arena.alloc(Assets.TextMapEntry, raw.len);
+    for (raw, out) |item, *dst| {
+        dst.* = .{
+            .key = try stringAt(v.strings, item.key_off, item.key_len),
+            .chs = try stringAtZ(v.strings, item.chs_off, item.chs_len),
+            .en = try stringAtZ(v.strings, item.en_off, item.en_len),
+        };
+    }
+    return out;
 }
 
 fn decodeSaveSubset(arena: Allocator, bytes: []align(4) const u8, v: Validated, assets: *Assets) !void {
+    assets.metadata = v.metadata;
     const raw_avatars = try tableSlice(RawAvatar, bytes, v.header, .avatars);
     const avatars = try arena.alloc(Assets.Avatar, raw_avatars.len);
     for (raw_avatars, avatars) |raw, *dst| {
         dst.* = .{
             .id = raw.id,
             .camp = raw.camp,
+            .name = try stringAt(v.strings, raw.name_off, raw.name_len),
             .audio_event_replace_param = try stringAt(v.strings, raw.audio_off, raw.audio_len),
         };
     }
     assets.avatars = avatars;
 
     assets.buddies = try tableSlice(Assets.Id, bytes, v.header, .buddies);
-    assets.weapons = try tableSlice(Assets.Weapon, bytes, v.header, .weapons);
+
+    const raw_weapons = try tableSlice(RawWeapon, bytes, v.header, .weapons);
+    const weapons = try arena.alloc(Assets.Weapon, raw_weapons.len);
+    for (raw_weapons, weapons) |raw, *dst| {
+        dst.* = .{
+            .base_property = raw.base_property,
+            .rand_property = raw.rand_property,
+            .item_id = raw.item_id,
+            .avatar_id = raw.avatar_id,
+            .star_limit = raw.star_limit,
+            .refine_limit = raw.refine_limit,
+            .weapon_name = try stringAt(v.strings, raw.name_off, raw.name_len),
+        };
+    }
+    assets.weapons = weapons;
     assets.equipment = try tableSlice(Assets.Equipment, bytes, v.header, .equipment);
     assets.awakenings = try tableSlice(Assets.Awakening, bytes, v.header, .awakenings);
     assets.skins = try tableSlice(Assets.Skin, bytes, v.header, .skins);
@@ -505,4 +775,321 @@ fn stringAt(pool: []const u8, off: u32, len: u32) ![]const u8 {
     if (end >= pool.len) return error.InvalidTemplateBinary;
     if (pool[@intCast(end)] != 0) return error.InvalidTemplateBinary;
     return pool[off..@intCast(end)];
+}
+
+pub fn stringAtZ(pool: []const u8, off: u32, len: u32) ![:0]const u8 {
+    const end = @as(u64, off) + len;
+    if (end >= pool.len) return error.InvalidTemplateBinary;
+    if (pool[@intCast(end)] != 0) return error.InvalidTemplateBinary;
+    return pool[off..@intCast(end) :0];
+}
+
+pub const NameEntry = struct {
+    id: u32,
+    chs: [:0]const u8,
+    en: [:0]const u8,
+
+    pub fn label(self: NameEntry, locale: Assets.Locale) [:0]const u8 {
+        return switch (locale) {
+            .zh_cn => if (self.chs.len != 0) self.chs else self.en,
+            .en => if (self.en.len != 0) self.en else self.chs,
+        };
+    }
+
+    pub fn labelForLocale(self: NameEntry, locale: Assets.Locale) ?[:0]const u8 {
+        const s = switch (locale) {
+            .zh_cn => self.chs,
+            .en => self.en,
+        };
+        return if (s.len != 0) s else null;
+    }
+};
+
+/// Lightweight GUI-only read-only catalog loaded from external `templates.bin` (or `filecfg/*.zon`
+/// when `templates.bin` does not exist). Never loads scene graphs or world binaries.
+pub const GuiCatalog = struct {
+    arena: std.heap.ArenaAllocator,
+    metadata: Assets.Metadata = .{},
+    avatars: []const NameEntry = &.{},
+    weapons: []const NameEntry = &.{},
+    discs: []const NameEntry = &.{},
+    buddies: []const NameEntry = &.{},
+    zone_layers: []const Assets.Layer = &.{},
+    layer_infos: []const Assets.LayerInfo = &.{},
+    hadal_room_buffs: []const Assets.HadalRoomBuff = &.{},
+    hadal_buffs: []const Assets.HadalBuff = &.{},
+    equipment_property_pools: []const Assets.EquipmentPropertyPool = &.{},
+    equipment_slot_rules: []const Assets.EquipmentSlotRule = &.{},
+    avatar_skill_names: []const Assets.AvatarSkillName = &.{},
+    text_map: []const Assets.TextMapEntry = &.{},
+
+    pub fn deinit(self: *GuiCatalog) void {
+        self.arena.deinit();
+        self.* = undefined;
+    }
+
+    pub fn resolveText(self: *const GuiCatalog, key: []const u8, locale: Assets.Locale) ?[:0]const u8 {
+        return Assets.resolveTextIn(self.text_map, key, locale);
+    }
+
+    pub fn resolveSkillLabel(self: *const GuiCatalog, skill_id: u32, locale: Assets.Locale) ?[:0]const u8 {
+        return Assets.resolveSkillLabelIn(self.avatar_skill_names, self.text_map, skill_id, locale);
+    }
+
+    pub fn findHadalRoomBuff(self: *const GuiCatalog, room_id: u32) ?*const Assets.HadalRoomBuff {
+        return Assets.findHadalRoomBuffIn(self.hadal_room_buffs, room_id);
+    }
+
+    pub fn findHadalBuff(self: *const GuiCatalog, id: u32) ?*const Assets.HadalBuff {
+        return Assets.findHadalBuffIn(self.hadal_buffs, id);
+    }
+
+    pub fn findEquipmentSlotRule(self: *const GuiCatalog, rarity: u32, slot: u32) ?*const Assets.EquipmentSlotRule {
+        return Assets.findEquipmentSlotRuleIn(self.equipment_slot_rules, rarity, slot);
+    }
+
+    pub fn equipmentPropertyPool(self: *const GuiCatalog, pool_id: u32) []const Assets.EquipmentPropertyPool {
+        return Assets.equipmentPropertyPoolIn(self.equipment_property_pools, pool_id);
+    }
+};
+
+const RawKey = struct { id: u32, name: []const u8 };
+
+fn buildNameEntriesFromRaw(
+    arena: Allocator,
+    text_map: []const Assets.TextMapEntry,
+    raw_avatars: []const RawKey,
+    raw_weapons: []const RawKey,
+    raw_suits: []const RawKey,
+    raw_buddies: []const Assets.Id,
+) !struct {
+    avatars: []const NameEntry,
+    weapons: []const NameEntry,
+    discs: []const NameEntry,
+    buddies: []const NameEntry,
+} {
+    var avatars: std.ArrayList(NameEntry) = .empty;
+    for (raw_avatars) |item| {
+        if (item.name.len == 0) continue;
+        const tm = Assets.findTextIn(text_map, item.name) orelse continue;
+        if (tm.chs.len == 0 and tm.en.len == 0) continue;
+        try avatars.append(arena, .{ .id = item.id, .chs = tm.chs, .en = tm.en });
+    }
+
+    var weapons: std.ArrayList(NameEntry) = .empty;
+    var key_buf: [192]u8 = undefined;
+    for (raw_weapons) |item| {
+        if (item.name.len == 0) continue;
+        const key = std.fmt.bufPrint(&key_buf, "Item_{s}_Name", .{item.name}) catch continue;
+        const tm = Assets.findTextIn(text_map, key) orelse continue;
+        if (tm.chs.len == 0 and tm.en.len == 0) continue;
+        try weapons.append(arena, .{ .id = item.id, .chs = tm.chs, .en = tm.en });
+    }
+
+    var discs: std.ArrayList(NameEntry) = .empty;
+    for (raw_suits) |item| {
+        if (item.name.len == 0) continue;
+        const tm = Assets.findTextIn(text_map, item.name) orelse continue;
+        if (tm.chs.len == 0 and tm.en.len == 0) continue;
+        try discs.append(arena, .{ .id = item.id, .chs = tm.chs, .en = tm.en });
+    }
+
+    var buddies: std.ArrayList(NameEntry) = .empty;
+    for (raw_buddies) |item| {
+        const key = std.fmt.bufPrint(&key_buf, "Bangboo_Name_{d}", .{item.id}) catch continue;
+        const tm = Assets.findTextIn(text_map, key) orelse continue;
+        if (tm.chs.len == 0 and tm.en.len == 0) continue;
+        try buddies.append(arena, .{ .id = item.id, .chs = tm.chs, .en = tm.en });
+    }
+
+    return .{
+        .avatars = avatars.items,
+        .weapons = weapons.items,
+        .discs = discs.items,
+        .buddies = buddies.items,
+    };
+}
+
+fn readAlignedBundleOptional(arena: Allocator, io: std.Io, dir: std.Io.Dir) !?[]align(4) u8 {
+    var file = dir.openFile(io, filename, .{}) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
+    };
+    defer file.close(io);
+    const stat = try file.stat(io);
+    if (stat.size > 64 * 1024 * 1024) return error.StreamTooLong;
+    const size: usize = @intCast(stat.size);
+    const buf = try arena.alignedAlloc(u8, .@"4", size);
+    var offset: usize = 0;
+    while (offset < size) {
+        const n = try file.readPositionalAll(io, buf[offset..], offset);
+        if (n == 0) return error.InvalidTemplateBinary;
+        offset += n;
+    }
+    return buf;
+}
+
+/// Loads the lightweight GUI catalog directly from `templates.bin` when present (failing strictly
+/// on corrupt/incompatible bundles), or falls back to `filecfg/*.zon` only on `FileNotFound`.
+pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) !GuiCatalog {
+    var catalog: GuiCatalog = .{ .arena = .init(allocator) };
+    errdefer catalog.deinit();
+    const arena = catalog.arena.allocator();
+
+    if (try readAlignedBundleOptional(arena, io, assets_dir)) |bytes| {
+        const v = try validateHeader(bytes);
+        catalog.metadata = v.metadata;
+        catalog.text_map = try decodeTextMap(arena, bytes, v);
+        catalog.hadal_room_buffs = try decodeHadalRoomBuffs(arena, bytes, v);
+        catalog.hadal_buffs = try decodeHadalBuffs(arena, bytes, v);
+        catalog.equipment_property_pools = try tableSlice(Assets.EquipmentPropertyPool, bytes, v.header, .equipment_property_pools);
+        catalog.equipment_slot_rules = try tableSlice(Assets.EquipmentSlotRule, bytes, v.header, .equipment_slot_rules);
+        catalog.avatar_skill_names = try decodeAvatarSkillNames(arena, bytes, v);
+
+        const raw_zone_layers = try tableSlice(RawLayer, bytes, v.header, .zone_layers);
+        const zone_layers = try arena.alloc(Assets.Layer, raw_zone_layers.len);
+        for (raw_zone_layers, zone_layers) |raw, *dst| {
+            dst.* = .{
+                .entrance_id = raw.entrance_id,
+                .zone_id = raw.zone_id,
+                .layer_id = raw.layer_id,
+                .layer_index = raw.layer_index,
+                .group_id = raw.group_id,
+                .sub_layer_index = raw.sub_layer_index,
+                .name = try stringAt(v.strings, raw.name_off, raw.name_len),
+            };
+        }
+        catalog.zone_layers = zone_layers;
+
+        const raw_layer_infos = try tableSlice(RawLayerInfo, bytes, v.header, .layer_infos);
+        const layer_infos = try arena.alloc(Assets.LayerInfo, raw_layer_infos.len);
+        for (raw_layer_infos, layer_infos) |raw, *dst| {
+            dst.* = .{
+                .layer_id = raw.layer_id,
+                .layer_room_ids = try subSlice(u32, v.u32s, raw.rooms_start, raw.rooms_len),
+            };
+        }
+        catalog.layer_infos = layer_infos;
+
+        const raw_avatars_bin = try tableSlice(RawAvatar, bytes, v.header, .avatars);
+        const av_keys = try allocator.alloc(RawKey, raw_avatars_bin.len);
+        defer allocator.free(av_keys);
+        for (raw_avatars_bin, av_keys) |raw, *dst| {
+            dst.* = .{ .id = raw.id, .name = try stringAt(v.strings, raw.name_off, raw.name_len) };
+        }
+
+        const raw_weapons_bin = try tableSlice(RawWeapon, bytes, v.header, .weapons);
+        const wp_keys = try allocator.alloc(RawKey, raw_weapons_bin.len);
+        defer allocator.free(wp_keys);
+        for (raw_weapons_bin, wp_keys) |raw, *dst| {
+            dst.* = .{ .id = raw.item_id, .name = try stringAt(v.strings, raw.name_off, raw.name_len) };
+        }
+
+        const raw_suits_bin = try tableSlice(RawSuit, bytes, v.header, .suits);
+        const suit_keys = try allocator.alloc(RawKey, raw_suits_bin.len);
+        defer allocator.free(suit_keys);
+        for (raw_suits_bin, suit_keys) |raw, *dst| {
+            dst.* = .{ .id = raw.id, .name = try stringAt(v.strings, raw.name_off, raw.name_len) };
+        }
+
+        const raw_buddies = try tableSlice(Assets.Id, bytes, v.header, .buddies);
+        const built = try buildNameEntriesFromRaw(arena, catalog.text_map, av_keys, wp_keys, suit_keys, raw_buddies);
+        catalog.avatars = built.avatars;
+        catalog.weapons = built.weapons;
+        catalog.discs = built.discs;
+        catalog.buddies = built.buddies;
+        return catalog;
+    }
+
+    // Fallback: parse ZON tables directly and clone only GUI catalog data into `catalog.arena`.
+    var tmp = try Assets.loadZonTablesOnly(allocator, io, assets_dir);
+    defer tmp.deinit();
+
+    catalog.metadata = .{
+        .client_version = try arena.dupe(u8, tmp.metadata.client_version),
+        .data_revision = try arena.dupe(u8, tmp.metadata.data_revision),
+    };
+    const text_map = try arena.alloc(Assets.TextMapEntry, tmp.text_map.len);
+    for (tmp.text_map, text_map) |item, *dst| {
+        dst.* = .{
+            .key = try arena.dupe(u8, item.key),
+            .chs = try arena.dupeSentinel(u8, item.chs, 0),
+            .en = try arena.dupeSentinel(u8, item.en, 0),
+        };
+    }
+    catalog.text_map = text_map;
+
+    const room_buffs = try arena.alloc(Assets.HadalRoomBuff, tmp.hadal_room_buffs.len);
+    for (tmp.hadal_room_buffs, room_buffs) |item, *dst| {
+        dst.* = .{
+            .room_id = item.room_id,
+            .buff_ids = try arena.dupe(u32, item.buff_ids),
+        };
+    }
+    catalog.hadal_room_buffs = room_buffs;
+
+    const hadal_buffs = try arena.alloc(Assets.HadalBuff, tmp.hadal_buffs.len);
+    for (tmp.hadal_buffs, hadal_buffs) |item, *dst| {
+        dst.* = .{
+            .id = item.id,
+            .title_key = try arena.dupe(u8, item.title_key),
+        };
+    }
+    catalog.hadal_buffs = hadal_buffs;
+
+    catalog.equipment_property_pools = try arena.dupe(Assets.EquipmentPropertyPool, tmp.equipment_property_pools);
+    catalog.equipment_slot_rules = try arena.dupe(Assets.EquipmentSlotRule, tmp.equipment_slot_rules);
+
+    const skill_names = try arena.alloc(Assets.AvatarSkillName, tmp.avatar_skill_names.len);
+    for (tmp.avatar_skill_names, skill_names) |item, *dst| {
+        dst.* = .{
+            .skill_id = item.skill_id,
+            .avatar_id = item.avatar_id,
+            .skill_type = item.skill_type,
+            .title_key = try arena.dupe(u8, item.title_key),
+        };
+    }
+    catalog.avatar_skill_names = skill_names;
+
+    const zone_layers = try arena.alloc(Assets.Layer, tmp.zone_layers.len);
+    for (tmp.zone_layers, zone_layers) |item, *dst| {
+        dst.* = .{
+            .entrance_id = item.entrance_id,
+            .zone_id = item.zone_id,
+            .layer_id = item.layer_id,
+            .layer_index = item.layer_index,
+            .group_id = item.group_id,
+            .sub_layer_index = item.sub_layer_index,
+            .name = try arena.dupe(u8, item.name),
+        };
+    }
+    catalog.zone_layers = zone_layers;
+
+    const layer_infos = try arena.alloc(Assets.LayerInfo, tmp.layer_infos.len);
+    for (tmp.layer_infos, layer_infos) |item, *dst| {
+        dst.* = .{
+            .layer_id = item.layer_id,
+            .layer_room_ids = try arena.dupe(u32, item.layer_room_ids),
+        };
+    }
+    catalog.layer_infos = layer_infos;
+
+    const av_keys = try allocator.alloc(RawKey, tmp.avatars.len);
+    defer allocator.free(av_keys);
+    for (tmp.avatars, av_keys) |item, *dst| dst.* = .{ .id = item.id, .name = item.name };
+
+    const wp_keys = try allocator.alloc(RawKey, tmp.weapons.len);
+    defer allocator.free(wp_keys);
+    for (tmp.weapons, wp_keys) |item, *dst| dst.* = .{ .id = item.item_id, .name = item.weapon_name };
+
+    const suit_keys = try allocator.alloc(RawKey, tmp.suits.len);
+    defer allocator.free(suit_keys);
+    for (tmp.suits, suit_keys) |item, *dst| dst.* = .{ .id = item.id, .name = item.name };
+
+    const built = try buildNameEntriesFromRaw(arena, catalog.text_map, av_keys, wp_keys, suit_keys, tmp.buddies);
+    catalog.avatars = built.avatars;
+    catalog.weapons = built.weapons;
+    catalog.discs = built.discs;
+    catalog.buddies = built.buddies;
+    return catalog;
 }

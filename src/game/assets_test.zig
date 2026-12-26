@@ -15,6 +15,9 @@ test "fixed inputs load consumed tables and main city graphs" {
     defer directory.close(std.testing.io);
     var assets = try Assets.load(a, std.testing.io, directory);
     defer assets.deinit();
+    try std.testing.expect(assets.metadata.isValid());
+    try std.testing.expectEqualStrings("CNBetaWin3.5.3", assets.metadata.client_version);
+    try std.testing.expectEqualStrings("21437789", assets.metadata.data_revision);
     try std.testing.expectEqual(137, assets.avatars.len);
     try std.testing.expectEqual(109, assets.weapons.len);
     try std.testing.expectEqual(24064, assets.objects.len);
@@ -198,7 +201,7 @@ test "loadForSaveValidation loads lightweight tables and floors without ConfigGr
     try std.testing.expect(assets.findBuddy(54001) != null);
 }
 
-test "templates.bin round-trips all 37 tables identically without reading ZON files" {
+test "templates.bin v3 round-trips all 43 tables identically without reading ZON files" {
     const io = std.testing.io;
     var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer src_dir.close(io);
@@ -230,9 +233,11 @@ test "templates.bin round-trips all 37 tables identically without reading ZON fi
     var bin_assets = try Assets.load(a, io, tmp.dir);
     defer bin_assets.deinit();
 
+    try std.testing.expectEqualStrings(zon_assets.metadata.client_version, bin_assets.metadata.client_version);
+    try std.testing.expectEqualStrings(zon_assets.metadata.data_revision, bin_assets.metadata.data_revision);
     try std.testing.expectEqualDeep(zon_assets.avatars, bin_assets.avatars);
     try std.testing.expectEqualSlices(Assets.Id, zon_assets.buddies, bin_assets.buddies);
-    try std.testing.expectEqualSlices(Assets.Weapon, zon_assets.weapons, bin_assets.weapons);
+    try std.testing.expectEqualDeep(zon_assets.weapons, bin_assets.weapons);
     try std.testing.expectEqualSlices(Assets.Equipment, zon_assets.equipment, bin_assets.equipment);
     try std.testing.expectEqualSlices(Assets.Awakening, zon_assets.awakenings, bin_assets.awakenings);
     try std.testing.expectEqualSlices(Assets.Skin, zon_assets.skins, bin_assets.skins);
@@ -247,7 +252,7 @@ test "templates.bin round-trips all 37 tables identically without reading ZON fi
     try std.testing.expectEqualSlices(Assets.WeaponStar, zon_assets.weapon_stars, bin_assets.weapon_stars);
     try std.testing.expectEqualSlices(Assets.DiscLevel, zon_assets.disc_levels, bin_assets.disc_levels);
     try std.testing.expectEqualDeep(zon_assets.suits, bin_assets.suits);
-    try std.testing.expectEqualSlices(Assets.Layer, zon_assets.zone_layers, bin_assets.zone_layers);
+    try std.testing.expectEqualDeep(zon_assets.zone_layers, bin_assets.zone_layers);
     try std.testing.expectEqualSlices(Assets.Rotation, zon_assets.rotations, bin_assets.rotations);
     try std.testing.expectEqualSlices(Assets.ZoneQuest, zon_assets.zone_quests, bin_assets.zone_quests);
     try std.testing.expectEqual(zon_assets.free_training, bin_assets.free_training);
@@ -270,13 +275,111 @@ test "templates.bin round-trips all 37 tables identically without reading ZON fi
     try std.testing.expectEqualSlices(Assets.PlayType, zon_assets.play_types_by_local, bin_assets.play_types_by_local);
     try std.testing.expectEqualDeep(zon_assets.layer_infos, bin_assets.layer_infos);
     try std.testing.expectEqualSlices(Assets.DefaultNpc, zon_assets.default_npcs, bin_assets.default_npcs);
+    try std.testing.expectEqualDeep(zon_assets.hadal_room_buffs, bin_assets.hadal_room_buffs);
+    try std.testing.expectEqualDeep(zon_assets.hadal_buffs, bin_assets.hadal_buffs);
+    try std.testing.expectEqualSlices(Assets.EquipmentPropertyPool, zon_assets.equipment_property_pools, bin_assets.equipment_property_pools);
+    try std.testing.expectEqualSlices(Assets.EquipmentSlotRule, zon_assets.equipment_slot_rules, bin_assets.equipment_slot_rules);
+    try std.testing.expectEqualDeep(zon_assets.avatar_skill_names, bin_assets.avatar_skill_names);
+    try std.testing.expectEqualDeep(zon_assets.text_map, bin_assets.text_map);
+    try std.testing.expectEqual(@as(usize, 267), bin_assets.hadal_room_buffs.len);
+    try std.testing.expectEqual(@as(usize, 109), bin_assets.hadal_buffs.len);
+    try std.testing.expectEqual(@as(usize, 105), bin_assets.equipment_property_pools.len);
+    try std.testing.expectEqual(@as(usize, 18), bin_assets.equipment_slot_rules.len);
+    try std.testing.expectEqual(@as(usize, 1808), bin_assets.avatar_skill_names.len);
+    try std.testing.expectEqual(@as(usize, 1287), bin_assets.text_map.len);
 
-    // Lightweight save-validation path also loads solely from templates.bin + ConfigFloor.bin.
+    // Lightweight save-validation path skips the 6 catalog/localization tables.
     var save_assets = try Assets.loadForSaveValidation(a, io, tmp.dir);
     defer save_assets.deinit();
+    try std.testing.expectEqualStrings(zon_assets.metadata.client_version, save_assets.metadata.client_version);
+    try std.testing.expectEqualStrings(zon_assets.metadata.data_revision, save_assets.metadata.data_revision);
     try std.testing.expectEqualDeep(zon_assets.avatars, save_assets.avatars);
     try std.testing.expectEqualDeep(zon_assets.sections, save_assets.sections);
     try std.testing.expectEqual(@as(usize, 0), save_assets.battle_avatars.len);
+    try std.testing.expectEqual(@as(usize, 0), save_assets.hadal_room_buffs.len);
+    try std.testing.expectEqual(@as(usize, 0), save_assets.hadal_buffs.len);
+    try std.testing.expectEqual(@as(usize, 0), save_assets.equipment_property_pools.len);
+    try std.testing.expectEqual(@as(usize, 0), save_assets.equipment_slot_rules.len);
+    try std.testing.expectEqual(@as(usize, 0), save_assets.avatar_skill_names.len);
+    try std.testing.expectEqual(@as(usize, 0), save_assets.text_map.len);
+
+    // GUI catalog loads identically from templates.bin-only dir and ZON dir.
+    var bin_cat = try Assets.TemplateBin.loadGuiCatalog(a, io, tmp.dir);
+    defer bin_cat.deinit();
+    var zon_cat = try Assets.TemplateBin.loadGuiCatalog(a, io, src_dir);
+    defer zon_cat.deinit();
+    try std.testing.expectEqualDeep(zon_cat.avatars, bin_cat.avatars);
+    try std.testing.expectEqualDeep(zon_cat.weapons, bin_cat.weapons);
+    try std.testing.expectEqualDeep(zon_cat.discs, bin_cat.discs);
+    try std.testing.expectEqualDeep(zon_cat.buddies, bin_cat.buddies);
+    try std.testing.expectEqual(@as(usize, 109), bin_cat.weapons.len);
+    try std.testing.expectEqual(@as(usize, 32), bin_cat.discs.len);
+    try std.testing.expectEqual(@as(usize, 45), bin_cat.buddies.len);
+
+    // Verify NUL sentinel on stringAtZ-backed TextMap slices.
+    for (bin_cat.text_map) |entry| {
+        try std.testing.expectEqual(@as(u8, 0), entry.chs.ptr[entry.chs.len]);
+        try std.testing.expectEqual(@as(u8, 0), entry.en.ptr[entry.en.len]);
+    }
+    try std.testing.expectEqual(@as(usize, 0), std.mem.span(bin_cat.resolveText("Item_Weapon_A_Common_01_Name", .en).?.ptr).len - "Street Superstar".len);
+    try std.testing.expectEqualStrings("Street Superstar", bin_cat.resolveText("Item_Weapon_A_Common_01_Name", .en).?);
+    // 14169 is missing EN -> falls back cleanly to CHS.
+    try std.testing.expect(bin_cat.resolveText("Item_Weapon_S_1691_Name", .en) != null);
+    try std.testing.expectEqualStrings(
+        bin_cat.resolveText("Item_Weapon_S_1691_Name", .zh_cn).?,
+        bin_cat.resolveText("Item_Weapon_S_1691_Name", .en).?,
+    );
+
+    // Deadly Assault 202/202 room buff coverage + Boss name hits (31/32, VeritasPress safe null in CHS).
+    var da_total: usize = 0;
+    var boss_total: usize = 0;
+    var boss_hit_chs: usize = 0;
+    var seen_boss = std.StringHashMap(void).init(a);
+    defer seen_boss.deinit();
+    for (bin_assets.zone_layers) |layer| {
+        if (layer.group_id != 1001 and layer.group_id != 1002) continue;
+        da_total += 1;
+        const info = bin_assets.findLayerInfo(layer.layer_id).?;
+        try std.testing.expect(info.layer_room_ids.len != 0);
+        for (info.layer_room_ids) |rid| {
+            const rb = bin_assets.findHadalRoomBuff(rid).?;
+            try std.testing.expect(rb.buff_ids.len != 0);
+            try std.testing.expect(bin_assets.isValidHadalRoomBuff(rid, rb.buff_ids[0]));
+        }
+        if (layer.name.len != 0) {
+            const gop = try seen_boss.getOrPut(layer.name);
+            if (!gop.found_existing) {
+                boss_total += 1;
+                if (bin_assets.findText(layer.name)) |tm| {
+                    if (tm.chs.len != 0) boss_hit_chs += 1;
+                }
+            }
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 202), da_total);
+    try std.testing.expectEqual(@as(usize, 32), boss_total);
+    try std.testing.expectEqual(@as(usize, 31), boss_hit_chs);
+    try std.testing.expect(bin_assets.resolveText("OfficialName_Monster_VeritasPress", .zh_cn) == null);
+    try std.testing.expect(bin_assets.isValidHadalRoomBuff(89001011, 1009917));
+    try std.testing.expect(!bin_assets.isValidHadalRoomBuff(89001011, 9999999));
+
+    // Disc slot rule upgrade caps 3/4/5 & wind DMG 32303.
+    try std.testing.expectEqual(@as(u32, 3), bin_assets.findEquipmentSlotRule(2, 1).?.maxSubUpgrades());
+    try std.testing.expectEqual(@as(u32, 4), bin_assets.findEquipmentSlotRule(3, 1).?.maxSubUpgrades());
+    try std.testing.expectEqual(@as(u32, 5), bin_assets.findEquipmentSlotRule(4, 1).?.maxSubUpgrades());
+    try std.testing.expect(bin_assets.findEquipmentProperty(405, 32303) != null);
+
+    // Avatar skills: 922 non-empty title_key rows, plus WIP 1691 & internal subskills return null safely.
+    var skill_named: usize = 0;
+    for (bin_assets.avatar_skill_names) |sk| {
+        if (sk.title_key.len != 0) skill_named += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 922), skill_named);
+    try std.testing.expect(bin_assets.resolveSkillLabel(1651001, .zh_cn) != null);
+    try std.testing.expect(bin_assets.resolveSkillLabel(1651019, .zh_cn) == null);
+    try std.testing.expect(bin_assets.resolveSkillLabel(1651020, .zh_cn) == null);
+    try std.testing.expect(bin_assets.findAvatarSkillName(1691001) != null);
+    try std.testing.expect(bin_assets.resolveSkillLabel(1691001, .zh_cn) == null);
 }
 
 test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligned offset and bad bool" {
@@ -302,9 +405,29 @@ test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligne
     buf[0] ^= 0xff;
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
 
-    // Bad version
+    // Bad version (including legacy v1/v2)
     @memcpy(buf, valid);
+    buf[8] = 1;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+    buf[8] = 2;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
     buf[8] = 99;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+
+    // stringAtZ rejects missing NUL sentinel and out-of-bounds slices.
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.stringAtZ("abc", 0, 3));
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.stringAtZ("ab\x00", 0, 3));
+    try std.testing.expectEqualStrings("ab", try Assets.TemplateBin.stringAtZ("ab\x00", 0, 2));
+
+    // Invalid metadata rejected on encode and on corrupted header strings
+    var bad_meta_assets = zon_assets;
+    bad_meta_assets.metadata = .{ .client_version = "CNBetaWin3.5.3", .data_revision = "abc" };
+    try std.testing.expectError(error.InvalidAssetMetadata, Assets.TemplateBin.encode(a, &bad_meta_assets));
+
+    @memcpy(buf, valid);
+    const meta_hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+    meta_hdr.data_revision_len = 0;
+    meta_hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
 
     // Bad CRC32 (flip a payload byte without updating CRC)
@@ -327,6 +450,17 @@ test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligne
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.loadWithDiagnostics(a, io, tmp.dir, &diag));
     var summary_buf: [256]u8 = undefined;
     try std.testing.expect(std.mem.find(u8, diag.formatSummary(&summary_buf), Assets.TemplateBin.filename) != null);
+
+    // Invalid metadata.zon fails explicitly with filename diagnostic.
+    var bad_meta_dir = std.testing.tmpDir(.{});
+    defer bad_meta_dir.cleanup();
+    try bad_meta_dir.dir.writeFile(io, .{
+        .sub_path = Assets.metadata_filename,
+        .data = ".{ .client_version = \"CNBetaWin3.5.3\", .data_revision = \"not-digits\" }\n",
+    });
+    diag.reset();
+    try std.testing.expectError(error.InvalidAssetMetadata, Assets.loadForSaveValidationWithDiagnostics(a, io, bad_meta_dir.dir, &diag));
+    try std.testing.expect(std.mem.find(u8, diag.formatSummary(&summary_buf), Assets.metadata_filename) != null);
 }
 
 test "unsorted template tables and invalid default_npcs are rejected" {
@@ -363,5 +497,27 @@ test "unsorted template tables and invalid default_npcs are rejected" {
     assets.default_npcs = &.{.{ .section_id = 999999, .tag_id = actual_npcs[0].tag_id, .interact_id = 0 }};
     try std.testing.expectError(error.InvalidReference, assets.validate());
     assets.default_npcs = actual_npcs;
+    try assets.validate();
+
+    // Unsorted / dangling catalog tables are rejected.
+    const actual_rb = assets.hadal_room_buffs;
+    assets.hadal_room_buffs = &.{.{ .room_id = 1, .buff_ids = &.{99999999} }};
+    try std.testing.expectError(error.InvalidReference, assets.validate());
+    assets.hadal_room_buffs = actual_rb;
+
+    const actual_tm = assets.text_map;
+    assets.text_map = &.{ actual_tm[1], actual_tm[0] };
+    try std.testing.expectError(error.UnsortedTemplateTable, assets.validate());
+    assets.text_map = &.{ actual_tm[0], actual_tm[0] };
+    try std.testing.expectError(error.DuplicateTemplateId, assets.validate());
+    assets.text_map = &.{.{ .key = "", .chs = "x", .en = "x" }};
+    try std.testing.expectError(error.InvalidTemplateString, assets.validate());
+    assets.text_map = actual_tm;
+
+    const actual_sr = assets.equipment_slot_rules;
+    assets.equipment_slot_rules = &.{.{ .id = 1, .rarity = 4, .slot = 1, .main_pool_id = 401, .sub_pool_id = 4000, .upgrade_step = 0, .max_level = 15 }};
+    try std.testing.expectError(error.InvalidTemplate, assets.validate());
+    assets.equipment_slot_rules = actual_sr;
+
     try assets.validate();
 }

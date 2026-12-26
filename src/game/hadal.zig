@@ -35,8 +35,30 @@ pub fn assaultNodeName(entrance_id: u32) ?[:0]const u8 {
     return if (assaultNodeIndex(entrance_id)) |index| assault_nodes[index].name else null;
 }
 
+pub const wood_dummy_entrance_id: u32 = 901;
+pub const wood_dummy_zone_id: u32 = 890011;
+
+pub const PracticeTarget = struct {
+    zone_id: u32,
+    layer_index: u32,
+    layer_item_id: u32 = 0,
+};
+
+pub const PracticeOverride = union(enum) {
+    none,
+    target: PracticeTarget,
+};
+
+pub const ResolvedPractice = struct {
+    zone_id: u32,
+    layer_index: u32,
+    layer_item_id: u32,
+    stage: Stage,
+    room_id: u32,
+};
+
 pub const defaults = [_]Entrance{
-    .{ .id = 901, .zone = 890011 }, // Training via the Hadal menu
+    .{ .id = wood_dummy_entrance_id, .zone = wood_dummy_zone_id }, // Training via the Hadal menu
     .{ .id = 1, .zone = 620661 },
     .{ .id = 2, .zone = 61001, .kind = .constant },
     .{ .id = 3, .zone = 61002, .kind = .constant },
@@ -383,6 +405,32 @@ pub fn stage(assets: *const Assets, zone: u32, layer: u32, sub_layer: u32) !Stag
     };
 }
 
+pub fn resolvePracticeTarget(target: PracticeTarget, assets: *const Assets) !ResolvedPractice {
+    const zone_info = assets.findZoneInfo(target.zone_id, target.layer_index, 0) orelse return error.UnknownLayer;
+    if (zone_info.group_id != 1001 and zone_info.group_id != 1002) return error.UnsupportedZone;
+    const st = try stage(assets, target.zone_id, target.layer_index, 0);
+    const layer_info = assets.findLayerInfo(st.layer_id) orelse return error.UnknownLayer;
+    if (layer_info.layer_room_ids.len == 0) return error.UnknownLayer;
+    const room_id = layer_info.layer_room_ids[0];
+    if (target.layer_item_id != 0 and !assets.isValidHadalRoomBuff(room_id, target.layer_item_id)) {
+        return error.InvalidPracticeBuff;
+    }
+    return .{
+        .zone_id = target.zone_id,
+        .layer_index = target.layer_index,
+        .layer_item_id = target.layer_item_id,
+        .stage = st,
+        .room_id = room_id,
+    };
+}
+
+pub fn validatePracticeOverride(override: PracticeOverride, assets: *const Assets) !void {
+    switch (override) {
+        .none => {},
+        .target => |target| _ = try resolvePracticeTarget(target, assets),
+    }
+}
+
 test "entrance groups map the Deadly Assault trial and desperation entrances" {
     try std.testing.expectEqual(@as(?u32, 1001), entranceGroup(9));
     try std.testing.expectEqual(@as(?u32, 1001), entranceGroup(10));
@@ -540,4 +588,49 @@ test "Calendar defaults and schedule fall back safely when hardcoded zones are m
         }
     }
     try std.testing.expect(saw_e1 and saw_e9 and saw_e16);
+}
+
+test "practice override enforces Deadly Assault layer, room, and buff whitelist gates" {
+    const a = std.testing.allocator;
+    var directory = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer directory.close(std.testing.io);
+    var assets = try Assets.load(a, std.testing.io, directory);
+    defer assets.deinit();
+
+    try validatePracticeOverride(.none, &assets);
+
+    // Every Deadly Assault layer passes with buff=0 and every whitelisted buff for its room.
+    var checked_layers: usize = 0;
+    for (assets.zone_layers) |layer| {
+        if (layer.group_id != 1001 and layer.group_id != 1002) continue;
+        checked_layers += 1;
+        const resolved = try resolvePracticeTarget(.{ .zone_id = layer.zone_id, .layer_index = layer.layer_index, .layer_item_id = 0 }, &assets);
+        try std.testing.expectEqual(@as(u32, 0), resolved.layer_item_id);
+        const room_buffs = assets.findHadalRoomBuff(resolved.room_id).?;
+        for (room_buffs.buff_ids) |buff_id| {
+            try validatePracticeOverride(.{ .target = .{ .zone_id = layer.zone_id, .layer_index = layer.layer_index, .layer_item_id = buff_id } }, &assets);
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 202), checked_layers);
+
+    // Spot-check key Deadly Assault targets and wood dummy native buff.
+    try validatePracticeOverride(.{ .target = .{ .zone_id = wood_dummy_zone_id, .layer_index = 1, .layer_item_id = 1009917 } }, &assets);
+    try validatePracticeOverride(.{ .target = .{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 69015401 } }, &assets);
+    try validatePracticeOverride(.{ .target = .{ .zone_id = 6905421, .layer_index = 1, .layer_item_id = 69015401 } }, &assets);
+    try validatePracticeOverride(.{ .target = .{ .zone_id = 6905511, .layer_index = 1, .layer_item_id = 69015501 } }, &assets);
+
+    // Reject non-Deadly Assault zones, unknown zone/layer, cross-room buff, and unknown buff.
+    try std.testing.expectError(error.UnsupportedZone, resolvePracticeTarget(.{ .zone_id = 61001, .layer_index = 1 }, &assets));
+    try std.testing.expectError(error.UnsupportedZone, resolvePracticeTarget(.{ .zone_id = 620661, .layer_index = 1 }, &assets));
+    try std.testing.expectError(error.UnknownLayer, resolvePracticeTarget(.{ .zone_id = 999999, .layer_index = 1 }, &assets));
+    try std.testing.expectError(error.UnknownLayer, resolvePracticeTarget(.{ .zone_id = 6905411, .layer_index = 9 }, &assets));
+    try std.testing.expectError(error.InvalidPracticeBuff, resolvePracticeTarget(.{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 1009917 }, &assets));
+    try std.testing.expectError(error.InvalidPracticeBuff, resolvePracticeTarget(.{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 99999999 }, &assets));
+
+    // Reject empty LayerInfo.layer_room_ids.
+    var stripped = assets;
+    const target_stage = try stage(&assets, 6905411, 1, 0);
+    const empty_infos = [_]Assets.LayerInfo{.{ .layer_id = target_stage.layer_id, .layer_room_ids = &.{} }};
+    stripped.layer_infos = &empty_infos;
+    try std.testing.expectError(error.UnknownLayer, resolvePracticeTarget(.{ .zone_id = 6905411, .layer_index = 1 }, &stripped));
 }

@@ -29,16 +29,88 @@ pub const Descriptors = enum {
     }
 };
 
+pub const Encoding = enum {
+    standard,
+    zig_zag,
+};
+
 pub const FieldDesc = struct {
     number: u29,
     xor: u32 = 0,
+    encoding: Encoding = .standard,
 };
 
 fn fieldDescriptor(comptime Message: type, comptime name: []const u8) ?FieldDesc {
     if (!@hasDecl(Message, name ++ "_field_desc")) return null;
     const descriptor = @field(Message, name ++ "_field_desc");
     if (descriptor.number == 0) @compileError("protobuf field number must not be zero");
-    return .{ .number = descriptor.number, .xor = descriptor.xor };
+    const DescType = @TypeOf(descriptor);
+    const xor: u32 = if (@hasField(DescType, "xor")) descriptor.xor else 0;
+    const encoding: Encoding = if (@hasField(DescType, "encoding")) descriptor.encoding else .standard;
+    return .{ .number = descriptor.number, .xor = xor, .encoding = encoding };
+}
+
+fn validateFieldEncoding(comptime Value: type, comptime field: FieldDesc) void {
+    if (field.encoding == .standard) return;
+    const Inner = switch (ValueKind.of(Value)) {
+        .regular, .optional, .repeated, .bounded_repeated => |T| T,
+    };
+    if (Inner != i32 and Inner != i64) {
+        @compileError("protobuf zig_zag encoding is only valid for i32 and i64 fields, got " ++ @typeName(Inner));
+    }
+}
+
+fn zigZagEncode32(value: i32) u32 {
+    return (@as(u32, @bitCast(value)) << 1) ^ @as(u32, @bitCast(value >> 31));
+}
+
+fn zigZagDecode32(value: u32) i32 {
+    return @bitCast((value >> 1) ^ (0 -% (value & 1)));
+}
+
+fn zigZagEncode64(value: i64) u64 {
+    return (@as(u64, @bitCast(value)) << 1) ^ @as(u64, @bitCast(value >> 63));
+}
+
+fn zigZagDecode64(value: u64) i64 {
+    return @bitCast((value >> 1) ^ (0 -% (value & 1)));
+}
+
+fn defaultFieldValue(comptime T: type) T {
+    return switch (T) {
+        bool => false,
+        u32, i32, u64, i64, f32, f64 => 0,
+        []const u8 => "",
+        else => switch (@typeInfo(T)) {
+            .optional => null,
+            .@"enum" => @fromBackingInt(0),
+            .@"struct" => if (@hasDecl(T, "init")) T.init else .{},
+            else => @compileError("unsupported protobuf map field type: " ++ @typeName(T)),
+        },
+    };
+}
+
+/// Self-describing Protobuf map entry (`#1 key`, `#2 value`, `xor = 0`).
+/// Omits `pb_desc_name` so `Descriptors.describe` resolves directly to this type.
+pub fn KeyValue(comptime K: type, comptime V: type) type {
+    comptime {
+        switch (K) {
+            u32, i32, u64, i64, bool, []const u8 => {},
+            else => @compileError("unsupported protobuf map key type: " ++ @typeName(K)),
+        }
+    }
+    return struct {
+        pub const is_key_value = true;
+        pub const Key = K;
+        pub const Value = V;
+        pub const key_field_desc: FieldDesc = .{ .number = 1 };
+        pub const value_field_desc: FieldDesc = .{ .number = 2 };
+
+        key: K = defaultFieldValue(K),
+        value: V = defaultFieldValue(V),
+
+        pub const init: @This() = .{};
+    };
 }
 
 pub fn cmdId(comptime M: type) ?u16 {
@@ -85,10 +157,12 @@ pub fn encodingLength(comptime desc_set: Descriptors, message: anytype) u64 {
         if (comptime oneofType(@FieldType(Message, name)) != null) {
             if (@field(message, name)) |oneof| switch (oneof) {
                 inline else => |value, tag| if (comptime fieldDescriptor(descriptor, @tagName(tag))) |field| {
+                    comptime validateFieldEncoding(@TypeOf(value), field);
                     total += fieldEncodingLength(desc_set, field, value);
                 },
             };
         } else if (comptime fieldDescriptor(descriptor, name)) |field| {
+            comptime validateFieldEncoding(@FieldType(Message, name), field);
             total += fieldEncodingLength(desc_set, field, @field(message, name));
         }
     }
@@ -106,10 +180,19 @@ fn scalarEncodingLength(comptime Value: type, descriptor: FieldDesc, value: Valu
         u32 => varintLen(@as(u64, value ^ descriptor.xor)),
         u64 => varintLen(value ^ descriptor.xor),
         i32 => blk: {
-            const signed: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
-            break :blk varintLen(@as(u64, @bitCast(@as(i64, signed))));
+            const xored: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
+            break :blk switch (descriptor.encoding) {
+                .standard => varintLen(@as(u64, @bitCast(@as(i64, xored)))),
+                .zig_zag => varintLen(@as(u64, zigZagEncode32(xored))),
+            };
         },
-        i64 => varintLen(@as(u64, @bitCast(value)) ^ descriptor.xor),
+        i64 => blk: {
+            const xored_u64 = @as(u64, @bitCast(value)) ^ descriptor.xor;
+            break :blk switch (descriptor.encoding) {
+                .standard => varintLen(xored_u64),
+                .zig_zag => varintLen(zigZagEncode64(@bitCast(xored_u64))),
+            };
+        },
         f32 => 4,
         f64 => 8,
         []const u8 => varintLen(value.len) + value.len,
@@ -173,10 +256,12 @@ pub fn encode(comptime desc_set: Descriptors, writer: *Io.Writer, message: anyty
         if (comptime oneofType(@FieldType(Message, name)) != null) {
             if (@field(message, name)) |oneof| switch (oneof) {
                 inline else => |value, tag| if (comptime fieldDescriptor(descriptor, @tagName(tag))) |field| {
+                    comptime validateFieldEncoding(@TypeOf(value), field);
                     try encodeField(desc_set, field, writer, value);
                 },
             };
         } else if (comptime fieldDescriptor(descriptor, name)) |field| {
+            comptime validateFieldEncoding(@FieldType(Message, name), field);
             try encodeField(desc_set, field, writer, @field(message, name));
         }
     }
@@ -191,10 +276,19 @@ fn encodeScalar(comptime Value: type, descriptor: FieldDesc, writer: *Io.Writer,
         u32 => try writeVarInt(writer, @as(u64, value ^ descriptor.xor)),
         u64 => try writeVarInt(writer, value ^ descriptor.xor),
         i32 => {
-            const signed: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
-            try writeVarInt(writer, @bitCast(@as(i64, signed)));
+            const xored: i32 = @bitCast(@as(u32, @bitCast(value)) ^ descriptor.xor);
+            switch (descriptor.encoding) {
+                .standard => try writeVarInt(writer, @bitCast(@as(i64, xored))),
+                .zig_zag => try writeVarInt(writer, @as(u64, zigZagEncode32(xored))),
+            }
         },
-        i64 => try writeVarInt(writer, @as(u64, @bitCast(value)) ^ descriptor.xor),
+        i64 => {
+            const xored_u64 = @as(u64, @bitCast(value)) ^ descriptor.xor;
+            switch (descriptor.encoding) {
+                .standard => try writeVarInt(writer, xored_u64),
+                .zig_zag => try writeVarInt(writer, zigZagEncode64(@bitCast(xored_u64))),
+            }
+        },
         f32 => try writer.writeInt(u32, @bitCast(value), .little),
         f64 => try writer.writeInt(u64, @bitCast(value), .little),
         []const u8 => {
@@ -406,6 +500,7 @@ fn compileFieldTable(comptime desc_set: Descriptors, comptime Message: type) []c
         if (oneofType(T)) |Oneof| {
             for (@typeInfo(Oneof).@"union".field_names, @typeInfo(Oneof).@"union".field_types) |variant, V| {
                 if (fieldDescriptor(descriptor, variant)) |field| {
+                    validateFieldEncoding(V, field);
                     out[idx] = .{
                         .struct_field_name = name,
                         .variant_name = variant,
@@ -417,6 +512,7 @@ fn compileFieldTable(comptime desc_set: Descriptors, comptime Message: type) []c
                 }
             }
         } else if (fieldDescriptor(descriptor, name)) |field| {
+            validateFieldEncoding(T, field);
             out[idx] = .{
                 .struct_field_name = name,
                 .variant_name = null,
@@ -552,8 +648,18 @@ fn decodeScalar(comptime Value: type, descriptor: FieldDesc, arena: Allocator, s
             const value = try readVarInt(source);
             break :int switch (Value) {
                 u64 => value ^ descriptor.xor,
-                i64 => @bitCast(value ^ descriptor.xor),
-                i32 => @bitCast(@as(u32, @bitCast(try signed32(value))) ^ descriptor.xor),
+                i64 => switch (descriptor.encoding) {
+                    .standard => @bitCast(value ^ descriptor.xor),
+                    .zig_zag => @bitCast(@as(u64, @bitCast(zigZagDecode64(value))) ^ descriptor.xor),
+                },
+                i32 => switch (descriptor.encoding) {
+                    .standard => @bitCast(@as(u32, @bitCast(try signed32(value))) ^ descriptor.xor),
+                    .zig_zag => blk: {
+                        const raw = std.math.cast(u32, value) orelse return error.Malformed;
+                        const decoded = zigZagDecode32(raw);
+                        break :blk @bitCast(@as(u32, @bitCast(decoded)) ^ descriptor.xor);
+                    },
+                },
                 u32 => (std.math.cast(u32, value) orelse return error.Malformed) ^ descriptor.xor,
                 else => unreachable,
             };

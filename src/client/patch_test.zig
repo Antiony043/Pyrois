@@ -16,7 +16,7 @@ test "Corona export verification accepts matching DLL and rejects mismatched or 
     try Io.Dir.cwd().copyFile(test_paths.current_corona, tmp.dir, "Corona.dll", io, .{});
     try patch.verifyCoronaVersion(a, root);
 
-    // previous_corona exports CoronaClientVersion = 0x00030403 and @trap() in CoronaInitialize.
+    // previous_corona exports CoronaClientVersion = 0x00030405 and @trap() in CoronaInitialize.
     try Io.Dir.cwd().copyFile(test_paths.previous_corona, tmp.dir, "Corona.dll", io, .{ .replace = true });
     try std.testing.expectError(error.CoronaVersionMismatch, patch.verifyCoronaVersion(a, root));
 

@@ -8,7 +8,7 @@
   </p>
 </div>
 
-A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.3` (`-Dclient_version=cnbeta351` is also supported for `CNBetaWin3.5.1`). Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** (see [THIRD_PARTY.md](THIRD_PARTY.md) for upstream repositories and pinned commits); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
+A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.3`. Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** (see [THIRD_PARTY.md](THIRD_PARTY.md) for upstream repositories and pinned commits); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
 
 ## Download & Quick Start
 

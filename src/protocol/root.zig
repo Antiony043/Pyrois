@@ -13,7 +13,7 @@ pub const frame = @import("frame.zig");
 pub const kcp = @import("kcp.zig");
 pub const Xorpad = @import("xorpad.zig");
 pub const handshake = @import("handshake.zig");
-pub const test_end_battle_1623_sample = @import("fixtures/end_battle_1623.zig").bytes;
+const test_end_battle_1623_sample = @import("fixtures/end_battle_1623.zig").bytes;
 /// Active-version EndBattleCsReq test payload reusing the real 3,143-byte
 /// BattleStatistics/FightResult body from `end_battle_1623.zig` with the
 /// active descriptor's outer `EndBattleCsReq.fight_result` tag.

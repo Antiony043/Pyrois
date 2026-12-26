@@ -159,7 +159,7 @@ pub fn deleteBackupFile(io: Io, backups_dir: Io.Dir, filename: []const u8) !void
     try backups_dir.deleteFile(io, filename);
 }
 
-const Publish = enum { create, replace, protect_deletion };
+const Publish = enum { create, replace };
 
 fn writePayload(io: Io, destination: Io.Dir, path: []const u8, payload: []const u8, publish: Publish) !void {
     var header: [header_size]u8 = undefined;
@@ -229,7 +229,7 @@ pub fn createNamed(store: *Store, uid: ?u32, current: bool, raw_label: []const u
     var count: usize = 0;
     for (store.records.items) |record| {
         if (uid != null and uid.? != record.data.id) continue;
-        if (record.dirty) try store.save(record);
+        if (record.dirty) try store.saveSynced(record);
         const original = try readCommitted(store, record);
         defer store.gpa.free(original);
         var name_buffer: [256]u8 = undefined;
@@ -323,7 +323,7 @@ pub fn deleteAccount(store: *Store, selection: Deletion, safety_name: *[128:0]u8
     defer directory.close(store.io);
     var name_buffer: [128]u8 = undefined;
     const name = try uniqueName(store.io, "before-delete", id, extension, &name_buffer);
-    try writePayload(store.io, directory, name, original, .protect_deletion);
+    try writePayload(store.io, directory, name, original, .create);
     @memcpy(safety_name[0..name.len], name);
     safety_name[name.len] = 0;
     try store.preserveAllocatedUids();

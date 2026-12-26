@@ -61,13 +61,19 @@ test "fixed device hook uses strict W^X trampoline and forwards each argument an
     ) orelse return error.AllocationFailed;
     defer _ = win32.kernel32.VirtualFree(memory, 0, .{ .RELEASE = true });
     const entry = @intFromPtr(memory);
-    status.code = 5;
-    try std.testing.expectError(error.UnexpectedDeviceFpPrologue, patch.prepareDeviceFpOriginal(entry, &status));
-    try std.testing.expectEqual(0, status.code);
-    // Fixed stack frame returning instance + 7 with matching epilogue.
     const prefix = @import("profile.zig").device_fp_prefix;
-    try patch.write(entry, &(prefix ++ .{ 0x48, 0x8d, 0x41, 7, 0x48, 0x83, 0xc4, 0x48, 0x5b, 0x5f, 0x5e, 0x5d, 0xc3 }), &status);
-    const original = try patch.prepareDeviceFpOriginal(entry, &status);
+    status.code = 5;
+    try std.testing.expectError(error.UnexpectedDeviceFpPrologue, patch.prepareDeviceFpOriginal(entry, prefix, &status));
+    try std.testing.expectEqual(0, status.code);
+    try std.testing.expectError(error.UnexpectedDeviceFpPrologue, patch.prepareDeviceFpOriginal(entry, prefix[0 .. patch.size - 1], &status));
+    // Fixed stack frame returning instance + 7 with matching epilogue.
+    const body = [_]u8{ 0x48, 0x8d, 0x41, 7, 0x48, 0x83, 0xc4, 0x48, 0x5b, 0x5f, 0x5e, 0x5d, 0xc3 };
+    const code_bytes = try std.testing.allocator.alloc(u8, prefix.len + body.len);
+    defer std.testing.allocator.free(code_bytes);
+    @memcpy(code_bytes[0..prefix.len], prefix);
+    @memcpy(code_bytes[prefix.len..], &body);
+    try patch.write(entry, code_bytes, &status);
+    const original = try patch.prepareDeviceFpOriginal(entry, prefix, &status);
     defer _ = win32.kernel32.VirtualFree(original, 0, .{ .RELEASE = true });
 
     var info: win32.MemoryBasicInformation = undefined;
@@ -84,4 +90,27 @@ test "fixed device hook uses strict W^X trampoline and forwards each argument an
     try std.testing.expectEqual(18, query(11));
     try std.testing.expectEqual(29, query(22));
     try std.testing.expectEqual(2, device_queries);
+
+    // Runtime slice of a different length (>= 14 bytes) also produces a strict RX trampoline.
+    const alt_memory = win32.kernel32.VirtualAlloc(
+        null,
+        4096,
+        .{ .COMMIT = true, .RESERVE = true },
+        .{ .EXECUTE_READ = true },
+    ) orelse return error.AllocationFailed;
+    defer _ = win32.kernel32.VirtualFree(alt_memory, 0, .{ .RELEASE = true });
+    const alt_entry = @intFromPtr(alt_memory);
+    const alt_prefix = [_]u8{
+        0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x20,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+    };
+    const alt_body = [_]u8{ 0x48, 0x8d, 0x41, 3, 0x48, 0x83, 0xc4, 0x20, 0x5d, 0xc3 };
+    try patch.write(alt_entry, &(alt_prefix ++ alt_body), &status);
+    const alt_orig = try patch.prepareDeviceFpOriginal(alt_entry, &alt_prefix, &status);
+    defer _ = win32.kernel32.VirtualFree(alt_orig, 0, .{ .RELEASE = true });
+    var alt_info: win32.MemoryBasicInformation = undefined;
+    try std.testing.expect(win32.kernel32.VirtualQuery(alt_orig, &alt_info, @sizeOf(win32.MemoryBasicInformation)) >= @sizeOf(win32.MemoryBasicInformation));
+    try std.testing.expect(alt_info.protect.EXECUTE_READ);
+    try std.testing.expect(!alt_info.protect.EXECUTE_READWRITE);
+    try std.testing.expectEqual(@as(usize, 13), @as(DeviceQuery, @ptrCast(alt_orig))(10));
 }
