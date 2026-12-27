@@ -12,6 +12,7 @@ const Allocator = std.mem.Allocator;
 
 pub const schema_version: u32 = 1;
 pub const max_avatars: usize = 6;
+pub const max_source_bytes: usize = 128 * 1024;
 pub const weapon_capacity = Admin.weapon_capacity;
 pub const weapon_uid_base = Admin.weapon_uid_base;
 pub const disc_capacity = Admin.disc_capacity;
@@ -273,6 +274,7 @@ pub fn validateDiscSpec(assets: *const Assets, spec: DiscSpec) !void {
 
     const rarity = (spec.id / 10) % 10;
     if (assets.findEquipmentSlotRule(rarity, spec.slot)) |rule| {
+        if (spec.level > rule.max_level) return error.InvalidItem;
         if (assets.findEquipmentProperty(rule.main_pool_id, spec.properties[0].key) == null) {
             return error.InvalidDiscProperty;
         }
@@ -784,4 +786,159 @@ test "loadout parse/stringify round-trip, idempotent apply, reuse rules, and OOM
     }} }));
     try std.testing.expect(!oom_dirty);
     try std.testing.expectEqual(before_len, fresh.equipment.items.len);
+}
+
+test "loadout rejects invalid ZON grammar, shapes, disc rarity level caps, weapon bounds and full inventory" {
+    const a_gpa = std.testing.allocator;
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer dir.close(std.testing.io);
+    var assets = try Assets.load(a_gpa, std.testing.io, dir);
+    defer assets.deinit();
+
+    var player = try Player.initNew(a_gpa, &assets, @fromBackingInt(@as(u32, 3)));
+    defer player.deinit(a_gpa);
+
+    var arena_state: std.heap.ArenaAllocator = .init(a_gpa);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    // Version mismatches.
+    try std.testing.expectError(error.UnsupportedLoadoutVersion, parse(a_gpa, a, ".{ .version = 0, .avatars = .{ .{ .id = 1011 } } }"));
+    try std.testing.expectError(error.UnsupportedLoadoutVersion, parse(a_gpa, a, ".{ .version = 2, .avatars = .{ .{ .id = 1011 } } }"));
+
+    // Shape violations: empty avatars, >6 avatars, avatar id 0, duplicate avatar, >6 discs, slot 0/7, duplicate slot.
+    try std.testing.expectError(error.InvalidLoadout, parse(a_gpa, a, ".{ .version = 1, .avatars = .{} }"));
+    try std.testing.expectError(error.InvalidLoadout, parse(a_gpa, a, ".{ .version = 1, .avatars = .{ .{ .id = 1011 }, .{ .id = 1021 }, .{ .id = 1031 }, .{ .id = 1041 }, .{ .id = 1051 }, .{ .id = 1061 }, .{ .id = 1071 } } }"));
+    try std.testing.expectError(error.InvalidLoadout, parse(a_gpa, a, ".{ .version = 1, .avatars = .{ .{ .id = 0 } } }"));
+    try std.testing.expectError(error.DuplicateAvatar, parse(a_gpa, a, ".{ .version = 1, .avatars = .{ .{ .id = 1011 }, .{ .id = 1011 } } }"));
+    try std.testing.expectError(error.InvalidDiscSlot, parse(a_gpa, a, ".{ .version = 1, .avatars = .{ .{ .id = 1011, .discs = .{ .{ .slot = 0, .id = 31041, .level = 0, .star = 0, .properties = .{} } } } } }"));
+    try std.testing.expectError(error.InvalidDiscSlot, parse(a_gpa, a, ".{ .version = 1, .avatars = .{ .{ .id = 1011, .discs = .{ .{ .slot = 7, .id = 31041, .level = 0, .star = 0, .properties = .{} } } } } }"));
+    try std.testing.expectError(error.DuplicateDiscSlot, parse(a_gpa, a, ".{ .version = 1, .avatars = .{ .{ .id = 1011, .discs = .{ .{ .slot = 1, .id = 31041, .level = 0, .star = 0, .properties = .{} }, .{ .slot = 1, .id = 31041, .level = 0, .star = 0, .properties = .{} } } } } }"));
+    try std.testing.expectError(error.InvalidLoadout, parse(a_gpa, a, ".{ .version = 1, .avatars = .{ .{ .id = 1011, .discs = .{ .{ .slot = 1, .id = 31041, .level = 0, .star = 0, .properties = .{} }, .{ .slot = 2, .id = 31042, .level = 0, .star = 0, .properties = .{} }, .{ .slot = 3, .id = 31043, .level = 0, .star = 0, .properties = .{} }, .{ .slot = 4, .id = 31044, .level = 0, .star = 0, .properties = .{} }, .{ .slot = 5, .id = 31045, .level = 0, .star = 0, .properties = .{} }, .{ .slot = 6, .id = 31046, .level = 0, .star = 0, .properties = .{} }, .{ .slot = 1, .id = 31041, .level = 0, .star = 0, .properties = .{} } } } } }"));
+
+    // Grammar, unknown fields, truncated input, embedded NUL, negative and integer overflow.
+    for ([_][]const u8{
+        ".{ .version = 1, .unknown_field = 1, .avatars = .{ .{ .id = 1011 } } }",
+        ".{ .version = 1, .avatars = .{ .{ .id = 1011",
+        ".{ .version = 1, \x00 .avatars = .{ .{ .id = 1011 } } }",
+        ".{ .version = 1, .avatars = .{ .{ .id = -1 } } }",
+        ".{ .version = 1, .avatars = .{ .{ .id = 4294967296 } } }",
+        ".{ .version = 1, .avatars = .{ .{ .id = 1011, .weapon = .{ .id = 14001, .level = 256, .star = 5, .refine = 5 } } } }",
+    }) |bad_src| {
+        try std.testing.expectError(error.ParseZon, parse(a_gpa, a, bad_src));
+    }
+
+    // Unowned avatar rejected by plan().
+    try std.testing.expectError(error.AvatarNotOwned, plan(a, &player, &assets, .{ .avatars = &.{.{ .id = 999999 }} }));
+
+    // B-rank (rarity 2, max_level=9) and A-rank (rarity 3, max_level=12) disc level caps.
+    const slot1_main = [_]Player.Equipment.Property{.{ .key = 11103, .base_value = 550, .add_value = 1 }};
+    try validateDiscSpec(&assets, .{ .slot = 1, .id = 31021, .level = 9, .star = 2, .properties = &slot1_main });
+    try std.testing.expectError(error.InvalidItem, validateDiscSpec(&assets, .{ .slot = 1, .id = 31021, .level = 10, .star = 2, .properties = &slot1_main }));
+    try std.testing.expectError(error.InvalidItem, validateDiscSpec(&assets, .{ .slot = 1, .id = 31021, .level = 15, .star = 2, .properties = &slot1_main }));
+    try validateDiscSpec(&assets, .{ .slot = 1, .id = 31031, .level = 12, .star = 3, .properties = &slot1_main });
+    try std.testing.expectError(error.InvalidItem, validateDiscSpec(&assets, .{ .slot = 1, .id = 31031, .level = 13, .star = 3, .properties = &slot1_main }));
+    try std.testing.expectError(error.InvalidItem, validateDiscSpec(&assets, .{ .slot = 1, .id = 31031, .level = 15, .star = 3, .properties = &slot1_main }));
+
+    // Disc property count (0 and 6), add_value == 0, and sub matching main property key.
+    try std.testing.expectError(error.InvalidItem, validateDiscSpec(&assets, .{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &.{} }));
+    const six_props = [_]Player.Equipment.Property{
+        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        .{ .key = 12103, .base_value = 19, .add_value = 1 },
+        .{ .key = 20103, .base_value = 240, .add_value = 1 },
+        .{ .key = 21103, .base_value = 480, .add_value = 1 },
+        .{ .key = 12102, .base_value = 300, .add_value = 1 },
+        .{ .key = 13103, .base_value = 15, .add_value = 1 },
+    };
+    try std.testing.expectError(error.InvalidItem, validateDiscSpec(&assets, .{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &six_props }));
+    const zero_add = [_]Player.Equipment.Property{
+        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        .{ .key = 12103, .base_value = 19, .add_value = 0 },
+    };
+    try std.testing.expectError(error.InvalidDiscProperty, validateDiscSpec(&assets, .{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &zero_add }));
+    const sub_dup_main = [_]Player.Equipment.Property{
+        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        .{ .key = 11103, .base_value = 112, .add_value = 1 },
+    };
+    try std.testing.expectError(error.DuplicateDiscProperty, validateDiscSpec(&assets, .{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &sub_dup_main }));
+
+    // Weapon bounds.
+    try std.testing.expectError(error.InvalidItem, validateWeaponSpec(&assets, .{ .id = 14001, .level = 61, .star = 5, .refine = 5 }));
+    try std.testing.expectError(error.InvalidItem, validateWeaponSpec(&assets, .{ .id = 14001, .level = 60, .star = 6, .refine = 5 }));
+    try std.testing.expectError(error.InvalidItem, validateWeaponSpec(&assets, .{ .id = 14001, .level = 60, .star = 5, .refine = 6 }));
+    try std.testing.expectError(error.InvalidItem, validateWeaponSpec(&assets, .{ .id = 14001, .level = 60, .star = 5, .refine = 0 }));
+
+    // Full disc inventory rejects creating a new disc without modifying player state.
+    try player.equipment.ensureTotalCapacity(a_gpa, disc_capacity);
+    for (0..disc_capacity) |i| {
+        var d: Player.Equipment = .{
+            .uid = @fromBackingInt(disc_uid_base + @as(u32, @intCast(i))),
+            .id = @fromBackingInt(31042),
+            .level = 15,
+            .star = 5,
+        };
+        try d.properties.append(.{ .key = 12103, .base_value = 316, .add_value = 1 });
+        player.equipment.appendAssumeCapacity(d);
+    }
+    var dirty = false;
+    try std.testing.expectError(error.InventoryFull, apply(a, &assets, .{ .player = &player, .allocator = a_gpa, .needs_save = &dirty }, .{ .avatars = &.{.{
+        .id = 1011,
+        .discs = &.{.{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &slot1_main }},
+    }} }));
+    try std.testing.expect(!dirty);
+    try std.testing.expectEqual(disc_capacity, player.equipment.items.len);
+}
+
+fn applyOomCase(failing_alloc: Allocator, assets: *const Assets, inject_owner: bool) !void {
+    const backing = std.testing.allocator;
+    var player = try Player.initNew(backing, assets, @fromBackingInt(@as(u32, 4)));
+    defer player.deinit(backing);
+
+    // Clear idle weapons so apply must allocate both a new weapon and a new disc.
+    player.weapons.clearAndFree(backing);
+    player.equipment.clearAndFree(backing);
+
+    const slot1_props = [_]Player.Equipment.Property{
+        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        .{ .key = 12103, .base_value = 19, .add_value = 2 },
+    };
+    const spec: Spec = .{ .avatars = &.{.{
+        .id = 1011,
+        .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+        .discs = &.{.{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &slot1_props }},
+    }} };
+
+    var arena_state: std.heap.ArenaAllocator = .init(if (inject_owner) backing else failing_alloc);
+    defer arena_state.deinit();
+    var dirty = false;
+    const owner = if (inject_owner) failing_alloc else backing;
+    defer if (inject_owner) {
+        player.weapons.deinit(owner);
+        player.equipment.deinit(owner);
+        player.weapons = .empty;
+        player.equipment = .empty;
+    };
+    const outcome = apply(arena_state.allocator(), assets, .{ .player = &player, .allocator = owner, .needs_save = &dirty }, spec) catch |err| {
+        try std.testing.expect(!dirty);
+        try std.testing.expectEqual(@as(usize, 0), player.weapons.items.len);
+        try std.testing.expectEqual(@as(usize, 0), player.equipment.items.len);
+        try std.testing.expectEqual(Player.WeaponRef.none, player.avatar(@fromBackingInt(1011)).?.weapon_uid);
+        try std.testing.expectEqual(Player.DiscRef.none, player.avatar(@fromBackingInt(1011)).?.equipment.one);
+        return err;
+    };
+    try std.testing.expect(dirty);
+    try std.testing.expectEqual(@as(usize, 2), outcome.counts.created);
+    try std.testing.expectEqual(@as(usize, 1), player.weapons.items.len);
+    try std.testing.expectEqual(@as(usize, 1), player.equipment.items.len);
+}
+
+test "loadout apply rolls back atomically across all arena and owner allocation failures" {
+    const a_gpa = std.testing.allocator;
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer dir.close(std.testing.io);
+    var assets = try Assets.load(a_gpa, std.testing.io, dir);
+    defer assets.deinit();
+
+    try std.testing.checkAllAllocationFailures(a_gpa, applyOomCase, .{ &assets, false });
+    try std.testing.checkAllAllocationFailures(a_gpa, applyOomCase, .{ &assets, true });
 }

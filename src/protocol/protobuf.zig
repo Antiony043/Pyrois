@@ -51,10 +51,13 @@ fn fieldDescriptor(comptime Message: type, comptime name: []const u8) ?FieldDesc
 }
 
 fn validateFieldEncoding(comptime Value: type, comptime field: FieldDesc) void {
-    if (field.encoding == .standard) return;
     const Inner = switch (ValueKind.of(Value)) {
         .regular, .optional, .repeated, .bounded_repeated => |T| T,
     };
+    if (field.xor != 0 and Inner != u32 and Inner != i32 and Inner != u64 and Inner != i64) {
+        @compileError("protobuf xor key is only valid for u32, i32, u64, and i64 fields, got " ++ @typeName(Inner));
+    }
+    if (field.encoding == .standard) return;
     if (Inner != i32 and Inner != i64) {
         @compileError("protobuf zig_zag encoding is only valid for i32 and i64 fields, got " ++ @typeName(Inner));
     }

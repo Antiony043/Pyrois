@@ -774,14 +774,69 @@ fn stringAt(pool: []const u8, off: u32, len: u32) ![]const u8 {
     const end = @as(u64, off) + len;
     if (end >= pool.len) return error.InvalidTemplateBinary;
     if (pool[@intCast(end)] != 0) return error.InvalidTemplateBinary;
-    return pool[off..@intCast(end)];
+    const slice = pool[off..@intCast(end)];
+    if (std.mem.findScalar(u8, slice, 0) != null) return error.InvalidTemplateBinary;
+    return slice;
 }
 
 pub fn stringAtZ(pool: []const u8, off: u32, len: u32) ![:0]const u8 {
     const end = @as(u64, off) + len;
     if (end >= pool.len) return error.InvalidTemplateBinary;
     if (pool[@intCast(end)] != 0) return error.InvalidTemplateBinary;
-    return pool[off..@intCast(end) :0];
+    const slice = pool[off..@intCast(end) :0];
+    if (std.mem.findScalar(u8, slice, 0) != null) return error.InvalidTemplateBinary;
+    return slice;
+}
+
+fn validateStrictlyAscending1(comptime T: type, items: []const T, comptime key: []const u8) !void {
+    for (items, 0..) |item, i| {
+        const cur = @field(item, key);
+        if (cur == 0) return error.InvalidTemplateBinary;
+        if (i != 0 and @field(items[i - 1], key) >= cur) return error.InvalidTemplateBinary;
+    }
+}
+
+fn validateStrictlyAscending2(comptime T: type, items: []const T, comptime k1: []const u8, comptime k2: []const u8) !void {
+    for (items, 0..) |item, i| {
+        const v1 = @field(item, k1);
+        const v2 = @field(item, k2);
+        if (v1 == 0) return error.InvalidTemplateBinary;
+        if (i == 0) continue;
+        const p1 = @field(items[i - 1], k1);
+        const p2 = @field(items[i - 1], k2);
+        if (p1 > v1 or (p1 == v1 and p2 >= v2)) return error.InvalidTemplateBinary;
+    }
+}
+
+fn validateStrictlyAscending3(
+    comptime T: type,
+    items: []const T,
+    comptime k1: []const u8,
+    comptime k2: []const u8,
+    comptime k3: []const u8,
+) !void {
+    for (items, 0..) |item, i| {
+        const v1 = @field(item, k1);
+        const v2 = @field(item, k2);
+        const v3 = @field(item, k3);
+        if (v1 == 0) return error.InvalidTemplateBinary;
+        if (i == 0) continue;
+        const p1 = @field(items[i - 1], k1);
+        const p2 = @field(items[i - 1], k2);
+        const p3 = @field(items[i - 1], k3);
+        if (p1 > v1 or (p1 == v1 and (p2 > v2 or (p2 == v2 and p3 >= v3)))) {
+            return error.InvalidTemplateBinary;
+        }
+    }
+}
+
+fn validateTextMapOrder(entries: []const Assets.TextMapEntry) !void {
+    for (entries, 0..) |entry, i| {
+        if (entry.key.len == 0) return error.InvalidTemplateBinary;
+        if (i != 0 and std.mem.order(u8, entries[i - 1].key, entry.key) != .lt) {
+            return error.InvalidTemplateBinary;
+        }
+    }
 }
 
 pub const NameEntry = struct {
@@ -993,6 +1048,20 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
         }
 
         const raw_buddies = try tableSlice(Assets.Id, bytes, v.header, .buddies);
+
+        try validateTextMapOrder(catalog.text_map);
+        try validateStrictlyAscending1(Assets.HadalRoomBuff, catalog.hadal_room_buffs, "room_id");
+        try validateStrictlyAscending1(Assets.HadalBuff, catalog.hadal_buffs, "id");
+        try validateStrictlyAscending2(Assets.EquipmentPropertyPool, catalog.equipment_property_pools, "pool_id", "property_id");
+        try validateStrictlyAscending2(Assets.EquipmentSlotRule, catalog.equipment_slot_rules, "rarity", "slot");
+        try validateStrictlyAscending1(Assets.AvatarSkillName, catalog.avatar_skill_names, "skill_id");
+        try validateStrictlyAscending3(Assets.Layer, catalog.zone_layers, "zone_id", "layer_index", "sub_layer_index");
+        try validateStrictlyAscending1(Assets.LayerInfo, catalog.layer_infos, "layer_id");
+        try validateStrictlyAscending1(RawKey, av_keys, "id");
+        try validateStrictlyAscending1(RawKey, wp_keys, "id");
+        try validateStrictlyAscending1(RawKey, suit_keys, "id");
+        try validateStrictlyAscending1(Assets.Id, raw_buddies, "id");
+
         const built = try buildNameEntriesFromRaw(arena, catalog.text_map, av_keys, wp_keys, suit_keys, raw_buddies);
         catalog.avatars = built.avatars;
         catalog.weapons = built.weapons;

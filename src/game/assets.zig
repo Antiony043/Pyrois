@@ -388,14 +388,26 @@ fn readAlignedExactOptional(arena: Allocator, io: std.Io, dir: std.Io.Dir, sub_p
         },
     };
     defer file.close(io);
-    const stat = try file.stat(io);
-    if (stat.size > max_asset_bytes) return error.StreamTooLong;
+    const stat = file.stat(io) catch |err| {
+        LoadDiagnostics.recordFile(diag, .asset_table, sub_path, 0, 0, "stat failed: {t}", .{err});
+        return err;
+    };
+    if (stat.size > max_asset_bytes) {
+        LoadDiagnostics.recordFile(diag, .asset_table, sub_path, 0, 0, "file exceeds size limit", .{});
+        return error.StreamTooLong;
+    }
     const size: usize = @intCast(stat.size);
     const buf = try arena.alignedAlloc(u8, .@"4", size);
     var offset: usize = 0;
     while (offset < size) {
-        const n = try file.readPositionalAll(io, buf[offset..], offset);
-        if (n == 0) return error.InvalidTemplateBinary;
+        const n = file.readPositionalAll(io, buf[offset..], offset) catch |err| {
+            LoadDiagnostics.recordFile(diag, .asset_table, sub_path, 0, 0, "read failed: {t}", .{err});
+            return err;
+        };
+        if (n == 0) {
+            LoadDiagnostics.recordFile(diag, .asset_table, sub_path, 0, 0, "unexpected EOF while reading binary template", .{});
+            return error.InvalidTemplateBinary;
+        }
         offset += n;
     }
     return buf;

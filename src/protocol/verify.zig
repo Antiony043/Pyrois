@@ -186,10 +186,15 @@ fn unwrapFieldType(comptime FT: type) type {
 }
 
 fn verifyFieldEncoding(comptime FT: type, comptime fd: FieldDesc, comptime path: []const u8) void {
+    const Inner = unwrapFieldType(FT);
     if (fd.encoding == .zig_zag) {
-        const Inner = unwrapFieldType(FT);
         if (Inner != i32 and Inner != i64) {
             @compileError("Aethon zig_zag encoding is only valid for i32/i64 fields at " ++ path ++ ": " ++ @typeName(Inner));
+        }
+    }
+    if (fd.xor != 0) {
+        if (Inner != u32 and Inner != i32 and Inner != u64 and Inner != i64) {
+            @compileError("Aethon xor mask is only valid for u32/i32/u64/i64 fields at " ++ path ++ ": " ++ @typeName(Inner));
         }
     }
 }

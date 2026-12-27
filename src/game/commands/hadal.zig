@@ -508,34 +508,40 @@ fn clampDamage(raw: i64) u64 {
     return if (raw > 0) @intCast(raw) else 0;
 }
 
-fn fillAvatarSkillAndAnomaly(arena: Allocator, av: pb.BattleAvatarStats, member: *Session.BattleSummary.Member) void {
+fn fillAvatarSkillAndAnomaly(arena: Allocator, stats: ?pb.BattleStatistics, member: *Session.BattleSummary.Member) void {
+    const s = stats orelse return;
     var anomaly_sum: u64 = 0;
-    for (av.anomaly_list.items) |entry| {
-        anomaly_sum +|= clampDamage(entry.damage);
-    }
-    member.anomaly_damage = @min(anomaly_sum, member.damage);
-
     var aggregated: std.ArrayList(Session.BattleSummary.SkillEntry) = .empty;
-    for (av.skill_list.items) |sk| {
-        const dmg = clampDamage(sk.damage);
-        if (dmg == 0) continue;
-        var merged = false;
-        for (aggregated.items) |*existing| {
-            if (existing.skill_id == sk.skill_id) {
-                existing.damage +|= dmg;
-                if (existing.skill_type == 0) existing.skill_type = sk.skill_type;
-                merged = true;
-                break;
+    var found_any = false;
+    for (s.avatar_list.items) |av| {
+        if (av.avatar_id != member.id) continue;
+        found_any = true;
+        for (av.anomaly_list.items) |entry| {
+            anomaly_sum +|= clampDamage(entry.damage);
+        }
+        for (av.skill_list.items) |sk| {
+            const dmg = clampDamage(sk.damage);
+            if (dmg == 0) continue;
+            var merged = false;
+            for (aggregated.items) |*existing| {
+                if (existing.skill_id == sk.skill_id) {
+                    existing.damage +|= dmg;
+                    if (existing.skill_type == 0) existing.skill_type = sk.skill_type;
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) {
+                aggregated.append(arena, .{
+                    .skill_id = sk.skill_id,
+                    .skill_type = sk.skill_type,
+                    .damage = dmg,
+                }) catch break;
             }
         }
-        if (!merged) {
-            aggregated.append(arena, .{
-                .skill_id = sk.skill_id,
-                .skill_type = sk.skill_type,
-                .damage = dmg,
-            }) catch break;
-        }
     }
+    if (!found_any) return;
+    member.anomaly_damage = @min(anomaly_sum, member.damage);
     std.mem.sort(Session.BattleSummary.SkillEntry, aggregated.items, {}, struct {
         fn lessThan(_: void, lhs: Session.BattleSummary.SkillEntry, rhs: Session.BattleSummary.SkillEntry) bool {
             if (lhs.damage != rhs.damage) return lhs.damage > rhs.damage;
@@ -547,12 +553,20 @@ fn fillAvatarSkillAndAnomaly(arena: Allocator, av: pb.BattleAvatarStats, member:
     @memcpy(member.top_skills[0..keep], aggregated.items[0..keep]);
 }
 
-fn findAvatarStats(stats: ?pb.BattleStatistics, avatar_id: u32) ?pb.BattleAvatarStats {
-    const s = stats orelse return null;
-    for (s.avatar_list.items) |av| {
-        if (av.avatar_id == avatar_id) return av;
+fn mergeSummaryMember(summary: *Session.BattleSummary, incoming: Session.BattleSummary.Member) void {
+    for (summary.members[0..summary.member_count]) |*existing| {
+        if (existing.is_buddy == incoming.is_buddy and existing.id == incoming.id) {
+            existing.damage +|= incoming.damage;
+            existing.dps = Session.BattleSummary.computeDps(existing.damage, summary.duration_ms);
+            existing.stun +|= incoming.stun;
+            existing.anomaly +|= incoming.anomaly;
+            existing.recover +|= incoming.recover;
+            existing.shield +|= incoming.shield;
+            summary.total_damage +|= incoming.damage;
+            return;
+        }
     }
-    return null;
+    summary.appendMember(incoming);
 }
 
 fn collectBattleSummary(
@@ -665,9 +679,7 @@ fn collectBattleSummary(
             for (agg.members[0..agg.count]) |m| {
                 var member = m;
                 if (!member.is_buddy) {
-                    if (findAvatarStats(decoded_stats, member.id)) |av_stats| {
-                        fillAvatarSkillAndAnomaly(arena, av_stats, &member);
-                    }
+                    fillAvatarSkillAndAnomaly(arena, decoded_stats, &member);
                 }
                 member.dps = Session.BattleSummary.computeDps(member.damage, summary.duration_ms);
                 summary.appendMember(member);
@@ -687,7 +699,7 @@ fn collectBattleSummary(
         if (has_avatars or has_buddy) {
             summary.source = .battle_data_record;
             for (record.avatar_member_list.items) |m| {
-                var member: Session.BattleSummary.Member = .{
+                mergeSummaryMember(&summary, .{
                     .id = m.avatar_id,
                     .is_buddy = false,
                     .damage = m.damage,
@@ -696,14 +708,10 @@ fn collectBattleSummary(
                     .anomaly = m.element_abnormal_accumulation,
                     .recover = m.recover,
                     .shield = m.shield,
-                };
-                if (findAvatarStats(decoded_stats, m.avatar_id)) |av_stats| {
-                    fillAvatarSkillAndAnomaly(arena, av_stats, &member);
-                }
-                summary.appendMember(member);
+                });
             }
             if (record.buddy_member_data) |b| if (b.buddy_id != 0) {
-                summary.appendMember(.{
+                mergeSummaryMember(&summary, .{
                     .id = b.buddy_id,
                     .is_buddy = true,
                     .damage = b.damage,
@@ -714,6 +722,9 @@ fn collectBattleSummary(
                     .shield = b.shield,
                 });
             };
+            for (summary.members[0..summary.member_count]) |*member| {
+                if (!member.is_buddy) fillAvatarSkillAndAnomaly(arena, decoded_stats, member);
+            }
             summary.total_dps = Session.BattleSummary.computeDps(summary.total_damage, summary.duration_ms);
             return summary;
         }
@@ -725,23 +736,24 @@ fn collectBattleSummary(
             summary.source = .battle_stats;
             for (stats.avatar_list.items) |av| {
                 const dmg = clampDamage(av.damage);
-                var member: Session.BattleSummary.Member = .{
+                mergeSummaryMember(&summary, .{
                     .id = av.avatar_id,
                     .is_buddy = false,
                     .damage = dmg,
                     .dps = Session.BattleSummary.computeDps(dmg, summary.duration_ms),
-                };
-                fillAvatarSkillAndAnomaly(arena, av, &member);
-                summary.appendMember(member);
+                });
             }
             for (stats.buddy_list.items) |b| {
                 const dmg = clampDamage(b.damage);
-                summary.appendMember(.{
+                mergeSummaryMember(&summary, .{
                     .id = b.buddy_id,
                     .is_buddy = true,
                     .damage = dmg,
                     .dps = Session.BattleSummary.computeDps(dmg, summary.duration_ms),
                 });
+            }
+            for (summary.members[0..summary.member_count]) |*member| {
+                if (!member.is_buddy) fillAvatarSkillAndAnomaly(arena, decoded_stats, member);
             }
             summary.total_dps = Session.BattleSummary.computeDps(summary.total_damage, summary.duration_ms);
             return summary;
@@ -821,6 +833,8 @@ pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
         },
         .training => {},
     };
+    try ctx.respond(pb.EndBattleScRsp{ .fight_settle = .{} });
+    if (clear_ephemeral) ctx.session().cur_battle = null;
     if (request.fight_result != null or active_battle != null) {
         const summary = collectBattleSummary(arena, active_battle, request.fight_result, ctx.unixMs());
         ctx.result.battle_summary = summary;
@@ -858,8 +872,6 @@ pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
         }
         ctx.result.battle_loadout = Loadout.BattleLoadoutSnapshot.captureFromPlayer(ctx.player(), avatar_ids[0..id_count]);
     }
-    try ctx.respond(pb.EndBattleScRsp{ .fight_settle = .{} });
-    if (clear_ephemeral) ctx.session().cur_battle = null;
 }
 
 fn appendPartyMember(a: Allocator, package: *pb.DungeonPackageInfo, player: *const Player, id: u32) !*const Player.Avatar {

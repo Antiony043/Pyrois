@@ -464,4 +464,22 @@ test "readParameter falls back to built-in defaults when eous/ is absent, prefer
 
     try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "" });
     try std.testing.expectError(error.InvalidParameterSize, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+
+    // Oversized parameter file (> max_file_bytes) is rejected.
+    const over = try a.alloc(u8, @intCast(parameters.max_file_bytes + 1));
+    defer a.free(over);
+    @memset(over, 'A');
+    try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = over });
+    try std.testing.expectError(error.InvalidParameterSize, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+
+    // Embedded NUL and non-ASCII bytes are rejected.
+    try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "abc\x00def" });
+    try std.testing.expectError(error.InvalidParameterText, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+    try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "abc\xffdef" });
+    try std.testing.expectError(error.InvalidParameterText, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+
+    // A directory at the override path fails with WindowsApiFailed instead of falling back to defaults.
+    try tmp.dir.createDirPath(io, "eous/server_pc.json");
+    try std.testing.expectError(error.WindowsApiFailed, readParameter(a, scratch.allocator(), dir_w, path_buffer, "server_pc.json", defaults.server_pc_json, &diag));
+    try std.testing.expect(diag.win32.code != 0);
 }

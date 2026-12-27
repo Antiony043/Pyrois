@@ -34,11 +34,11 @@ pub const Operation = union(enum) {
 // prefix there are always enough holes if the total inventory fits.
 pub fn allocateFreeIds(comptime capacity: usize, base: u32, items: anytype, count: usize) !std.bit_set.Static(capacity) {
     if (count == 0) return .empty;
-    if (items.len + count > capacity) return error.InventoryFull;
+    if (count > capacity or items.len > capacity - count) return error.InventoryFull;
     var free: std.bit_set.Static(capacity) = .full;
     for (items) |item| {
-        const index = @backingInt(item.uid) - base;
-        if (index < capacity) free.unset(index);
+        const raw = @backingInt(item.uid);
+        if (raw >= base and raw - base < capacity) free.unset(raw - base);
     }
     return free;
 }
@@ -132,4 +132,34 @@ pub fn apply(arena: Allocator, assets: *const Assets, target: Player.Edit, reque
     }
     target.needs_save.* = true;
     return result;
+}
+
+test "allocateFreeIds handles zero count, capacity bounds, sparse high UIDs, overflow, and below-base UIDs" {
+    const Item = struct { uid: Player.DiscUid };
+    const cap: usize = 8;
+    const base: u32 = 0x20000;
+
+    // count == 0 succeeds even if items.len exceeds capacity.
+    var over_items: [cap + 2]Item = undefined;
+    for (&over_items, 0..) |*it, i| it.* = .{ .uid = @fromBackingInt(base + @as(u32, @intCast(i))) };
+    const empty_set = try allocateFreeIds(cap, base, over_items[0..], 0);
+    try std.testing.expectEqual(@as(usize, 0), empty_set.count());
+
+    // Exact capacity rejects any non-zero count; huge count does not overflow usize.
+    try std.testing.expectError(error.InventoryFull, allocateFreeIds(cap, base, over_items[0..cap], 1));
+    try std.testing.expectError(error.InventoryFull, allocateFreeIds(cap, base, over_items[0..1], std.math.maxInt(usize)));
+    try std.testing.expectError(error.InventoryFull, allocateFreeIds(cap, base, over_items[0..0], cap + 1));
+
+    // Near-full (cap - 1) with sparse high UIDs, below-base UIDs, and a middle hole finds available IDs safely.
+    const mixed = [_]Item{
+        .{ .uid = @fromBackingInt(@as(u32, 1)) }, // below base: must not underflow
+        .{ .uid = @fromBackingInt(base - 1) }, // below base boundary
+        .{ .uid = @fromBackingInt(base + 0) },
+        .{ .uid = @fromBackingInt(base + 1) },
+        .{ .uid = @fromBackingInt(base + 3) }, // hole at offset 2
+        .{ .uid = @fromBackingInt(base + 0x0ffff) }, // sparse high UID
+        .{ .uid = @fromBackingInt(base + 0x1ffff) }, // sparse high UID
+    };
+    var free = try allocateFreeIds(cap, base, mixed[0..], 1);
+    try std.testing.expectEqual(@as(usize, 2), free.toggleFirstSet().?);
 }
