@@ -23,6 +23,8 @@ const help =
     \\                             Export equipped weapons/discs for 1..6 agents to .zon
     \\loadout apply <UID> <file.zon>
     \\                             Apply a .zon loadout idempotently to the matching UID
+    \\cleanup-discs preview|apply <UID> <trashed|unequipped>
+    \\                             Preview or safely remove idle unlocked Drive Discs (never equipped/locked)
     \\schedule <file.zon>          Change a Deadly Assault rotation. See status for valid zones.
     \\                             Example .{ .{ .entrance_id = 9, .zone_id = 690431 } }
     \\practice off | <zone> <layer> [buff]
@@ -55,6 +57,14 @@ pub fn run(host: *core.Host) !void {
     var output_buffer: [1024]u8 = undefined;
     var writer = std.Io.File.stdout().writerStreaming(io, &output_buffer);
     const out = &writer.interface;
+    runWithStreams(host, &reader.interface, out, interactive, input_buffer.len - 1) catch |err| switch (err) {
+        error.ReadFailed => return reader.err orelse err,
+        error.WriteFailed => return writer.err orelse err,
+        else => return err,
+    };
+}
+
+fn runWithStreams(host: *core.Host, reader: *std.Io.Reader, out: *std.Io.Writer, interactive: bool, max_line_bytes: usize) !void {
     if (interactive) try out.writeAll(help);
     var first = true;
     var failed = false;
@@ -63,15 +73,15 @@ pub fn run(host: *core.Host) !void {
             try out.writeAll("Phaethon> ");
             try out.flush();
         }
-        const bytes = (reader.interface.takeDelimiter('\n') catch |err| switch (err) {
-            error.ReadFailed => return reader.err orelse err,
+        const bytes = (reader.takeDelimiter('\n') catch |err| switch (err) {
+            error.ReadFailed => return error.ReadFailed,
             error.StreamTooLong => {
-                try out.print("Skipped a line over {d} bytes. Pass file paths to edit and schedule.\n", .{input_buffer.len - 1});
+                try out.print("Skipped a line over {d} bytes. Pass file paths to edit and schedule.\n", .{max_line_bytes});
                 try out.flush();
                 failed = true;
-                _ = reader.interface.discardDelimiterInclusive('\n') catch |read_err| switch (read_err) {
+                _ = reader.discardDelimiterInclusive('\n') catch |read_err| switch (read_err) {
                     error.EndOfStream => break,
-                    error.ReadFailed => return reader.err orelse read_err,
+                    error.ReadFailed => return error.ReadFailed,
                 };
                 continue;
             },
@@ -80,7 +90,7 @@ pub fn run(host: *core.Host) !void {
         first = false;
         const result = command(host, out, std.mem.trim(u8, line, " \t\r")) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
-            error.WriteFailed => return writer.err orelse err,
+            error.WriteFailed => return error.WriteFailed,
             else => blk: {
                 try out.print("Command failed ({t}). Type help for usage.\n", .{err});
                 break :blk .failed;
@@ -97,27 +107,69 @@ pub fn run(host: *core.Host) !void {
 }
 
 const Result = enum { done, stop, failed };
-const Verb = enum { help, list, status, inspect, edit, save, backup, kick, battles, loadout, schedule, practice, stop };
+const Verb = enum { help, list, status, inspect, edit, save, backup, kick, battles, loadout, @"cleanup-discs", schedule, practice, stop };
 const default_battle_limit: usize = 5;
-
-fn stripQuotes(s: []const u8) []const u8 {
-    if (s.len >= 2 and s[0] == '"' and s[s.len - 1] == '"') return s[1 .. s.len - 1];
-    return s;
-}
 
 const ParsedPath = struct { path: []const u8, rest: []const u8 };
 
-fn takePathToken(input: []const u8) ParsedPath {
+fn takePathToken(input: []const u8) !ParsedPath {
     const trimmed = std.mem.trimStart(u8, input, " \t");
-    if (trimmed.len == 0) return .{ .path = "", .rest = "" };
+    if (trimmed.len == 0) return error.MissingFilePath;
     if (trimmed[0] == '"') {
-        if (std.mem.indexOfScalarPos(u8, trimmed, 1, '"')) |end_q| {
-            return .{ .path = trimmed[1..end_q], .rest = std.mem.trimStart(u8, trimmed[end_q + 1 ..], " \t") };
-        }
-        return .{ .path = trimmed[1..], .rest = "" };
+        const end_q = std.mem.indexOfScalarPos(u8, trimmed, 1, '"') orelse return error.UnterminatedQuote;
+        const after = trimmed[end_q + 1 ..];
+        if (after.len != 0 and after[0] != ' ' and after[0] != '\t') return error.UnexpectedArgument;
+        const path = trimmed[1..end_q];
+        if (std.mem.trim(u8, path, " \t").len == 0) return error.MissingFilePath;
+        return .{ .path = path, .rest = std.mem.trimStart(u8, after, " \t") };
     }
     const end = std.mem.indexOfAny(u8, trimmed, " \t") orelse trimmed.len;
-    return .{ .path = trimmed[0..end], .rest = std.mem.trimStart(u8, trimmed[end..], " \t") };
+    const path = trimmed[0..end];
+    if (std.mem.indexOfScalar(u8, path, '"') != null) return error.UnexpectedArgument;
+    return .{ .path = path, .rest = std.mem.trimStart(u8, trimmed[end..], " \t") };
+}
+
+fn takeTrailingPath(input: []const u8) ![]const u8 {
+    const trimmed = std.mem.trim(u8, input, " \t");
+    if (trimmed.len == 0) return error.MissingFilePath;
+    if (trimmed[0] == '"') {
+        const parsed = try takePathToken(trimmed);
+        if (parsed.rest.len != 0) return error.UnexpectedArgument;
+        return parsed.path;
+    }
+    if (std.mem.indexOfScalar(u8, trimmed, '"') != null) return error.UnexpectedArgument;
+    return trimmed;
+}
+
+fn writeFileAtomic(io: std.Io, path: []const u8, data: []const u8) !void {
+    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
+    defer atomic.deinit(io);
+    try atomic.file.writeStreamingAll(io, data);
+    try core.Store.commitAtomic(io, &atomic, .{ .replace = true, .sync = true });
+}
+
+fn writeBattleExportPair(
+    io: std.Io,
+    report_path: []const u8,
+    report_data: []const u8,
+    loadout_path: []const u8,
+    loadout_data: []const u8,
+) !void {
+    const report_existed = if (std.Io.Dir.cwd().statFile(io, report_path, .{})) |_| true else |_| false;
+
+    var report_atomic = try std.Io.Dir.cwd().createFileAtomic(io, report_path, .{ .replace = true });
+    defer report_atomic.deinit(io);
+    try report_atomic.file.writeStreamingAll(io, report_data);
+
+    var loadout_atomic = try std.Io.Dir.cwd().createFileAtomic(io, loadout_path, .{ .replace = true });
+    defer loadout_atomic.deinit(io);
+    try loadout_atomic.file.writeStreamingAll(io, loadout_data);
+
+    try core.Store.commitAtomic(io, &report_atomic, .{ .replace = true, .sync = true });
+    core.Store.commitAtomic(io, &loadout_atomic, .{ .replace = true, .sync = true }) catch |err| {
+        if (!report_existed) std.Io.Dir.cwd().deleteFile(io, report_path) catch {};
+        return err;
+    };
 }
 
 fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
@@ -142,9 +194,9 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
             const n = std.fmt.parseInt(usize, idx_tok, 10) catch return error.InvalidBattleCount;
             if (n == 0 or n > core.battle_history_capacity) return error.InvalidBattleCount;
             export_battle_idx = n;
-            const ptok = std.mem.trim(u8, tokens.rest(), " \t");
-            export_prefix = stripQuotes(ptok);
-            if (export_prefix.len == 0) return error.MissingFilePath;
+            const parsed_prefix = try takePathToken(tokens.rest());
+            if (parsed_prefix.rest.len != 0) return error.UnexpectedArgument;
+            export_prefix = parsed_prefix.path;
             break :blk n;
         }
         const n = try std.fmt.parseInt(usize, arg, 10);
@@ -164,8 +216,7 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
         if (loadout_uid == 0) return error.InvalidUid;
         const raw_rest = tokens.rest();
         if (std.mem.eql(u8, sub, "export")) {
-            const parsed_path = takePathToken(raw_rest);
-            if (parsed_path.path.len == 0) return error.MissingFilePath;
+            const parsed_path = try takePathToken(raw_rest);
             loadout_is_export = true;
             loadout_export_path = parsed_path.path;
             var av_tokens = std.mem.tokenizeAny(u8, parsed_path.rest, " \t");
@@ -181,19 +232,40 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
             }
             if (loadout_export_count == 0) return error.InvalidLoadoutArguments;
         } else if (std.mem.eql(u8, sub, "apply")) {
-            const parsed_path = takePathToken(raw_rest);
-            if (parsed_path.path.len == 0) return error.MissingFilePath;
+            const parsed_path = try takePathToken(raw_rest);
             if (parsed_path.rest.len != 0) return error.UnexpectedArgument;
             loadout_apply_path = parsed_path.path;
         } else {
             return error.InvalidLoadoutArguments;
         }
     }
+    var cleanup_uid: u32 = 0;
+    var cleanup_is_preview = false;
+    var cleanup_mode: game.DiscCleanup.Mode = .trashed;
+    if (verb == .@"cleanup-discs") {
+        const sub = tokens.next() orelse return error.InvalidCleanupArguments;
+        if (std.mem.eql(u8, sub, "preview")) {
+            cleanup_is_preview = true;
+        } else if (!std.mem.eql(u8, sub, "apply")) {
+            return error.InvalidCleanupArguments;
+        }
+        const uid_tok = tokens.next() orelse return error.MissingUid;
+        cleanup_uid = std.fmt.parseInt(u32, uid_tok, 10) catch return error.InvalidUid;
+        if (cleanup_uid == 0) return error.InvalidUid;
+        const mode_tok = tokens.next() orelse return error.InvalidCleanupArguments;
+        if (std.mem.eql(u8, mode_tok, "trashed")) {
+            cleanup_mode = .trashed;
+        } else if (std.mem.eql(u8, mode_tok, "unequipped") or std.mem.eql(u8, mode_tok, "unequipped_unlocked")) {
+            cleanup_mode = .unequipped_unlocked;
+        } else {
+            return error.InvalidCleanupArguments;
+        }
+        if (tokens.next() != null) return error.UnexpectedArgument;
+    }
     var path = tokens.rest();
     if (verb == .edit or verb == .schedule) {
-        path = stripQuotes(path);
-        if (path.len == 0) return error.MissingFilePath;
-    } else if (verb != .practice and verb != .loadout and export_battle_idx == 0 and path.len != 0) return error.UnexpectedArgument;
+        path = try takeTrailingPath(path);
+    } else if (verb != .practice and verb != .loadout and verb != .@"cleanup-discs" and export_battle_idx == 0 and path.len != 0) return error.UnexpectedArgument;
     switch (verb) {
         .help => {
             try out.writeAll(help);
@@ -202,23 +274,29 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
         .stop => return .stop,
         .battles => {
             if (export_battle_idx != 0) {
-                try exportBattle(host, out, export_battle_idx, export_prefix);
-            } else {
-                try printBattles(host, out, battle_limit);
+                return try exportBattle(host, out, export_battle_idx, export_prefix);
             }
+            try printBattles(host, out, battle_limit);
             return .done;
         },
         .loadout => {
             if (loadout_is_export) {
                 try host.submit(.{ .inspect = loadout_uid });
             } else {
-                const source = std.Io.Dir.cwd().readFileAlloc(host.io, loadout_apply_path, host.allocator, .limited(128 * 1024)) catch |err| {
+                const source = std.Io.Dir.cwd().readFileAlloc(host.io, loadout_apply_path, host.allocator, .limited(game.Loadout.max_source_bytes + 1)) catch |err| {
                     if (err == error.Canceled) return error.Canceled;
                     try out.print("loadout apply could not read the ZON file ({t}). Check the path and 128 KiB size limit.\n", .{err});
                     return .failed;
                 };
                 defer host.allocator.free(source);
                 try host.submit(.{ .apply_loadout = .{ .uid = loadout_uid, .source = source } });
+            }
+        },
+        .@"cleanup-discs" => {
+            if (cleanup_is_preview) {
+                try host.submit(.{ .inspect = cleanup_uid });
+            } else {
+                _ = try host.submitCleanupDiscs(cleanup_uid, cleanup_mode);
             }
         },
         .list => {
@@ -278,7 +356,7 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
             }
         },
         .edit, .schedule => {
-            const source = std.Io.Dir.cwd().readFileAlloc(host.io, path, host.allocator, .limited(128 * 1024)) catch |err| {
+            const source = std.Io.Dir.cwd().readFileAlloc(host.io, path, host.allocator, .limited(128 * 1024 + 1)) catch |err| {
                 if (err == error.Canceled) return error.Canceled;
                 try out.print("{t} could not read the ZON file ({t}). Check the path and 128 KiB size limit.\n", .{ verb, err });
                 return .failed;
@@ -319,8 +397,24 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
         var zon_buf: std.Io.Writer.Allocating = .init(host.allocator);
         defer zon_buf.deinit();
         try game.Loadout.stringify(&zon_buf.writer, spec);
-        try std.Io.Dir.cwd().writeFile(host.io, .{ .sub_path = loadout_export_path, .data = zon_buf.written() });
+        writeFileAtomic(host.io, loadout_export_path, zon_buf.written()) catch |err| {
+            if (err == error.Canceled) return error.Canceled;
+            try out.print("loadout export could not write the ZON file ({t}). Check the path and directory permissions.\n", .{err});
+            return .failed;
+        };
         try out.print("Exported loadout for {d} agent(s) to {s}\n", .{ loadout_export_count, loadout_export_path });
+    }
+    if (verb == .@"cleanup-discs" and cleanup_is_preview and view.admin_ok) {
+        var player = host.takePlayerView() orelse return error.MissingPlayerView;
+        defer player.deinit(host.allocator);
+        const prev = game.DiscCleanup.previewView(&player, cleanup_mode);
+        const mode_label: []const u8 = switch (cleanup_mode) {
+            .trashed => "trashed",
+            .unequipped_unlocked => "unequipped_unlocked",
+        };
+        try out.print("UID {d} cleanup preview ({s}): would remove {d} of {d} Drive Disc(s) (keep equipped={d}, locked={d}, other={d})\n", .{
+            cleanup_uid, mode_label, prev.delete_count, prev.total, prev.equipped_kept, prev.locked_kept, prev.other_kept,
+        });
     }
     return if (view.admin_ok) .done else .failed;
 }
@@ -384,11 +478,11 @@ fn formatBattleEntry(host: *core.Host, out: *std.Io.Writer, entry: core.BattleSu
     }
 }
 
-fn exportBattle(host: *core.Host, out: *std.Io.Writer, index_1based: usize, prefix: []const u8) !void {
+fn exportBattle(host: *core.Host, out: *std.Io.Writer, index_1based: usize, prefix: []const u8) !Result {
     const record = host.copyBattleRecord(index_1based - 1) orelse return error.BattleNotFound;
-    const report_path = try std.fmt.allocPrint(host.allocator, "{s}.txt", .{prefix});
+    const report_path = try host.allocator.print("{s}.txt", .{prefix});
     defer host.allocator.free(report_path);
-    const loadout_path = try std.fmt.allocPrint(host.allocator, "{s}.loadout.zon", .{prefix});
+    const loadout_path = try host.allocator.print("{s}.loadout.zon", .{prefix});
     defer host.allocator.free(loadout_path);
 
     var report_buf: std.Io.Writer.Allocating = .init(host.allocator);
@@ -399,9 +493,13 @@ fn exportBattle(host: *core.Host, out: *std.Io.Writer, index_1based: usize, pref
     defer zon_buf.deinit();
     try record.loadout.stringifyZon(host.allocator, &zon_buf.writer);
 
-    try std.Io.Dir.cwd().writeFile(host.io, .{ .sub_path = report_path, .data = report_buf.written() });
-    try std.Io.Dir.cwd().writeFile(host.io, .{ .sub_path = loadout_path, .data = zon_buf.written() });
+    writeBattleExportPair(host.io, report_path, report_buf.written(), loadout_path, zon_buf.written()) catch |err| {
+        if (err == error.Canceled) return error.Canceled;
+        try out.print("battles export could not write output files ({t}). Check the prefix path and directory permissions.\n", .{err});
+        return .failed;
+    };
     try out.print("Exported battle #{d} to {s} and {s}\n", .{ record.summary.seq, report_path, loadout_path });
+    return .done;
 }
 
 fn printBattles(host: *core.Host, out: *std.Io.Writer, limit: usize) !void {
@@ -492,7 +590,7 @@ test "loadout CLI validates arguments and battles export writes readable report 
     defer std.testing.allocator.free(dir_path);
     const prefix = try std.fs.path.join(std.testing.allocator, &.{ dir_path, "run1" });
     defer std.testing.allocator.free(prefix);
-    const cmd_line = try std.fmt.allocPrint(std.testing.allocator, "battles export 1 \"{s}\"", .{prefix});
+    const cmd_line = try std.testing.allocator.print("battles export 1 \"{s}\"", .{prefix});
     defer std.testing.allocator.free(cmd_line);
 
     var out2 = std.Io.Writer.fixed(&buf);
@@ -605,4 +703,274 @@ test "battles formats sample breakdown, anomaly split, skills, hadal extras, and
     try std.testing.expect(std.mem.indexOf(u8, t2, "[DEGRADED]") != null);
     try std.testing.expect(std.mem.indexOf(u8, t2, "[TRUNCATED]") != null);
     try std.testing.expect(std.mem.indexOf(u8, t2, "stun=120 anomaly=340 recover=50 shield=200") != null);
+}
+
+test "CLI rejects malformed quoted paths, whitespace-only paths, and invalid numeric bounds while keeping unquoted spaces for edit/schedule" {
+    var host: core.Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "" };
+    var buf: [512]u8 = undefined;
+    var out = std.Io.Writer.fixed(&buf);
+
+    // Unterminated quotes.
+    for ([_][]const u8{
+        "loadout apply 1 \"unclosed.zon",
+        "loadout export 1 \"a b.zon 1011",
+        "battles export 1 \"run1",
+        "edit 1 \"op.zon",
+        "schedule \"cal.zon",
+    }) |line| {
+        try std.testing.expectError(error.UnterminatedQuote, command(&host, &out, line));
+    }
+
+    // Glued arguments after closing quote, multi-quote concatenation, embedded quotes, and trailing args.
+    for ([_][]const u8{
+        "loadout export 1 \"out.zon\"1011",
+        "loadout apply 1 \"out.zon\"extra",
+        "loadout apply 1 a\"b.zon",
+        "battles export 1 \"a\" \"b\"",
+        "battles export 1 prefix extra",
+        "edit 1 \"a.zon\" \"b.zon\"",
+        "edit 1 a\"b.zon",
+        "schedule \"a.zon\" \"b.zon\"",
+    }) |line| {
+        try std.testing.expectError(error.UnexpectedArgument, command(&host, &out, line));
+    }
+
+    // Empty and whitespace-only quoted paths rejected before I/O or host.submit.
+    for ([_][]const u8{
+        "battles export 1 \"\"",
+        "battles export 1 \"   \"",
+        "loadout export 1 \"\" 1011",
+        "loadout export 1 \"   \" 1011",
+        "loadout apply 1 \"\"",
+        "loadout apply 1 \"   \"",
+        "edit 1 \"\"",
+        "edit 1 \"   \"",
+        "schedule \"\"",
+        "schedule \"   \"",
+    }) |line| {
+        try std.testing.expectError(error.MissingFilePath, command(&host, &out, line));
+    }
+
+    // Numeric overflow and >6 avatars on loadout export / battles.
+    try std.testing.expectError(error.InvalidLoadoutArguments, command(&host, &out, "loadout export 1 out.zon 1011 1021 1031 1041 1051 1061 1071"));
+    try std.testing.expectError(error.InvalidUid, command(&host, &out, "loadout export 4294967296 out.zon 1011"));
+    try std.testing.expectError(error.InvalidLoadoutArguments, command(&host, &out, "loadout export 1 out.zon 4294967296"));
+    try std.testing.expectError(error.Overflow, command(&host, &out, "battles 99999999999999999999999"));
+    try std.testing.expectEqual(0, out.end);
+
+    // Unquoted paths containing spaces remain supported for edit and schedule (reaches file read -> .failed).
+    try std.testing.expectEqual(Result.failed, try command(&host, &out, "edit 1 missing dir/op file.zon"));
+    try std.testing.expectEqual(Result.failed, try command(&host, &out, "schedule missing dir/cal file.zon"));
+}
+
+test "runWithStreams handles 4095B/4096B/4097B line limits, EOF without newline, recovery, and UTF-8 BOM" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var host: core.Host = .{ .io = io, .allocator = a, .config_path = "" };
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const runPayload = struct {
+        fn exec(h: *core.Host, dir: std.Io.Dir, name: []const u8, payload: []const u8, out_buf: *std.Io.Writer.Allocating) !void {
+            try dir.writeFile(io, .{ .sub_path = name, .data = payload });
+            var file = try dir.openFile(io, name, .{});
+            defer file.close(io);
+            var in_buf: [4096]u8 = undefined;
+            var reader = file.readerStreaming(io, &in_buf);
+            try runWithStreams(h, &reader.interface, &out_buf.writer, false, in_buf.len - 1);
+        }
+    }.exec;
+
+    // 1. UTF-8 BOM on first line + help\n succeeds cleanly.
+    {
+        var out_buf: std.Io.Writer.Allocating = .init(a);
+        defer out_buf.deinit();
+        try runPayload(&host, tmp.dir, "bom.txt", "\xef\xbb\xbfhelp\n", &out_buf);
+        try std.testing.expect(std.mem.indexOf(u8, out_buf.written(), "Show commands") != null);
+    }
+
+    // 2. Exact 4095B line + '\n' is delivered (not skipped as StreamTooLong) and executes normally.
+    {
+        var payload = try a.alloc(u8, 4096);
+        defer a.free(payload);
+        @memset(payload[0..4091], ' ');
+        @memcpy(payload[4091..4095], "help");
+        payload[4095] = '\n';
+        var out_buf: std.Io.Writer.Allocating = .init(a);
+        defer out_buf.deinit();
+        try runPayload(&host, tmp.dir, "exact4095.txt", payload, &out_buf);
+        try std.testing.expect(std.mem.indexOf(u8, out_buf.written(), "Show commands") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out_buf.written(), "Skipped a line") == null);
+    }
+
+    // 3. 4096B + '\n' + "help\n" triggers StreamTooLong skip, recovers to execute help, and returns ManagementCommandsFailed.
+    {
+        var payload = try a.alloc(u8, 4096 + 1 + 5);
+        defer a.free(payload);
+        @memset(payload[0..4096], 'x');
+        payload[4096] = '\n';
+        @memcpy(payload[4097..4102], "help\n");
+        var out_buf: std.Io.Writer.Allocating = .init(a);
+        defer out_buf.deinit();
+        try std.testing.expectError(error.ManagementCommandsFailed, runPayload(&host, tmp.dir, "over4096.txt", payload, &out_buf));
+        try std.testing.expect(std.mem.indexOf(u8, out_buf.written(), "Skipped a line over 4095 bytes") != null);
+        try std.testing.expect(std.mem.indexOf(u8, out_buf.written(), "Show commands") != null);
+    }
+
+    // 4. 4096B + EOF and 4097B + EOF terminate cleanly without looping.
+    for ([_]struct { name: []const u8, len: usize }{
+        .{ .name = "eof4096.txt", .len = 4096 },
+        .{ .name = "eof4097.txt", .len = 4097 },
+    }) |tc| {
+        const payload = try a.alloc(u8, tc.len);
+        defer a.free(payload);
+        @memset(payload, 'a');
+        var out_buf: std.Io.Writer.Allocating = .init(a);
+        defer out_buf.deinit();
+        try std.testing.expectError(error.ManagementCommandsFailed, runPayload(&host, tmp.dir, tc.name, payload, &out_buf));
+        try std.testing.expect(std.mem.indexOf(u8, out_buf.written(), "Skipped a line over 4095 bytes") != null);
+    }
+}
+
+test "battles export leaves no orphan .txt on second-file failure and atomic export preserves existing target on failure" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var host: core.Host = .{ .io = io, .allocator = a, .config_path = "" };
+
+    var summary: core.BattleSummary = .{
+        .uid = 1,
+        .mode = .training,
+        .source = .battle_stats,
+        .duration_ms = 10_000,
+    };
+    summary.appendMember(.{ .id = 1011, .damage = 50_000, .dps = 5_000 });
+    summary.total_dps = 5_000;
+    var snap: core.BattleLoadoutSnapshot = .{ .avatar_count = 1 };
+    snap.avatars[0] = .{ .avatar_id = 1011 };
+    _ = host.recordBattleRecord(summary, snap);
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir_path);
+
+    // 1. Pre-create <prefix>.loadout.zon as a directory so committing the second file fails;
+    //    battles export must return .failed and remove a newly created .txt (no orphan .txt).
+    try tmp.dir.createDirPath(io, "blocked.loadout.zon");
+    const blocked_prefix = try std.fs.path.join(a, &.{ dir_path, "blocked" });
+    defer a.free(blocked_prefix);
+    const blocked_cmd = try a.print("battles export 1 \"{s}\"", .{blocked_prefix});
+    defer a.free(blocked_cmd);
+
+    var out_buf: [512]u8 = undefined;
+    var out = std.Io.Writer.fixed(&out_buf);
+    try std.testing.expectEqual(Result.failed, try command(&host, &out, blocked_cmd));
+    try std.testing.expect(std.mem.indexOf(u8, out.buffered(), "battles export could not write output files") != null);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.openFile(io, "blocked.txt", .{}));
+
+    // 1b. If <prefix>.txt already existed prior to export, second-file failure must not delete it.
+    try tmp.dir.writeFile(io, .{ .sub_path = "existing.txt", .data = "prior-report\n" });
+    try tmp.dir.createDirPath(io, "existing.loadout.zon");
+    const existing_prefix = try std.fs.path.join(a, &.{ dir_path, "existing" });
+    defer a.free(existing_prefix);
+    const existing_cmd = try a.print("battles export 1 \"{s}\"", .{existing_prefix});
+    defer a.free(existing_cmd);
+    var out_existing = std.Io.Writer.fixed(&out_buf);
+    try std.testing.expectEqual(Result.failed, try command(&host, &out_existing, existing_cmd));
+    const existing_stat = try tmp.dir.statFile(io, "existing.txt", .{});
+    try std.testing.expect(existing_stat.size > 0);
+
+    // 1c. Exact 128 KiB file is accepted by loadout apply / edit readers (reaches ServiceNotRunning, not StreamTooLong).
+    {
+        const exact = try a.alloc(u8, 128 * 1024);
+        defer a.free(exact);
+        @memset(exact, ' ');
+        try tmp.dir.writeFile(io, .{ .sub_path = "exact128k.zon", .data = exact });
+        const exact_path = try std.fs.path.join(a, &.{ dir_path, "exact128k.zon" });
+        defer a.free(exact_path);
+        const cmd_loadout = try a.print("loadout apply 1 \"{s}\"", .{exact_path});
+        defer a.free(cmd_loadout);
+        var out_exact = std.Io.Writer.fixed(&out_buf);
+        try std.testing.expectError(error.ServiceNotRunning, command(&host, &out_exact, cmd_loadout));
+        const cmd_edit = try a.print("edit 1 \"{s}\"", .{exact_path});
+        defer a.free(cmd_edit);
+        try std.testing.expectError(error.ServiceNotRunning, command(&host, &out_exact, cmd_edit));
+    }
+
+    // 2. Non-existent parent directory fails cleanly with clear message.
+    const missing_prefix = try std.fs.path.join(a, &.{ dir_path, "no_such_dir", "run1" });
+    defer a.free(missing_prefix);
+    const missing_cmd = try a.print("battles export 1 \"{s}\"", .{missing_prefix});
+    defer a.free(missing_cmd);
+    var out2 = std.Io.Writer.fixed(&out_buf);
+    try std.testing.expectEqual(Result.failed, try command(&host, &out2, missing_cmd));
+    try std.testing.expect(std.mem.indexOf(u8, out2.buffered(), "battles export could not write output files") != null);
+
+    // 3. writeFileAtomic preserves an existing locked target when commit fails.
+    try tmp.dir.writeFile(io, .{ .sub_path = "locked.zon", .data = "original-content\n" });
+    const locked_path = try std.fs.path.join(a, &.{ dir_path, "locked.zon" });
+    defer a.free(locked_path);
+    const locked_w = try std.unicode.utf8ToUtf16LeAllocZ(a, locked_path);
+    defer a.free(locked_w);
+    const WinLock = struct {
+        extern "kernel32" fn CreateFileW(
+            [*:0]const u16,
+            u32,
+            u32,
+            ?*anyopaque,
+            u32,
+            u32,
+            ?*anyopaque,
+        ) callconv(.winapi) windows.HANDLE;
+        extern "kernel32" fn CloseHandle(windows.HANDLE) callconv(.winapi) windows.BOOL;
+    };
+    const GENERIC_READ: u32 = 0x80000000;
+    const OPEN_EXISTING: u32 = 3;
+    const FILE_ATTRIBUTE_NORMAL: u32 = 0x00000080;
+    const handle = WinLock.CreateFileW(locked_w, GENERIC_READ, 0, null, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, null);
+    try std.testing.expect(handle != windows.INVALID_HANDLE_VALUE);
+    {
+        defer _ = WinLock.CloseHandle(handle);
+        if (writeFileAtomic(io, locked_path, "new-content\n")) |_| {
+            return error.TestExpectedError;
+        } else |err| {
+            try std.testing.expect(err == error.Unexpected or err == error.AccessDenied or err == error.FileBusy);
+        }
+    }
+    const preserved = try tmp.dir.readFileAlloc(io, "locked.zon", a, .limited(1024));
+    defer a.free(preserved);
+    try std.testing.expectEqualStrings("original-content\n", preserved);
+}
+
+test "cleanup-discs CLI validates subcommands, UID, modes, and extra arguments strictly" {
+    var host: core.Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "" };
+    var buf: [512]u8 = undefined;
+    var out = std.Io.Writer.fixed(&buf);
+
+    for ([_][]const u8{
+        "cleanup-discs",
+        "cleanup-discs unknown 1 trashed",
+        "cleanup-discs preview 1",
+        "cleanup-discs apply 1 all",
+        "cleanup-discs apply 1 locked",
+    }) |line| {
+        try std.testing.expectError(error.InvalidCleanupArguments, command(&host, &out, line));
+    }
+    try std.testing.expectError(error.MissingUid, command(&host, &out, "cleanup-discs preview"));
+    try std.testing.expectError(error.InvalidUid, command(&host, &out, "cleanup-discs preview 0 trashed"));
+    try std.testing.expectError(error.InvalidUid, command(&host, &out, "cleanup-discs apply abc unequipped"));
+    try std.testing.expectError(error.UnexpectedArgument, command(&host, &out, "cleanup-discs preview 1 trashed extra"));
+    try std.testing.expectError(error.UnexpectedArgument, command(&host, &out, "cleanup-discs apply 1 unequipped extra"));
+
+    for ([_][]const u8{
+        "cleanup-discs preview 1 trashed",
+        "cleanup-discs preview 1 unequipped",
+        "cleanup-discs preview 1 unequipped_unlocked",
+        "cleanup-discs apply 1 trashed",
+        "cleanup-discs apply 1 unequipped",
+        "cleanup-discs apply 1 unequipped_unlocked",
+    }) |line| {
+        try std.testing.expectError(error.ServiceNotRunning, command(&host, &out, line));
+    }
+    try std.testing.expectEqual(@as(usize, 0), out.end);
 }

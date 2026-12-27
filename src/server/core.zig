@@ -128,6 +128,7 @@ pub const Host = struct {
     admin_path: ?[]const u8 = null,
     admin_target: u32 = 0,
     pending_command: ?ManagementCommand = null,
+    pending_cleanup_discs: ?game.DiscCleanup.Mode = null,
     session_generation: u64 = 0,
     submitted_session: ?u64 = null,
     management_done: Io.Event = .is_set,
@@ -167,13 +168,7 @@ pub const Host = struct {
         host.stop_requested.store(false, .release);
         host.wake.reset();
         host.mutex.lockUncancelable(host.io);
-        host.view.admin_pending = false;
-        host.view.admin_ok = false;
-        host.view.admin_token = 0;
-        host.view.admin_result[0] = 0;
-        host.battle_history = .{};
-        host.view.battle_summary_seq = 0;
-        host.view.battle_summary_count = 0;
+        host.resetTransientStateLocked();
         host.mutex.unlock(host.io);
         host.publish(.starting, 0, false, false, serverText("正在加载配置与版本输入", "Loading configuration and version data"), .{});
         host.finished.reset();
@@ -183,6 +178,17 @@ pub const Host = struct {
             host.publish(.failed, 0, false, false, serverText("启动后台服务失败：{t}", "Could not start the service worker ({t})"), .{err});
             return err;
         };
+    }
+
+    fn resetTransientStateLocked(host: *Host) void {
+        host.view.save_pending = false;
+        host.view.admin_pending = false;
+        host.view.admin_ok = false;
+        host.view.admin_token = 0;
+        host.view.admin_result[0] = 0;
+        host.battle_history = .{};
+        host.view.battle_summary_seq = 0;
+        host.view.battle_summary_count = 0;
     }
 
     /// Owns the stopped data directory until endStoppedOperation. No service
@@ -266,6 +272,20 @@ pub const Host = struct {
         return host.view.admin_token;
     }
 
+    pub fn submitCleanupDiscs(host: *Host, uid: u32, mode: game.DiscCleanup.Mode) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        if (host.view.state != .running or host.stop_requested.load(.acquire)) return error.ServiceNotRunning;
+        if (host.view.admin_pending) return error.ManagementBusy;
+        host.pending_command = null;
+        host.pending_cleanup_discs = mode;
+        host.admin_target = uid;
+        host.submitted_session = if (host.view.online and host.view.player_uid == uid) host.session_generation else null;
+        host.signalManagement();
+        return host.view.admin_token;
+    }
+
     pub fn submitBackupForDirectory(host: *Host, uid: ?u32, label: []const u8, expected_data: []const u8) !void {
         try host.submitForDirectory(.{ .backup = .{ .uid = uid, .label = label } }, expected_data);
     }
@@ -306,6 +326,7 @@ pub const Host = struct {
             .kick, .save, .inspect, .training_override, .practice_override => null,
         };
         if (input) |source| if (source.len > 128 * 1024) return error.OperationTooLarge;
+        host.pending_cleanup_discs = null;
         host.pending_command = switch (command) {
             .edit => |edit| .{ .edit = .{ .uid = edit.uid, .source = try host.allocator.dupe(u8, edit.source) } },
             .apply_loadout => |req| .{ .apply_loadout = .{ .uid = req.uid, .source = try host.allocator.dupe(u8, req.source) } },
@@ -536,6 +557,7 @@ pub const Host = struct {
             .kick, .save, .inspect, .delete_account, .training_override, .practice_override => {},
         };
         host.pending_command = null;
+        host.pending_cleanup_discs = null;
         host.management_done.set(host.io);
         host.mutex.unlock(host.io);
         if (host.on_update) |notify| notify();
@@ -573,6 +595,7 @@ pub const Host = struct {
         defer {
             if (host.snapshot().admin_pending) host.finishAdmin(false, serverText("服务已停止，管理操作未执行。", "The service stopped before the management operation ran."), .{});
             host.mutex.lockUncancelable(host.io);
+            host.view.save_pending = false;
             host.player_ids.deinit(host.allocator);
             host.player_ids = .empty;
             if (host.player_view) |*view| view.deinit(host.allocator);
@@ -1005,10 +1028,14 @@ const Runtime = struct {
 
     fn manage(runtime: *Runtime) !void {
         const host = runtime.host;
-        const command = host.pending_command.?;
         const target = host.admin_target;
         const active = runtime.online();
         const matches = if (active) |c| c.account.?.data.id == target else false;
+        if (host.pending_cleanup_discs) |mode| {
+            try host.verifySubmittedSession(matches);
+            return runtime.applyCleanupDiscs(if (matches) active else null, mode);
+        }
+        const command = host.pending_command.?;
         if (command == .edit or command == .apply_loadout or command == .kick) try host.verifySubmittedSession(matches);
         if (command == .edit) {
             if (matches) return runtime.applyEdit(active);
@@ -1251,6 +1278,50 @@ const Runtime = struct {
             outcome.counts.reused,
             outcome.counts.created,
             outcome.counts.unequipped,
+            if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline"),
+        });
+    }
+
+    fn applyCleanupDiscs(runtime: *Runtime, connection: ?*Connection, mode: game.DiscCleanup.Mode) !void {
+        const host = runtime.host;
+        const uid = host.admin_target;
+        const account = try runtime.findPlayer(uid);
+        if (connection) |c| {
+            if (c.account != account) return error.PlayerNotOnline;
+        }
+        if (runtime.unsaved == account or (connection == null and account.dirty)) return error.RetrySaveFirst;
+        var arena: std.heap.ArenaAllocator = .init(host.allocator);
+        defer arena.deinit();
+        const outcome = try game.DiscCleanup.apply(arena.allocator(), runtime.assets, account.editPlayer(), mode);
+        if (outcome.deleted_count == 0) {
+            host.finishAdmin(true, serverText("UID {d}：没有符合条件的闲置驱动盘，未做改动（保留已装备 {d} / 已锁定 {d} / 其余 {d}）。", "UID {d}: no matching idle Drive Discs to remove (kept equipped {d}, locked {d}, other {d})."), .{
+                uid, outcome.preview.equipped_kept, outcome.preview.locked_kept, outcome.preview.other_kept,
+            });
+            return;
+        }
+        if (account.dirty) runtime.store.saveSynced(account) catch |err| {
+            if (runtime.current == account) runtime.unsaved = account;
+            runtime.report(.running, serverText("账号保存失败：{t}，请重试保存", "Account save failed ({t}). Retry saving."), .{err});
+            host.finishAdmin(false, serverText("UID {d}：驱动盘已清理但保存失败（{t}），未同步到客户端。请重试保存后重新登录。", "UID {d}: Drive Discs cleaned in memory but save failed ({t}). Retry saving and sign in again."), .{ uid, err });
+            return;
+        };
+        if (connection) |c| {
+            runtime.report(.running, serverText("在线账号已保存", "Online account saved"), .{});
+            runtime.queueMessages(c, outcome.result) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：驱动盘清理已保存，但在线同步发送失败（{t}），请重新登录查看。", "UID {d}: Drive Disc cleanup saved, but online sync failed to queue ({t}). Sign in again to refresh."), .{ uid, err });
+                return;
+            };
+            runtime.flush(milliseconds(host.io)) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：驱动盘清理已保存，同步包发送失败（{t}），请重登确认。", "UID {d}: Drive Disc cleanup saved, but sync send failed ({t}). Check in game."), .{ uid, err });
+                return;
+            };
+        }
+        host.finishAdmin(true, serverText("UID {d}：已清理闲置驱动盘 {d} 件（保留已装备 {d} / 已锁定 {d} / 其余 {d}，{s}）", "UID {d}: removed {d} idle Drive Disc(s) (kept equipped {d}, locked {d}, other {d}, {s})"), .{
+            uid,
+            outcome.deleted_count,
+            outcome.preview.equipped_kept,
+            outcome.preview.locked_kept,
+            outcome.preview.other_kept,
             if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline"),
         });
     }
@@ -1784,4 +1855,29 @@ test "battle summary concurrent snapshots remain monotonic and bounded" {
     rf.await(std.testing.io);
     try std.testing.expectEqual(@as(u64, 200), host.snapshot().battle_summary_seq);
     try std.testing.expectEqual(@as(u16, battle_history_capacity), host.snapshot().battle_summary_count);
+}
+
+test "Host startup reset clears stale save_pending and battle history" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+    host.requestSave();
+    _ = host.recordBattleSummary(.{
+        .uid = 5,
+        .duration_ms = 2_000,
+        .total_damage = 10_000,
+        .total_dps = 5_000,
+    });
+    try std.testing.expect(host.snapshot().save_pending);
+    try std.testing.expect(host.latestBattleSummary() != null);
+    try std.testing.expect(host.copyBattleRecord(0) != null);
+
+    host.mutex.lockUncancelable(host.io);
+    host.resetTransientStateLocked();
+    host.mutex.unlock(host.io);
+
+    const snap = host.snapshot();
+    try std.testing.expect(!snap.save_pending);
+    try std.testing.expectEqual(@as(u64, 0), snap.battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, 0), snap.battle_summary_count);
+    try std.testing.expectEqual(@as(?BattleSummary, null), host.latestBattleSummary());
+    try std.testing.expectEqual(@as(?BattleRecord, null), host.copyBattleRecord(0));
 }
