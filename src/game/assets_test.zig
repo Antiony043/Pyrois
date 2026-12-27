@@ -521,3 +521,223 @@ test "unsorted template tables and invalid default_npcs are rejected" {
 
     try assets.validate();
 }
+
+test "templates.bin rejects empty, truncated, out-of-bounds pool slices, bad area_group bool, and embedded NUL" {
+    const io = std.testing.io;
+    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer src_dir.close(io);
+    var zon_assets = try Assets.load(a, io, src_dir);
+    defer zon_assets.deinit();
+    const valid = try Assets.TemplateBin.encode(a, &zon_assets);
+    defer a.free(valid);
+
+    const buf = try a.alignedAlloc(u8, .@"4", valid.len);
+    defer a.free(buf);
+
+    var out: Assets = .{ .arena = .init(a) };
+    defer out.deinit();
+
+    // Empty (0 B) and half-truncated buffers are rejected.
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf[0..0], &out));
+    @memcpy(buf, valid);
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf[0 .. valid.len - 4], &out));
+
+    // Empty templates.bin on disk fails with filename diagnostic.
+    {
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = "" });
+        var diag: Assets.LoadDiagnostics = .{};
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.loadWithDiagnostics(a, io, tmp.dir, &diag));
+        var summary_buf: [256]u8 = undefined;
+        try std.testing.expect(std.mem.find(u8, diag.formatSummary(&summary_buf), Assets.TemplateBin.filename) != null);
+    }
+
+    // stringAtZ rejects embedded NUL inside slice even when trailing sentinel is NUL.
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.stringAtZ("a\x00b\x00", 0, 3));
+
+    // string_pool_off < @sizeOf(Header) with recomputed CRC32.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        hdr.string_pool_off = 16;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+    }
+
+    // Non-NUL final byte in string pool with recomputed CRC32.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        buf[hdr.string_pool_off + hdr.string_pool_len - 1] = 'X';
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+    }
+
+    // RawLayerInfo.rooms_start + rooms_len exceeding u32_pool with recomputed CRC32.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const layer_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.layer_infos)];
+        try std.testing.expect(layer_sec.count > 0);
+        // RawLayerInfo layout: layer_id (0), rooms_start (4), rooms_len (8).
+        std.mem.writeInt(u32, buf[layer_sec.off + 4 ..][0..4], hdr.u32_pool_count, .little);
+        std.mem.writeInt(u32, buf[layer_sec.off + 8 ..][0..4], 1, .little);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+    }
+
+    // RawAreaGroup.is_map_visible = 2 with recomputed CRC32.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const ag_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.area_groups)];
+        try std.testing.expect(ag_sec.count > 0);
+        // RawAreaGroup layout: area_group_id (0), is_map_visible (4).
+        std.mem.writeInt(u32, buf[ag_sec.off + 4 ..][0..4], 2, .little);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+    }
+
+    // Embedded NUL inside a text_map string with recomputed CRC32.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const tm_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.text_map)];
+        try std.testing.expect(tm_sec.count > 0);
+        // RawTextMapEntry layout: key_off(0), key_len(4), chs_off(8), chs_len(12), en_off(16), en_len(20).
+        const key_off = std.mem.readInt(u32, buf[tm_sec.off..][0..4], .little);
+        const key_len = std.mem.readInt(u32, buf[tm_sec.off + 4 ..][0..4], .little);
+        try std.testing.expect(key_len >= 2);
+        buf[hdr.string_pool_off + key_off + 1] = 0;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+    }
+}
+
+fn loadGuiCatalogWithFailures(allocator: std.mem.Allocator, dir: std.Io.Dir) !void {
+    var cat = try Assets.TemplateBin.loadGuiCatalog(allocator, std.testing.io, dir);
+    defer cat.deinit();
+    try std.testing.expect(cat.text_map.len > 0);
+    try std.testing.expect(cat.avatars.len > 0);
+}
+
+test "loadGuiCatalog rejects corrupt, unsorted, duplicate, or NUL-embedded templates.bin without ZON fallback and leaks nothing on OOM" {
+    const io = std.testing.io;
+    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer src_dir.close(io);
+    var zon_assets = try Assets.load(a, io, src_dir);
+    defer zon_assets.deinit();
+    const valid = try Assets.TemplateBin.encode(a, &zon_assets);
+    defer a.free(valid);
+
+    // Populate a temp dir with valid metadata.zon + filecfg/*.zon so any silent fallback to ZON would succeed.
+    var fallback_dir = std.testing.tmpDir(.{});
+    defer fallback_dir.cleanup();
+    {
+        const meta = try src_dir.readFileAlloc(io, Assets.metadata_filename, a, .limited(64 * 1024));
+        defer a.free(meta);
+        try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.metadata_filename, .data = meta });
+        try fallback_dir.dir.createDirPath(io, "filecfg");
+        var src_cfg = try src_dir.openDir(io, "filecfg", .{ .iterate = true });
+        defer src_cfg.close(io);
+        var it = src_cfg.iterate();
+        while (try it.next(io)) |entry| {
+            if (entry.kind != .file) continue;
+            const data = try src_cfg.readFileAlloc(io, entry.name, a, .limited(16 * 1024 * 1024));
+            defer a.free(data);
+            const rel = try a.print("filecfg/{s}", .{entry.name});
+            defer a.free(rel);
+            try fallback_dir.dir.writeFile(io, .{ .sub_path = rel, .data = data });
+        }
+    }
+
+    const buf = try a.alignedAlloc(u8, .@"4", valid.len);
+    defer a.free(buf);
+
+    // 1. Corrupt header / bad version / bad CRC fail strictly without falling back to ZON.
+    try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = "CORRUPT" });
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+
+    @memcpy(buf, valid);
+    buf[8] = 2;
+    try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = buf });
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+
+    @memcpy(buf, valid);
+    buf[buf.len - 1] ^= 0x55;
+    try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = buf });
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+
+    // 2. Unsorted text_map (swap first two 24-byte RawTextMapEntry rows, recompute CRC).
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const tm_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.text_map)];
+        try std.testing.expect(tm_sec.count >= 2);
+        var tmp_row: [24]u8 = undefined;
+        @memcpy(&tmp_row, buf[tm_sec.off..][0..24]);
+        @memcpy(buf[tm_sec.off..][0..24], buf[tm_sec.off + 24 ..][0..24]);
+        @memcpy(buf[tm_sec.off + 24 ..][0..24], &tmp_row);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = buf });
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+    }
+
+    // 3. Duplicate text_map key and empty text_map key.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const tm_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.text_map)];
+        @memcpy(buf[tm_sec.off + 24 ..][0..24], buf[tm_sec.off..][0..24]);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = buf });
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+    }
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const tm_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.text_map)];
+        // Point key_off at the pool's trailing NUL with key_len = 0.
+        std.mem.writeInt(u32, buf[tm_sec.off..][0..4], hdr.string_pool_len - 1, .little);
+        std.mem.writeInt(u32, buf[tm_sec.off + 4 ..][0..4], 0, .little);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = buf });
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+    }
+
+    // 4. Unsorted avatars table (swap first two 24-byte RawAvatar rows, recompute CRC).
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const av_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.avatars)];
+        try std.testing.expect(av_sec.count >= 2);
+        var tmp_row: [24]u8 = undefined;
+        @memcpy(&tmp_row, buf[av_sec.off..][0..24]);
+        @memcpy(buf[av_sec.off..][0..24], buf[av_sec.off + 24 ..][0..24]);
+        @memcpy(buf[av_sec.off + 24 ..][0..24], &tmp_row);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = buf });
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+    }
+
+    // 5. Embedded NUL in text_map value rejected by loadGuiCatalog binary path.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const tm_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.text_map)];
+        const chs_off = std.mem.readInt(u32, buf[tm_sec.off + 8 ..][0..4], .little);
+        const chs_len = std.mem.readInt(u32, buf[tm_sec.off + 12 ..][0..4], .little);
+        try std.testing.expect(chs_len >= 2);
+        buf[hdr.string_pool_off + chs_off] = 0;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try fallback_dir.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = buf });
+        try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(a, io, fallback_dir.dir));
+    }
+
+    // 6. Allocation failure coverage on valid binary-only directory leaks zero memory.
+    var bin_only = std.testing.tmpDir(.{});
+    defer bin_only.cleanup();
+    try bin_only.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = valid });
+    try std.testing.checkAllAllocationFailures(a, loadGuiCatalogWithFailures, .{bin_only.dir});
+}

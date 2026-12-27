@@ -114,3 +114,43 @@ test "fixed device hook uses strict W^X trampoline and forwards each argument an
     try std.testing.expect(!alt_info.protect.EXECUTE_READWRITE);
     try std.testing.expectEqual(@as(usize, 13), @as(DeviceQuery, @ptrCast(alt_orig))(10));
 }
+
+test "prepareDeviceFpOriginal handles empty prefix, exact 14-byte lower bound, and clears stale status on mismatch" {
+    var status: win32.Status = .{ .code = 77 };
+    const memory = win32.kernel32.VirtualAlloc(
+        null,
+        4096,
+        .{ .COMMIT = true, .RESERVE = true },
+        .{ .EXECUTE_READ = true },
+    ) orelse return error.AllocationFailed;
+    defer _ = win32.kernel32.VirtualFree(memory, 0, .{ .RELEASE = true });
+    const entry = @intFromPtr(memory);
+
+    // Empty prefix (len == 0) fails and clears stale status.code.
+    try std.testing.expectError(error.UnexpectedDeviceFpPrologue, patch.prepareDeviceFpOriginal(entry, &.{}, &status));
+    try std.testing.expectEqual(@as(u32, 0), status.code);
+
+    // Exact 14-byte prefix lower bound produces an executable RX trampoline.
+    const exact14_prefix = [_]u8{
+        0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x20,
+        0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+    };
+    comptime std.debug.assert(exact14_prefix.len == patch.size);
+    const body = [_]u8{ 0x48, 0x8d, 0x41, 5, 0x48, 0x83, 0xc4, 0x20, 0x5d, 0xc3 };
+    try patch.write(entry, &(exact14_prefix ++ body), &status);
+
+    // Mismatched byte in prologue fails and clears stale status.code.
+    var wrong_prefix = exact14_prefix;
+    wrong_prefix[13] = 0xcc;
+    status.code = 99;
+    try std.testing.expectError(error.UnexpectedDeviceFpPrologue, patch.prepareDeviceFpOriginal(entry, &wrong_prefix, &status));
+    try std.testing.expectEqual(@as(u32, 0), status.code);
+
+    const orig = try patch.prepareDeviceFpOriginal(entry, &exact14_prefix, &status);
+    defer _ = win32.kernel32.VirtualFree(orig, 0, .{ .RELEASE = true });
+    var info: win32.MemoryBasicInformation = undefined;
+    try std.testing.expect(win32.kernel32.VirtualQuery(orig, &info, @sizeOf(win32.MemoryBasicInformation)) >= @sizeOf(win32.MemoryBasicInformation));
+    try std.testing.expect(info.protect.EXECUTE_READ);
+    try std.testing.expect(!info.protect.EXECUTE_READWRITE);
+    try std.testing.expectEqual(@as(usize, 15), @as(DeviceQuery, @ptrCast(orig))(10));
+}

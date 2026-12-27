@@ -174,6 +174,26 @@ test "optional eous parameter validation accepts absent files and enforces size 
 
     try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "" });
     try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(wide, &status));
+
+    // Directory at override path must fail with OpenFailed instead of returning false.
+    try temp.dir.createDirPath(io, "eous/server_pc.json");
+    const dir_override = try std.fs.path.join(a, &.{ root, "eous", "server_pc.json" });
+    defer a.free(dir_override);
+    const dir_override_w = try std.unicode.utf8ToUtf16LeAllocZ(a, dir_override);
+    defer a.free(dir_override_w);
+    try std.testing.expectError(error.OpenFailed, validate.verifyOptionalParameter(dir_override_w, &status));
+    try std.testing.expect(status.code != 0);
+
+    // version_info exact 127B (accepted) vs exact 128B (rejected).
+    var ok127: [127]u8 = @splat(' ');
+    @memcpy(ok127[0..validate.supported_version.len], validate.supported_version);
+    try temp.dir.writeFile(io, .{ .sub_path = "version_info", .data = &ok127 });
+    try validate.checkVersionMarker(io, temp.dir);
+
+    var bad128: [128]u8 = @splat(' ');
+    @memcpy(bad128[0..validate.supported_version.len], validate.supported_version);
+    try temp.dir.writeFile(io, .{ .sub_path = "version_info", .data = &bad128 });
+    try std.testing.expectError(error.InvalidVersionMarker, validate.checkVersionMarker(io, temp.dir));
 }
 
 test "joinPath handles drive root and subdirectory paths without double separators" {

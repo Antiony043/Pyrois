@@ -2343,3 +2343,230 @@ test "EndBattle collects real 3277B stats with anomaly split, top skills, all 5 
         try std.testing.expectEqual(@as(u64, 5_000), s.total_dps);
     }
 }
+
+test "wood dummy practice switches .none -> .target -> .none across retries preserving wood_dummy_item_id" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // 1. Start in .none mode on wood dummy 890011 with original layer_item_id 1009917.
+    f.practice_override = .none;
+    var start_req: pb.StartHadalZoneBattleCsReq = .{
+        .zone_id = Hadal.wood_dummy_zone_id,
+        .layer_index = 1,
+        .layer_item_id = 1009917,
+    };
+    try start_req.first_room_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const start_res = try f.request(a, start_req);
+    try std.testing.expectEqual(@as(usize, 2), start_res.outgoing.items.len);
+    const enter0 = try decoded(pb.EnterSceneScNotify, a, start_res.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, Hadal.wood_dummy_zone_id), enter0.scene.?.hadal_zone_scene_data.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 1009917), enter0.scene.?.hadal_zone_scene_data.?.layer_item_id);
+
+    _ = try f.request(a, pb.HadalStatEndRoomCsReq{ .result = .{ .battle_data_record = .{} } });
+    _ = try f.request(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1 } });
+    try std.testing.expect(f.session.cur_battle.? == .hadal);
+    try std.testing.expectEqual(@as(usize, 1), f.session.cur_battle.?.hadal.room_count);
+
+    // 2. Hot-switch to .target and retry via RestartHadalZoneBattleCsReq.
+    f.practice_override = .{ .target = .{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 69015401 } };
+    const retry1 = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(@as(usize, 2), retry1.outgoing.items.len);
+    const enter1 = try decoded(pb.EnterSceneScNotify, a, retry1.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 6905411), enter1.scene.?.hadal_zone_scene_data.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 69015401), enter1.scene.?.hadal_zone_scene_data.?.layer_item_id);
+    try std.testing.expectEqual(@as(usize, 0), f.session.cur_battle.?.hadal.room_count);
+    try std.testing.expectEqual(@as(u32, 1), f.session.cur_battle.?.hadal.retry_count);
+
+    _ = try f.request(a, pb.HadalStatEndRoomCsReq{ .result = .{ .battle_data_record = .{} } });
+    _ = try f.request(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1 } });
+
+    // 3. Hot-switch back to .none and retry -> restores 890011 + saved 1009917.
+    f.practice_override = .none;
+    const retry2 = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(@as(usize, 2), retry2.outgoing.items.len);
+    const enter2 = try decoded(pb.EnterSceneScNotify, a, retry2.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, Hadal.wood_dummy_zone_id), enter2.scene.?.hadal_zone_scene_data.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 1009917), enter2.scene.?.hadal_zone_scene_data.?.layer_item_id);
+    try std.testing.expectEqual(@as(usize, 0), f.session.cur_battle.?.hadal.room_count);
+    try std.testing.expectEqual(@as(u32, 2), f.session.cur_battle.?.hadal.retry_count);
+}
+
+test "EndBattle degrades under constrained arena OOM without blocking EndBattleScRsp or boss cleanup" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var prep_arena = std.heap.ArenaAllocator.init(allocator);
+    defer prep_arena.deinit();
+    const pa = prep_arena.allocator();
+
+    // Build a valid but large BattleStatistics payload (~800 avatars) that will exhaust a tight FixedBufferAllocator.
+    var big_stats: pb.BattleStatistics = .{ .duration_ms = 30_000, .result = 1, .star = 3 };
+    for (0..800) |i| {
+        try big_stats.avatar_list.append(pa, .{
+            .avatar_id = @intCast(1000 + i),
+            .damage = 1000,
+        });
+    }
+    const big_stats_raw = try codec.encodeAlloc(.main, pa, big_stats);
+    const end_req_wire = try codec.encodeAlloc(.main, pa, pb.EndBattleCsReq{
+        .fight_result = .{ .result = 1, .total_time = 15_000, .battle_stats_raw = big_stats_raw },
+    });
+
+    // Mode 1: training -> EndBattleScRsp emitted, degraded == true, .training preserved.
+    {
+        var start_tr: pb.StartTrainingQuestCsReq = .{ .quest_id = 12254000 };
+        try start_tr.avatar_id_list.append(pa, 1011);
+        _ = try f.request(pa, start_tr);
+
+        var tight_buf: [8 * 1024]u8 = undefined;
+        var fba = std.heap.FixedBufferAllocator.init(&tight_buf);
+        const res = try handleWithOverrides(fba.allocator(), allocator, &f.assets, &f.player, &f.session, cmdIdOf(pb.EndBattleCsReq), end_req_wire, 77, 123456, &f.training_override, &f.practice_override);
+        try std.testing.expectEqual(@as(usize, 1), res.outgoing.items.len);
+        const rsp = try decoded(pb.EndBattleScRsp, pa, res.outgoing.items[0]);
+        try std.testing.expectEqual(@as(i32, 0), rsp.retcode);
+        try std.testing.expect(res.battle_summary.?.degraded);
+        try std.testing.expect(f.session.cur_battle.? == .training);
+    }
+
+    // Mode 2: hadal -> DungeonQuestFinishedScNotify + EndBattleScRsp emitted, degraded == true, .hadal preserved.
+    {
+        var start_h: pb.StartHadalZoneBattleCsReq = .{ .zone_id = 61001, .layer_index = 1 };
+        try start_h.first_room_avatar_id_list.append(pa, 1011);
+        _ = try f.request(pa, start_h);
+
+        var tight_buf: [8 * 1024]u8 = undefined;
+        var fba = std.heap.FixedBufferAllocator.init(&tight_buf);
+        const res = try handleWithOverrides(fba.allocator(), allocator, &f.assets, &f.player, &f.session, cmdIdOf(pb.EndBattleCsReq), end_req_wire, 77, 123456, &f.training_override, &f.practice_override);
+        try std.testing.expectEqual(@as(usize, 2), res.outgoing.items.len);
+        const rsp = try decoded(pb.EndBattleScRsp, pa, res.outgoing.items[1]);
+        try std.testing.expectEqual(@as(i32, 0), rsp.retcode);
+        try std.testing.expect(res.battle_summary.?.degraded);
+        try std.testing.expect(f.session.cur_battle.? == .hadal);
+    }
+
+    // Mode 3: boss -> DungeonQuestFinishedScNotify + EndBattleScRsp emitted, degraded == true, .boss cleared.
+    {
+        var start_b: pb.BeginBossBattleCsReq = .{ .quest_id = 12252001, .level = 1005 };
+        try start_b.avatar_id_list.append(pa, 1011);
+        _ = try f.request(pa, start_b);
+
+        var tight_buf: [8 * 1024]u8 = undefined;
+        var fba = std.heap.FixedBufferAllocator.init(&tight_buf);
+        const res = try handleWithOverrides(fba.allocator(), allocator, &f.assets, &f.player, &f.session, cmdIdOf(pb.EndBattleCsReq), end_req_wire, 77, 123456, &f.training_override, &f.practice_override);
+        try std.testing.expectEqual(@as(usize, 2), res.outgoing.items.len);
+        const rsp = try decoded(pb.EndBattleScRsp, pa, res.outgoing.items[1]);
+        try std.testing.expectEqual(@as(i32, 0), rsp.retcode);
+        try std.testing.expect(res.battle_summary.?.degraded);
+        try std.testing.expect(f.session.cur_battle == null);
+    }
+}
+
+test "EndBattle handles malformed varints, truncated anomaly stats, i64 extremes, truncation and duplicate member merging" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // 1. Over-10-byte varint in battle_stats_raw degrades cleanly.
+    {
+        const bad_varint = [_]u8{ 0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01 };
+        const res = try f.request(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1, .battle_stats_raw = &bad_varint } });
+        try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.EndBattleScRsp, a, res.outgoing.items[0])).retcode);
+        try std.testing.expect(res.battle_summary.?.degraded);
+    }
+
+    // 2. Truncated nested BattleAnomalyStats (#29 inside BattleAvatarStats #7) degrades cleanly.
+    {
+        // Outer field #7 (tag 0x3a), len 6; inner field #29 (tag 0xea 0x01), len 10, only 3 bytes follow.
+        const trunc_anomaly = [_]u8{ 0x3a, 0x06, 0xea, 0x01, 0x0a, 0x08, 0x01, 0x02 };
+        const res = try f.request(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1, .battle_stats_raw = &trunc_anomaly } });
+        try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.EndBattleScRsp, a, res.outgoing.items[0])).retcode);
+        try std.testing.expect(res.battle_summary.?.degraded);
+    }
+
+    // 3. minInt(i64) / maxInt(i64) damage, saturated duration_sec * 1000, anomaly > damage clamping, missing damage -> skillDamage == 0.
+    {
+        var stats: pb.BattleStatistics = .{
+            .duration_sec = std.math.maxInt(i64),
+            .duration_ms = 0,
+            .result = 1,
+        };
+        var av1: pb.BattleAvatarStats = .{ .avatar_id = 1011, .damage = std.math.minInt(i64) };
+        try av1.anomaly_list.append(a, .{ .damage = 500 });
+        try stats.avatar_list.append(a, av1);
+
+        var av2: pb.BattleAvatarStats = .{ .avatar_id = 1021, .damage = 1000 };
+        try av2.anomaly_list.append(a, .{ .damage = 2500 }); // exceeds damage -> clamped to 1000
+        try stats.avatar_list.append(a, av2);
+
+        const av3: pb.BattleAvatarStats = .{ .avatar_id = 1031, .damage = std.math.maxInt(i64) };
+        try stats.avatar_list.append(a, av3);
+
+        var av4: pb.BattleAvatarStats = .{ .avatar_id = 1041, .damage = 0 }; // missing #7 damage
+        try av4.anomaly_list.append(a, .{ .damage = 999 });
+        try stats.avatar_list.append(a, av4);
+
+        const raw = try codec.encodeAlloc(.main, a, stats);
+        const res = try f.request(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1, .battle_stats_raw = raw } });
+        const s = res.battle_summary.?;
+        try std.testing.expect(!s.degraded);
+        try std.testing.expectEqual(std.math.maxInt(u64), s.duration_ms);
+        try std.testing.expectEqual(@as(u64, 0), s.memberSlice()[0].damage);
+        try std.testing.expectEqual(@as(u64, 0), s.memberSlice()[0].anomaly_damage);
+        try std.testing.expectEqual(@as(u64, 0), s.memberSlice()[0].skillDamage());
+        try std.testing.expectEqual(@as(u64, 1000), s.memberSlice()[1].anomaly_damage);
+        try std.testing.expectEqual(@as(u64, 0), s.memberSlice()[1].skillDamage());
+        try std.testing.expectEqual(@as(u64, @intCast(std.math.maxInt(i64))), s.memberSlice()[2].damage);
+        try std.testing.expectEqual(@as(u64, 0), s.memberSlice()[3].anomaly_damage);
+        try std.testing.expectEqual(@as(u64, 0), s.memberSlice()[3].skillDamage());
+    }
+
+    // 4. >8 unique members truncate cleanly while counting all damage, and duplicate avatar_id on an existing
+    //    slot merges damage, duplicate skill_id, and anomaly even when all 8 slots are full.
+    {
+        var stats: pb.BattleStatistics = .{ .duration_ms = 10_000, .result = 1 };
+        for (0..8) |i| {
+            var av: pb.BattleAvatarStats = .{ .avatar_id = @intCast(1011 + i), .damage = 1000 };
+            if (i == 0) {
+                try av.skill_list.append(a, .{ .skill_id = 1011001, .skill_type = 0, .damage = 300 });
+                try av.anomaly_list.append(a, .{ .damage = 200 });
+            }
+            try stats.avatar_list.append(a, av);
+        }
+        // Entry 9: duplicate of recorded member 1011 -> must merge damage, skill_id (and fill skill_type), and anomaly.
+        var dup_av: pb.BattleAvatarStats = .{ .avatar_id = 1011, .damage = 500 };
+        try dup_av.skill_list.append(a, .{ .skill_id = 1011001, .skill_type = 4, .damage = 250 });
+        try dup_av.skill_list.append(a, .{ .skill_id = 1011002, .skill_type = 1, .damage = 100 });
+        try dup_av.anomaly_list.append(a, .{ .damage = 150 });
+        try stats.avatar_list.append(a, dup_av);
+
+        // Entries 10 & 11: new overflow members -> truncated, damage counted in total_damage, skipped from skill aggregation.
+        for ([_]u32{ 2001, 2002 }) |overflow_id| {
+            var extra: pb.BattleAvatarStats = .{ .avatar_id = overflow_id, .damage = 700 };
+            try extra.skill_list.append(a, .{ .skill_id = overflow_id * 10, .skill_type = 1, .damage = 700 });
+            try stats.avatar_list.append(a, extra);
+        }
+
+        const raw = try codec.encodeAlloc(.main, a, stats);
+        const res = try f.request(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 1, .battle_stats_raw = raw } });
+        const s = res.battle_summary.?;
+        try std.testing.expect(!s.degraded);
+        try std.testing.expect(s.truncated);
+        try std.testing.expectEqual(@as(u8, Session.BattleSummary.max_members), s.member_count);
+        // Total = 8*1000 + 500 + 700 + 700 = 9900
+        try std.testing.expectEqual(@as(u64, 9900), s.total_damage);
+        const first = s.memberSlice()[0];
+        try std.testing.expectEqual(@as(u32, 1011), first.id);
+        try std.testing.expectEqual(@as(u64, 1500), first.damage);
+        try std.testing.expectEqual(@as(u64, 350), first.anomaly_damage);
+        try std.testing.expectEqual(@as(usize, 2), first.topSkills().len);
+        try std.testing.expectEqual(@as(u32, 1011001), first.topSkills()[0].skill_id);
+        try std.testing.expectEqual(@as(u32, 4), first.topSkills()[0].skill_type);
+        try std.testing.expectEqual(@as(u64, 550), first.topSkills()[0].damage);
+        try std.testing.expectEqual(@as(u32, 1011002), first.topSkills()[1].skill_id);
+        try std.testing.expectEqual(@as(u64, 100), first.topSkills()[1].damage);
+    }
+}

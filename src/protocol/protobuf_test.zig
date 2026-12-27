@@ -755,3 +755,161 @@ test "zig_zag encoding handles sint32 sint64 boundaries xor and packed repeated"
     };
     comptime verify.verifyAethonSchema(ZigZagSchema, ZigZagDesc);
 }
+
+test "KeyValue handles negative signed keys, bool keys, missing or duplicate fields, unknown fields, and malformed payloads" {
+    const Msg = struct {
+        pub const init: @This() = .{};
+        pub const i32_map_field_desc: pb.FieldDesc = .{ .number = 1 };
+        pub const i64_map_field_desc: pb.FieldDesc = .{ .number = 2 };
+        pub const bool_map_field_desc: pb.FieldDesc = .{ .number = 3 };
+        i32_map: std.ArrayList(pb.KeyValue(i32, u32)) = .empty,
+        i64_map: std.ArrayList(pb.KeyValue(i64, i32)) = .empty,
+        bool_map: std.ArrayList(pb.KeyValue(bool, []const u8)) = .empty,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var msg: Msg = .init;
+    try msg.i32_map.append(a, .{ .key = -1, .value = 10 });
+    try msg.i32_map.append(a, .{ .key = std.math.minInt(i32), .value = 20 });
+    try msg.i64_map.append(a, .{ .key = -42, .value = -7 });
+    try msg.i64_map.append(a, .{ .key = std.math.minInt(i64), .value = std.math.maxInt(i32) });
+    try msg.bool_map.append(a, .{ .key = false, .value = "off" });
+    try msg.bool_map.append(a, .{ .key = true, .value = "on" });
+
+    const wire = try pb.encodeAlloc(.main, a, msg);
+    try std.testing.expectEqual(wire.len, pb.encodingLength(.main, msg));
+    var r: std.Io.Reader = .fixed(wire);
+    try std.testing.expectEqualDeep(msg, try pb.decode(.main, Msg, a, &r));
+    try std.testing.expectEqualDeep(msg, try pb.decodeBorrowed(.main, Msg, a, wire));
+
+    // Missing #1 / #2 default to zero; duplicate #1 / #2 keep last value; unknown #3 is skipped.
+    const SimpleMap = struct {
+        pub const init: @This() = .{};
+        pub const entries_field_desc: pb.FieldDesc = .{ .number = 1 };
+        entries: std.ArrayList(pb.KeyValue(u32, u32)) = .empty,
+    };
+    const edge_wire = [_]u8{
+        0x0a, 0x00, // empty entry -> key=0, value=0
+        0x0a, 0x02, 0x08, 0x05, // key=5, missing value -> value=0
+        0x0a, 0x02, 0x10, 0x09, // missing key -> key=0, value=9
+        0x0a, 0x0a, 0x08, 0x01, 0x10, 0x02, 0x18, 0x7f, 0x08, 0x03, 0x10, 0x04, // dup #1/#2 + unknown #3 -> (3, 4)
+    };
+    var er: std.Io.Reader = .fixed(&edge_wire);
+    const dec_stream = try pb.decode(.main, SimpleMap, a, &er);
+    const dec_borrowed = try pb.decodeBorrowed(.main, SimpleMap, a, &edge_wire);
+    for ([_]SimpleMap{ dec_stream, dec_borrowed }) |dec| {
+        try std.testing.expectEqual(@as(usize, 4), dec.entries.items.len);
+        try std.testing.expectEqual(pb.KeyValue(u32, u32){ .key = 0, .value = 0 }, dec.entries.items[0]);
+        try std.testing.expectEqual(pb.KeyValue(u32, u32){ .key = 5, .value = 0 }, dec.entries.items[1]);
+        try std.testing.expectEqual(pb.KeyValue(u32, u32){ .key = 0, .value = 9 }, dec.entries.items[2]);
+        try std.testing.expectEqual(pb.KeyValue(u32, u32){ .key = 3, .value = 4 }, dec.entries.items[3]);
+    }
+
+    // Truncated entry and wrong wire type on #1 / #2 are rejected by both decoders.
+    const truncated = [_]u8{ 0x0a, 0x03, 0x08, 0x01 };
+    var tr: std.Io.Reader = .fixed(&truncated);
+    try std.testing.expectError(error.EndOfStream, pb.decode(.main, SimpleMap, a, &tr));
+    try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, SimpleMap, a, &truncated));
+
+    const wrong_wt = [_]u8{ 0x0a, 0x02, 0x0a, 0x00 }; // key #1 with length-delimited wire type instead of varint
+    var wr: std.Io.Reader = .fixed(&wrong_wt);
+    try std.testing.expectError(error.Malformed, pb.decode(.main, SimpleMap, a, &wr));
+    try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, SimpleMap, a, &wrong_wt));
+}
+
+test "zig_zag covers optional scalars, BoundedList overflow, oneof with xor, packed i64 with xor, and schema xor types" {
+    const OptMsg = struct {
+        pub const init: @This() = .{};
+        pub const opt32_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0x55, .encoding = .zig_zag };
+        pub const opt64_field_desc: pb.FieldDesc = .{ .number = 2, .xor = 0xaa, .encoding = .zig_zag };
+        opt32: ?i32 = null,
+        opt64: ?i64 = null,
+    };
+    const BoundedMsg = struct {
+        pub const init: @This() = .{};
+        pub const vals_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0, .encoding = .zig_zag };
+        vals: pb.BoundedList(i32, 3) = .empty,
+    };
+    const OneofMsg = struct {
+        pub const init: @This() = .{};
+        pub const delta_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0x1234, .encoding = .zig_zag };
+        pub const label_field_desc: pb.FieldDesc = .{ .number = 2 };
+        choice: ?union(enum) { delta: i32, label: []const u8 } = null,
+    };
+    const PackedI64Xor = struct {
+        pub const init: @This() = .{};
+        pub const vals_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 0x55aa, .encoding = .zig_zag };
+        vals: std.ArrayList(i64) = .empty,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Optional zig_zag i32 / i64 with non-zero xor.
+    const opt_val: OptMsg = .{ .opt32 = -12345, .opt64 = std.math.minInt(i64) + 7 };
+    const opt_wire = try pb.encodeAlloc(.main, a, opt_val);
+    var opt_r: std.Io.Reader = .fixed(opt_wire);
+    try std.testing.expectEqualDeep(opt_val, try pb.decode(.main, OptMsg, a, &opt_r));
+    try std.testing.expectEqualDeep(opt_val, try pb.decodeBorrowed(.main, OptMsg, a, opt_wire));
+
+    // BoundedList(i32, 3) zig_zag roundtrip and packed overflow rejection.
+    var bmsg: BoundedMsg = .init;
+    try bmsg.vals.append(-1);
+    try bmsg.vals.append(0);
+    try bmsg.vals.append(2);
+    const bwire = try pb.encodeAlloc(.main, a, bmsg);
+    var br: std.Io.Reader = .fixed(bwire);
+    try std.testing.expectEqualDeep(bmsg, try pb.decode(.main, BoundedMsg, a, &br));
+    try std.testing.expectEqualDeep(bmsg, try pb.decodeBorrowed(.main, BoundedMsg, a, bwire));
+
+    const packed_overflow = [_]u8{ 0x0a, 0x04, 0x00, 0x01, 0x02, 0x03 }; // 4 elements > capacity 3
+    var ovr: std.Io.Reader = .fixed(&packed_overflow);
+    try std.testing.expectError(error.Malformed, pb.decode(.main, BoundedMsg, a, &ovr));
+    try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, BoundedMsg, a, &packed_overflow));
+
+    // Oneof i32 variant with non-zero xor + zig_zag.
+    const oneof_val: OneofMsg = .{ .choice = .{ .delta = -98765 } };
+    const oneof_wire = try pb.encodeAlloc(.main, a, oneof_val);
+    var oneof_r: std.Io.Reader = .fixed(oneof_wire);
+    try std.testing.expectEqualDeep(oneof_val, try pb.decode(.main, OneofMsg, a, &oneof_r));
+    try std.testing.expectEqualDeep(oneof_val, try pb.decodeBorrowed(.main, OneofMsg, a, oneof_wire));
+
+    // Packed i64 with non-zero xor + zig_zag.
+    var p64: PackedI64Xor = .init;
+    try p64.vals.appendSlice(a, &.{ 0, -1, 1, std.math.minInt(i64), std.math.maxInt(i64) });
+    const p64_wire = try pb.encodeAlloc(.main, a, p64);
+    var p64_r: std.Io.Reader = .fixed(p64_wire);
+    try std.testing.expectEqualSlices(i64, p64.vals.items, (try pb.decode(.main, PackedI64Xor, a, &p64_r)).vals.items);
+    try std.testing.expectEqualSlices(i64, p64.vals.items, (try pb.decodeBorrowed(.main, PackedI64Xor, a, p64_wire)).vals.items);
+
+    // Schema verification accepts integer xor masks across optional/list/oneof fields.
+    const XorSchema = struct {
+        pub const Sample = struct {
+            pub const pb_desc_name = "Sample";
+            a_u32: u32 = 0,
+            b_i32: ?i32 = null,
+            c_u64: std.ArrayList(u64) = .empty,
+            d_i64: pb.BoundedList(i64, 4) = .empty,
+            e_oneof: ?union(enum) { v: i32, s: []const u8 } = null,
+            pub const init: @This() = .{};
+        };
+    };
+    const XorDesc = struct {
+        pub const schema_magic = "AETHON01";
+        pub const client_version = "CNBetaWinXor";
+        pub const pe_timestamp: u32 = 1;
+        pub const Sample = struct {
+            pub const a_u32_field_desc: pb.FieldDesc = .{ .number = 1, .xor = 1 };
+            pub const b_i32_field_desc: pb.FieldDesc = .{ .number = 2, .xor = 2, .encoding = .zig_zag };
+            pub const c_u64_field_desc: pb.FieldDesc = .{ .number = 3, .xor = 3 };
+            pub const d_i64_field_desc: pb.FieldDesc = .{ .number = 4, .xor = 4, .encoding = .zig_zag };
+            pub const v_field_desc: pb.FieldDesc = .{ .number = 5, .xor = 5 };
+            pub const s_field_desc: pb.FieldDesc = .{ .number = 6, .xor = 0 };
+        };
+    };
+    comptime verify.verifyAethonSchema(XorSchema, XorDesc);
+}

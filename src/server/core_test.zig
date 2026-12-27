@@ -2078,3 +2078,339 @@ test "apply_loadout syncs atomically, re-plans live against TOCTOU, and battle s
 
     try stopHost(&f.host);
 }
+
+test "Host.start resets stopped save_pending and battle history across restarts" {
+    var f = try Fixture.init();
+    defer f.deinit();
+
+    // Mutate transient state while stopped: requestSave() + synthetic battle record.
+    f.host.requestSave();
+    _ = f.host.recordBattleSummary(.{
+        .uid = 1,
+        .duration_ms = 5_000,
+        .total_damage = 25_000,
+        .total_dps = 5_000,
+    });
+    try std.testing.expect(f.host.snapshot().save_pending);
+    try std.testing.expect(f.host.latestBattleSummary() != null);
+    try std.testing.expect(f.host.copyBattleRecord(0) != null);
+
+    // Starting the service clears stale save_pending and resets battle_history.
+    try f.start();
+    const running = f.host.snapshot();
+    try std.testing.expect(!running.save_pending);
+    try std.testing.expectEqual(@as(u64, 0), running.battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, 0), running.battle_summary_count);
+    try std.testing.expectEqual(@as(?core.BattleSummary, null), f.host.latestBattleSummary());
+    try std.testing.expectEqual(@as(?core.BattleRecord, null), f.host.copyBattleRecord(0));
+
+    // Requesting save during stop still clears save_pending when the worker exits.
+    f.host.requestSave();
+    try stopHost(&f.host);
+    try std.testing.expect(!f.host.snapshot().save_pending);
+}
+
+fn manageCleanupDiscs(f: *Fixture, uid: u32, mode: game.DiscCleanup.Mode, expect_ok: bool) !core.Snapshot {
+    _ = try f.host.submitCleanupDiscs(uid, mode);
+    f.host.waitManagement();
+    const snap = f.host.snapshot();
+    try std.testing.expectEqual(expect_ok, snap.admin_ok);
+    return snap;
+}
+
+test "disc cleanup previews accurately, syncs online deletions like EquipDecompose, cleans offline, and frees UID holes" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = f.arena.allocator();
+    try f.start();
+    const account = try accountFrom(try login(a, "disc-cleanup-user", "test-password"));
+
+    var d0: u32 = 0;
+    var d1: u32 = 0;
+    var d2: u32 = 0;
+    var d3: u32 = 0;
+
+    {
+        var client = try Client.connect();
+        defer client.deinit();
+        try client.authenticate(a, account);
+        _ = try client.enterWorld(a);
+
+        // Seed 4 identical S-rank discs via Admin edit.
+        const seed_src = try a.print(
+            \\.{{
+            \\    .uid = {d},
+            \\    .operation = .{{ .discs = .{{
+            \\        .{{ .id = 31041, .level = 15, .star = 5, .properties = .{{ .{{ .key = 11103, .base_value = 550, .add_value = 1 }} }} }},
+            \\        .{{ .id = 31041, .level = 15, .star = 5, .properties = .{{ .{{ .key = 11103, .base_value = 550, .add_value = 1 }} }} }},
+            \\        .{{ .id = 31041, .level = 15, .star = 5, .properties = .{{ .{{ .key = 11103, .base_value = 550, .add_value = 1 }} }} }},
+            \\        .{{ .id = 31041, .level = 15, .star = 5, .properties = .{{ .{{ .key = 11103, .base_value = 550, .add_value = 1 }} }} }},
+            \\    }} }},
+            \\}}
+        , .{account.id});
+        _ = try manage(&f, .{ .edit = .{ .uid = account.id, .source = seed_src } }, true);
+        const seed_sync = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try std.testing.expectEqual(@as(usize, 4), seed_sync.item.?.equip_list.items.len);
+        d0 = seed_sync.item.?.equip_list.items[0].uid;
+        d1 = seed_sync.item.?.equip_list.items[1].uid;
+        d2 = seed_sync.item.?.equip_list.items[2].uid;
+        d3 = seed_sync.item.?.equip_list.items[3].uid;
+
+        // Equip d0 on 1011 slot 1 AND mark d0 trashed (extreme state -> must still be protected).
+        const dress_id = try client.send(a, pb.EquipmentDressCsReq{ .avatar_id = 1011, .dress_index = 1, .equip_uid = d0 });
+        _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try client.ack(a, dress_id);
+
+        const trash0_id = try client.send(a, pb.EquipDiscardCsReq{ .equip_uid = d0, .trashed = true });
+        _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try client.ack(a, trash0_id);
+
+        // Lock d1 (must be protected).
+        const lock1_id = try client.send(a, pb.EquipLockCsReq{ .equip_uid = d1, .locked = true });
+        _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try client.ack(a, lock1_id);
+
+        // Mark d2 trashed (unequipped + unlocked + trashed -> deleted by .trashed).
+        const trash2_id = try client.send(a, pb.EquipDiscardCsReq{ .equip_uid = d2, .trashed = true });
+        _ = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try client.ack(a, trash2_id);
+
+        // d3 stays unequipped, unlocked, not trashed (kept by .trashed, deleted offline by .unequipped_unlocked).
+        // Inspect PlayerView and verify previewView counts for both modes.
+        _ = try manage(&f, .{ .inspect = account.id }, true);
+        var view = f.host.takePlayerView().?;
+        defer view.deinit(gpa);
+        const pt = game.DiscCleanup.previewView(&view, .trashed);
+        try std.testing.expectEqual(@as(usize, 4), pt.total);
+        try std.testing.expectEqual(@as(usize, 1), pt.delete_count);
+        try std.testing.expectEqual(@as(usize, 1), pt.equipped_kept);
+        try std.testing.expectEqual(@as(usize, 1), pt.locked_kept);
+        try std.testing.expectEqual(@as(usize, 1), pt.other_kept);
+
+        const pu = game.DiscCleanup.previewView(&view, .unequipped_unlocked);
+        try std.testing.expectEqual(@as(usize, 2), pu.delete_count);
+
+        // Online cleanup (.trashed): deletes d2 only and emits EquipDecompose-compatible del_ids_{1,5,7,14,15}.
+        _ = try manageCleanupDiscs(&f, account.id, .trashed, true);
+        const del_sync = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try std.testing.expectEqualSlices(u32, &.{d2}, del_sync.item.?.del_ids_1.items);
+        try std.testing.expectEqualSlices(u32, &.{d2}, del_sync.item.?.del_ids_5.items);
+        try std.testing.expectEqualSlices(u32, &.{d2}, del_sync.item.?.del_ids_7.items);
+        try std.testing.expectEqualSlices(u32, &.{d2}, del_sync.item.?.del_ids_14.items);
+        try std.testing.expectEqualSlices(u32, &.{d2}, del_sync.item.?.del_ids_15.items);
+
+        // Re-running .trashed deletes 0 and emits no sync packet.
+        _ = try manageCleanupDiscs(&f, account.id, .trashed, true);
+
+        // Disconnect client cleanly to test offline cleanup.
+        const logout_id = try client.send(a, pb.PlayerLogoutCsNotify{});
+        try client.ack(a, logout_id);
+        const deadline = nowMs() + 5000;
+        while (f.host.snapshot().online and nowMs() < deadline) {
+            try io.sleep(.fromMilliseconds(10), .awake);
+        }
+        try std.testing.expect(!f.host.snapshot().online);
+    }
+
+    // Offline cleanup (.unequipped_unlocked): removes d3, preserves equipped d0 and locked d1, persists to disk.
+    _ = try manageCleanupDiscs(&f, account.id, .unequipped_unlocked, true);
+
+    // Restart Host to verify cleaned state persisted and passes full Player.validate on reload.
+    try stopHost(&f.host);
+    try f.start();
+    _ = try manage(&f, .{ .inspect = account.id }, true);
+    var after = f.host.takePlayerView().?;
+    defer after.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 2), after.equipment.len);
+    try std.testing.expectEqual(d0, @backingInt(after.equipment[0].uid));
+    try std.testing.expectEqual(d1, @backingInt(after.equipment[1].uid));
+
+    // Creating 2 new discs offline reuses freed UID holes d2 and d3 cleanly.
+    const refill_src = try a.print(
+        \\.{{
+        \\    .uid = {d},
+        \\    .operation = .{{ .discs = .{{
+        \\        .{{ .id = 31042, .level = 12, .star = 5, .properties = .{{ .{{ .key = 12103, .base_value = 316, .add_value = 1 }} }} }},
+        \\        .{{ .id = 31042, .level = 12, .star = 5, .properties = .{{ .{{ .key = 12103, .base_value = 316, .add_value = 1 }} }} }},
+        \\    }} }},
+        \\}}
+    , .{account.id});
+    _ = try manage(&f, .{ .edit = .{ .uid = account.id, .source = refill_src } }, true);
+    _ = try manage(&f, .{ .inspect = account.id }, true);
+    var refilled = f.host.takePlayerView().?;
+    defer refilled.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 4), refilled.equipment.len);
+    try std.testing.expectEqual(d2, @backingInt(refilled.equipment[2].uid));
+    try std.testing.expectEqual(d3, @backingInt(refilled.equipment[3].uid));
+
+    try stopHost(&f.host);
+}
+
+test "end-to-end encrypted KCP combat testing loop: loadout, practice hot-swap, real battle stats, retry, cleanup, kick, reload" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = f.arena.allocator();
+    try f.start();
+    const account = try accountFrom(try login(a, "e2e-loop-user", "test-password"));
+
+    {
+        var client = try Client.connect();
+        defer client.deinit();
+        try client.authenticate(a, account);
+        _ = try client.enterWorld(a);
+
+        // 1. Apply ZON loadout online for 1651 (Kafka) and verify PlayerSyncScNotify wire payload.
+        const loadout_src =
+            \\.{
+            \\    .version = 1,
+            \\    .avatars = .{
+            \\        .{
+            \\            .id = 1651,
+            \\            .weapon = .{ .id = 14001, .level = 55, .star = 5, .refine = 4 },
+            \\            .discs = .{
+            \\                .{
+            \\                    .slot = 1,
+            \\                    .id = 31041,
+            \\                    .level = 15,
+            \\                    .star = 5,
+            \\                    .properties = .{
+            \\                        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+            \\                        .{ .key = 12103, .base_value = 19, .add_value = 2 },
+            \\                    },
+            \\                },
+            \\            },
+            \\        },
+            \\    },
+            \\}
+        ;
+        _ = try manage(&f, .{ .apply_loadout = .{ .uid = account.id, .source = loadout_src } }, true);
+        const gear_sync = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try std.testing.expectEqual(@as(usize, 1), gear_sync.item.?.weapon_list.items.len);
+        try std.testing.expectEqual(@as(usize, 1), gear_sync.item.?.equip_list.items.len);
+        try std.testing.expectEqual(@as(usize, 1), gear_sync.avatar.?.avatar_list.items.len);
+
+        // Second idempotent apply produces zero changes and emits no sync packet.
+        const idem_snap = try manage(&f, .{ .apply_loadout = .{ .uid = account.id, .source = loadout_src } }, true);
+        try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&idem_snap.admin_result, 0), "created 0") != null or
+            std.mem.find(u8, std.mem.sliceTo(&idem_snap.admin_result, 0), "新建 0") != null);
+
+        // 2. Configure wood-dummy practice override -> zone 6905411 L1 with valid buff 69015401.
+        _ = try manage(&f, .{ .practice_override = .{ .target = .{
+            .zone_id = 6905411,
+            .layer_index = 1,
+            .layer_item_id = 69015401,
+        } } }, true);
+
+        // 3. Enter wood dummy (890011) over encrypted KCP and confirm redirected EnterSceneScNotify.
+        var start_req: pb.StartHadalZoneBattleCsReq = .{
+            .zone_id = 890011,
+            .layer_index = 1,
+            .room_index = 0,
+            .layer_item_id = 1009917,
+        };
+        try start_req.first_room_avatar_id_list.appendSlice(a, &.{ 1651, 1661, 1691 });
+        const start_id = try client.send(a, start_req);
+        const enter1 = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
+        const hadal1 = enter1.scene.?.hadal_zone_scene_data.?;
+        try std.testing.expectEqual(@as(u32, 6905411), hadal1.zone_id);
+        try std.testing.expectEqual(@as(u32, 1), hadal1.layer_index);
+        try std.testing.expectEqual(@as(u32, 69015401), hadal1.layer_item_id);
+        const start_rsp = try (try client.receive(a)).decode(pb.StartHadalZoneBattleScRsp, a);
+        _ = start_id;
+        try std.testing.expectEqual(@as(i32, 0), start_rsp.retcode);
+
+        // 4. Submit real captured EndBattleCsReq wire sample over KCP and verify DPS/anomaly/snapshot.
+        const end_id = try client.sendBody(a, codec.cmdId(pb.EndBattleCsReq).?, &protocol.test_end_battle_sample);
+        var saw_end_ack = false;
+        while (!saw_end_ack) {
+            const msg = try client.receive(a);
+            if (msg.head.ack_packet_id == end_id) saw_end_ack = true;
+        }
+        const rec = f.host.copyBattleRecord(0).?;
+        try std.testing.expect(!rec.summary.degraded);
+        try std.testing.expectEqual(@as(u64, 39_710), rec.summary.duration_ms);
+        try std.testing.expectEqual(@as(u64, 3_769_909), rec.summary.total_damage);
+        try std.testing.expectEqual(@as(u64, 94_936), rec.summary.total_dps);
+        try std.testing.expectEqual(@as(u8, 3), rec.summary.member_count);
+        try std.testing.expectEqual(@as(u32, 1651), rec.summary.members[0].id);
+        try std.testing.expectEqual(@as(u64, 2_678_960), rec.summary.members[0].anomaly_damage);
+        try std.testing.expect(rec.summary.members[0].top_skill_count > 0);
+        try std.testing.expectEqual(@as(u8, 3), rec.loadout.avatar_count);
+        try std.testing.expectEqual(@as(u32, 1651), rec.loadout.avatars[0].avatar_id);
+        try std.testing.expectEqual(@as(u32, 14001), rec.loadout.avatars[0].weapon.?.id);
+        try std.testing.expectEqual(@as(u32, 31041), rec.loadout.avatars[0].discs[0].?.id);
+
+        // 5. Hot-swap practice target to 6905421 L1 (no buff) and trigger RestartHadalZoneBattleCsReq without relog.
+        _ = try manage(&f, .{ .practice_override = .{ .target = .{
+            .zone_id = 6905421,
+            .layer_index = 1,
+            .layer_item_id = 0,
+        } } }, true);
+        const retry_id = try client.send(a, pb.RestartHadalZoneBattleCsReq{});
+        const enter2 = try (try client.receive(a)).decode(pb.EnterSceneScNotify, a);
+        const hadal2 = enter2.scene.?.hadal_zone_scene_data.?;
+        try std.testing.expectEqual(@as(u32, 6905421), hadal2.zone_id);
+        try std.testing.expectEqual(@as(u32, 1), hadal2.layer_index);
+        try std.testing.expectEqual(@as(u32, 0), hadal2.layer_item_id);
+        const retry_rsp = try (try client.receive(a)).decode(pb.RestartHadalZoneBattleScRsp, a);
+        _ = retry_id;
+        try std.testing.expectEqual(@as(i32, 0), retry_rsp.retcode);
+
+        // 6. Seed 2 spare idle discs, clean unequipped_unlocked online, verify del_ids_7 wire sync & equipped disc preserved.
+        const spare_src = try a.print(
+            \\.{{
+            \\    .uid = {d},
+            \\    .operation = .{{ .discs = .{{
+            \\        .{{ .id = 31042, .level = 15, .star = 5, .properties = .{{ .{{ .key = 12103, .base_value = 316, .add_value = 1 }} }} }},
+            \\        .{{ .id = 31043, .level = 15, .star = 5, .properties = .{{ .{{ .key = 13103, .base_value = 184, .add_value = 1 }} }} }},
+            \\    }} }},
+            \\}}
+        , .{account.id});
+        _ = try manage(&f, .{ .edit = .{ .uid = account.id, .source = spare_src } }, true);
+        const spare_sync = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try std.testing.expectEqual(@as(usize, 2), spare_sync.item.?.equip_list.items.len);
+        const spare0 = spare_sync.item.?.equip_list.items[0].uid;
+        const spare1 = spare_sync.item.?.equip_list.items[1].uid;
+
+        _ = try manageCleanupDiscs(&f, account.id, .unequipped_unlocked, true);
+        const clean_sync = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try std.testing.expectEqualSlices(u32, &.{ spare0, spare1 }, clean_sync.item.?.del_ids_7.items);
+
+        // 7. Graceful server stop sends PlayerKickScNotify before closing session.
+        f.host.requestStop();
+        const kick = try (try client.receive(a)).decode(pb.PlayerKickScNotify, a);
+        try std.testing.expectEqual(pb.PlayerKickReason.server_close, kick.reason.?);
+    }
+    try joinStopped(&f.host);
+
+    // 8. Restart Host and verify persisted player reload passes validation with 1651's gear intact and spares gone.
+    try f.start();
+    _ = try manage(&f, .{ .inspect = account.id }, true);
+    var reloaded = f.host.takePlayerView().?;
+    defer reloaded.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 1), reloaded.equipment.len);
+    try std.testing.expectEqual(@as(u32, 31041), @backingInt(reloaded.equipment[0].id));
+    var found_1651 = false;
+    for (reloaded.avatars) |av| {
+        if (@backingInt(av.id) == 1651) {
+            const wuid = av.weapon_uid.get().?;
+            var matched_weapon = false;
+            for (reloaded.weapons) |w| {
+                if (w.uid == wuid) {
+                    try std.testing.expectEqual(@as(u32, 14001), @backingInt(w.id));
+                    try std.testing.expectEqual(@as(u32, 55), w.level);
+                    try std.testing.expectEqual(@as(u32, 4), w.refine);
+                    matched_weapon = true;
+                    break;
+                }
+            }
+            try std.testing.expect(matched_weapon);
+            try std.testing.expectEqual(reloaded.equipment[0].uid, av.equipment.values()[0].get().?);
+            found_1651 = true;
+            break;
+        }
+    }
+    try std.testing.expect(found_1651);
+
+    try stopHost(&f.host);
+}
