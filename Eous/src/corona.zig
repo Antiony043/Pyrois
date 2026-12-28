@@ -384,7 +384,7 @@ test "GameAssembly computes typed offsets and variable-length SDK key slots" {
     const sample: GameAssembly = .{ .base = 0x1000_0000 };
     try std.testing.expectEqual(0x1000_0000 + profile.startup_gate, sample.address(.startup_gate));
     try std.testing.expectEqual(0x1000_0000 + profile.statics, sample.address(.statics));
-    try std.testing.expectEqual(@as(usize, 4), profile.sdk_keys.len);
+    try std.testing.expectEqual(@as(usize, 5), profile.sdk_keys.len);
     for (profile.sdk_keys) |offset| {
         try std.testing.expectEqual(0x1000_0000 + offset, sample.resolveSlot(offset));
     }

@@ -15,7 +15,7 @@ pub const startup_gate: usize = 0xDB2250;
 pub const string_from_ansi: usize = 0x1F3FE670;
 pub const set_login_json: usize = 0x85C6850;
 pub const load_sdk_file: usize = 0x1F089BE0;
-pub const sdk_keys: []const usize = &.{ 0x589AED0, 0x589AED8, 0x589AEE8, 0x58A2590 };
+pub const sdk_keys: []const usize = &.{ 0x589AED0, 0x589AED8, 0x589AEE0, 0x589AEE8, 0x58A2590 };
 pub const crypto_string: usize = 0x58C8F68;
 pub const device_fp: usize = 0x1EC66950;
 // Seven complete position-independent instructions (21 bytes).

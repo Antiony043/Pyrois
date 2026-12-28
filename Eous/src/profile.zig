@@ -114,7 +114,7 @@ fn verifyProfileInvariants(comptime P: type) !void {
 
 test "active client profile has valid PE identity and distinct in-bounds layered RVAs" {
     try verifyProfileInvariants(cnbeta353);
-    try std.testing.expectEqual(@as(usize, 4), sdk_keys.len);
+    try std.testing.expectEqual(@as(usize, 5), sdk_keys.len);
     try std.testing.expectEqual(@as(usize, 2), dither_alpha_strings.len);
 }
 
