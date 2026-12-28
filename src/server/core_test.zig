@@ -1959,6 +1959,8 @@ test "KCP EndBattle publishes BattleSummary to Host ring buffer and resolves ass
     var skill_buf: [128]u8 = undefined;
     const skill_label = f.host.resolveSkillName(1011001, 1, &skill_buf);
     try std.testing.expect(skill_label.len > 0);
+    try std.testing.expectEqualStrings("Other/Passive", f.host.resolveSkillName(0, 0, &skill_buf));
+    try std.testing.expectEqualStrings("Core", f.host.resolveSkillName(0, 7, &skill_buf));
 
     const account = try accountFrom(try login(a, "battle-summary-kcp", "secret123"));
     var client = try Client.connect();

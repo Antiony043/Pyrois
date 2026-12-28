@@ -2342,6 +2342,51 @@ test "EndBattle collects real 3277B stats with anomaly split, top skills, all 5 
         try std.testing.expectEqual(@as(i32, 3), s.result);
         try std.testing.expectEqual(@as(u64, 5_000), s.total_dps);
     }
+
+    // 5. When both hadal_rooms (basis-point shares summing to ~10,000) and BattleStatistics (raw HP damage)
+    //    are present, BattleStatistics wins for damage/DPS/direct-vs-anomaly while preserving room auxiliary metrics.
+    {
+        f.practice_override = .none;
+        var start_w: pb.StartHadalZoneBattleCsReq = .{ .zone_id = Hadal.wood_dummy_zone_id, .layer_index = 1 };
+        try start_w.first_room_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+        _ = try f.request(a, start_w);
+
+        var stat_req: pb.HadalStatEndRoomCsReq = .{ .result = .{ .battle_data_record = .{} } };
+        try stat_req.result.?.battle_data_record.?.avatar_member_list.append(a, .{
+            .avatar_id = 1011,
+            .damage = 9_376,
+            .stun = 4_789,
+            .element_abnormal_accumulation = 5_976,
+        });
+        try stat_req.result.?.battle_data_record.?.avatar_member_list.append(a, .{
+            .avatar_id = 1021,
+            .damage = 624,
+            .stun = 5_211,
+            .element_abnormal_accumulation = 4_024,
+        });
+        _ = try f.request(a, stat_req);
+
+        var bstats: pb.BattleStatistics = .{ .duration_ms = 50_000, .result = 3 };
+        var av1: pb.BattleAvatarStats = .{ .avatar_id = 1011, .damage = 93_760_000 };
+        try av1.anomaly_list.append(a, .{ .anomaly_type = 31, .count = 5, .damage = 20_000_000 });
+        try av1.skill_list.append(a, .{ .skill_id = 0, .damage = 43_000_000 });
+        try bstats.avatar_list.append(a, av1);
+        try bstats.avatar_list.append(a, .{ .avatar_id = 1021, .damage = 6_240_000 });
+        const raw = try codec.encodeAlloc(.main, a, bstats);
+
+        const end_obs = try f.request(a, pb.EndBattleCsReq{ .fight_result = .{ .result = 3, .battle_stats_raw = raw } });
+        const s = end_obs.battle_summary.?;
+        try std.testing.expectEqual(Session.BattleDataSource.battle_stats, s.source);
+        try std.testing.expectEqual(@as(u8, 1), s.room_count);
+        try std.testing.expectEqual(@as(u64, 100_000_000), s.total_damage);
+        try std.testing.expectEqual(@as(u64, 2_000_000), s.total_dps);
+        try std.testing.expectEqual(@as(u64, 93_760_000), s.memberSlice()[0].damage);
+        try std.testing.expectEqual(@as(u64, 20_000_000), s.memberSlice()[0].anomaly_damage);
+        try std.testing.expectEqual(@as(u64, 73_760_000), s.memberSlice()[0].skillDamage());
+        try std.testing.expectEqual(@as(u32, 4_789), s.memberSlice()[0].stun);
+        try std.testing.expectEqual(@as(u32, 5_976), s.memberSlice()[0].anomaly);
+        try std.testing.expectEqual(@as(u32, 0), s.memberSlice()[0].topSkills()[0].skill_id);
+    }
 }
 
 test "wood dummy practice switches .none -> .target -> .none across retries preserving wood_dummy_item_id" {

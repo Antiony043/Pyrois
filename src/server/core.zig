@@ -463,6 +463,18 @@ pub const Host = struct {
     }
 
     fn formatSkillFallback(buf: []u8, skill_id: u32, skill_type: u32) []const u8 {
+        if (skill_id == 0) {
+            return switch (skill_type) {
+                1 => "Normal",
+                2 => "Evade",
+                3 => "Assist",
+                4 => "Special",
+                5 => "EX/Ult",
+                6 => "Chain",
+                7 => "Core",
+                else => "Other/Passive",
+            };
+        }
         const kind: []const u8 = switch (skill_type) {
             1 => "Normal",
             2 => "Evade",
