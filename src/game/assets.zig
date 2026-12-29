@@ -166,6 +166,7 @@ disc_levels: []const DiscLevel = &.{},
 suits: []const Suit = &.{},
 zone_layers: []const Layer = &.{},
 rotations: []const Rotation = &.{},
+shiyu_rotations: []const Rotation = &.{},
 zone_quests: []const ZoneQuest = &.{},
 free_training: Training = .{ .id = 0, .battle_event_id = 0 },
 trainings: []const Training = &.{},
@@ -253,6 +254,7 @@ pub fn loadWithDiagnostics(allocator: Allocator, io: std.Io, directory: std.Io.D
     };
     try assets.validateWithDiagnostics(diag);
     assets.rotations = try buildRotations(arena, assets.zone_layers);
+    assets.shiyu_rotations = try buildShiyuRotations(arena, assets.zone_layers);
     assets.free_training = try findFreeTraining(assets.trainings, diag);
     assets.play_types_by_local = try buildPlayTypesByLocal(arena, assets.play_types);
     return assets;
@@ -267,6 +269,7 @@ pub fn loadZonTablesOnly(allocator: Allocator, io: std.Io, directory: std.Io.Dir
     try assets.loadAllZonTables(allocator, arena, io, directory, null);
     try assets.validateWithDiagnostics(null);
     assets.rotations = try buildRotations(arena, assets.zone_layers);
+    assets.shiyu_rotations = try buildShiyuRotations(arena, assets.zone_layers);
     assets.free_training = try findFreeTraining(assets.trainings, null);
     assets.play_types_by_local = try buildPlayTypesByLocal(arena, assets.play_types);
     return assets;
@@ -533,6 +536,41 @@ fn buildRotations(arena: Allocator, sorted_layers: []const Layer) ![]const Rotat
     var current_zone: u32 = 0;
     for (sorted_layers) |layer| {
         if ((layer.group_id != 1001 and layer.group_id != 1002) or layer.entrance_id == 901) continue;
+        if (layer.zone_id != current_zone) {
+            current_zone = layer.zone_id;
+            zone_start = rotations.items.len;
+        }
+        for (rotations.items[zone_start..]) |*rotation| {
+            if (rotation.group_id != layer.group_id) continue;
+            rotation.last_layer = @max(rotation.last_layer, layer.layer_index);
+            break;
+        } else try rotations.append(arena, .{
+            .entrance_id = layer.entrance_id,
+            .group_id = layer.group_id,
+            .zone_id = layer.zone_id,
+            .last_layer = layer.layer_index,
+        });
+    }
+    return rotations.items;
+}
+
+pub fn isShiyuZoneId(zone_id: u32) bool {
+    return (zone_id >= 62_000 and zone_id <= 62_999) or
+        (zone_id >= 620_000 and zone_id <= 629_999) or
+        (zone_id >= 6_200_000 and zone_id <= 6_299_999);
+}
+
+fn buildShiyuRotations(arena: Allocator, sorted_layers: []const Layer) ![]const Rotation {
+    // Shiyu Critical Node periods belong to group 201 (7-layer) or 301 (5-layer)
+    // under entrances {1, 13, 14} with 62xxx zone IDs, excluding non-Shiyu 700xxx entries.
+    // `sorted_layers` is sorted by zone_id, so same-zone entries are contiguous.
+    var rotations: std.ArrayList(Rotation) = .empty;
+    var zone_start: usize = 0;
+    var current_zone: u32 = 0;
+    for (sorted_layers) |layer| {
+        const valid_entrance = layer.entrance_id == 1 or layer.entrance_id == 13 or layer.entrance_id == 14;
+        const valid_group = layer.group_id == 201 or layer.group_id == 301;
+        if (!valid_entrance or !valid_group or !isShiyuZoneId(layer.zone_id)) continue;
         if (layer.zone_id != current_zone) {
             current_zone = layer.zone_id;
             zone_start = rotations.items.len;

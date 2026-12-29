@@ -999,56 +999,100 @@ test "shared calendar rejects a partial batch, survives replacement and refuses 
     try initial.save(io, tmp.dir);
     const first: Hadal.Change = .{ .entrance_id = 9, .zone_id = 690431 };
     var current = initial;
-    for ([_]u32{ 0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 17, 18, 19, 900, 901 }) |fixed| {
-        try std.testing.expectError(error.NotAssaultEntrance, current.updated(&f.assets, &.{ first, .{ .entrance_id = fixed, .zone_id = 690431 } }));
+    for ([_]u32{ 0, 2, 3, 4, 10, 11, 12, 13, 14, 15, 17, 18, 19, 900, 901 }) |fixed| {
+        try std.testing.expectError(error.NotEditableEntrance, current.updated(&f.assets, &.{ first, .{ .entrance_id = fixed, .zone_id = 690431 } }));
     }
-    for ([_]u32{ 0, 61001, 700001, 890011, 62001, 690512 }) |zone| {
+    for ([_]u32{ 0, 61001, 700001, 890011, 62001, 620661, 690512 }) |zone| {
         try std.testing.expectError(error.ZoneEntranceMismatch, current.updated(&f.assets, &.{ first, .{ .entrance_id = 9, .zone_id = zone } }));
     }
+    for ([_]u32{ 0, 61001, 61002, 61003, 700001, 700078, 890011, 690431, 6905411, 690502 }) |zone| {
+        try std.testing.expectError(error.ZoneEntranceMismatch, current.updated(&f.assets, &.{ first, .{ .entrance_id = 1, .zone_id = zone } }));
+    }
     try std.testing.expectEqual(initial, current);
-    current = try current.updated(&f.assets, &.{ first, .{ .entrance_id = 16, .zone_id = 690432 } });
+    current = try current.updated(&f.assets, &.{
+        first,
+        .{ .entrance_id = 16, .zone_id = 690432 },
+        .{ .entrance_id = 1, .zone_id = 62001 },
+    });
     try std.testing.expectEqual([2]u32{ 690431, 690432 }, current.zones);
+    try std.testing.expectEqual([1]u32{62001}, current.shiyu_zones);
     try current.save(io, tmp.dir);
     try std.testing.expectEqual(current, try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
     const bytes = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
     defer allocator.free(bytes);
-    try std.testing.expectEqual(36, bytes.len);
-    try std.testing.expectEqualStrings("PYROISC3", bytes[0..8]);
+    try std.testing.expectEqual(20, bytes.len);
+    try std.testing.expectEqualStrings("PYROISC4", bytes[0..8]);
     try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = bytes[0 .. bytes.len - 1] });
     try std.testing.expectError(error.InvalidCalendarFile, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
     const extended = try std.mem.concat(allocator, u8, &.{ bytes, "x" });
     defer allocator.free(extended);
     try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = extended });
     try std.testing.expectError(error.InvalidCalendarFile, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
-    std.mem.writeInt(u32, bytes[12..16], 890011, .little);
-    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = bytes });
+    // Corrupt Deadly Assault slot in PYROISC4.
+    var bad_da = try allocator.dupe(u8, bytes);
+    defer allocator.free(bad_da);
+    std.mem.writeInt(u32, bad_da[8..12], 62001, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = bad_da });
     try std.testing.expectError(error.ZoneEntranceMismatch, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+    // Corrupt Shiyu slot in PYROISC4 (with Deadly Assault ID or non-Shiyu 700001).
+    for ([_]u32{ 690431, 61001, 700001, 0 }) |corrupt_shiyu| {
+        var bad_shiyu = try allocator.dupe(u8, bytes);
+        defer allocator.free(bad_shiyu);
+        std.mem.writeInt(u32, bad_shiyu[16..20], corrupt_shiyu, .little);
+        try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = bad_shiyu });
+        try std.testing.expectError(error.ZoneEntranceMismatch, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+    }
 }
 
-test "legacy calendar preserves owned Assault settings and restores fixed entrances without rewriting on load" {
+test "legacy PYROISC1, PYROISC2 and PYROISC3 calendars load read-only with strict corruption checks" {
     var f = try Fixture.init();
     defer f.deinit();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const io = std.testing.io;
+
+    // PYROISC1 (64 B): preserves editable Assault (9, 16) and Shiyu (1), restores fixed entrances (13, 14).
     const old_zones = [_]u32{ 890011, 62001, 61001, 61002, 61003, 690431, 6905511, 6905611, 62002, 6905411, 690502, 6905421, 6905521, 6905621 };
-    var bytes: [64]u8 = undefined;
-    @memcpy(bytes[0..8], "PYROISC1");
-    for (old_zones, 0..) |zone, i| std.mem.writeInt(u32, bytes[8 + i * 4 ..][0..4], zone, .little);
-    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &bytes });
-    const restored = try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets);
-    try std.testing.expectEqual([2]u32{ 690431, 690502 }, restored.zones);
+    var c1_bytes: [64]u8 = undefined;
+    @memcpy(c1_bytes[0..8], "PYROISC1");
+    for (old_zones, 0..) |zone, i| std.mem.writeInt(u32, c1_bytes[8 + i * 4 ..][0..4], zone, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &c1_bytes });
+    const restored_c1 = try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets);
+    try std.testing.expectEqual([2]u32{ 690431, 690502 }, restored_c1.zones);
+    try std.testing.expectEqual([1]u32{62001}, restored_c1.shiyu_zones);
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
-    const schedule = try restored.schedule(arena.allocator(), &f.assets, 0);
-    try std.testing.expectEqual(620661, schedule.hadal_entrance_list.items[1].cur_zone_record.?.zone_id);
-    const original = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
-    defer allocator.free(original);
-    try std.testing.expectEqualSlices(u8, &bytes, original);
+    const schedule = try restored_c1.schedule(arena.allocator(), &f.assets, 0);
+    try std.testing.expectEqual(@as(u32, 62001), schedule.hadal_entrance_list.items[1].cur_zone_record.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 620671), schedule.hadal_entrance_list.items[8].cur_zone_record.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 620681), schedule.hadal_entrance_list.items[9].cur_zone_record.?.zone_id);
+    const original_c1 = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
+    defer allocator.free(original_c1);
+    try std.testing.expectEqualSlices(u8, &c1_bytes, original_c1);
     // Even an ignored ordinary slot must be a valid old zone.
-    std.mem.writeInt(u32, bytes[8..12], 0, .little);
-    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &bytes });
+    std.mem.writeInt(u32, c1_bytes[8..12], 0, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &c1_bytes });
     try std.testing.expectError(error.UnknownZone, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+
+    // PYROISC3 (36 B): preserves editable Deadly Assault (9, 16), fills Shiyu (1) with asset default 620661, never rewrites.
+    const c3_zones = [_]u32{ 690431, 6905511, 6905611, 690432, 6905421, 6905521, 6905621 };
+    var c3_bytes: [36]u8 = undefined;
+    @memcpy(c3_bytes[0..8], "PYROISC3");
+    for (c3_zones, 0..) |zone, i| std.mem.writeInt(u32, c3_bytes[8 + i * 4 ..][0..4], zone, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &c3_bytes });
+    const restored_c3 = try Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets);
+    try std.testing.expectEqual([2]u32{ 690431, 690432 }, restored_c3.zones);
+    try std.testing.expectEqual([1]u32{620661}, restored_c3.shiyu_zones);
+    const original_c3 = try tmp.dir.readFileAlloc(io, Hadal.Calendar.filename, allocator, .unlimited);
+    defer allocator.free(original_c3);
+    try std.testing.expectEqualSlices(u8, &c3_bytes, original_c3);
+    // Corrupt slot in PYROISC3 is strictly rejected.
+    std.mem.writeInt(u32, c3_bytes[12..16], 890011, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = &c3_bytes });
+    try std.testing.expectError(error.ZoneEntranceMismatch, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
+    // Truncated PYROISC3 is rejected.
+    try tmp.dir.writeFile(io, .{ .sub_path = Hadal.Calendar.filename, .data = c3_bytes[0 .. c3_bytes.len - 1] });
+    try std.testing.expectError(error.InvalidCalendarFile, Hadal.Calendar.load(io, tmp.dir, allocator, &f.assets));
 }
 
 test "shared calendar queries from two players match the full online schedule notification" {
@@ -1059,7 +1103,11 @@ test "shared calendar queries from two players match the full online schedule no
     const a = arena.allocator();
     var second = try Player.initNew(a, &f.assets, @fromBackingInt(@as(u32, 667)));
     const initial: Hadal.Calendar = .{};
-    const calendar = try initial.updated(&f.assets, &.{ .{ .entrance_id = 9, .zone_id = 690431 }, .{ .entrance_id = 16, .zone_id = 690432 } });
+    const calendar = try initial.updated(&f.assets, &.{
+        .{ .entrance_id = 1, .zone_id = 62001 },
+        .{ .entrance_id = 9, .zone_id = 690431 },
+        .{ .entrance_id = 16, .zone_id = 690432 },
+    });
     const unix_ms = 123456789;
     var notify: Messages.Result = .{};
     try notify.emit(a, 0, try calendar.notify(a, &f.assets, unix_ms));
@@ -1071,14 +1119,16 @@ test "shared calendar queries from two players match the full online schedule no
         const reply = try Messages.handle(a, &f.assets, .{ .player = player, .allocator = allocator, .needs_save = &dirty }, &sess, codec.cmdId(pb.GetHadalZoneDataCsReq).?, "", 77, unix_ms, &calendar, &default_training, &default_practice);
         const entries = (try decoded(pb.GetHadalZoneDataScRsp, a, reply.outgoing.items[0])).hadal_entrance_list.items;
         try std.testing.expectEqual(Hadal.defaults.len, entries.len);
-        try std.testing.expectEqual(3, entries[5].cur_zone_record.?.layer_record_list.items.len);
+        try std.testing.expectEqual(@as(usize, 7), entries[1].cur_zone_record.?.layer_record_list.items.len);
+        try std.testing.expectEqual(@as(usize, 3), entries[5].cur_zone_record.?.layer_record_list.items.len);
         for (entries, synced, Hadal.defaults) |entry, sync, default| {
             try std.testing.expectEqual(entry.entrance_id, sync.entrance_id);
             try std.testing.expectEqual(default.id, entry.entrance_id);
             try std.testing.expectEqual(entry.state, sync.state);
             const zone = entry.cur_zone_record.?;
             try std.testing.expectEqual(switch (default.id) {
-                9 => @as(u32, 690431),
+                1 => @as(u32, 62001),
+                9 => 690431,
                 16 => 690432,
                 else => default.zone,
             }, zone.zone_id);
@@ -1089,6 +1139,17 @@ test "shared calendar queries from two players match the full online schedule no
             try std.testing.expectEqualDeep(zone.layer_record_list.items, record.layer_record_list.items);
         }
     }
+
+    // Switching entrance 1 to a 5-layer group 301 rotation (620671) packs all 8 layer records consistently.
+    const cal5 = try calendar.updated(&f.assets, &.{.{ .entrance_id = 1, .zone_id = 620671 }});
+    const rsp5 = try cal5.schedule(a, &f.assets, unix_ms);
+    const ntf5 = try cal5.notify(a, &f.assets, unix_ms);
+    const shiyu_rsp = rsp5.hadal_entrance_list.items[1].cur_zone_record.?;
+    const shiyu_ntf = ntf5.hadal_zone.?.sync_entrance_list.items[1].cur_zone_record_sync.?;
+    try std.testing.expectEqual(@as(u32, 620671), shiyu_rsp.zone_id);
+    try std.testing.expectEqual(@as(usize, 8), shiyu_rsp.layer_record_list.items.len);
+    try std.testing.expectEqual(shiyu_rsp.zone_id, shiyu_ntf.zone_id);
+    try std.testing.expectEqualDeep(shiyu_rsp.layer_record_list.items, shiyu_ntf.layer_record_list.items);
 }
 
 test "retired Shiyu C2 settings load as default Assault without rewriting" {

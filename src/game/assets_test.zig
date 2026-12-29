@@ -48,6 +48,24 @@ test "fixed inputs load consumed tables and main city graphs" {
         try std.testing.expectEqual(@as(u32, if (index == 0) 3 else 1), rotation.last_layer);
     }
     try std.testing.expectEqual([2]usize{ 62, 15 }, counts);
+    try std.testing.expectEqual(@as(usize, 42), assets.shiyu_rotations.len);
+    var shiyu_counts: [2]usize = @splat(0);
+    for (assets.shiyu_rotations) |rotation| {
+        try std.testing.expect(Assets.isShiyuZoneId(rotation.zone_id));
+        const index: usize = switch (rotation.group_id) {
+            201 => 0,
+            301 => 1,
+            else => return error.UnexpectedRotation,
+        };
+        switch (rotation.entrance_id) {
+            1 => {},
+            13, 14 => try std.testing.expectEqual(@as(u32, 301), rotation.group_id),
+            else => return error.UnexpectedRotation,
+        }
+        shiyu_counts[index] += 1;
+        try std.testing.expectEqual(@as(u32, if (index == 0) 7 else 5), rotation.last_layer);
+    }
+    try std.testing.expectEqual([2]usize{ 39, 3 }, shiyu_counts);
     try std.testing.expectEqualStrings("Street_PlayerPos_Default", assets.findSection(1).?.default_transform);
     for (assets.main_city.find(1).?.actions) |action| switch (action) {
         .create_npc => |id| try std.testing.expect(assets.findObject(id) != null),
@@ -254,6 +272,7 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     try std.testing.expectEqualDeep(zon_assets.suits, bin_assets.suits);
     try std.testing.expectEqualDeep(zon_assets.zone_layers, bin_assets.zone_layers);
     try std.testing.expectEqualSlices(Assets.Rotation, zon_assets.rotations, bin_assets.rotations);
+    try std.testing.expectEqualSlices(Assets.Rotation, zon_assets.shiyu_rotations, bin_assets.shiyu_rotations);
     try std.testing.expectEqualSlices(Assets.ZoneQuest, zon_assets.zone_quests, bin_assets.zone_quests);
     try std.testing.expectEqual(zon_assets.free_training, bin_assets.free_training);
     try std.testing.expectEqualSlices(Assets.Training, zon_assets.trainings, bin_assets.trainings);

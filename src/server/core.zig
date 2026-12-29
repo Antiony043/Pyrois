@@ -33,6 +33,7 @@ fn serverText(comptime chinese: []const u8, comptime english: []const u8) []cons
 pub const State = enum { stopped, starting, running, stopping, save_failed, failed };
 pub const default_idle_timeout_ms: u32 = 60_000;
 pub const schedule_nodes = game.Hadal.assault_nodes;
+pub const shiyu_schedule_nodes = game.Hadal.shiyu_nodes;
 pub const BackupRequest = struct { uid: ?u32 = null, label: []const u8 = "" };
 pub const ManagementCommand = union(enum) {
     inspect: u32,
@@ -62,6 +63,7 @@ pub const Snapshot = struct {
     admin_ok: bool = false,
     admin_token: u64 = 0,
     schedule_zones: [schedule_nodes.len]u32 = (game.Hadal.Calendar{}).zones,
+    shiyu_zones: [shiyu_schedule_nodes.len]u32 = (game.Hadal.Calendar{}).shiyu_zones,
     training_override: game.Training.TrainingOverride = .none,
     practice_override: game.Hadal.PracticeOverride = .none,
     battle_summary_seq: u64 = 0,
@@ -91,6 +93,7 @@ pub const Host = struct {
     player_ids: std.ArrayList(u32) = .empty,
     player_view: ?PlayerView = null,
     rotations: []const game.Assets.Rotation = &.{}, // borrowed while the worker owns Assets
+    shiyu_rotations: []const game.Assets.Rotation = &.{}, // borrowed while the worker owns Assets
     assets: ?*const game.Assets = null, // borrowed while the worker owns Assets
     battle_history: BattleHistory = .{},
     on_update: ?*const fn () void = null,
@@ -228,6 +231,19 @@ pub const Host = struct {
         return host.view.admin_token;
     }
 
+    pub fn submitSchedule(host: *Host, changes: []const game.Hadal.Change) !u64 {
+        if (changes.len == 0) return error.EmptyScheduleChange;
+        var bytes = std.Io.Writer.Allocating.init(host.allocator);
+        defer bytes.deinit();
+        std.zon.stringify.serialize(changes, .{ .whitespace = false }, &bytes.writer) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+        };
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .schedule = bytes.written() });
+        return host.view.admin_token;
+    }
+
     pub fn submitCleanupDiscs(host: *Host, uid: u32, mode: game.DiscCleanup.Mode) !u64 {
         if (uid == 0) return error.InvalidUid;
         host.mutex.lockUncancelable(host.io);
@@ -339,6 +355,18 @@ pub const Host = struct {
         host.rotations = rotations;
     }
 
+    pub fn shiyuRotationOptions(host: *Host, allocator: std.mem.Allocator) ![]game.Assets.Rotation {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return allocator.dupe(game.Assets.Rotation, host.shiyu_rotations);
+    }
+
+    fn setShiyuRotationOptions(host: *Host, rotations: []const game.Assets.Rotation) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.shiyu_rotations = rotations;
+    }
+
     fn registerPlayer(host: *Host, uid: u32) !void {
         host.mutex.lockUncancelable(host.io);
         defer host.mutex.unlock(host.io);
@@ -359,6 +387,7 @@ pub const Host = struct {
         host.mutex.lockUncancelable(host.io);
         defer host.mutex.unlock(host.io);
         host.view.schedule_zones = calendar.zones;
+        host.view.shiyu_zones = calendar.shiyu_zones;
     }
 
     fn publishTrainingOverride(host: *Host, override: game.Training.TrainingOverride) void {
@@ -453,26 +482,38 @@ pub const Host = struct {
         if (host.on_update) |notify| notify();
     }
 
+    fn zoneOwnerLabel(owner: game.Hadal.ZoneOwner, english: bool) []const u8 {
+        return switch (owner) {
+            .assault_trial => if (english) "Deadly Assault Trial" else "危局试炼",
+            .assault_extreme => if (english) "Deadly Assault Extreme" else "危局绝境",
+            .shiyu_critical => if (english) "Shiyu Critical Node" else "式舆剧变节点",
+            .fixed_hadal => if (english) "a fixed Shiyu or training entrance" else "常驻式舆或训练入口",
+            .unknown => if (english) "another rotation group" else "其他日程分组",
+        };
+    }
+
     fn finishScheduleIssue(host: *Host, issue: game.Hadal.UpdateIssue) void {
         switch (issue.kind) {
-            .not_assault_entrance => host.finishAdmin(false, serverText("危局日程未修改：仅支持修改危局试炼 1 与危局绝境 1（入口 {d} 使用固定默认期号）。", "Schedule unchanged: only entrances 9 and 16 are editable (entrance {d} is fixed)."), .{issue.entrance_id}),
+            .not_editable_entrance => host.finishAdmin(false, serverText(
+                "日程未修改：仅支持修改式舆剧变节点（1）、危局试炼 1（9）与危局绝境 1（16）（入口 {d} 使用固定默认期号）。",
+                "Schedule unchanged: only entrances 1 (Shiyu), 9 (Trial 1), and 16 (Extreme 1) are editable (entrance {d} is fixed).",
+            ), .{issue.entrance_id}),
             .wrong_group => {
-                const entrance_name = game.Hadal.assaultNodeName(issue.entrance_id) orelse "危局入口";
-                const is_trial = game.Hadal.entranceGroup(issue.entrance_id) == 1001;
+                const entrance_name = game.Hadal.scheduleNodeName(issue.entrance_id) orelse "日程入口";
                 if (isEnglishConsole()) {
-                    const other = if (is_trial) "Deadly Assault Extreme" else "Deadly Assault Trial";
+                    const other = zoneOwnerLabel(issue.zone_owner, true);
                     host.finishAdmin(false, "Schedule unchanged: entrance {d} cannot use zone {d} (belongs to {s}). Use status to list available zones.", .{ issue.entrance_id, issue.zone_id, other });
                 } else {
-                    const other = if (is_trial) "危局绝境" else "危局试炼";
-                    host.finishAdmin(false, "危局日程未修改：{s} 不能使用期号 {d}（属于{s}）。", .{ entrance_name, issue.zone_id, other });
+                    const other = zoneOwnerLabel(issue.zone_owner, false);
+                    host.finishAdmin(false, "日程未修改：{s} 不能使用期号 {d}（属于{s}）。", .{ entrance_name, issue.zone_id, other });
                 }
             },
             .unknown_zone => {
-                const entrance_name = game.Hadal.assaultNodeName(issue.entrance_id) orelse "危局入口";
+                const entrance_name = game.Hadal.scheduleNodeName(issue.entrance_id) orelse "日程入口";
                 if (isEnglishConsole()) {
                     host.finishAdmin(false, "Schedule unchanged: entrance {d} zone {d} does not exist in current templates. Use status to list available zones.", .{ issue.entrance_id, issue.zone_id });
                 } else {
-                    host.finishAdmin(false, "危局日程未修改：{s} 的期号 {d} 不存在于当前版本模板中。", .{ entrance_name, issue.zone_id });
+                    host.finishAdmin(false, "日程未修改：{s} 的期号 {d} 不存在于当前版本模板中。", .{ entrance_name, issue.zone_id });
                 }
             },
         }
@@ -1060,10 +1101,10 @@ const Runtime = struct {
                 runtime.calendar = next;
                 host.publishCalendar(&next);
                 if (active) |c| runtime.queueMessages(c, result) catch |err| {
-                    host.finishAdmin(false, serverText("危局期号已保存，通知入队失败（{t}）。请退出账号重登后核对。", "Rotation saved. Notification could not be queued ({t}). Sign out and back in to check."), .{err});
+                    host.finishAdmin(false, serverText("日程期号已保存，通知入队失败（{t}）。请退出账号重登后核对。", "Schedule saved. Notification could not be queued ({t}). Sign out and back in to check."), .{err});
                     return;
                 };
-                host.finishAdmin(true, serverText("危局期号已保存，提交 {d} 项。请退出账号重登后生效。", "Saved {d} rotation changes. Sign out and back in to apply them."), .{changes.len});
+                host.finishAdmin(true, serverText("日程期号已保存，提交 {d} 项。请退出账号重登后生效。", "Saved {d} schedule change(s). Sign out and back in to apply them."), .{changes.len});
             },
             .training_override => |override| {
                 try game.Training.validateOverride(override, runtime.assets);
@@ -1440,6 +1481,8 @@ fn run(host: *Host) !void {
     host.publishPracticeOverride(config.practice_override);
     host.setRotationOptions(assets.rotations);
     defer host.setRotationOptions(&.{});
+    host.setShiyuRotationOptions(assets.shiyu_rotations);
+    defer host.setShiyuRotationOptions(&.{});
     host.setAssets(&assets);
     defer host.setAssets(null);
     var data_dir = try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
@@ -1695,7 +1738,7 @@ fn milliseconds(io: Io) u32 {
 test "schedule rejection messages identify entrance, zone ID and mismatch kind" {
     var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
 
-    host.finishScheduleIssue(.{ .entrance_id = 16, .zone_id = 690531, .kind = .wrong_group });
+    host.finishScheduleIssue(.{ .entrance_id = 16, .zone_id = 690531, .kind = .wrong_group, .zone_owner = .assault_trial });
     const wrong_group = std.mem.sliceTo(&host.view.admin_result, 0);
     try std.testing.expect(!host.view.admin_ok);
     try std.testing.expect(std.mem.find(u8, wrong_group, "危局绝境 1") != null);
@@ -1703,14 +1746,35 @@ test "schedule rejection messages identify entrance, zone ID and mismatch kind" 
     try std.testing.expect(std.mem.find(u8, wrong_group, "危局试炼") != null);
     try std.testing.expect(std.mem.find(u8, wrong_group, "status") == null);
 
+    host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 6905411, .kind = .wrong_group, .zone_owner = .assault_trial });
+    const shiyu_da = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(std.mem.find(u8, shiyu_da, "式舆剧变节点") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_da, "6905411") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_da, "危局试炼") != null);
+
+    host.finishScheduleIssue(.{ .entrance_id = 9, .zone_id = 62001, .kind = .wrong_group, .zone_owner = .shiyu_critical });
+    const da_shiyu = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(std.mem.find(u8, da_shiyu, "危局试炼 1") != null);
+    try std.testing.expect(std.mem.find(u8, da_shiyu, "62001") != null);
+    try std.testing.expect(std.mem.find(u8, da_shiyu, "式舆剧变节点") != null);
+
+    host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 61001, .kind = .wrong_group, .zone_owner = .fixed_hadal });
+    const shiyu_perm = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(std.mem.find(u8, shiyu_perm, "式舆剧变节点") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_perm, "61001") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_perm, "常驻式舆") != null);
+
     host.finishScheduleIssue(.{ .entrance_id = 9, .zone_id = 690571, .kind = .unknown_zone });
     const unknown_zone = std.mem.sliceTo(&host.view.admin_result, 0);
     try std.testing.expect(std.mem.find(u8, unknown_zone, "危局试炼 1") != null);
     try std.testing.expect(std.mem.find(u8, unknown_zone, "690571") != null);
     try std.testing.expect(std.mem.find(u8, unknown_zone, "不存在") != null);
 
-    host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 620661, .kind = .not_assault_entrance });
-    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&host.view.admin_result, 0), "入口 1") != null);
+    host.finishScheduleIssue(.{ .entrance_id = 13, .zone_id = 620671, .kind = .not_editable_entrance });
+    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&host.view.admin_result, 0), "入口 13") != null);
+
+    try std.testing.expectError(error.EmptyScheduleChange, host.submitSchedule(&.{}));
+    try std.testing.expectError(error.ServiceNotRunning, host.submitSchedule(&.{.{ .entrance_id = 1, .zone_id = 62001 }}));
 }
 
 test "battle summary ring buffer wraps oldest entries, returns newest-first and notifies observers" {

@@ -4,6 +4,7 @@ const core = @import("phaethon");
 const protocol = @import("protocol");
 const game = @import("game");
 const Store = @import("store");
+const management_console = @import("management_console.zig");
 const Io = std.Io;
 const io = std.testing.io;
 const gpa = std.testing.allocator;
@@ -571,9 +572,9 @@ test "management targets online and offline players, retries only the save and s
         _ = try manage(&f, .{ .edit = .{ .uid = second.id, .source = new_weapon } }, false);
         _ = try manage(&f, .{ .save = second.id }, true);
 
-        const rejected = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 9, .zone_id = 690441 }, .{ .entrance_id = 1, .zone_id = 620661 } }" }, false);
+        const rejected = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 9, .zone_id = 690441 }, .{ .entrance_id = 13, .zone_id = 620671 } }" }, false);
         try std.testing.expectEqual(690431, rejected.schedule_zones[0]);
-        try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&rejected.admin_result, 0), "入口 1") != null);
+        try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&rejected.admin_result, 0), "入口 13") != null);
 
         const wrong_group = try manage(&f, .{ .schedule = ".{ .{ .entrance_id = 16, .zone_id = 690531 } }" }, false);
         const wrong_group_msg = std.mem.sliceTo(&wrong_group.admin_result, 0);
@@ -2413,6 +2414,129 @@ test "end-to-end encrypted KCP combat testing loop: loadout, practice hot-swap, 
         }
     }
     try std.testing.expect(found_1651);
+
+    try stopHost(&f.host);
+}
+
+test "Shiyu Defense schedule E2E: PYROISC3 upgrade, CLI status/schedule set, KCP sync, and PYROISC4 reload" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    const a = f.arena.allocator();
+
+    // 1. Seed a legacy 36-byte PYROISC3 calendar before first start (Trial 1 = 690431, Extreme 1 = 690432).
+    try f.tmp.dir.createDirPath(io, "data");
+    const c3_zones = [_]u32{ 690431, 6905511, 6905611, 690432, 6905421, 6905521, 6905621 };
+    var c3_bytes: [36]u8 = undefined;
+    @memcpy(c3_bytes[0..8], "PYROISC3");
+    for (c3_zones, 0..) |zone, i| std.mem.writeInt(u32, c3_bytes[8 + i * 4 ..][0..4], zone, .little);
+    try f.tmp.dir.writeFile(io, .{ .sub_path = "data/" ++ game.Hadal.Calendar.filename, .data = &c3_bytes });
+
+    try f.start();
+    // Legacy C3 keeps Deadly Assault (690431, 690432) and fills Shiyu with asset default (620661) without rewriting disk.
+    const initial_snap = f.host.snapshot();
+    try std.testing.expectEqual([2]u32{ 690431, 690432 }, initial_snap.schedule_zones);
+    try std.testing.expectEqual([1]u32{620661}, initial_snap.shiyu_zones);
+    const untouched = try f.tmp.dir.readFileAlloc(io, "data/" ++ game.Hadal.Calendar.filename, a, .unlimited);
+    try std.testing.expectEqualSlices(u8, &c3_bytes, untouched);
+
+    // 2. CLI status reports Deadly Assault + Shiyu current/default and available zones.
+    var cli_buf: std.Io.Writer.Allocating = .init(gpa);
+    defer cli_buf.deinit();
+    try std.testing.expectEqual(management_console.Result.done, try management_console.command(&f.host, &cli_buf.writer, "status"));
+    const status_text = cli_buf.written();
+    try std.testing.expect(std.mem.indexOf(u8, status_text, "Entrance 9: current zone 690431, default 6905411") != null);
+    try std.testing.expect(std.mem.indexOf(u8, status_text, "Entrance 16: current zone 690432, default 690502") != null);
+    try std.testing.expect(std.mem.indexOf(u8, status_text, "Entrance 1 (Shiyu Critical Node): current zone 620661, default 620661") != null);
+    try std.testing.expect(std.mem.indexOf(u8, status_text, "Entrance 1 available zones (Shiyu): 62001") != null);
+    try std.testing.expect(std.mem.indexOf(u8, status_text, " 620661 620671 620681") != null);
+    try std.testing.expect(std.mem.indexOf(u8, status_text, "700001") == null);
+
+    // 3. Authenticate a KCP client and test separate/combined updates + cross-entrance rejection via CLI.
+    const account = try accountFrom(try login(a, "shiyu-e2e", "test-password"));
+    {
+        var client = try Client.connect();
+        defer client.deinit();
+        try client.authenticate(a, account);
+        _ = try client.enterWorld(a);
+
+        // 3a. Cross-entrance mixes and invalid zones via CLI schedule set fail cleanly without mutating state.
+        for ([_][]const u8{
+            "schedule set shiyu 6905411",
+            "schedule set shiyu 61001",
+            "schedule set shiyu 700001",
+            "schedule set trial 62001",
+            "schedule set extreme 620661",
+            "schedule set 13 620671",
+            "schedule set shiyu 62001 extreme 690571",
+        }) |bad_cmd| {
+            cli_buf.clearRetainingCapacity();
+            try std.testing.expectEqual(management_console.Result.failed, try management_console.command(&f.host, &cli_buf.writer, bad_cmd));
+            const snap = f.host.snapshot();
+            try std.testing.expectEqual([2]u32{ 690431, 690432 }, snap.schedule_zones);
+            try std.testing.expectEqual([1]u32{620661}, snap.shiyu_zones);
+        }
+
+        // 3b. Separate Shiyu update to 7-layer period 62001 -> verify live KCP push & GetHadalZoneDataScRsp.
+        cli_buf.clearRetainingCapacity();
+        try std.testing.expectEqual(management_console.Result.done, try management_console.command(&f.host, &cli_buf.writer, "schedule set shiyu 62001"));
+        const push1 = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        const shiyu_sync1 = push1.hadal_zone.?.sync_entrance_list.items[1];
+        try std.testing.expectEqual(@as(u32, 1), shiyu_sync1.entrance_id);
+        try std.testing.expectEqual(@as(u32, 62001), shiyu_sync1.cur_zone_record_sync.?.zone_id);
+        try std.testing.expectEqual(@as(usize, 7), shiyu_sync1.cur_zone_record_sync.?.layer_record_list.items.len);
+
+        _ = try client.send(a, pb.GetHadalZoneDataCsReq{});
+        const query1 = try (try client.receive(a)).decode(pb.GetHadalZoneDataScRsp, a);
+        try std.testing.expectEqual(@as(u32, 62001), query1.hadal_entrance_list.items[1].cur_zone_record.?.zone_id);
+        try std.testing.expectEqual(@as(usize, 7), query1.hadal_entrance_list.items[1].cur_zone_record.?.layer_record_list.items.len);
+        try std.testing.expectEqual(@as(u32, 690431), query1.hadal_entrance_list.items[5].cur_zone_record.?.zone_id);
+
+        // 3c. Combined shorthand update: Shiyu 62067 -> 620671 (5-layer, 8 rows), Trial 690571 -> 6905711, Extreme 690531 -> 690532.
+        cli_buf.clearRetainingCapacity();
+        try std.testing.expectEqual(management_console.Result.done, try management_console.command(&f.host, &cli_buf.writer, "schedule set shiyu 62067 trial 690571 extreme 690531"));
+        const push2 = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        const sync_list2 = push2.hadal_zone.?.sync_entrance_list.items;
+        try std.testing.expectEqual(@as(u32, 620671), sync_list2[1].cur_zone_record_sync.?.zone_id);
+        try std.testing.expectEqual(@as(usize, 8), sync_list2[1].cur_zone_record_sync.?.layer_record_list.items.len);
+        try std.testing.expectEqual(@as(u32, 6905711), sync_list2[5].cur_zone_record_sync.?.zone_id);
+        try std.testing.expectEqual(@as(u32, 690532), sync_list2[10].cur_zone_record_sync.?.zone_id);
+
+        // 3d. ZON file schedule command also supports combined Shiyu + Deadly Assault updates.
+        const zon_path = try std.fs.path.join(a, &.{ try f.tmp.dir.realPathFileAlloc(io, ".", a), "combined.zon" });
+        try f.tmp.dir.writeFile(io, .{ .sub_path = "combined.zon", .data = ".{ .{ .entrance_id = 1, .zone_id = 62037 }, .{ .entrance_id = 9, .zone_id = 6905411 } }\n" });
+        const zon_cmd = try a.print("schedule \"{s}\"", .{zon_path});
+        cli_buf.clearRetainingCapacity();
+        try std.testing.expectEqual(management_console.Result.done, try management_console.command(&f.host, &cli_buf.writer, zon_cmd));
+        const push3 = try (try client.receive(a)).decode(pb.PlayerSyncScNotify, a);
+        try std.testing.expectEqual(@as(u32, 62037), push3.hadal_zone.?.sync_entrance_list.items[1].cur_zone_record_sync.?.zone_id);
+        try std.testing.expectEqual(@as(usize, 7), push3.hadal_zone.?.sync_entrance_list.items[1].cur_zone_record_sync.?.layer_record_list.items.len);
+        try std.testing.expectEqual(@as(u32, 6905411), push3.hadal_zone.?.sync_entrance_list.items[5].cur_zone_record_sync.?.zone_id);
+    }
+
+    try stopHost(&f.host);
+
+    // 4. Saved file on disk is 20-byte PYROISC4, and restart restores both Deadly Assault and Shiyu periods.
+    const saved_bytes = try f.tmp.dir.readFileAlloc(io, "data/" ++ game.Hadal.Calendar.filename, a, .unlimited);
+    try std.testing.expectEqual(@as(usize, 20), saved_bytes.len);
+    try std.testing.expectEqualStrings("PYROISC4", saved_bytes[0..8]);
+
+    try f.start();
+    const reloaded = f.host.snapshot();
+    try std.testing.expectEqual([2]u32{ 6905411, 690532 }, reloaded.schedule_zones);
+    try std.testing.expectEqual([1]u32{62037}, reloaded.shiyu_zones);
+
+    {
+        var client = try Client.connect();
+        defer client.deinit();
+        try client.authenticate(a, account);
+        _ = try client.enterWorld(a);
+        _ = try client.send(a, pb.GetHadalZoneDataCsReq{});
+        const queried = try (try client.receive(a)).decode(pb.GetHadalZoneDataScRsp, a);
+        try std.testing.expectEqual(@as(u32, 62037), queried.hadal_entrance_list.items[1].cur_zone_record.?.zone_id);
+        try std.testing.expectEqual(@as(usize, 7), queried.hadal_entrance_list.items[1].cur_zone_record.?.layer_record_list.items.len);
+        try std.testing.expectEqual(@as(u32, 6905411), queried.hadal_entrance_list.items[5].cur_zone_record.?.zone_id);
+        try std.testing.expectEqual(@as(u32, 690532), queried.hadal_entrance_list.items[10].cur_zone_record.?.zone_id);
+    }
 
     try stopHost(&f.host);
 }
