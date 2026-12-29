@@ -1,5 +1,6 @@
 test {
     _ = @import("battle.zig");
+    _ = @import("battle_summary.zig");
     _ = @import("training.zig");
     _ = @import("preset.zig");
     _ = @import("world.zig");

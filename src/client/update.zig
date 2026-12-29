@@ -317,3 +317,164 @@ test "ZIFF preview validates envelope and compares installed source version" {
     try tmp.dir.writeFile(io, .{ .sub_path = "test.ziff", .data = &bytes });
     try std.testing.expectError(error.UnsupportedZiff, inspect(a, io, path, root));
 }
+
+fn inspectOomCase(allocator: std.mem.Allocator, ziff_path: []const u8, game_root: []const u8) !void {
+    const preview = try inspect(allocator, std.testing.io, ziff_path, game_root);
+    try std.testing.expectEqualStrings("CNBetaWin3.5.0", preview.to());
+}
+
+test "ZIFF inspect rejects truncated, malformed, overflowed headers/footers/journals and leaks nothing on OOM" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "ZenlessZoneZeroBeta_Data");
+    try tmp.dir.writeFile(io, .{ .sub_path = "ZenlessZoneZeroBeta_Data/resources.assets", .data = "app_version {\"DispatchVersion\":\"CNBetaWin3.4.4\"}" });
+
+    const source = "CNBetaWin3.4.4";
+    const target = "CNBetaWin3.5.0";
+    const header_len = 106 + source.len + target.len;
+    var valid: [16 + header_len + 64]u8 = @splat(0);
+    @memcpy(valid[0..4], "ZIFF");
+    std.mem.writeInt(u16, valid[6..8], 1, .little);
+    std.mem.writeInt(u64, valid[8..16], header_len, .little);
+    const valid_hdr = valid[16..][0..header_len];
+    std.mem.writeInt(u16, valid_hdr[16..18], 1, .little);
+    std.mem.writeInt(u16, valid_hdr[18..20], source.len, .little);
+    @memcpy(valid_hdr[20..][0..source.len], source);
+    std.mem.writeInt(u16, valid_hdr[20 + source.len ..][0..2], target.len, .little);
+    @memcpy(valid_hdr[22 + source.len ..][0..target.len], target);
+    const valid_ftr = valid[16 + header_len ..];
+    std.mem.writeInt(u64, valid_ftr[0..8], 16 + header_len, .little);
+    @memcpy(valid_ftr[60..64], "ZIFX");
+
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const path = try std.fs.path.join(a, &.{ root, "bad.ziff" });
+    defer a.free(path);
+
+    // 1. Truncated envelopes (0, 1, 4, 15, 16, 79 bytes).
+    for ([_]usize{ 0, 1, 4, 15, 16, 79 }) |cut| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = valid[0..cut] });
+        try std.testing.expectError(error.InvalidZiff, inspect(a, io, path, root));
+    }
+
+    // 2. Preamble magic / schema / finalized violations.
+    var mutated = valid;
+    @memcpy(mutated[0..4], "NOPE");
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    try std.testing.expectError(error.UnsupportedZiff, inspect(a, io, path, root));
+
+    mutated = valid;
+    std.mem.writeInt(u16, mutated[4..6], 1, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    try std.testing.expectError(error.UnsupportedZiff, inspect(a, io, path, root));
+
+    mutated = valid;
+    std.mem.writeInt(u16, mutated[6..8], 2, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    try std.testing.expectError(error.UnsupportedZiff, inspect(a, io, path, root));
+
+    // 3. Header length bounds (0, 105, 363, maxInt(u64), and truncated body shorter than declared length).
+    for ([_]u64{ 0, 105, 363, std.math.maxInt(u64) }) |bad_len| {
+        mutated = valid;
+        std.mem.writeInt(u64, mutated[8..16], bad_len, .little);
+        try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+        try std.testing.expectError(error.InvalidZiffIdentity, inspect(a, io, path, root));
+    }
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = valid[0 .. valid.len - 1] });
+    try std.testing.expectError(error.InvalidZiffIdentity, inspect(a, io, path, root));
+
+    // 4. Unsupported feature flags and unsupported software ID.
+    mutated = valid;
+    std.mem.writeInt(u64, mutated[16..24], 2, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    try std.testing.expectError(error.NotSupportedZzzPackage, inspect(a, io, path, root));
+
+    mutated = valid;
+    std.mem.writeInt(u16, mutated[16 + 16 ..][0..2], 2, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    try std.testing.expectError(error.NotSupportedZzzPackage, inspect(a, io, path, root));
+
+    // 5. Malformed source_len / target_len (0, 129, exceeding header.len, and sum mismatch).
+    for ([_]u16{ 0, 129, @intCast(header_len) }) |bad_src_len| {
+        mutated = valid;
+        std.mem.writeInt(u16, mutated[16 + 18 ..][0..2], bad_src_len, .little);
+        try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+        try std.testing.expectError(error.InvalidZiffIdentity, inspect(a, io, path, root));
+    }
+    for ([_]u16{ 0, 129, @intCast(target.len - 1) }) |bad_tgt_len| {
+        mutated = valid;
+        std.mem.writeInt(u16, mutated[16 + 20 + source.len ..][0..2], bad_tgt_len, .little);
+        try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+        try std.testing.expectError(error.InvalidZiffIdentity, inspect(a, io, path, root));
+    }
+
+    // 6. Malformed version string inside valid header lengths.
+    mutated = valid;
+    mutated[16 + 20] = 0; // embedded NUL in source version
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    if (inspect(a, io, path, root)) |_| return error.TestExpectedError else |_| {}
+
+    // 7. Malformed footer: bad magic, bad version, OOB/overflow directory_offset & stored length.
+    mutated = valid;
+    @memcpy(mutated[16 + header_len + 60 ..][0..4], "NOPE");
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    try std.testing.expectError(error.InvalidZiff, inspect(a, io, path, root));
+
+    mutated = valid;
+    std.mem.writeInt(u32, mutated[16 + header_len + 56 ..][0..4], 1, .little);
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+    try std.testing.expectError(error.UnsupportedZiff, inspect(a, io, path, root));
+
+    for ([_]struct { off: u64, stored: u64 }{
+        .{ .off = 16 + header_len - 1, .stored = 1 },
+        .{ .off = valid.len, .stored = 0 },
+        .{ .off = std.math.maxInt(u64), .stored = 0 },
+        .{ .off = 16 + header_len, .stored = 1 },
+        .{ .off = 16 + header_len, .stored = std.math.maxInt(u64) },
+    }) |tc| {
+        mutated = valid;
+        std.mem.writeInt(u64, mutated[16 + header_len ..][0..8], tc.off, .little);
+        std.mem.writeInt(u64, mutated[16 + header_len + 8 ..][0..8], tc.stored, .little);
+        try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &mutated });
+        try std.testing.expectError(error.InvalidZiff, inspect(a, io, path, root));
+    }
+
+    // 8. Malformed recovery journals (truncated, oversized, bad flags, mismatched units / next > units).
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.ziff", .data = &valid });
+    try tmp.dir.createDirPath(io, ".zift-work");
+    for ([_][]const u8{ "", "ZIFTIP00", &(@as([103]u8, @splat(0))), &(@as([105]u8, @splat(0))) }) |bad_state| {
+        try tmp.dir.writeFile(io, .{ .sub_path = ".zift-work/state", .data = bad_state });
+        try std.testing.expectError(error.InvalidZiftRecoveryState, inspect(a, io, path, root));
+    }
+    {
+        var j: [104]u8 = @splat(0);
+        @memcpy(j[0..8], "ZIFTIP00");
+        var b = std.crypto.hash.Blake3.init(.{});
+        b.update(valid_hdr);
+        b.update(valid_ftr);
+        b.final(j[8..40]);
+        // Bad flags = 2
+        std.mem.writeInt(u64, j[64..72], 2, .little);
+        std.crypto.hash.Blake3.hash(j[0..72], j[72..104], .{});
+        try tmp.dir.writeFile(io, .{ .sub_path = ".zift-work/state", .data = &j });
+        try std.testing.expectError(error.InvalidZiftRecoveryState, inspect(a, io, path, root));
+        // Mismatched units (header has 0 units, journal claims 1)
+        std.mem.writeInt(u64, j[64..72], 0, .little);
+        std.mem.writeInt(u64, j[40..48], 1, .little);
+        std.crypto.hash.Blake3.hash(j[0..72], j[72..104], .{});
+        try tmp.dir.writeFile(io, .{ .sub_path = ".zift-work/state", .data = &j });
+        try std.testing.expectError(error.InvalidZiftRecoveryState, inspect(a, io, path, root));
+        // next > units
+        std.mem.writeInt(u64, j[40..48], 0, .little);
+        std.mem.writeInt(u64, j[56..64], 1, .little);
+        std.crypto.hash.Blake3.hash(j[0..72], j[72..104], .{});
+        try tmp.dir.writeFile(io, .{ .sub_path = ".zift-work/state", .data = &j });
+        try std.testing.expectError(error.InvalidZiftRecoveryState, inspect(a, io, path, root));
+    }
+    try tmp.dir.deleteFile(io, ".zift-work/state");
+
+    // 9. OOM injection across inspect() leaks zero memory.
+    try std.testing.checkAllAllocationFailures(a, inspectOomCase, .{ path, root });
+}

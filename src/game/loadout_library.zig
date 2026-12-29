@@ -191,7 +191,7 @@ pub fn writeSpec(allocator: Allocator, io: Io, dir_path: []const u8, name: []con
     try validateName(name);
     var buf: Io.Writer.Allocating = .init(allocator);
     defer buf.deinit();
-    try Loadout.stringify(&buf.writer, spec);
+    Loadout.stringify(&buf.writer, spec) catch return error.OutOfMemory;
     try writeSource(allocator, io, dir_path, name, buf.written());
 }
 
@@ -368,4 +368,32 @@ test "loadout library list leaks zero memory across all allocation failures" {
     try writeSource(a, io, lib_dir, "b-team", ".{}\n");
     try writeSource(a, io, lib_dir, "a-team", ".{}\n");
     try std.testing.checkAllAllocationFailures(a, listWithFailures, .{lib_dir});
+}
+
+fn readAndWriteSpecOomCase(allocator: Allocator, dir_path: []const u8, spec: Loadout.Spec) !void {
+    const io = std.testing.io;
+    try writeSpec(allocator, io, dir_path, "oom-preset", spec);
+    const bytes = try readSource(allocator, io, dir_path, "oom-preset");
+    defer allocator.free(bytes);
+    try std.testing.expect(bytes.len > 0);
+}
+
+test "loadout library writeSpec and readSource leak zero memory across all allocation failures" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const lib_dir = try std.fs.path.join(a, &.{ root, "loadouts" });
+    defer a.free(lib_dir);
+
+    const spec: Loadout.Spec = .{
+        .version = Loadout.schema_version,
+        .avatars = &.{.{
+            .id = 1011,
+            .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+        }},
+    };
+    try std.testing.checkAllAllocationFailures(a, readAndWriteSpecOomCase, .{ lib_dir, spec });
 }

@@ -913,3 +913,333 @@ test "zig_zag covers optional scalars, BoundedList overflow, oneof with xor, pac
     };
     comptime verify.verifyAethonSchema(XorSchema, XorDesc);
 }
+
+test "truncated varints and overlong varints fail cleanly on decode and decodeBorrowed" {
+    const AllScalars = struct {
+        pub const init: @This() = .{};
+        pub const a_u64_field_desc: pb.FieldDesc = .{ .number = 1 };
+        pub const b_i32_field_desc: pb.FieldDesc = .{ .number = 2 };
+        pub const c_i64_field_desc: pb.FieldDesc = .{ .number = 3 };
+        pub const d_s32_field_desc: pb.FieldDesc = .{ .number = 4, .encoding = .zig_zag };
+        pub const e_s64_field_desc: pb.FieldDesc = .{ .number = 5, .encoding = .zig_zag };
+        pub const f_bool_field_desc: pb.FieldDesc = .{ .number = 6 };
+        pub const g_packed_field_desc: pb.FieldDesc = .{ .number = 7 };
+        a_u64: u64 = 0,
+        b_i32: i32 = 0,
+        c_i64: i64 = 0,
+        d_s32: i32 = 0,
+        e_s64: i64 = 0,
+        f_bool: bool = false,
+        g_packed: std.ArrayList(u64) = .empty,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Every prefix length 1..9 of a 10-byte varint fails with EndOfStream for tags, scalars, and unknown fields.
+    const full_varint = [_]u8{ 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01 };
+    for (1..10) |prefix_len| {
+        // Truncated tag.
+        var tr: std.Io.Reader = .fixed(full_varint[0..prefix_len]);
+        try std.testing.expectError(error.EndOfStream, pb.decode(.main, AllScalars, a, &tr));
+        try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, AllScalars, a, full_varint[0..prefix_len]));
+
+        // Truncated scalar value for fields 1..6 + unknown field 99.
+        for ([_]u8{ 0x08, 0x10, 0x18, 0x20, 0x28, 0x30 }) |tag| {
+            var buf: [11]u8 = undefined;
+            buf[0] = tag;
+            @memcpy(buf[1 .. 1 + prefix_len], full_varint[0..prefix_len]);
+            var r: std.Io.Reader = .fixed(buf[0 .. 1 + prefix_len]);
+            try std.testing.expectError(error.EndOfStream, pb.decode(.main, AllScalars, a, &r));
+            try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, AllScalars, a, buf[0 .. 1 + prefix_len]));
+        }
+
+        // Truncated varint inside packed repeated field #7.
+        var pbuf: [12]u8 = undefined;
+        pbuf[0] = 0x3a;
+        pbuf[1] = @intCast(prefix_len);
+        @memcpy(pbuf[2 .. 2 + prefix_len], full_varint[0..prefix_len]);
+        var pr: std.Io.Reader = .fixed(pbuf[0 .. 2 + prefix_len]);
+        try std.testing.expectError(error.EndOfStream, pb.decode(.main, AllScalars, a, &pr));
+        try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, AllScalars, a, pbuf[0 .. 2 + prefix_len]));
+
+        // Truncated unknown varint field #15 (tag 0x78).
+        var ubuf: [11]u8 = undefined;
+        ubuf[0] = 0x78;
+        @memcpy(ubuf[1 .. 1 + prefix_len], full_varint[0..prefix_len]);
+        var ur: std.Io.Reader = .fixed(ubuf[0 .. 1 + prefix_len]);
+        try std.testing.expectError(error.EndOfStream, pb.decode(.main, AllScalars, a, &ur));
+        try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, AllScalars, a, ubuf[0 .. 1 + prefix_len]));
+    }
+
+    // Overlong 10th-byte and 11-byte varints fail with Malformed on both decoders.
+    for ([_]u8{ 0x02, 0x7f, 0x80, 0xff }) |tenth| {
+        const bad = [_]u8{ 0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, tenth, 0x00 };
+        for ([_]u8{ 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x78 }) |tag| {
+            var msg = bad;
+            msg[0] = tag;
+            var r: std.Io.Reader = .fixed(&msg);
+            try std.testing.expectError(error.Malformed, pb.decode(.main, AllScalars, a, &r));
+            try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, AllScalars, a, &msg));
+        }
+    }
+}
+
+test "oversized length-delimited fields reject >16 MiB and 4 GiB/u32 overflow on decode and decodeBorrowed" {
+    const Msg = struct {
+        pub const init: @This() = .{};
+        pub const data_field_desc: pb.FieldDesc = .{ .number = 1 };
+        pub const nested_field_desc: pb.FieldDesc = .{ .number = 2 };
+        pub const packed_vals_field_desc: pb.FieldDesc = .{ .number = 3 };
+        data: []const u8 = "",
+        nested: ?Scalar = null,
+        packed_vals: std.ArrayList(u32) = .empty,
+    };
+
+    // Truncated 4 GiB length across bytes, nested, packed, and unknown field fails with zero allocation.
+    var zero_alloc = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
+    for ([_]u8{ 0x0a, 0x12, 0x1a, 0x7a }) |tag| {
+        const four_gib = [_]u8{ tag, 0xff, 0xff, 0xff, 0xff, 0x0f };
+        var r1: std.Io.Reader = .fixed(&four_gib);
+        try std.testing.expectError(error.EndOfStream, pb.decode(.main, Msg, zero_alloc.allocator(), &r1));
+        try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, Msg, zero_alloc.allocator(), &four_gib));
+
+        // Length varint = 2^32 (overflows u32) -> Malformed before reading payload.
+        const u32_overflow = [_]u8{ tag, 0x80, 0x80, 0x80, 0x80, 0x10 };
+        var r2: std.Io.Reader = .fixed(&u32_overflow);
+        try std.testing.expectError(error.Malformed, pb.decode(.main, Msg, zero_alloc.allocator(), &r2));
+        try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, Msg, zero_alloc.allocator(), &u32_overflow));
+    }
+
+    // Actual payload of 16 MiB + 1 bytes exceeds max_bytes_field -> Malformed on both decoders without leaks.
+    const over_len: usize = 16 * 1024 * 1024 + 1;
+    // Tag 0x0a + varint(0x01000001) = [0x81, 0x80, 0x80, 0x08]
+    const wire = try std.testing.allocator.alloc(u8, 5 + over_len);
+    defer std.testing.allocator.free(wire);
+    wire[0] = 0x0a;
+    wire[1] = 0x81;
+    wire[2] = 0x80;
+    wire[3] = 0x80;
+    wire[4] = 0x08;
+    @memset(wire[5..], 0);
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var r_big: std.Io.Reader = .fixed(wire);
+    try std.testing.expectError(error.Malformed, pb.decode(.main, Msg, arena.allocator(), &r_big));
+    try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, Msg, arena.allocator(), wire));
+}
+
+fn keyValueOomCase(allocator: std.mem.Allocator, borrowed: bool) !void {
+    const Val = struct {
+        pub const init: @This() = .{};
+        pub const label_field_desc: pb.FieldDesc = .{ .number = 1 };
+        pub const items_field_desc: pb.FieldDesc = .{ .number = 2 };
+        label: []const u8 = "",
+        items: std.ArrayList(u32) = .empty,
+    };
+    const MapHolder = struct {
+        pub const init: @This() = .{};
+        pub const entries_field_desc: pb.FieldDesc = .{ .number = 1 };
+        entries: std.ArrayList(pb.KeyValue([]const u8, ?Val)) = .empty,
+    };
+    // Two entries: ("k1" -> { label="v1", items=[1,2] }), ("k2" -> { label="v2", items=[3] })
+    const wire = [_]u8{
+        0x0a, 0x0e, 0x0a, 0x02, 'k', '1', 0x12, 0x08, 0x0a, 0x02, 'v', '1', 0x12, 0x02, 0x01, 0x02,
+        0x0a, 0x0c, 0x0a, 0x02, 'k', '2', 0x12, 0x06, 0x0a, 0x02, 'v', '2', 0x10, 0x03,
+    };
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const decoded = if (borrowed)
+        try pb.decodeBorrowed(.main, MapHolder, arena.allocator(), &wire)
+    else blk: {
+        var r: std.Io.Reader = .fixed(&wire);
+        break :blk try pb.decode(.main, MapHolder, arena.allocator(), &r);
+    };
+    try std.testing.expectEqual(@as(usize, 2), decoded.entries.items.len);
+    try std.testing.expectEqualStrings("k1", decoded.entries.items[0].key);
+    try std.testing.expectEqualStrings("v2", decoded.entries.items[1].value.?.label);
+}
+
+test "malformed KeyValue wire types, truncations, invalid tags, and OOM clean up cleanly" {
+    const Sub = struct {
+        pub const init: @This() = .{};
+        pub const n_field_desc: pb.FieldDesc = .{ .number = 1 };
+        n: u32 = 0,
+    };
+    const MapMsg = struct {
+        pub const init: @This() = .{};
+        pub const u_map_field_desc: pb.FieldDesc = .{ .number = 1 };
+        pub const s_map_field_desc: pb.FieldDesc = .{ .number = 2 };
+        pub const sub_map_field_desc: pb.FieldDesc = .{ .number = 3 };
+        u_map: std.ArrayList(pb.KeyValue(u32, u32)) = .empty,
+        s_map: std.ArrayList(pb.KeyValue([]const u8, []const u8)) = .empty,
+        sub_map: std.ArrayList(pb.KeyValue(u32, ?Sub)) = .empty,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const malformed_cases = [_][]const u8{
+        &.{ 0x08, 0x01 }, // outer map field #1 with varint wire type instead of length-delimited
+        &.{ 0x0a, 0x02, 0x12, 0x00 }, // u_map value #2 with length-delimited instead of varint
+        &.{ 0x12, 0x02, 0x08, 0x01 }, // s_map key #1 with varint instead of length-delimited
+        &.{ 0x12, 0x02, 0x10, 0x01 }, // s_map value #2 with varint instead of length-delimited
+        &.{ 0x1a, 0x02, 0x10, 0x01 }, // sub_map value #2 with varint instead of length-delimited
+        &.{ 0x0a, 0x01, 0x00 }, // invalid inner tag 0
+        &.{ 0x0a, 0x01, 0x0b }, // unsupported group start wire type inside entry
+        &.{ 0x0a, 0x01, 0x0c }, // unsupported group end wire type inside entry
+    };
+    for (malformed_cases) |bad| {
+        var r: std.Io.Reader = .fixed(bad);
+        try std.testing.expectError(error.Malformed, pb.decode(.main, MapMsg, a, &r));
+        try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, MapMsg, a, bad));
+    }
+
+    const truncated_cases = [_][]const u8{
+        &.{ 0x12, 0x04, 0x0a, 0x05, 'a', 'b' }, // inner key string exceeds entry length
+        &.{ 0x12, 0x04, 0x12, 0x05, 'v', '1' }, // inner value string exceeds entry length
+        &.{ 0x1a, 0x04, 0x12, 0x04, 0x08, 0x01 }, // inner submessage exceeds entry length
+        &.{ 0x0a, 0x02, 0x08, 0x80 }, // truncated varint inside entry
+    };
+    for (truncated_cases) |bad| {
+        var r: std.Io.Reader = .fixed(bad);
+        try std.testing.expectError(error.EndOfStream, pb.decode(.main, MapMsg, a, &r));
+        try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, MapMsg, a, bad));
+    }
+
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, keyValueOomCase, .{false});
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, keyValueOomCase, .{true});
+}
+
+test "extreme ZigZag and signed32 boundaries reject malformed encodings on decode and decodeBorrowed" {
+    const ZigMsg = struct {
+        pub const init: @This() = .{};
+        pub const s32_field_desc: pb.FieldDesc = .{ .number = 1, .encoding = .zig_zag };
+        pub const s64_field_desc: pb.FieldDesc = .{ .number = 2, .encoding = .zig_zag };
+        pub const packed_s64_field_desc: pb.FieldDesc = .{ .number = 3, .encoding = .zig_zag };
+        pub const std_i32_field_desc: pb.FieldDesc = .{ .number = 4 };
+        s32: i32 = 0,
+        s64: i64 = 0,
+        packed_s64: std.ArrayList(i64) = .empty,
+        std_i32: i32 = 0,
+    };
+
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    // Near-extreme ZigZag boundaries roundtrip cleanly.
+    const extremes = [_]ZigMsg{
+        .{ .s32 = std.math.maxInt(i32) - 1, .s64 = std.math.maxInt(i64) - 1, .std_i32 = std.math.maxInt(i32) },
+        .{ .s32 = std.math.minInt(i32) + 1, .s64 = std.math.minInt(i64) + 1, .std_i32 = std.math.minInt(i32) },
+    };
+    for (extremes) |msg| {
+        const wire = try pb.encodeAlloc(.main, a, msg);
+        var r: std.Io.Reader = .fixed(wire);
+        try std.testing.expectEqualDeep(msg, try pb.decode(.main, ZigMsg, a, &r));
+        try std.testing.expectEqualDeep(msg, try pb.decodeBorrowed(.main, ZigMsg, a, wire));
+    }
+
+    // Invalid sign-extension for standard i32 (0x00000001_00000000 and 0xffffffff_7fffffff) -> Malformed.
+    const bad_std_i32 = [_][]const u8{
+        &.{ 0x20, 0x80, 0x80, 0x80, 0x80, 0x10 }, // 2^32
+        &.{ 0x20, 0xff, 0xff, 0xff, 0xff, 0xf7, 0xff, 0xff, 0xff, 0xff, 0x01 }, // -2147483649 (below minInt(i32))
+    };
+    for (bad_std_i32) |bad| {
+        var r: std.Io.Reader = .fixed(bad);
+        try std.testing.expectError(error.Malformed, pb.decode(.main, ZigMsg, a, &r));
+        try std.testing.expectError(error.Malformed, pb.decodeBorrowed(.main, ZigMsg, a, bad));
+    }
+
+    // Truncated packed sint64 varint -> EndOfStream.
+    const trunc_packed = [_]u8{ 0x1a, 0x03, 0x01, 0x80, 0x80 };
+    var pr: std.Io.Reader = .fixed(&trunc_packed);
+    try std.testing.expectError(error.EndOfStream, pb.decode(.main, ZigMsg, a, &pr));
+    try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, ZigMsg, a, &trunc_packed));
+}
+
+fn battleStatsDecodeOomCase(allocator: std.mem.Allocator, raw: []const u8, borrowed: bool) !void {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const stats = if (borrowed)
+        try pb.decodeBorrowed(.main, pb.main.BattleStatistics, arena.allocator(), raw)
+    else blk: {
+        var r: std.Io.Reader = .fixed(raw);
+        break :blk try pb.decode(.main, pb.main.BattleStatistics, arena.allocator(), &r);
+    };
+    try std.testing.expectEqual(@as(usize, 3), stats.avatar_list.items.len);
+}
+
+test "truncated BattleStatistics and huge member/skill payloads decode or fail safely without leaks" {
+    const gpa = std.testing.allocator;
+    var prep: std.heap.ArenaAllocator = .init(gpa);
+    defer prep.deinit();
+    const pa = prep.allocator();
+
+    const req = try pb.decodeBorrowed(.main, pb.main.EndBattleCsReq, pa, &active_end_battle_sample);
+    const raw_real = req.fight_result.?.battle_stats_raw;
+    try std.testing.expectEqual(@as(usize, 3143), raw_real.len);
+
+    // 1. Deterministic truncation sweep across first 64 bytes, strided interior cuts, and last 64 bytes.
+    var cut: usize = 0;
+    while (cut < raw_real.len) {
+        var work: std.heap.ArenaAllocator = .init(gpa);
+        defer work.deinit();
+        const slice = raw_real[0..cut];
+        var r: std.Io.Reader = .fixed(slice);
+        const s_res = pb.decode(.main, pb.main.BattleStatistics, work.allocator(), &r);
+        const b_res = pb.decodeBorrowed(.main, pb.main.BattleStatistics, work.allocator(), slice);
+        if (s_res) |_| {
+            _ = try b_res;
+        } else |s_err| {
+            try std.testing.expect(s_err == error.EndOfStream or s_err == error.Malformed);
+            try std.testing.expectError(s_err, b_res);
+        }
+        if (cut < 64 or cut + 64 >= raw_real.len) {
+            cut += 1;
+        } else {
+            cut += 29;
+        }
+    }
+
+    // 2. OOM injection across full decode & decodeBorrowed of the real BattleStatistics payload.
+    try std.testing.checkAllAllocationFailures(gpa, battleStatsDecodeOomCase, .{ raw_real, false });
+    try std.testing.checkAllAllocationFailures(gpa, battleStatsDecodeOomCase, .{ raw_real, true });
+
+    // 3. Huge member (256 avatars + 32 buddies) and skill/anomaly (200 skills + 64 anomalies) roundtrip.
+    var huge: pb.main.BattleStatistics = .{ .scene_id = 19800116, .duration_ms = 60_000, .result = 1, .star = 3 };
+    var lead: pb.main.BattleAvatarStats = .{ .avatar_id = 1011, .damage = 9_999_999 };
+    for (0..200) |i| {
+        try lead.skill_list.append(pa, .{ .skill_id = @intCast(1011001 + i), .skill_type = @intCast((i % 7) + 1), .damage = @intCast(1000 + i) });
+    }
+    for (0..64) |i| {
+        try lead.anomaly_list.append(pa, .{ .anomaly_type = @intCast(i + 1), .count = 2, .damage = 2500 });
+    }
+    try huge.avatar_list.append(pa, lead);
+    for (1..256) |i| {
+        try huge.avatar_list.append(pa, .{ .avatar_id = @intCast(2000 + i), .damage = @intCast(i * 100) });
+    }
+    for (0..32) |i| {
+        try huge.buddy_list.append(pa, .{ .buddy_id = @intCast(54000 + i), .damage = @intCast(i * 50) });
+    }
+    const huge_wire = try pb.encodeAlloc(.main, pa, huge);
+
+    var dec_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer dec_arena.deinit();
+    var hr: std.Io.Reader = .fixed(huge_wire);
+    const dec_stream = try pb.decode(.main, pb.main.BattleStatistics, dec_arena.allocator(), &hr);
+    const dec_borrowed = try pb.decodeBorrowed(.main, pb.main.BattleStatistics, dec_arena.allocator(), huge_wire);
+    for ([_]pb.main.BattleStatistics{ dec_stream, dec_borrowed }) |d| {
+        try std.testing.expectEqual(@as(usize, 256), d.avatar_list.items.len);
+        try std.testing.expectEqual(@as(usize, 32), d.buddy_list.items.len);
+        try std.testing.expectEqual(@as(usize, 200), d.avatar_list.items[0].skill_list.items.len);
+        try std.testing.expectEqual(@as(usize, 64), d.avatar_list.items[0].anomaly_list.items.len);
+    }
+    // Truncated huge payload fails cleanly.
+    var htr: std.Io.Reader = .fixed(huge_wire[0 .. huge_wire.len - 1]);
+    try std.testing.expectError(error.EndOfStream, pb.decode(.main, pb.main.BattleStatistics, dec_arena.allocator(), &htr));
+    try std.testing.expectError(error.EndOfStream, pb.decodeBorrowed(.main, pb.main.BattleStatistics, dec_arena.allocator(), huge_wire[0 .. huge_wire.len - 1]));
+}

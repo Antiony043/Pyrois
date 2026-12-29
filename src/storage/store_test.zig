@@ -863,3 +863,119 @@ test "big_scene.buddy persists across binary schema 1 save and ZON export/import
     try std.testing.expectEqual(@as(u32, 1), try store.importZonWithDiagnostics(legacy_zon_z, null, &diag));
     try std.testing.expectEqual(game.Player.TemplateId.none, store.getById(1).?.data.player.?.big_scene.buddy);
 }
+
+fn decodeRecordOomCase(allocator: std.mem.Allocator, bytes: []const u8, assets: *const game.Assets) !void {
+    const rec = try Store.decodeRecord(allocator, bytes, 1, assets);
+    defer Store.destroyRecord(allocator, rec);
+    try std.testing.expectEqual(@as(u32, 1), rec.data.id);
+    try std.testing.expect(rec.data.player != null);
+}
+
+fn openAndExportStoreOomCase(allocator: std.mem.Allocator, dir: std.Io.Dir, assets: *const game.Assets) !void {
+    var opened = try Store.open(allocator, io, dir, assets);
+    defer opened.deinit();
+    try std.testing.expectEqual(@as(usize, 1), opened.records.items.len);
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    Store.exportSaved(io, dir, 1, assets, allocator, &out.writer) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+        else => return err,
+    };
+    try std.testing.expect(out.written().len > 0);
+}
+
+test "store rejects truncated headers/payloads, illegal lengths, bad watermarks, and leaks nothing on OOM" {
+    const gpa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+
+    var store = try Store.open(gpa, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createOrLogin("oom-save", "pass-save");
+    const player = try store.ensurePlayer(record);
+    try player.equipment.append(record.arena.allocator(), .{
+        .uid = @fromBackingInt(@as(u32, 0x20001)),
+        .id = @fromBackingInt(@as(u32, 31041)),
+        .level = 15,
+        .star = 5,
+        .properties = blk: {
+            var p: Player.Equipment.Properties = .empty;
+            try p.append(.{ .key = 11103, .base_value = 550, .add_value = 1 });
+            break :blk p;
+        },
+    });
+    try store.saveSynced(record);
+    const valid = try tmp.dir.readFileAlloc(io, "account-1.pyrois", gpa, .unlimited);
+    defer gpa.free(valid);
+
+    // 1. Every header truncation 0..header_size-1 fails with InvalidSaveHeader.
+    for (0..Store.header_size) |cut| {
+        try std.testing.expectError(error.InvalidSaveHeader, Store.decodeRecord(gpa, valid[0..cut], 1, &assets));
+    }
+
+    // 2. Unsupported schema versions (0, 2, maxInt(u32)) and illegal length prefixes (0, -1, +1, maxInt(u32)).
+    const mutated = try gpa.dupe(u8, valid);
+    defer gpa.free(mutated);
+    for ([_]u32{ 0, 2, std.math.maxInt(u32) }) |bad_ver| {
+        @memcpy(mutated, valid);
+        std.mem.writeInt(u32, mutated[8..12], bad_ver, .little);
+        try std.testing.expectError(error.UnsupportedSchemaVersion, Store.decodeRecord(gpa, mutated, 1, &assets));
+    }
+    const payload_len: u32 = @intCast(valid.len - Store.header_size);
+    for ([_]u32{ 0, payload_len - 1, payload_len + 1, std.math.maxInt(u32) }) |bad_len| {
+        @memcpy(mutated, valid);
+        std.mem.writeInt(u32, mutated[12..16], bad_len, .little);
+        try std.testing.expectError(error.InvalidSaveLength, Store.decodeRecord(gpa, mutated, 1, &assets));
+    }
+
+    // 3. Truncated protobuf payload inside a matching length header fails cleanly without leaks.
+    for ([_]usize{ 0, 1, 2, 16, payload_len / 2, payload_len - 1 }) |trunc_payload| {
+        const sliced = try gpa.alloc(u8, Store.header_size + trunc_payload);
+        defer gpa.free(sliced);
+        @memcpy(sliced[0..Store.header_size], valid[0..Store.header_size]);
+        @memcpy(sliced[Store.header_size..], valid[Store.header_size..][0..trunc_payload]);
+        std.mem.writeInt(u32, sliced[12..16], @intCast(trunc_payload), .little);
+        if (Store.decodeRecord(gpa, sliced, 1, &assets)) |rec| {
+            Store.destroyRecord(gpa, rec);
+            return error.TestExpectedError;
+        } else |err| {
+            try std.testing.expect(err == error.InvalidSavePayload or
+                err == error.InvalidAccountIdentity or
+                err == error.InvalidAccountName or
+                err == error.InvalidSavedCredentials or
+                err == error.InvalidPlayerIdentity or
+                err == error.InvalidAvatar);
+        }
+    }
+
+    // 4. Corrupt uid_watermark files (0B, 3B, 5B, zero value, directory) rejected cleanly by Store.open.
+    for ([_][]const u8{ "", "\x01\x00\x00", "\x01\x00\x00\x00\x00", "\x00\x00\x00\x00" }) |bad_wm| {
+        var wm_tmp = std.testing.tmpDir(.{ .iterate = true });
+        defer wm_tmp.cleanup();
+        try wm_tmp.dir.writeFile(io, .{ .sub_path = Store.uid_watermark, .data = bad_wm });
+        try std.testing.expectError(error.InvalidUidWatermark, Store.open(gpa, io, wm_tmp.dir, &assets));
+    }
+    {
+        var wm_dir = std.testing.tmpDir(.{ .iterate = true });
+        defer wm_dir.cleanup();
+        try wm_dir.dir.createDir(io, Store.uid_watermark, .default_dir);
+        try std.testing.expectError(error.InvalidUidWatermark, Store.open(gpa, io, wm_dir.dir, &assets));
+    }
+
+    // 5. Incremental FailingAllocator injection across decodeRecord, Store.open, exportSaved, and Store.save.
+    try std.testing.checkAllAllocationFailures(gpa, decodeRecordOomCase, .{ valid, &assets });
+    try std.testing.checkAllAllocationFailures(gpa, openAndExportStoreOomCase, .{ tmp.dir, &assets });
+
+    // OOM during Store.save leaves record.dirty == true and disk file byte-for-byte untouched.
+    var failing = std.testing.FailingAllocator.init(gpa, .{ .fail_index = 0 });
+    var oom_store = store;
+    oom_store.gpa = failing.allocator();
+    record.dirty = false;
+    try std.testing.expectError(error.OutOfMemory, oom_store.save(record));
+    try std.testing.expect(record.dirty);
+    const disk_after = try tmp.dir.readFileAlloc(io, "account-1.pyrois", gpa, .unlimited);
+    defer gpa.free(disk_after);
+    try std.testing.expectEqualSlices(u8, valid, disk_after);
+}

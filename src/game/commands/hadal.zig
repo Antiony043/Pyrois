@@ -7,13 +7,13 @@ const Assets = @import("../assets.zig");
 const Player = @import("../player.zig");
 const Session = @import("../session.zig");
 const battle = @import("../battle.zig");
+const battle_summary = @import("../battle_summary.zig");
 const hadal = @import("../hadal.zig");
 const Loadout = @import("../loadout.zig");
 const Training = @import("../training.zig");
 const pack = @import("pack.zig");
 const Context = @import("context.zig").Context;
 const pb = @import("protocol").pb.main;
-const codec = @import("protocol").pb;
 const Allocator = std.mem.Allocator;
 
 pub fn handleGetHadalZoneData(ctx: *Context, _: pb.GetHadalZoneDataCsReq) !void {
@@ -442,31 +442,6 @@ pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void 
     }
 }
 
-fn summaryFromRecord(record: pb.BattleDataRecord) error{TooManyMembers}!Session.RoomSummary {
-    var summary: Session.RoomSummary = .{};
-    if (record.buddy_member_data) |buddy| if (buddy.buddy_id != 0) {
-        summary.buddy = .{
-            .id = buddy.buddy_id,
-            .damage = buddy.damage,
-            .stun = buddy.stun,
-            .anomaly = buddy.element_abnormal_accumulation,
-            .recover = buddy.recover,
-            .shield = buddy.shield,
-        };
-    };
-    for (record.avatar_member_list.items) |member| {
-        try summary.appendAvatar(.{
-            .id = member.avatar_id,
-            .damage = member.damage,
-            .stun = member.stun,
-            .anomaly = member.element_abnormal_accumulation,
-            .recover = member.recover,
-            .shield = member.shield,
-        });
-    }
-    return summary;
-}
-
 pub fn handleHadalStatEndRoom(ctx: *Context, request: pb.HadalStatEndRoomCsReq) !void {
     const fight_result = request.result orelse {
         try ctx.fail(.invalid_request_data);
@@ -487,7 +462,7 @@ pub fn handleHadalStatEndRoom(ctx: *Context, request: pb.HadalStatEndRoomCsReq) 
             return;
         },
     };
-    const summary = summaryFromRecord(record) catch {
+    const summary = battle_summary.summaryFromRecord(record) catch {
         try ctx.fail(.avatar_param_error);
         return;
     };
@@ -502,302 +477,6 @@ pub fn handleHadalStatEndRoom(ctx: *Context, request: pb.HadalStatEndRoomCsReq) 
     }
     try ctx.respondMinimal();
     current.appendRoom(summary) catch unreachable;
-}
-
-fn clampDamage(raw: i64) u64 {
-    return if (raw > 0) @intCast(raw) else 0;
-}
-
-fn fillAvatarSkillAndAnomaly(arena: Allocator, stats: ?pb.BattleStatistics, member: *Session.BattleSummary.Member) void {
-    const s = stats orelse return;
-    var anomaly_sum: u64 = 0;
-    var aggregated: std.ArrayList(Session.BattleSummary.SkillEntry) = .empty;
-    var found_any = false;
-    for (s.avatar_list.items) |av| {
-        if (av.avatar_id != member.id) continue;
-        found_any = true;
-        for (av.anomaly_list.items) |entry| {
-            anomaly_sum +|= clampDamage(entry.damage);
-        }
-        for (av.skill_list.items) |sk| {
-            const dmg = clampDamage(sk.damage);
-            if (dmg == 0) continue;
-            var merged = false;
-            for (aggregated.items) |*existing| {
-                if (existing.skill_id == sk.skill_id) {
-                    existing.damage +|= dmg;
-                    if (existing.skill_type == 0) existing.skill_type = sk.skill_type;
-                    merged = true;
-                    break;
-                }
-            }
-            if (!merged) {
-                aggregated.append(arena, .{
-                    .skill_id = sk.skill_id,
-                    .skill_type = sk.skill_type,
-                    .damage = dmg,
-                }) catch break;
-            }
-        }
-    }
-    if (!found_any) return;
-    member.anomaly_damage = @min(anomaly_sum, member.damage);
-    std.mem.sort(Session.BattleSummary.SkillEntry, aggregated.items, {}, struct {
-        fn lessThan(_: void, lhs: Session.BattleSummary.SkillEntry, rhs: Session.BattleSummary.SkillEntry) bool {
-            if (lhs.damage != rhs.damage) return lhs.damage > rhs.damage;
-            return lhs.skill_id < rhs.skill_id;
-        }
-    }.lessThan);
-    const keep = @min(aggregated.items.len, Session.BattleSummary.max_top_skills);
-    member.top_skill_count = @intCast(keep);
-    @memcpy(member.top_skills[0..keep], aggregated.items[0..keep]);
-}
-
-fn mergeSummaryMember(summary: *Session.BattleSummary, incoming: Session.BattleSummary.Member) void {
-    for (summary.members[0..summary.member_count]) |*existing| {
-        if (existing.is_buddy == incoming.is_buddy and existing.id == incoming.id) {
-            existing.damage +|= incoming.damage;
-            existing.dps = Session.BattleSummary.computeDps(existing.damage, summary.duration_ms);
-            existing.stun +|= incoming.stun;
-            existing.anomaly +|= incoming.anomaly;
-            existing.recover +|= incoming.recover;
-            existing.shield +|= incoming.shield;
-            summary.total_damage +|= incoming.damage;
-            return;
-        }
-    }
-    summary.appendMember(incoming);
-}
-
-fn collectBattleSummary(
-    arena: Allocator,
-    active_battle: ?Session.ActiveBattle,
-    fight_result: ?pb.FightResult,
-    unix_ms: i64,
-) Session.BattleSummary {
-    var summary: Session.BattleSummary = .{
-        .ended_unix_ms = unix_ms,
-    };
-
-    if (active_battle) |active| switch (active) {
-        .hadal => |current| {
-            summary.mode = .hadal;
-            summary.quest_id = current.options.quest_id;
-            summary.scene_id = current.options.scene_id;
-            summary.zone_id = current.options.zone_id;
-            summary.layer_index = current.options.layer_index;
-            summary.retry_count = current.retry_count;
-            summary.from_wood_dummy = current.options.from_wood_dummy;
-            summary.room_count = @intCast(current.room_count);
-        },
-        .boss => |boss| {
-            summary.mode = switch (boss.kind) {
-                .boss_battle => .boss_battle,
-                .double_elite => .double_elite,
-            };
-            summary.quest_id = boss.quest_id;
-            summary.scene_id = boss.scene_id;
-        },
-        .training => |tr| {
-            summary.mode = .training;
-            summary.quest_id = tr.quest_id;
-            summary.scene_id = tr.scene_id;
-            summary.retry_count = tr.retry_count;
-        },
-    };
-
-    const fr = fight_result orelse return summary;
-    summary.result = fr.result;
-    summary.star = fr.star;
-
-    // Decode FightResult.#6 lazily so malformed payloads degrade without blocking EndBattleScRsp.
-    var decoded_stats: ?pb.BattleStatistics = null;
-    if (fr.battle_stats_raw.len != 0) {
-        decoded_stats = codec.decodeBorrowed(.main, pb.BattleStatistics, arena, fr.battle_stats_raw) catch |err| blk: {
-            std.log.warn("Battle statistics decode degraded: {t}", .{err});
-            summary.degraded = true;
-            break :blk null;
-        };
-    }
-
-    if (decoded_stats) |stats| {
-        if (summary.scene_id == 0 and stats.scene_id != 0) summary.scene_id = stats.scene_id;
-        if (summary.star == 0 and stats.star != 0) summary.star = stats.star;
-        if (stats.duration_ms > 0) {
-            summary.duration_ms = @intCast(stats.duration_ms);
-        } else if (stats.duration_sec > 0) {
-            summary.duration_ms = @as(u64, @intCast(stats.duration_sec)) *| 1000;
-        }
-    }
-    if (summary.duration_ms == 0 and fr.total_time > 0) {
-        summary.duration_ms = fr.total_time;
-    }
-
-    // Priority 1: FightResult.#6 BattleStatistics holds raw HP damage, anomaly breakdown, and skill totals.
-    // ReportHadalRoomInfoCsReq / FightResult.#40 BattleDataRecord carry UI contribution weights in basis points
-    // (~10,000 total across the squad) rather than raw HP damage, so only attach their auxiliary metrics here.
-    if (decoded_stats) |stats| {
-        if (stats.avatar_list.items.len > 0 or stats.buddy_list.items.len > 0) {
-            summary.source = .battle_stats;
-            for (stats.avatar_list.items) |av| {
-                const dmg = clampDamage(av.damage);
-                mergeSummaryMember(&summary, .{
-                    .id = av.avatar_id,
-                    .is_buddy = false,
-                    .damage = dmg,
-                    .dps = Session.BattleSummary.computeDps(dmg, summary.duration_ms),
-                });
-            }
-            for (stats.buddy_list.items) |b| {
-                const dmg = clampDamage(b.damage);
-                mergeSummaryMember(&summary, .{
-                    .id = b.buddy_id,
-                    .is_buddy = true,
-                    .damage = dmg,
-                    .dps = Session.BattleSummary.computeDps(dmg, summary.duration_ms),
-                });
-            }
-            for (summary.members[0..summary.member_count]) |*member| {
-                if (!member.is_buddy) fillAvatarSkillAndAnomaly(arena, decoded_stats, member);
-            }
-            attachContributionShares(&summary, active_battle, fr.battle_data_record);
-            summary.total_dps = Session.BattleSummary.computeDps(summary.total_damage, summary.duration_ms);
-            return summary;
-        }
-    }
-
-    // Priority 2 (fallback when BattleStatistics is absent/empty/degraded): accumulated hadal rooms.
-    if (active_battle) |active| switch (active) {
-        .hadal => |current| if (current.room_count > 0) {
-            summary.source = .hadal_rooms;
-            const RoomsAgg = struct {
-                members: [Session.BattleSummary.max_members]Session.BattleSummary.Member = @splat(.{}),
-                count: usize = 0,
-                truncated: bool = false,
-                extra_damage: u64 = 0,
-
-                fn add(self: *@This(), is_buddy: bool, raw: Session.RoomSummary.Member) void {
-                    for (self.members[0..self.count]) |*existing| {
-                        if (existing.is_buddy == is_buddy and existing.id == raw.id) {
-                            existing.damage +|= raw.damage;
-                            existing.stun +|= raw.stun;
-                            existing.anomaly +|= raw.anomaly;
-                            existing.recover +|= raw.recover;
-                            existing.shield +|= raw.shield;
-                            return;
-                        }
-                    }
-                    if (self.count < self.members.len) {
-                        self.members[self.count] = .{
-                            .id = raw.id,
-                            .is_buddy = is_buddy,
-                            .damage = raw.damage,
-                            .stun = raw.stun,
-                            .anomaly = raw.anomaly,
-                            .recover = raw.recover,
-                            .shield = raw.shield,
-                        };
-                        self.count += 1;
-                    } else {
-                        self.truncated = true;
-                        self.extra_damage +|= raw.damage;
-                    }
-                }
-            };
-            var agg: RoomsAgg = .{};
-            for (current.roomSlice()) |room| {
-                for (room.avatarSlice()) |av| agg.add(false, av);
-                if (room.buddy) |buddy| agg.add(true, buddy);
-            }
-            for (agg.members[0..agg.count]) |m| {
-                var member = m;
-                member.dps = Session.BattleSummary.computeDps(member.damage, summary.duration_ms);
-                summary.appendMember(member);
-            }
-            summary.total_damage +|= agg.extra_damage;
-            if (agg.truncated) summary.truncated = true;
-            summary.total_dps = Session.BattleSummary.computeDps(summary.total_damage, summary.duration_ms);
-            return summary;
-        },
-        .boss, .training => {},
-    };
-
-    // Priority 3 (fallback): FightResult.#40 battle_data_record.
-    if (fr.battle_data_record) |record| {
-        const has_avatars = record.avatar_member_list.items.len > 0;
-        const has_buddy = if (record.buddy_member_data) |b| b.buddy_id != 0 else false;
-        if (has_avatars or has_buddy) {
-            summary.source = .battle_data_record;
-            for (record.avatar_member_list.items) |m| {
-                mergeSummaryMember(&summary, .{
-                    .id = m.avatar_id,
-                    .is_buddy = false,
-                    .damage = m.damage,
-                    .dps = Session.BattleSummary.computeDps(m.damage, summary.duration_ms),
-                    .stun = m.stun,
-                    .anomaly = m.element_abnormal_accumulation,
-                    .recover = m.recover,
-                    .shield = m.shield,
-                });
-            }
-            if (record.buddy_member_data) |b| if (b.buddy_id != 0) {
-                mergeSummaryMember(&summary, .{
-                    .id = b.buddy_id,
-                    .is_buddy = true,
-                    .damage = b.damage,
-                    .dps = Session.BattleSummary.computeDps(b.damage, summary.duration_ms),
-                    .stun = b.stun,
-                    .anomaly = b.element_abnormal_accumulation,
-                    .recover = b.recover,
-                    .shield = b.shield,
-                });
-            };
-            summary.total_dps = Session.BattleSummary.computeDps(summary.total_damage, summary.duration_ms);
-            return summary;
-        }
-    }
-
-    summary.source = .none;
-    return summary;
-}
-
-fn attachContributionShares(
-    summary: *Session.BattleSummary,
-    active_battle: ?Session.ActiveBattle,
-    fight_record: ?pb.BattleDataRecord,
-) void {
-    const addAux = struct {
-        fn apply(s: *Session.BattleSummary, is_buddy: bool, id: u32, stun: u32, anomaly: u32, recover: u32, shield: u32) void {
-            for (s.members[0..s.member_count]) |*existing| {
-                if (existing.is_buddy == is_buddy and existing.id == id) {
-                    existing.stun +|= stun;
-                    existing.anomaly +|= anomaly;
-                    existing.recover +|= recover;
-                    existing.shield +|= shield;
-                    return;
-                }
-            }
-        }
-    }.apply;
-
-    if (active_battle) |active| switch (active) {
-        .hadal => |current| if (current.room_count > 0) {
-            for (current.roomSlice()) |room| {
-                for (room.avatarSlice()) |av| addAux(summary, false, av.id, av.stun, av.anomaly, av.recover, av.shield);
-                if (room.buddy) |buddy| addAux(summary, true, buddy.id, buddy.stun, buddy.anomaly, buddy.recover, buddy.shield);
-            }
-            return;
-        },
-        .boss, .training => {},
-    };
-    if (fight_record) |record| {
-        for (record.avatar_member_list.items) |m| {
-            addAux(summary, false, m.avatar_id, m.stun, m.element_abnormal_accumulation, m.recover, m.shield);
-        }
-        if (record.buddy_member_data) |b| if (b.buddy_id != 0) {
-            addAux(summary, true, b.buddy_id, b.stun, b.element_abnormal_accumulation, b.recover, b.shield);
-        };
-    }
 }
 
 pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
@@ -872,7 +551,7 @@ pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
     try ctx.respond(pb.EndBattleScRsp{ .fight_settle = .{} });
     if (clear_ephemeral) ctx.session().cur_battle = null;
     if (request.fight_result != null or active_battle != null) {
-        const summary = collectBattleSummary(arena, active_battle, request.fight_result, ctx.unixMs());
+        const summary = battle_summary.collect(arena, active_battle, request.fight_result, ctx.unixMs());
         ctx.result.battle_summary = summary;
         var avatar_ids: [Loadout.max_avatars]u32 = @splat(0);
         var id_count: usize = 0;

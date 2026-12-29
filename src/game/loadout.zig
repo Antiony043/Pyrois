@@ -206,6 +206,7 @@ pub const BattleLoadoutSnapshot = struct {
 };
 
 pub fn parse(gpa: Allocator, arena: Allocator, source: []const u8) !Spec {
+    if (source.len > max_source_bytes) return error.SourceTooLarge;
     var diag: std.zon.parse.Diagnostics = undefined;
     const zsrc = try arena.dupeSentinel(u8, source, 0);
     const spec = try std.zon.parse.fromSlice(Spec, .{
@@ -219,6 +220,7 @@ pub fn parse(gpa: Allocator, arena: Allocator, source: []const u8) !Spec {
 }
 
 pub fn parseWithDiagnostics(gpa: Allocator, arena: Allocator, source: []const u8, diag: *std.zon.parse.Diagnostics) !Spec {
+    if (source.len > max_source_bytes) return error.SourceTooLarge;
     const zsrc = try arena.dupeSentinel(u8, source, 0);
     const spec = try std.zon.parse.fromSlice(Spec, .{
         .gpa = gpa,
@@ -941,4 +943,258 @@ test "loadout apply rolls back atomically across all arena and owner allocation 
 
     try std.testing.checkAllAllocationFailures(a_gpa, applyOomCase, .{ &assets, false });
     try std.testing.checkAllAllocationFailures(a_gpa, applyOomCase, .{ &assets, true });
+}
+
+test "loadout parse enforces 128 KiB limit and rejects malformed syntax/duplicate slots/affixes without mutating player" {
+    const a_gpa = std.testing.allocator;
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer dir.close(std.testing.io);
+    var assets = try Assets.load(a_gpa, std.testing.io, dir);
+    defer assets.deinit();
+
+    var arena_state: std.heap.ArenaAllocator = .init(a_gpa);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    // 1. Exact 128 KiB (padded with spaces) succeeds; 128 KiB + 1 fails with SourceTooLarge before allocating.
+    const prefix = ".{ .version = 1, .avatars = .{ .{ .id = 1011 } } }";
+    const exact = try a_gpa.alloc(u8, max_source_bytes);
+    defer a_gpa.free(exact);
+    @memset(exact, ' ');
+    @memcpy(exact[0..prefix.len], prefix);
+    const ok_spec = try parse(a_gpa, a, exact);
+    try std.testing.expectEqual(@as(u32, 1011), ok_spec.avatars[0].id);
+
+    const oversized = try a_gpa.alloc(u8, max_source_bytes + 1);
+    defer a_gpa.free(oversized);
+    @memset(oversized, ' ');
+    @memcpy(oversized[0..prefix.len], prefix);
+    var zero_alloc = std.testing.FailingAllocator.init(a_gpa, .{ .fail_index = 0 });
+    try std.testing.expectError(error.SourceTooLarge, parse(zero_alloc.allocator(), zero_alloc.allocator(), oversized));
+    var diag: std.zon.parse.Diagnostics = undefined;
+    try std.testing.expectError(error.SourceTooLarge, parseWithDiagnostics(zero_alloc.allocator(), zero_alloc.allocator(), oversized, &diag));
+
+    // 2. Malformed ZON syntax matrix.
+    for ([_][]const u8{
+        "",
+        "not zon",
+        ".{ .version = 1, .avatars = .{ .{ .id = 1011 } } } trailing",
+        ".{ .version = \"1\", .avatars = .{ .{ .id = 1011 } } }",
+        ".{ .version = 1, .avatars = .{ .{ .id = 1011.5 } } }",
+        ".{ .version = 1 }",
+        ".{ .version = 1, .avatars = .{ .{ .id = 1011, .weapon = 123 } } }",
+        ".{ .version = 1, .avatars = .{ .{ .id = 1011, .discs = .{ .{ .slot = -1, .id = 31041, .level = 15, .star = 5, .properties = .{} } } } } }",
+    }) |bad_zon| {
+        try std.testing.expectError(error.ParseZon, parse(a_gpa, a, bad_zon));
+    }
+
+    // 3. Full parse -> apply with non-adjacent duplicate affixes leaves player completely untouched.
+    var player = try Player.initNew(a_gpa, &assets, @fromBackingInt(@as(u32, 5)));
+    defer player.deinit(a_gpa);
+    const before_weapons = player.weapons.items.len;
+    const before_discs = player.equipment.items.len;
+    const before_wuid = player.avatar(@fromBackingInt(1011)).?.weapon_uid;
+
+    const dup_affix_zon =
+        \\.{
+        \\    .version = 1,
+        \\    .avatars = .{
+        \\        .{
+        \\            .id = 1011,
+        \\            .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+        \\            .discs = .{
+        \\                .{
+        \\                    .slot = 1,
+        \\                    .id = 31041,
+        \\                    .level = 15,
+        \\                    .star = 5,
+        \\                    .properties = .{
+        \\                        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        \\                        .{ .key = 12103, .base_value = 19, .add_value = 1 },
+        \\                        .{ .key = 20103, .base_value = 240, .add_value = 1 },
+        \\                        .{ .key = 12103, .base_value = 19, .add_value = 2 },
+        \\                    },
+        \\                },
+        \\            },
+        \\        },
+        \\    },
+        \\}
+    ;
+    const parsed_dup = try parse(a_gpa, a, dup_affix_zon);
+    var dirty = false;
+    try std.testing.expectError(error.DuplicateDiscProperty, apply(a, &assets, .{ .player = &player, .allocator = a_gpa, .needs_save = &dirty }, parsed_dup));
+    try std.testing.expect(!dirty);
+    try std.testing.expectEqual(before_weapons, player.weapons.items.len);
+    try std.testing.expectEqual(before_discs, player.equipment.items.len);
+    try std.testing.expectEqual(before_wuid, player.avatar(@fromBackingInt(1011)).?.weapon_uid);
+}
+
+fn multiAvatarApplyOomCase(failing_alloc: Allocator, assets: *const Assets, inject_owner: bool) !void {
+    const backing = std.testing.allocator;
+    var player = try Player.initNew(backing, assets, @fromBackingInt(@as(u32, 6)));
+    defer player.deinit(backing);
+
+    const slot1_a = [_]Player.Equipment.Property{
+        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        .{ .key = 12103, .base_value = 19, .add_value = 2 },
+    };
+    const slot2_b = [_]Player.Equipment.Property{
+        .{ .key = 12103, .base_value = 316, .add_value = 1 },
+        .{ .key = 20103, .base_value = 240, .add_value = 2 },
+    };
+
+    // Seed pre-existing gear across 1011, 1021, 1031 (plus idle items) so the next apply
+    // exercises keep + reuse + create + unequip simultaneously.
+    var setup_arena: std.heap.ArenaAllocator = .init(backing);
+    defer setup_arena.deinit();
+    var setup_dirty = false;
+    _ = try apply(setup_arena.allocator(), assets, .{ .player = &player, .allocator = backing, .needs_save = &setup_dirty }, .{ .avatars = &.{
+        .{
+            .id = 1011,
+            .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+            .discs = &.{.{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &slot1_a }},
+        },
+        .{
+            .id = 1021,
+            .discs = &.{.{ .slot = 2, .id = 31042, .level = 15, .star = 5, .properties = &slot2_b }},
+        },
+    } });
+    // Unequip 1021's slot-2 disc so it becomes idle reusable, while 1011 keeps its gear.
+    _ = try apply(setup_arena.allocator(), assets, .{ .player = &player, .allocator = backing, .needs_save = &setup_dirty }, .{ .avatars = &.{
+        .{ .id = 1021 },
+    } });
+
+    // Move weapons/equipment backing arrays to the owner allocator when testing owner OOM so
+    // ensureUnusedCapacity routes through failing_alloc cleanly without allocator mismatch.
+    const owner = if (inject_owner) failing_alloc else backing;
+    var owner_owns_lists = false;
+    defer if (owner_owns_lists) {
+        player.weapons.deinit(owner);
+        player.equipment.deinit(owner);
+        player.weapons = .empty;
+        player.equipment = .empty;
+    };
+    if (inject_owner) {
+        const w_copy = try backing.dupe(Player.Weapon, player.weapons.items);
+        defer backing.free(w_copy);
+        const d_copy = try backing.dupe(Player.Equipment, player.equipment.items);
+        defer backing.free(d_copy);
+        player.weapons.deinit(backing);
+        player.equipment.deinit(backing);
+        player.weapons = .empty;
+        player.equipment = .empty;
+        owner_owns_lists = true;
+        try player.weapons.ensureTotalCapacityPrecise(owner, w_copy.len);
+        player.weapons.appendSliceAssumeCapacity(w_copy);
+        try player.equipment.ensureTotalCapacityPrecise(owner, d_copy.len);
+        player.equipment.appendSliceAssumeCapacity(d_copy);
+    }
+
+    const pre_w_len = player.weapons.items.len;
+    const pre_d_len = player.equipment.items.len;
+    const pre_1011 = player.avatar(@fromBackingInt(1011)).?.*;
+    const pre_1021 = player.avatar(@fromBackingInt(1021)).?.*;
+    const pre_1031 = player.avatar(@fromBackingInt(1031)).?.*;
+
+    // Spec: 1011 keeps weapon + unequips slot 1 + reuses idle slot 2;
+    // 1021 creates new weapon (level 50 not in starter pool);
+    // 1031 creates new slot 1 disc.
+    const target_spec: Spec = .{ .avatars = &.{
+        .{
+            .id = 1011,
+            .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+            .discs = &.{.{ .slot = 2, .id = 31042, .level = 15, .star = 5, .properties = &slot2_b }},
+        },
+        .{
+            .id = 1021,
+            .weapon = .{ .id = 14001, .level = 50, .star = 5, .refine = 5 },
+        },
+        .{
+            .id = 1031,
+            .discs = &.{.{ .slot = 1, .id = 31041, .level = 15, .star = 5, .properties = &slot1_a }},
+        },
+    } };
+
+    var work_arena: std.heap.ArenaAllocator = .init(if (inject_owner) backing else failing_alloc);
+    defer work_arena.deinit();
+    var dirty = false;
+    const outcome = apply(work_arena.allocator(), assets, .{ .player = &player, .allocator = owner, .needs_save = &dirty }, target_spec) catch |err| {
+        try std.testing.expect(!dirty);
+        try std.testing.expectEqual(pre_w_len, player.weapons.items.len);
+        try std.testing.expectEqual(pre_d_len, player.equipment.items.len);
+        try std.testing.expectEqual(pre_1011.weapon_uid, player.avatar(@fromBackingInt(1011)).?.weapon_uid);
+        try std.testing.expectEqualDeep(pre_1011.equipment, player.avatar(@fromBackingInt(1011)).?.equipment);
+        try std.testing.expectEqual(pre_1021.weapon_uid, player.avatar(@fromBackingInt(1021)).?.weapon_uid);
+        try std.testing.expectEqualDeep(pre_1021.equipment, player.avatar(@fromBackingInt(1021)).?.equipment);
+        try std.testing.expectEqual(pre_1031.weapon_uid, player.avatar(@fromBackingInt(1031)).?.weapon_uid);
+        try std.testing.expectEqualDeep(pre_1031.equipment, player.avatar(@fromBackingInt(1031)).?.equipment);
+        return err;
+    };
+    try std.testing.expect(dirty);
+    try std.testing.expectEqual(@as(usize, 1), outcome.counts.kept);
+    try std.testing.expectEqual(@as(usize, 1), outcome.counts.reused);
+    try std.testing.expectEqual(@as(usize, 2), outcome.counts.created);
+    try std.testing.expectEqual(@as(usize, 1), outcome.counts.unequipped);
+    try std.testing.expectEqual(pre_w_len + 1, player.weapons.items.len);
+    try std.testing.expectEqual(pre_d_len + 1, player.equipment.items.len);
+}
+
+fn parsePlanExportOomCase(allocator: Allocator, assets: *const Assets, player: *const Player, source: []const u8) !void {
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    const spec = try parse(allocator, a, source);
+    const planned = try plan(a, player, assets, spec);
+    try std.testing.expectEqual(@as(usize, 1), planned.avatars.len);
+
+    const exported = try exportFromPlayer(a, player, &.{1011});
+    var buf: std.Io.Writer.Allocating = .init(allocator);
+    defer buf.deinit();
+    stringify(&buf.writer, exported) catch return error.OutOfMemory;
+
+    const snap = BattleLoadoutSnapshot.captureFromPlayer(player, &.{1011});
+    var snap_buf: std.Io.Writer.Allocating = .init(allocator);
+    defer snap_buf.deinit();
+    snap.stringifyZon(allocator, &snap_buf.writer) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+        else => return err,
+    };
+}
+
+test "loadout multi-avatar apply, parse, plan, export, and snapshot stringify leak zero memory across all OOM points" {
+    const a_gpa = std.testing.allocator;
+    var dir = try std.Io.Dir.cwd().openDir(std.testing.io, "assets/phlegon", .{});
+    defer dir.close(std.testing.io);
+    var assets = try Assets.load(a_gpa, std.testing.io, dir);
+    defer assets.deinit();
+
+    try std.testing.checkAllAllocationFailures(a_gpa, multiAvatarApplyOomCase, .{ &assets, false });
+    try std.testing.checkAllAllocationFailures(a_gpa, multiAvatarApplyOomCase, .{ &assets, true });
+
+    var player = try Player.initNew(a_gpa, &assets, @fromBackingInt(@as(u32, 7)));
+    defer player.deinit(a_gpa);
+    const sample_src =
+        \\.{
+        \\    .version = 1,
+        \\    .avatars = .{
+        \\        .{
+        \\            .id = 1011,
+        \\            .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+        \\            .discs = .{
+        \\                .{
+        \\                    .slot = 1,
+        \\                    .id = 31041,
+        \\                    .level = 15,
+        \\                    .star = 5,
+        \\                    .properties = .{
+        \\                        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        \\                    },
+        \\                },
+        \\            },
+        \\        },
+        \\    },
+        \\}
+    ;
+    try std.testing.checkAllAllocationFailures(a_gpa, parsePlanExportOomCase, .{ &assets, &player, sample_src });
 }

@@ -148,30 +148,6 @@ fn writeFileAtomic(io: std.Io, path: []const u8, data: []const u8) !void {
     try core.Store.commitAtomic(io, &atomic, .{ .replace = true, .sync = true });
 }
 
-fn writeBattleExportPair(
-    io: std.Io,
-    report_path: []const u8,
-    report_data: []const u8,
-    loadout_path: []const u8,
-    loadout_data: []const u8,
-) !void {
-    const report_existed = if (std.Io.Dir.cwd().statFile(io, report_path, .{})) |_| true else |_| false;
-
-    var report_atomic = try std.Io.Dir.cwd().createFileAtomic(io, report_path, .{ .replace = true });
-    defer report_atomic.deinit(io);
-    try report_atomic.file.writeStreamingAll(io, report_data);
-
-    var loadout_atomic = try std.Io.Dir.cwd().createFileAtomic(io, loadout_path, .{ .replace = true });
-    defer loadout_atomic.deinit(io);
-    try loadout_atomic.file.writeStreamingAll(io, loadout_data);
-
-    try core.Store.commitAtomic(io, &report_atomic, .{ .replace = true, .sync = true });
-    core.Store.commitAtomic(io, &loadout_atomic, .{ .replace = true, .sync = true }) catch |err| {
-        if (!report_existed) std.Io.Dir.cwd().deleteFile(io, report_path) catch {};
-        return err;
-    };
-}
-
 fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
     var tokens = std.mem.tokenizeAny(u8, line, " \t");
     const verb = std.meta.stringToEnum(Verb, tokens.next() orelse return .done) orelse return error.UnknownCommand;
@@ -420,62 +396,7 @@ fn command(host: *core.Host, out: *std.Io.Writer, line: []const u8) !Result {
 }
 
 fn formatBattleEntry(host: *core.Host, out: *std.Io.Writer, entry: core.BattleSummary) !void {
-    var name_buf: [128]u8 = undefined;
-    var skill_buf: [128]u8 = undefined;
-    const secs = entry.duration_ms / 1000;
-    const ms = entry.duration_ms % 1000;
-    try out.print("#{d} UID {d} | mode={t}", .{ entry.seq, entry.uid, entry.mode });
-    if (entry.from_wood_dummy) try out.writeAll(" [PRACTICE]");
-    if (entry.zone_id != 0) try out.print(" zone={d}/L{d}", .{ entry.zone_id, entry.layer_index });
-    if (entry.retry_count != 0) try out.print(" retry={d}", .{entry.retry_count});
-    try out.print(" quest={d} scene={d} result={d} star={d} | duration={d}.{d:0>3}s total_dmg={d} total_dps={d} source={t}", .{
-        entry.quest_id, entry.scene_id, entry.result, entry.star, secs, ms, entry.total_damage, entry.total_dps, entry.source,
-    });
-    if (entry.room_count != 0) try out.print(" rooms={d}", .{entry.room_count});
-    if (entry.degraded) try out.writeAll(" [DEGRADED]");
-    if (entry.truncated) try out.writeAll(" [TRUNCATED]");
-    try out.writeByte('\n');
-
-    const members = entry.memberSlice();
-    if (members.len == 0) {
-        try out.writeAll("  (no per-member damage breakdown)\n");
-        return;
-    }
-    for (members) |*m| {
-        const pct_x10 = game.Session.BattleSummary.sharePercentX10(m.damage, entry.total_damage);
-        if (m.is_buddy) {
-            try out.print("  Buddy {d}: dmg={d} dps={d} ({d}.{d}%)", .{
-                m.id, m.damage, m.dps, pct_x10 / 10, pct_x10 % 10,
-            });
-        } else if (host.resolveAvatarName(m.id, &name_buf)) |label| {
-            try out.print("  Agent {s} ({d}): dmg={d} dps={d} ({d}.{d}%)", .{
-                label, m.id, m.damage, m.dps, pct_x10 / 10, pct_x10 % 10,
-            });
-        } else {
-            try out.print("  Agent {d}: dmg={d} dps={d} ({d}.{d}%)", .{
-                m.id, m.damage, m.dps, pct_x10 / 10, pct_x10 % 10,
-            });
-        }
-        if (!m.is_buddy and m.anomaly_damage > 0) {
-            try out.print(" | direct={d} anomaly={d}", .{ m.skillDamage(), m.anomaly_damage });
-        }
-        if (entry.source == .hadal_rooms or entry.source == .battle_data_record) {
-            try out.print(" | stun={d} anomaly={d} recover={d} shield={d}", .{
-                m.stun, m.anomaly, m.recover, m.shield,
-            });
-        }
-        try out.writeByte('\n');
-        const skills = m.topSkills();
-        if (skills.len > 0) {
-            try out.writeAll("    skills:");
-            for (skills, 0..) |sk, idx| {
-                if (idx != 0) try out.writeByte(',');
-                const slabel = host.resolveSkillName(sk.skill_id, sk.skill_type, &skill_buf);
-                try out.print(" {s}={d}", .{ slabel, sk.damage });
-            }
-            try out.writeByte('\n');
-        }
-    }
+    try core.BattleHistory.formatReport(out, entry, host.battleNameLookup());
 }
 
 fn exportBattle(host: *core.Host, out: *std.Io.Writer, index_1based: usize, prefix: []const u8) !Result {
@@ -487,13 +408,16 @@ fn exportBattle(host: *core.Host, out: *std.Io.Writer, index_1based: usize, pref
 
     var report_buf: std.Io.Writer.Allocating = .init(host.allocator);
     defer report_buf.deinit();
-    try formatBattleEntry(host, &report_buf.writer, record.summary);
+    formatBattleEntry(host, &report_buf.writer, record.summary) catch return error.OutOfMemory;
 
     var zon_buf: std.Io.Writer.Allocating = .init(host.allocator);
     defer zon_buf.deinit();
-    try record.loadout.stringifyZon(host.allocator, &zon_buf.writer);
+    core.BattleHistory.formatLoadoutZon(host.allocator, &zon_buf.writer, &record.loadout) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+        else => return err,
+    };
 
-    writeBattleExportPair(host.io, report_path, report_buf.written(), loadout_path, zon_buf.written()) catch |err| {
+    core.BattleHistory.writeExportPair(host.io, report_path, report_buf.written(), loadout_path, zon_buf.written()) catch |err| {
         if (err == error.Canceled) return error.Canceled;
         try out.print("battles export could not write output files ({t}). Check the prefix path and directory permissions.\n", .{err});
         return .failed;

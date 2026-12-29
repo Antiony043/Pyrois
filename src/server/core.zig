@@ -46,55 +46,11 @@ pub const ManagementCommand = union(enum) {
     training_override: game.Training.TrainingOverride,
     practice_override: game.Hadal.PracticeOverride,
 };
-pub const BattleSummary = game.Session.BattleSummary;
-pub const BattleLoadoutSnapshot = game.Loadout.BattleLoadoutSnapshot;
-pub const battle_history_capacity: usize = 16;
-
-pub const BattleRecord = struct {
-    summary: BattleSummary = .{},
-    loadout: BattleLoadoutSnapshot = .{},
-};
-
-const BattleHistory = struct {
-    entries: [battle_history_capacity]BattleRecord = @splat(.{}),
-    next_index: usize = 0,
-    count: usize = 0,
-    next_seq: u64 = 1,
-
-    fn append(self: *BattleHistory, summary: BattleSummary, loadout: BattleLoadoutSnapshot) u64 {
-        var entry: BattleRecord = .{ .summary = summary, .loadout = loadout };
-        const seq = self.next_seq;
-        self.next_seq +|= 1;
-        entry.summary.seq = seq;
-        self.entries[self.next_index] = entry;
-        self.next_index = (self.next_index + 1) % battle_history_capacity;
-        if (self.count < battle_history_capacity) self.count += 1;
-        return seq;
-    }
-
-    fn latest(self: *const BattleHistory) ?BattleSummary {
-        if (self.count == 0) return null;
-        const idx = if (self.next_index == 0) battle_history_capacity - 1 else self.next_index - 1;
-        return self.entries[idx].summary;
-    }
-
-    fn copyNewestFirst(self: *const BattleHistory, out: []BattleSummary) usize {
-        const n = @min(self.count, out.len);
-        for (0..n) |i| {
-            const back = i + 1;
-            const idx = (self.next_index + battle_history_capacity - back) % battle_history_capacity;
-            out[i] = self.entries[idx].summary;
-        }
-        return n;
-    }
-
-    fn recordAtNewest(self: *const BattleHistory, index_from_latest: usize) ?BattleRecord {
-        if (index_from_latest >= self.count) return null;
-        const back = index_from_latest + 1;
-        const idx = (self.next_index + battle_history_capacity - back) % battle_history_capacity;
-        return self.entries[idx];
-    }
-};
+pub const BattleHistory = @import("battle_history.zig");
+pub const BattleSummary = BattleHistory.BattleSummary;
+pub const BattleLoadoutSnapshot = BattleHistory.BattleLoadoutSnapshot;
+pub const BattleRecord = BattleHistory.BattleRecord;
+pub const battle_history_capacity: usize = BattleHistory.capacity;
 
 pub const Snapshot = struct {
     state: State = .stopped,
@@ -425,67 +381,37 @@ pub const Host = struct {
         host.assets = assets_ptr;
     }
 
-    fn copyTruncated(buf: []u8, text: []const u8) []const u8 {
-        var len = @min(buf.len, text.len);
-        if (len < text.len) {
-            while (len > 0 and (text[len] & 0xC0) == 0x80) len -= 1;
-        }
-        @memcpy(buf[0..len], text[0..len]);
-        return buf[0..len];
-    }
-
     pub fn resolveAvatarName(host: *Host, avatar_id: u32, buf: []u8) ?[]const u8 {
         host.mutex.lockUncancelable(host.io);
         defer host.mutex.unlock(host.io);
-        const assets_ptr = host.assets orelse return null;
-        const avatar = assets_ptr.findAvatar(avatar_id) orelse return null;
         const locale: game.Assets.Locale = if (isEnglishConsole()) .en else .zh_cn;
-        const label = assets_ptr.resolveText(avatar.name, locale) orelse return null;
-        if (label.len == 0) return null;
-        return copyTruncated(buf, label);
+        return BattleHistory.resolveAvatarName(host.assets, locale, avatar_id, buf);
     }
 
     pub fn resolveSkillName(host: *Host, skill_id: u32, skill_type: u32, buf: []u8) []const u8 {
         host.mutex.lockUncancelable(host.io);
         defer host.mutex.unlock(host.io);
-        if (host.assets) |assets_ptr| {
-            const locale: game.Assets.Locale = if (isEnglishConsole()) .en else .zh_cn;
-            if (assets_ptr.resolveSkillLabel(skill_id, locale)) |label| {
-                if (label.len != 0) return copyTruncated(buf, label);
-            }
-            const resolved_type: u32 = if (assets_ptr.findAvatarSkillName(skill_id)) |sk|
-                (if (sk.skill_type != 0) sk.skill_type else skill_type)
-            else
-                skill_type;
-            return formatSkillFallback(buf, skill_id, resolved_type);
-        }
-        return formatSkillFallback(buf, skill_id, skill_type);
+        const locale: game.Assets.Locale = if (isEnglishConsole()) .en else .zh_cn;
+        return BattleHistory.resolveSkillName(host.assets, locale, skill_id, skill_type, buf);
     }
 
-    fn formatSkillFallback(buf: []u8, skill_id: u32, skill_type: u32) []const u8 {
-        if (skill_id == 0) {
-            return switch (skill_type) {
-                1 => "Normal",
-                2 => "Evade",
-                3 => "Assist",
-                4 => "Special",
-                5 => "EX/Ult",
-                6 => "Chain",
-                7 => "Core",
-                else => "Other/Passive",
-            };
-        }
-        const kind: []const u8 = switch (skill_type) {
-            1 => "Normal",
-            2 => "Evade",
-            3 => "Assist",
-            4 => "Special",
-            5 => "EX/Ult",
-            6 => "Chain",
-            7 => "Core",
-            else => "Skill",
+    pub fn battleNameLookup(host: *Host) BattleHistory.NameLookup {
+        const Callbacks = struct {
+            fn avatarName(ctx: *anyopaque, avatar_id: u32, buf: []u8) ?[]const u8 {
+                const h: *Host = @ptrCast(@alignCast(ctx));
+                return h.resolveAvatarName(avatar_id, buf);
+            }
+
+            fn skillName(ctx: *anyopaque, skill_id: u32, skill_type: u32, buf: []u8) []const u8 {
+                const h: *Host = @ptrCast(@alignCast(ctx));
+                return h.resolveSkillName(skill_id, skill_type, buf);
+            }
         };
-        return std.fmt.bufPrint(buf, "{s} #{d}", .{ kind, skill_id }) catch kind;
+        return .{
+            .context = @ptrCast(host),
+            .avatar_name = Callbacks.avatarName,
+            .skill_name = Callbacks.skillName,
+        };
     }
 
     pub fn recordBattleSummary(host: *Host, summary: BattleSummary) u64 {

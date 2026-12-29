@@ -741,3 +741,241 @@ test "loadGuiCatalog rejects corrupt, unsorted, duplicate, or NUL-embedded templ
     try bin_only.dir.writeFile(io, .{ .sub_path = Assets.TemplateBin.filename, .data = valid });
     try std.testing.checkAllAllocationFailures(a, loadGuiCatalogWithFailures, .{bin_only.dir});
 }
+
+fn templateBinRoundtripOomCase(allocator: std.mem.Allocator, compact: *const Assets) !void {
+    const raw = try Assets.TemplateBin.encode(allocator, compact);
+    defer allocator.free(raw);
+
+    const aligned = try allocator.alignedAlloc(u8, .@"4", raw.len);
+    defer allocator.free(aligned);
+    @memcpy(aligned, raw);
+
+    var save_out: Assets = .{ .arena = .init(allocator) };
+    defer save_out.deinit();
+    try Assets.TemplateBin.decodeSaveTables(save_out.arena.allocator(), aligned, &save_out);
+    try std.testing.expectEqual(compact.avatars.len, save_out.avatars.len);
+
+    var full_out: Assets = .{ .arena = .init(allocator) };
+    defer full_out.deinit();
+    try Assets.TemplateBin.decodeAllTables(full_out.arena.allocator(), aligned, &full_out);
+    try std.testing.expectEqual(compact.text_map.len, full_out.text_map.len);
+}
+
+test "templates.bin v3 and loadGuiCatalog reject truncated buffers, OOB/overflow table/pool offsets, missing NUL, and OOM" {
+    const io = std.testing.io;
+    var src_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer src_dir.close(io);
+    var zon_assets = try Assets.load(a, io, src_dir);
+    defer zon_assets.deinit();
+
+    // Build a compact valid Assets subset (borrowing from zon_assets) so mutation & OOM sweeps stay fast.
+    var compact: Assets = .{ .arena = .init(a) };
+    defer compact.deinit();
+    compact.metadata = zon_assets.metadata;
+    compact.avatars = zon_assets.avatars[0..@min(4, zon_assets.avatars.len)];
+    compact.buddies = zon_assets.buddies[0..@min(4, zon_assets.buddies.len)];
+    compact.weapons = zon_assets.weapons[0..@min(4, zon_assets.weapons.len)];
+    compact.equipment = zon_assets.equipment[0..@min(4, zon_assets.equipment.len)];
+    compact.awakenings = zon_assets.awakenings[0..@min(2, zon_assets.awakenings.len)];
+    compact.skins = zon_assets.skins[0..@min(2, zon_assets.skins.len)];
+    compact.sections = zon_assets.sections[0..@min(2, zon_assets.sections.len)];
+    compact.levels = zon_assets.levels[0..@min(2, zon_assets.levels.len)];
+    compact.post_girls = zon_assets.post_girls[0..@min(2, zon_assets.post_girls.len)];
+    compact.forms = zon_assets.forms[0..@min(2, zon_assets.forms.len)];
+    compact.battle_avatars = zon_assets.battle_avatars[0..@min(2, zon_assets.battle_avatars.len)];
+    compact.advances = zon_assets.advances[0..@min(2, zon_assets.advances.len)];
+    compact.passives = zon_assets.passives[0..@min(2, zon_assets.passives.len)];
+    compact.weapon_levels = zon_assets.weapon_levels[0..@min(2, zon_assets.weapon_levels.len)];
+    compact.weapon_stars = zon_assets.weapon_stars[0..@min(2, zon_assets.weapon_stars.len)];
+    compact.disc_levels = zon_assets.disc_levels[0..@min(2, zon_assets.disc_levels.len)];
+    compact.suits = zon_assets.suits[0..@min(2, zon_assets.suits.len)];
+    compact.zone_layers = zon_assets.zone_layers[0..@min(4, zon_assets.zone_layers.len)];
+    compact.zone_quests = zon_assets.zone_quests[0..@min(2, zon_assets.zone_quests.len)];
+    compact.trainings = zon_assets.trainings[0..@min(2, zon_assets.trainings.len)];
+    compact.activity_battles = zon_assets.activity_battles[0..@min(2, zon_assets.activity_battles.len)];
+    compact.double_elite_quests = zon_assets.double_elite_quests[0..@min(2, zon_assets.double_elite_quests.len)];
+    compact.boss_battle_quests = zon_assets.boss_battle_quests[0..@min(2, zon_assets.boss_battle_quests.len)];
+    compact.boss_battle_difficulties = zon_assets.boss_battle_difficulties[0..@min(2, zon_assets.boss_battle_difficulties.len)];
+    compact.teleports = zon_assets.teleports[0..@min(2, zon_assets.teleports.len)];
+    compact.unlocks = zon_assets.unlocks[0..@min(2, zon_assets.unlocks.len)];
+    compact.camera_stickers = zon_assets.camera_stickers[0..@min(2, zon_assets.camera_stickers.len)];
+    compact.photo_frames = zon_assets.photo_frames[0..@min(2, zon_assets.photo_frames.len)];
+    compact.photo_gestures = zon_assets.photo_gestures[0..@min(2, zon_assets.photo_gestures.len)];
+    compact.photo_filters = zon_assets.photo_filters[0..@min(2, zon_assets.photo_filters.len)];
+    compact.areas = zon_assets.areas[0..@min(2, zon_assets.areas.len)];
+    compact.area_groups = zon_assets.area_groups[0..@min(2, zon_assets.area_groups.len)];
+    compact.big_scene_portals = zon_assets.big_scene_portals[0..@min(2, zon_assets.big_scene_portals.len)];
+    compact.battle_events = zon_assets.battle_events[0..@min(2, zon_assets.battle_events.len)];
+    compact.play_types = zon_assets.play_types[0..@min(2, zon_assets.play_types.len)];
+    compact.layer_infos = zon_assets.layer_infos[0..@min(2, zon_assets.layer_infos.len)];
+    compact.default_npcs = zon_assets.default_npcs[0..@min(2, zon_assets.default_npcs.len)];
+    compact.hadal_room_buffs = zon_assets.hadal_room_buffs[0..@min(2, zon_assets.hadal_room_buffs.len)];
+    compact.hadal_buffs = zon_assets.hadal_buffs[0..@min(2, zon_assets.hadal_buffs.len)];
+    compact.equipment_property_pools = zon_assets.equipment_property_pools[0..@min(2, zon_assets.equipment_property_pools.len)];
+    compact.equipment_slot_rules = zon_assets.equipment_slot_rules[0..@min(2, zon_assets.equipment_slot_rules.len)];
+    compact.avatar_skill_names = zon_assets.avatar_skill_names[0..@min(2, zon_assets.avatar_skill_names.len)];
+    compact.text_map = zon_assets.text_map[0..@min(4, zon_assets.text_map.len)];
+
+    // 1. Deterministic FailingAllocator across encode, decodeSaveTables, and decodeAllTables.
+    try std.testing.checkAllAllocationFailures(a, templateBinRoundtripOomCase, .{&compact});
+
+    const valid = try Assets.TemplateBin.encode(a, &compact);
+    defer a.free(valid);
+    const buf = try a.alignedAlloc(u8, .@"4", valid.len);
+    defer a.free(buf);
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const expectAllInvalid = struct {
+        fn check(alloc: std.mem.Allocator, io_ctx: std.Io, dir: std.Io.Dir, bytes: []align(4) const u8, check_save: bool, check_gui: bool) !void {
+            var out: Assets = .{ .arena = .init(alloc) };
+            defer out.deinit();
+            try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), bytes, &out));
+            if (check_save) {
+                var save_out: Assets = .{ .arena = .init(alloc) };
+                defer save_out.deinit();
+                try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeSaveTables(save_out.arena.allocator(), bytes, &save_out));
+            }
+            if (check_gui) {
+                try dir.writeFile(io_ctx, .{ .sub_path = Assets.TemplateBin.filename, .data = bytes });
+                try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.loadGuiCatalog(alloc, io_ctx, dir));
+            }
+        }
+    }.check;
+
+    // 2. Truncated buffers across header & body boundaries (0..@sizeOf(Header) and truncated body).
+    @memcpy(buf, valid);
+    for ([_]usize{ 0, 1, 7, 8, 19, 20, @sizeOf(Assets.TemplateBin.Header) - 1, @sizeOf(Assets.TemplateBin.Header), valid.len - 1 }) |cut| {
+        try expectAllInvalid(a, io, tmp.dir, buf[0..cut], true, true);
+    }
+
+    // 3. Mismatched total_bytes and unsupported versions (0, 4, 0xffffffff) with recomputed CRC-32.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        hdr.total_bytes = @intCast(valid.len - 4);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+    for ([_]u32{ 0, 4, 0xffffffff }) |bad_ver| {
+        @memcpy(buf, valid);
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        hdr.version = bad_ver;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+
+    // 4. Pool OOB, zero-length string pool, u32 wraparound, and multiplication overflow.
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        hdr.string_pool_len = 0;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        hdr.string_pool_off = 0xfffffff0;
+        hdr.string_pool_len = 0x20;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        hdr.stat_pool_count = 0xffffffff;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        hdr.u32_pool_count = 0xffffffff;
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+
+    // 5. OOB table offsets, misaligned offsets, and count*stride u64 overflow across save & GUI tables.
+    for ([_]struct { id: Assets.TemplateBin.TableId, in_save: bool, in_gui: bool }{
+        .{ .id = .avatars, .in_save = true, .in_gui = true },
+        .{ .id = .weapons, .in_save = true, .in_gui = true },
+        .{ .id = .suits, .in_save = false, .in_gui = true },
+        .{ .id = .zone_layers, .in_save = false, .in_gui = true },
+        .{ .id = .layer_infos, .in_save = false, .in_gui = true },
+        .{ .id = .hadal_room_buffs, .in_save = false, .in_gui = true },
+        .{ .id = .text_map, .in_save = false, .in_gui = true },
+    }) |tc| {
+        // Offset inside Header (< @sizeOf(Header)).
+        @memcpy(buf, valid);
+        {
+            const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+            hdr.tables[@backingInt(tc.id)].off = 20;
+            hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+            try expectAllInvalid(a, io, tmp.dir, buf, tc.in_save, tc.in_gui);
+        }
+        // Offset past EOF.
+        @memcpy(buf, valid);
+        {
+            const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+            hdr.tables[@backingInt(tc.id)].off = @intCast(valid.len + 4);
+            hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+            try expectAllInvalid(a, io, tmp.dir, buf, tc.in_save, tc.in_gui);
+        }
+        // Count multiplication overflow.
+        @memcpy(buf, valid);
+        {
+            const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+            hdr.tables[@backingInt(tc.id)].count = 0xffffffff;
+            hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+            try expectAllInvalid(a, io, tmp.dir, buf, tc.in_save, tc.in_gui);
+        }
+    }
+
+    // 6. Missing NUL terminator & OOB string offset in RawAvatar (name_off / name_len at offsets 8, 12).
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const av_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.avatars)];
+        const name_len = std.mem.readInt(u32, buf[av_sec.off + 12 ..][0..4], .little);
+        try std.testing.expect(name_len >= 2);
+        // Shorten name_len by 1 so pool[name_off + name_len] points to a non-NUL character.
+        std.mem.writeInt(u32, buf[av_sec.off + 12 ..][0..4], name_len - 1, .little);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const av_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.avatars)];
+        std.mem.writeInt(u32, buf[av_sec.off + 8 ..][0..4], 0xffffffff, .little);
+        std.mem.writeInt(u32, buf[av_sec.off + 12 ..][0..4], 1, .little);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, true, true);
+    }
+
+    // 7. OOB sub-slices in RawPassive (stat_pool) and RawHadalRoomBuff (u32_pool).
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const p_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.passives)];
+        try std.testing.expect(p_sec.count > 0);
+        // RawPassive: skill_id(0), stats_start(4), stats_len(8).
+        std.mem.writeInt(u32, buf[p_sec.off + 4 ..][0..4], 0xffffffff, .little);
+        std.mem.writeInt(u32, buf[p_sec.off + 8 ..][0..4], 1, .little);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, false, false);
+    }
+    @memcpy(buf, valid);
+    {
+        const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
+        const rb_sec = hdr.tables[@backingInt(Assets.TemplateBin.TableId.hadal_room_buffs)];
+        try std.testing.expect(rb_sec.count > 0);
+        // RawHadalRoomBuff: room_id(0), buffs_start(4), buffs_len(8).
+        std.mem.writeInt(u32, buf[rb_sec.off + 4 ..][0..4], 0xffffffff, .little);
+        std.mem.writeInt(u32, buf[rb_sec.off + 8 ..][0..4], 1, .little);
+        hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
+        try expectAllInvalid(a, io, tmp.dir, buf, false, true);
+    }
+}

@@ -1227,3 +1227,57 @@ test "leave prompt opens unsaved preferences popup once per session and clears o
     try std.testing.expect(prompt.takeOpenRequest());
     try std.testing.expectEqual(@as(?LeaveAction, .{ .child = .discs }), prompt.action);
 }
+
+test "embedded vendor/zift rejects malformed and truncated .ziff containers safely without crashing" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "target");
+    try tmp.dir.writeFile(io, .{ .sub_path = "target/sentinel.txt", .data = "untouched" });
+
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const target_dir = try std.fs.path.join(a, &.{ root, "target" });
+    defer a.free(target_dir);
+    const ziff_path = try std.fs.path.join(a, &.{ root, "malformed.ziff" });
+    defer a.free(ziff_path);
+
+    const zift = @import("zift");
+    var huge_hdr_case: [16 + 64]u8 = @splat(0);
+    @memcpy(huge_hdr_case[0..16], "ZIFF\x00\x00\x01\x00\xff\xff\xff\xff\xff\xff\xff\x7f");
+    var trunc_body_case: [16 + 80]u8 = @splat(0);
+    @memcpy(trunc_body_case[0..16], "ZIFF\x00\x00\x01\x00\x6a\x00\x00\x00\x00\x00\x00\x00");
+    var bad_footer_case: [16 + 170]u8 = @splat(0);
+    @memcpy(bad_footer_case[0..16], "ZIFF\x00\x00\x01\x00\x6a\x00\x00\x00\x00\x00\x00\x00");
+
+    const cases = [_][]const u8{
+        "",
+        "ZI",
+        "ZIFF",
+        "NOTAZIFF00000000",
+        // Unfinalized preamble (flag = 0)
+        "ZIFF\x00\x00\x00\x00\x6a\x00\x00\x00\x00\x00\x00\x00",
+        // Finalized preamble with huge header_len > max_header_bytes
+        &huge_hdr_case,
+        // Finalized preamble with valid header_len=106 but truncated body & missing footer
+        &trunc_body_case,
+        // Finalized preamble + zeroed header + bad footer magic
+        &bad_footer_case,
+    };
+
+    for (cases) |payload| {
+        try tmp.dir.writeFile(io, .{ .sub_path = "malformed.ziff", .data = payload });
+        var out_buf: std.Io.Writer.Allocating = .init(a);
+        defer out_buf.deinit();
+        var arena: std.heap.ArenaAllocator = .init(a);
+        defer arena.deinit();
+        if (zift.run(arena.allocator(), io, ziff_path, target_dir, true, true, false, &out_buf.writer)) |_| {
+            return error.TestExpectedError;
+        } else |_| {}
+    }
+
+    const sentinel = try tmp.dir.readFileAlloc(io, "target/sentinel.txt", a, .limited(64));
+    defer a.free(sentinel);
+    try std.testing.expectEqualStrings("untouched", sentinel);
+}
