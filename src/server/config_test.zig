@@ -413,3 +413,33 @@ test "practice_override defaults to none, round-trips, preserves on unrelated sa
     defer allocator.free(bad_path);
     try std.testing.expectError(error.InvalidPracticeOverride, Config.load(allocator, io, bad_path, null));
 }
+
+test "readDocument accepts exact 16 KiB config file and rejects 16 KiB + 1 byte" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const prefix = ".{ .data_dir = \"data\" }";
+    const exact = try allocator.alloc(u8, 16 * 1024);
+    defer allocator.free(exact);
+    @memcpy(exact[0..prefix.len], prefix);
+    @memset(exact[prefix.len .. exact.len - 1], ' ');
+    exact[exact.len - 1] = '\n';
+    try tmp.dir.writeFile(io, .{ .sub_path = "exact16k.zon", .data = exact });
+    const exact_path = try tmp.dir.realPathFileAlloc(io, "exact16k.zon", allocator);
+    defer allocator.free(exact_path);
+
+    var doc = try Config.readDocument(allocator, io, exact_path);
+    defer doc.deinit();
+    try std.testing.expectEqualStrings("data", doc.paths.data_dir);
+
+    const over = try allocator.alloc(u8, 16 * 1024 + 1);
+    defer allocator.free(over);
+    @memcpy(over[0..prefix.len], prefix);
+    @memset(over[prefix.len .. over.len - 1], ' ');
+    over[over.len - 1] = '\n';
+    try tmp.dir.writeFile(io, .{ .sub_path = "over16k.zon", .data = over });
+    const over_path = try tmp.dir.realPathFileAlloc(io, "over16k.zon", allocator);
+    defer allocator.free(over_path);
+
+    try std.testing.expectError(error.StreamTooLong, Config.readDocument(allocator, io, over_path));
+}

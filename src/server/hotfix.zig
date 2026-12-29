@@ -171,15 +171,15 @@ pub const cancel_phase_timeout_ms: i32 = 2500;
 pub const CancelControl = struct {
     cancelled: std.atomic.Value(bool) = .init(false),
 
-    pub fn reset(self: *CancelControl, _: std.Io) void {
+    pub fn reset(self: *CancelControl) void {
         self.cancelled.store(false, .release);
     }
 
-    pub fn isCancelled(self: *CancelControl, _: std.Io) bool {
+    pub fn isCancelled(self: *CancelControl) bool {
         return self.cancelled.load(.acquire);
     }
 
-    pub fn cancel(self: *CancelControl, _: std.Io) void {
+    pub fn cancel(self: *CancelControl) void {
         self.cancelled.store(true, .release);
     }
 };
@@ -548,9 +548,10 @@ pub fn loadFile(gpa: Allocator, io: std.Io, path: []const u8) !Document {
         const base = std.fs.path.basename(path);
         var dir = try std.Io.Dir.openDirAbsolute(io, parent, .{});
         defer dir.close(io);
-        break :blk try dir.readFileAlloc(io, base, gpa, .limited(max_source_bytes));
-    } else try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_source_bytes));
+        break :blk try dir.readFileAlloc(io, base, gpa, .limited(max_source_bytes + 1));
+    } else try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_source_bytes + 1));
     defer gpa.free(raw);
+    if (raw.len > max_source_bytes) return error.StreamTooLong;
     return try parseSource(gpa, raw);
 }
 
@@ -826,8 +827,8 @@ fn isLoopbackHost(host_slice: []const u8) bool {
         std.mem.eql(u8, host_slice, "[::1]");
 }
 
-fn mapWinHttpOrCancelled(io: std.Io, cancel: ?*CancelControl) anyerror {
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+fn mapWinHttpOrCancelled(cancel: ?*CancelControl) anyerror {
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     return mapWinHttpError();
 }
 
@@ -857,7 +858,7 @@ fn httpGetBytes(
     cancel: ?*CancelControl,
 ) ![]u8 {
     if (diag) |d| d.* = .{};
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
     const trimmed_url = std.mem.trim(u8, url, " \t\r\n");
     if (!profile.isValidHttpUrl(trimmed_url)) return error.InvalidHotfixUrl;
@@ -905,7 +906,7 @@ fn httpGetBytes(
     const proxy_w: ?[:0]u16 = if (env_proxy) |p| try std.unicode.utf8ToUtf16LeAllocZ(gpa, p) else null;
     defer if (proxy_w) |pw| gpa.free(pw);
 
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     const rem_before_open = remainingBudgetMs(io, deadline_ms);
     if (rem_before_open) |rem| if (rem <= 0) return error.HttpTimeout;
 
@@ -916,7 +917,7 @@ fn httpGetBytes(
     else
         winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_AUTOMATIC_PROXY, null, null, 0) orelse
             winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_DEFAULT_PROXY, null, null, 0);
-    const h_session = session orelse return mapWinHttpOrCancelled(io, cancel);
+    const h_session = session orelse return mapWinHttpOrCancelled(cancel);
     defer _ = winhttp.WinHttpCloseHandle(h_session);
 
     const cancellable = cancel != null;
@@ -928,33 +929,33 @@ fn httpGetBytes(
         effectivePhaseTimeout(timeouts.receive_ms, rem_before_open, cancellable),
     );
 
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
-    const h_connect = winhttp.WinHttpConnect(h_session, host_w.ptr, port, 0) orelse return mapWinHttpOrCancelled(io, cancel);
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
+    const h_connect = winhttp.WinHttpConnect(h_session, host_w.ptr, port, 0) orelse return mapWinHttpOrCancelled(cancel);
     defer _ = winhttp.WinHttpCloseHandle(h_connect);
 
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     const flags: u32 = if (is_https) winhttp.FLAG_SECURE else 0;
-    const h_request = winhttp.WinHttpOpenRequest(h_connect, get_w, object_w.ptr, null, null, null, flags) orelse return mapWinHttpOrCancelled(io, cancel);
+    const h_request = winhttp.WinHttpOpenRequest(h_connect, get_w, object_w.ptr, null, null, null, flags) orelse return mapWinHttpOrCancelled(cancel);
     defer _ = winhttp.WinHttpCloseHandle(h_request);
 
     var decomp: u32 = winhttp.DECOMPRESSION_FLAG_GZIP | winhttp.DECOMPRESSION_FLAG_DEFLATE;
     _ = winhttp.WinHttpSetOption(h_request, winhttp.OPTION_DECOMPRESSION, &decomp, @sizeOf(u32));
     var redirect_policy: u32 = winhttp.OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     if (winhttp.WinHttpSetOption(h_request, winhttp.OPTION_REDIRECT_POLICY, &redirect_policy, @sizeOf(u32)) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
 
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
     if (winhttp.WinHttpSendRequest(h_request, headers_w, @intCast(headers_w.len), null, 0, 0, 0) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
     if (winhttp.WinHttpReceiveResponse(h_request, null) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
 
     var status_code: u32 = 0;
     var status_size: u32 = @sizeOf(u32);
@@ -966,7 +967,7 @@ fn httpGetBytes(
         &status_size,
         null,
     ) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
     if (diag) |d| d.http_status = @intCast(@min(status_code, std.math.maxInt(u16)));
     if (status_code != 200) return error.HttpStatusNotOk;
@@ -975,11 +976,11 @@ fn httpGetBytes(
     errdefer out.deinit(gpa);
     var chunk: [8192]u8 = undefined;
     while (true) {
-        if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+        if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
         if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
         var read_now: u32 = 0;
         if (winhttp.WinHttpReadData(h_request, &chunk, @intCast(chunk.len), &read_now) == 0) {
-            return mapWinHttpOrCancelled(io, cancel);
+            return mapWinHttpOrCancelled(cancel);
         }
         if (read_now == 0) break;
         const slice = chunk[0..read_now];
@@ -1051,7 +1052,7 @@ pub fn checkUrlListWithCancel(
         null;
 
     for (urls) |url| {
-        if (cancel) |c| if (c.isCancelled(io)) {
+        if (cancel) |c| if (c.isCancelled()) {
             result.manifest_err = error.Cancelled;
             result.manifest_http_status = null;
             return result;

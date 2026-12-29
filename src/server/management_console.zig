@@ -493,28 +493,14 @@ fn formatBattleEntry(host: *core.Host, out: *std.Io.Writer, entry: core.BattleSu
 
 fn exportBattle(host: *core.Host, out: *std.Io.Writer, index_1based: usize, prefix: []const u8) !Result {
     const record = host.copyBattleRecord(index_1based - 1) orelse return error.BattleNotFound;
-    const report_path = try host.allocator.print("{s}.txt", .{prefix});
-    defer host.allocator.free(report_path);
-    const loadout_path = try host.allocator.print("{s}.loadout.zon", .{prefix});
-    defer host.allocator.free(loadout_path);
-
-    var report_buf: std.Io.Writer.Allocating = .init(host.allocator);
-    defer report_buf.deinit();
-    formatBattleEntry(host, &report_buf.writer, record.summary) catch return error.OutOfMemory;
-
-    var zon_buf: std.Io.Writer.Allocating = .init(host.allocator);
-    defer zon_buf.deinit();
-    core.BattleHistory.formatLoadoutZon(host.allocator, &zon_buf.writer, &record.loadout) catch |err| switch (err) {
-        error.WriteFailed => return error.OutOfMemory,
-        else => return err,
+    core.BattleHistory.exportRecord(host.io, host.allocator, record, prefix, host.battleNameLookup()) catch |err| switch (err) {
+        error.Canceled, error.OutOfMemory => return err,
+        else => {
+            try out.print("battles export could not write output files ({t}). Check the prefix path and directory permissions.\n", .{err});
+            return .failed;
+        },
     };
-
-    core.BattleHistory.writeExportPair(host.io, report_path, report_buf.written(), loadout_path, zon_buf.written()) catch |err| {
-        if (err == error.Canceled) return error.Canceled;
-        try out.print("battles export could not write output files ({t}). Check the prefix path and directory permissions.\n", .{err});
-        return .failed;
-    };
-    try out.print("Exported battle #{d} to {s} and {s}\n", .{ record.summary.seq, report_path, loadout_path });
+    try out.print("Exported battle #{d} to {s}.txt and {s}.loadout.zon\n", .{ record.summary.seq, prefix, prefix });
     return .done;
 }
 

@@ -77,7 +77,7 @@ fn loadPreferences(self: *Settings, allocator: std.mem.Allocator, io: std.Io) vo
 
 pub fn deinit(self: *Settings, allocator: std.mem.Allocator) void {
     if (self.hotfix_fetch_task) |*task| {
-        if (self.hotfix_fetch_io) |io| self.hotfix_fetch_cancel.cancel(io);
+        self.hotfix_fetch_cancel.cancel();
         task.await(self.hotfix_fetch_io.?);
     }
     if (self.hotfix_fetch_result) |*res| res.deinit();
@@ -87,9 +87,9 @@ pub fn deinit(self: *Settings, allocator: std.mem.Allocator) void {
     allocator.free(self.path);
 }
 
-pub fn cancelHotfixCheck(self: *Settings, io: std.Io) void {
+pub fn cancelHotfixCheck(self: *Settings) void {
     if (self.hotfix_fetch_task != null) {
-        self.hotfix_fetch_cancel.cancel(io);
+        self.hotfix_fetch_cancel.cancel();
     }
 }
 
@@ -644,7 +644,7 @@ fn beginHotfixCheck(self: *Settings, host: *core.Host) void {
     if (self.hotfix_fetch_result) |*res| res.deinit();
     self.hotfix_fetch_result = null;
     self.hotfix_fetch_done.store(false, .release);
-    self.hotfix_fetch_cancel.reset(host.io);
+    self.hotfix_fetch_cancel.reset();
     self.hotfix_fetch_task = host.io.concurrent(hotfixFetchWorker, .{self}) catch |err| {
         self.setMessage(.{ "无法启动热更检查（{t}）。", "Could not start hotfix check ({t})." }, .{err});
         return;
@@ -661,14 +661,18 @@ const HotfixSnapshot = struct {
             const base = std.fs.path.basename(path);
             var dir = try std.Io.Dir.openDirAbsolute(io, parent, .{});
             defer dir.close(io);
-            break :blk dir.readFileAlloc(io, base, allocator, .limited(core.Hotfix.max_source_bytes)) catch |err| switch (err) {
+            break :blk dir.readFileAlloc(io, base, allocator, .limited(core.Hotfix.max_source_bytes + 1)) catch |err| switch (err) {
                 error.FileNotFound => return .{ .existed = false, .bytes = null },
                 else => return err,
             };
-        } else std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(core.Hotfix.max_source_bytes)) catch |err| switch (err) {
+        } else std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(core.Hotfix.max_source_bytes + 1)) catch |err| switch (err) {
             error.FileNotFound => return .{ .existed = false, .bytes = null },
             else => return err,
         };
+        if (raw.len > core.Hotfix.max_source_bytes) {
+            allocator.free(raw);
+            return error.StreamTooLong;
+        }
         return .{ .existed = true, .bytes = raw };
     }
 
@@ -2073,4 +2077,34 @@ test "rejects corrupt hotfix.zon without overwriting and rolls back hotfix.zon i
     s.alignAudioOverlayToCached(&host, .overlay_3_3);
     try std.testing.expect(!s.result_ok);
     try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, "hotfix.zon", .{}));
+}
+
+test "HotfixSnapshot.capture accepts exact max_source_bytes and rejects max_source_bytes + 1" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+
+    const exact = try a.alloc(u8, core.Hotfix.max_source_bytes);
+    defer a.free(exact);
+    @memset(exact, 'a');
+    try tmp.dir.writeFile(io, .{ .sub_path = "exact.zon", .data = exact });
+    const exact_path = try std.fs.path.join(a, &.{ root, "exact.zon" });
+    defer a.free(exact_path);
+
+    var snap = try HotfixSnapshot.capture(a, io, exact_path);
+    defer snap.deinit(a);
+    try std.testing.expect(snap.existed);
+    try std.testing.expectEqual(core.Hotfix.max_source_bytes, snap.bytes.?.len);
+
+    const over = try a.alloc(u8, core.Hotfix.max_source_bytes + 1);
+    defer a.free(over);
+    @memset(over, 'a');
+    try tmp.dir.writeFile(io, .{ .sub_path = "over.zon", .data = over });
+    const over_path = try std.fs.path.join(a, &.{ root, "over.zon" });
+    defer a.free(over_path);
+
+    try std.testing.expectError(error.StreamTooLong, HotfixSnapshot.capture(a, io, over_path));
 }

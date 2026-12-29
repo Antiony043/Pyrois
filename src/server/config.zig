@@ -129,7 +129,8 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     if (path.len == 0) return error.EmptyConfigurationPath;
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
-    const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024), .of(u8), 0);
+    const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024 + 1), .of(u8), 0);
+    if (source.len > 16 * 1024) return error.StreamTooLong;
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const disk = try std.zon.parse.fromSlice(DiskPaths, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics });
     const audio_overlay_explicit = disk.audio_overlay_mode != null or disk.audio_overlay;
@@ -153,7 +154,7 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
         },
         .practice_override = disk.practice_override,
     };
-    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to profile.default_assets_dir.
+    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 / 3.5.0 default asset paths to profile.default_assets_dir.
     if (profile.isLegacyAssetsDir(paths.assets_dir)) {
         paths.assets_dir = profile.default_assets_dir;
     }

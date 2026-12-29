@@ -6,6 +6,7 @@
 // Modified 2026-11 by Antiony043 (Pyrois).
 const std = @import("std");
 const Assets = @import("assets.zig");
+const atomic_fs = @import("atomic_fs.zig");
 const pb = @import("protocol").pb.main;
 
 const Entrance = struct { id: u32, zone: u32, kind: pb.EntranceType = .scheduled };
@@ -282,19 +283,7 @@ pub const Calendar = struct {
         var atomic = try dir.createFileAtomic(io, filename, .{ .replace = true });
         defer atomic.deinit(io);
         try atomic.file.writePositionalAll(io, &bytes, 0);
-        try atomic.file.sync(io);
-        const delays_ms = [_]u32{ 10, 20, 40, 80 };
-        var attempt: usize = 0;
-        while (true) {
-            atomic.replace(io) catch |err| {
-                const transient = err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
-                if (!transient or attempt >= delays_ms.len) return err;
-                io.sleep(std.Io.Duration.fromMilliseconds(delays_ms[attempt]), .awake) catch {};
-                attempt += 1;
-                continue;
-            };
-            break;
-        }
+        try atomic_fs.commitReplaceSynced(io, &atomic);
     }
 
     pub fn schedule(self: *const Calendar, a: std.mem.Allocator, assets: *const Assets, unix_ms: i64) !pb.GetHadalZoneDataScRsp {
@@ -492,12 +481,6 @@ pub fn zoneOwner(assets: *const Assets, zone_id: u32) ZoneOwner {
     }
     if (isPermanentOrFixedShiyuZone(zone_id)) return .fixed_hadal;
     return .unknown;
-}
-
-pub fn checkShiyuRotation(assets: *const Assets, entrance_id: u32, zone_id: u32) ZoneMatch {
-    if (!isShiyuEntrance(entrance_id)) return .unknown_zone;
-    if (isShiyuRotation(assets, zone_id) and hasLayerData(assets, zone_id)) return .valid;
-    return if (zoneOwner(assets, zone_id) != .unknown) .wrong_group else .unknown_zone;
 }
 
 /// Resolves user-entered Shiyu Critical Node IDs against loaded templates:

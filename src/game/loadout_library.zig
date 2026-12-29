@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const Loadout = @import("loadout.zig");
+const atomic_fs = @import("atomic_fs.zig");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 
@@ -147,23 +148,6 @@ pub fn readSource(allocator: Allocator, io: Io, dir_path: []const u8, name: []co
     };
 }
 
-const transient_retry_delays_ms = [_]u32{ 10, 20, 40, 80 };
-
-fn commitReplaceWithRetry(io: Io, atomic: *Io.File.Atomic) !void {
-    try atomic.file.sync(io);
-    var attempt: usize = 0;
-    while (true) {
-        atomic.replace(io) catch |err| {
-            const transient = err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
-            if (!transient or attempt >= transient_retry_delays_ms.len) return err;
-            io.sleep(Io.Duration.fromMilliseconds(transient_retry_delays_ms[attempt]), .awake) catch {};
-            attempt += 1;
-            continue;
-        };
-        return;
-    }
-}
-
 /// Atomically writes `<dir_path>/<name>.zon` enforcing strict filename validation,
 /// 128 KiB ceiling, valid UTF-8, pure LF line endings, no UTF-8 BOM, and no embedded NUL bytes.
 /// Creates `dir_path` if it does not yet exist.
@@ -183,7 +167,7 @@ pub fn writeSource(allocator: Allocator, io: Io, dir_path: []const u8, name: []c
     var atomic = try dir.createFileAtomic(io, fname, .{ .replace = true });
     defer atomic.deinit(io);
     try atomic.file.writeStreamingAll(io, source);
-    try commitReplaceWithRetry(io, &atomic);
+    try atomic_fs.commitReplaceSynced(io, &atomic);
 }
 
 /// Serializes `spec` to pure-LF `.zon` and writes it atomically via `writeSource`.

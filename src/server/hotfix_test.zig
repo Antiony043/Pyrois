@@ -577,7 +577,7 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
     // 1. Pre-cancelled controller returns error.Cancelled immediately without touching the network.
     {
         var cancel: Hotfix.CancelControl = .{};
-        cancel.cancel(io);
+        cancel.cancel();
         var res = Hotfix.checkUrlListWithCancel(
             allocator,
             io,
@@ -658,7 +658,7 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
                     io.sleep(.fromMilliseconds(10), .awake) catch {};
                 }
                 io.sleep(.fromMilliseconds(20), .awake) catch {};
-                self.ctrl.cancel(io);
+                self.ctrl.cancel();
             }
         };
         var cancel_task = try io.concurrent(Canceller.run, .{Canceller{ .accepted = &slow.accepted, .ctrl = &cancel }});
@@ -712,8 +712,8 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
                 while (!self.accepted.load(.acquire) and waited < 500) : (waited += 10) {
                     io.sleep(.fromMilliseconds(10), .awake) catch {};
                 }
-                self.ctrl.cancel(io);
-                self.ctrl.cancel(io); // repeated cancel stays idempotent
+                self.ctrl.cancel();
+                self.ctrl.cancel(); // repeated cancel stays idempotent
             }
         };
         var cancel_task = try io.concurrent(Canceller.run, .{Canceller{ .accepted = &hung.accepted, .ctrl = &cancel }});
@@ -732,8 +732,8 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
         defer res.deinit();
         try std.testing.expect(res.manifest == null);
         try std.testing.expectEqual(@as(?anyerror, error.Cancelled), res.manifest_err);
-        cancel.reset(io);
-        try std.testing.expect(!cancel.isCancelled(io));
+        cancel.reset();
+        try std.testing.expect(!cancel.isCancelled());
     }
 }
 
@@ -905,4 +905,36 @@ test "assets metadata data_revision aligns with built-in profile and packaging/h
             ),
         );
     }
+}
+
+test "loadFile accepts exact max_source_bytes and rejects max_source_bytes + 1" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(root);
+
+    const base = try std.Io.Dir.cwd().readFileAlloc(io, "packaging/hotfix.zon", allocator, .limited(Hotfix.max_source_bytes));
+    defer allocator.free(base);
+
+    const exact = try allocator.alloc(u8, Hotfix.max_source_bytes);
+    defer allocator.free(exact);
+    @memcpy(exact[0..base.len], base);
+    @memset(exact[base.len..], ' ');
+    try tmp.dir.writeFile(io, .{ .sub_path = "exact.zon", .data = exact });
+    const exact_path = try std.fs.path.join(allocator, &.{ root, "exact.zon" });
+    defer allocator.free(exact_path);
+
+    var doc = try Hotfix.loadFile(allocator, io, exact_path);
+    defer doc.deinit();
+    try std.testing.expect(doc.data.versionMatches());
+
+    const over = try allocator.alloc(u8, Hotfix.max_source_bytes + 1);
+    defer allocator.free(over);
+    @memcpy(over[0..base.len], base);
+    @memset(over[base.len..], ' ');
+    try tmp.dir.writeFile(io, .{ .sub_path = "over.zon", .data = over });
+    const over_path = try std.fs.path.join(allocator, &.{ root, "over.zon" });
+    defer allocator.free(over_path);
+
+    try std.testing.expectError(error.StreamTooLong, Hotfix.loadFile(allocator, io, over_path));
 }

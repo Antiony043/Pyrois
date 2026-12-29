@@ -255,12 +255,15 @@ pub fn main(init: std.process.Init) !void {
         try runHotfixCli(arena, io, path, options);
         return;
     }
-    var host: core.Host = .{ .io = io, .allocator = std.heap.smp_allocator, .config_path = path, .data_override = options.data_override };
+    const host_allocator = std.heap.smp_allocator;
+    const host = try host_allocator.create(core.Host);
+    defer host_allocator.destroy(host);
+    host.* = .{ .io = io, .allocator = host_allocator, .config_path = path, .data_override = options.data_override };
     if (options.trace_game) host.on_game_trace = core.GameTrace.log;
     host.auto_backup.store(options.auto_backup, .release);
     const manage = options.mode == .manage;
     if (manage) host.on_update = onManagementUpdate;
-    signal_host = &host;
+    signal_host = host;
     defer signal_host = null;
     if (!SetConsoleCtrlHandler(onConsoleSignal, .TRUE).toBool()) return error.ConsoleHandlerFailed;
     defer _ = SetConsoleCtrlHandler(onConsoleSignal, .FALSE);
@@ -271,7 +274,7 @@ pub fn main(init: std.process.Init) !void {
         if (host.snapshot().state != .starting) break;
         startup_update.waitUncancelable(io);
     };
-    var input = if (manage and host.snapshot().state == .running) io.concurrent(management.run, .{&host}) catch |err| {
+    var input = if (manage and host.snapshot().state == .running) io.concurrent(management.run, .{host}) catch |err| {
         host.requestStop();
         host.join();
         return err;

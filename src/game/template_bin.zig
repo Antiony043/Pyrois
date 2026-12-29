@@ -850,14 +850,6 @@ pub const NameEntry = struct {
             .en => if (self.en.len != 0) self.en else self.chs,
         };
     }
-
-    pub fn labelForLocale(self: NameEntry, locale: Assets.Locale) ?[:0]const u8 {
-        const s = switch (locale) {
-            .zh_cn => self.chs,
-            .en => self.en,
-        };
-        return if (s.len != 0) s else null;
-    }
 };
 
 /// Lightweight GUI-only read-only catalog loaded from external `templates.bin` (or `filecfg/*.zon`

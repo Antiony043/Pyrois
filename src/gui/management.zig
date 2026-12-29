@@ -532,7 +532,7 @@ fn submit(panel: *Panel, host: *core.Host, cmd: core.ManagementCommand, override
         .edit => .edit,
         .save => .save,
         .kick, .schedule, .backup => .other,
-        .delete_account, .training_override, .practice_override, .apply_loadout => unreachable,
+        .delete_account, .training_override, .practice_override, .apply_loadout, .cleanup_discs => unreachable,
     };
     panel.pending_context = switch (cmd) {
         .inspect => null,
@@ -541,14 +541,15 @@ fn submit(panel: *Panel, host: *core.Host, cmd: core.ManagementCommand, override
         .kick => |uid| .{ .page = panel.page, .uid = uid, .kind = .disconnect },
         .schedule => .{ .page = .schedule, .uid = null, .kind = .schedule },
         .backup => |req| .{ .page = panel.page, .uid = req.uid, .kind = .backup },
-        .delete_account, .training_override, .practice_override, .apply_loadout => unreachable,
+        .delete_account, .training_override, .practice_override, .apply_loadout, .cleanup_discs => unreachable,
     };
     panel.local_error[0] = 0;
 }
 
 fn applyFile(panel: *Panel, host: *core.Host, path: []const u8) !void {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(host.io, path, host.allocator, .limited(128 * 1024));
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(host.io, path, host.allocator, .limited(128 * 1024 + 1));
     defer host.allocator.free(bytes);
+    if (bytes.len > 128 * 1024) return error.StreamTooLong;
     try panel.submit(host, .{ .edit = .{ .uid = panel.data.uid, .source = bytes } }, .operation_file);
     panel.submitted_avatar = false;
 }
@@ -1772,4 +1773,43 @@ test "stopping service clears cached rotations even when no player or draft is a
     panel.update(&host, .{ .state = .stopped }, false);
     try std.testing.expect(!panel.rotations_loaded);
     try std.testing.expectEqual(@as(usize, 0), panel.rotations.len);
+}
+
+test "applyFile accepts exact 128 KiB input and rejects 128 KiB + 1 byte" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(root);
+
+    const exact = try allocator.alloc(u8, 128 * 1024);
+    defer allocator.free(exact);
+    @memset(exact, ' ');
+    try tmp.dir.writeFile(io, .{ .sub_path = "exact.zon", .data = exact });
+    const exact_path = try std.fs.path.join(allocator, &.{ root, "exact.zon" });
+    defer allocator.free(exact_path);
+
+    const over = try allocator.alloc(u8, 128 * 1024 + 1);
+    defer allocator.free(over);
+    @memset(over, ' ');
+    try tmp.dir.writeFile(io, .{ .sub_path = "over.zon", .data = over });
+    const over_path = try std.fs.path.join(allocator, &.{ root, "over.zon" });
+    defer allocator.free(over_path);
+
+    var host: core.Host = .{ .io = io, .allocator = allocator, .config_path = "unused" };
+    host.view.state = .running;
+    var panel: Panel = .{};
+    defer panel.deinit(allocator);
+    panel.data.uid = 7;
+
+    try panel.applyFile(&host, exact_path);
+    try std.testing.expect(panel.pending == .edit);
+    try std.testing.expect(host.pending_command != null and host.pending_command.? == .edit);
+    try std.testing.expectEqual(@as(usize, 128 * 1024), host.pending_command.?.edit.source.len);
+    host.allocator.free(host.pending_command.?.edit.source);
+    host.pending_command = null;
+    host.view.admin_pending = false;
+
+    try std.testing.expectError(error.StreamTooLong, panel.applyFile(&host, over_path));
 }

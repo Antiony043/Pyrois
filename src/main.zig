@@ -565,7 +565,7 @@ pub const Workspace = struct {
                     },
                     .close => {
                         if (w.host.done.load(.acquire) and !w.clients.busy() and !w.backups.busy() and !w.settings.busy() and !(w.settings.saved.launch_with_service and w.launcher.hasRun())) {
-                            w.settings.cancelHotfixCheck(w.host.io);
+                            w.settings.cancelHotfixCheck();
                             closing.* = true;
                         } else exit_prompt.* = true;
                     },
@@ -616,7 +616,7 @@ pub const Workspace = struct {
                 }
             }
             if (gui.pyrois_gui_form_button(tr("停服并退出", "Stop service and exit"), 104, .danger, true)) {
-                w.settings.cancelHotfixCheck(w.host.io);
+                w.settings.cancelHotfixCheck();
                 closing.* = true;
                 w.navigation.page = .run;
                 stopServiceAndClient(w.host, w.launcher, w.settings.saved.launch_with_service);
@@ -624,7 +624,7 @@ pub const Workspace = struct {
             }
             if (w.launcher.stop == .manual or w.launcher.stop == .elevation) {
                 if (gui.pyrois_gui_form_button(tr("仅退出 Pyrois", "Exit Pyrois only"), 112, .danger_ghost, true)) {
-                    w.settings.cancelHotfixCheck(w.host.io);
+                    w.settings.cancelHotfixCheck();
                     w.launcher.stop = .idle;
                     closing.* = true;
                     w.navigation.page = .run;
@@ -1280,4 +1280,9 @@ test "embedded vendor/zift rejects malformed and truncated .ziff containers safe
     const sentinel = try tmp.dir.readFileAlloc(io, "target/sentinel.txt", a, .limited(64));
     defer a.free(sentinel);
     try std.testing.expectEqualStrings("untouched", sentinel);
+}
+
+// `gui/client_manager.zig` imports `../client/update.zig`, so its tests live under the `src/` module root.
+test {
+    _ = ClientPanel;
 }

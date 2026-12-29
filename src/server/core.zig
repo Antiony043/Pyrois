@@ -41,6 +41,7 @@ pub const ManagementCommand = union(enum) {
     save: u32,
     edit: struct { uid: u32, source: []const u8 },
     apply_loadout: struct { uid: u32, source: []const u8 },
+    cleanup_discs: struct { uid: u32, mode: game.DiscCleanup.Mode },
     schedule: []const u8,
     backup: BackupRequest,
     delete_account: Backups.Deletion,
@@ -86,7 +87,6 @@ pub const Host = struct {
     admin_path: ?[]const u8 = null,
     admin_target: u32 = 0,
     pending_command: ?ManagementCommand = null,
-    pending_cleanup_discs: ?game.DiscCleanup.Mode = null,
     session_generation: u64 = 0,
     submitted_session: ?u64 = null,
     management_done: Io.Event = .is_set,
@@ -248,13 +248,7 @@ pub const Host = struct {
         if (uid == 0) return error.InvalidUid;
         host.mutex.lockUncancelable(host.io);
         defer host.mutex.unlock(host.io);
-        if (host.view.state != .running or host.stop_requested.load(.acquire)) return error.ServiceNotRunning;
-        if (host.view.admin_pending) return error.ManagementBusy;
-        host.pending_command = null;
-        host.pending_cleanup_discs = mode;
-        host.admin_target = uid;
-        host.submitted_session = if (host.view.online and host.view.player_uid == uid) host.session_generation else null;
-        host.signalManagement();
+        try host.submitLocked(.{ .cleanup_discs = .{ .uid = uid, .mode = mode } });
         return host.view.admin_token;
     }
 
@@ -295,10 +289,9 @@ pub const Host = struct {
                 if (host.view.online and host.view.player_uid == selection.account.uid) return error.AccountOnline;
                 break :blk null;
             },
-            .kick, .save, .inspect, .training_override, .practice_override => null,
+            .kick, .save, .inspect, .cleanup_discs, .training_override, .practice_override => null,
         };
         if (input) |source| if (source.len > 128 * 1024) return error.OperationTooLarge;
-        host.pending_cleanup_discs = null;
         host.pending_command = switch (command) {
             .edit => |edit| .{ .edit = .{ .uid = edit.uid, .source = try host.allocator.dupe(u8, edit.source) } },
             .apply_loadout => |req| .{ .apply_loadout = .{ .uid = req.uid, .source = try host.allocator.dupe(u8, req.source) } },
@@ -309,6 +302,7 @@ pub const Host = struct {
         host.admin_target = switch (command) {
             .edit => |edit| edit.uid,
             .apply_loadout => |req| req.uid,
+            .cleanup_discs => |req| req.uid,
             .save, .kick, .inspect => |uid| uid,
             .schedule, .training_override, .practice_override => 0,
             .backup => |req| req.uid orelse 0,
@@ -533,10 +527,9 @@ pub const Host = struct {
             .apply_loadout => |req| host.allocator.free(req.source),
             .schedule => |source| host.allocator.free(source),
             .backup => |req| if (req.label.len != 0) host.allocator.free(req.label),
-            .kick, .save, .inspect, .delete_account, .training_override, .practice_override => {},
+            .kick, .save, .inspect, .cleanup_discs, .delete_account, .training_override, .practice_override => {},
         };
         host.pending_command = null;
-        host.pending_cleanup_discs = null;
         host.management_done.set(host.io);
         host.mutex.unlock(host.io);
         if (host.on_update) |notify| notify();
@@ -629,43 +622,6 @@ const Connection = struct {
         notify(connection.trace_sequence, event);
     }
 };
-
-test "repeated packets only wake the desktop on a visible status change" {
-    const Observer = struct {
-        var count: usize = 0;
-        fn notify() void {
-            count += 1;
-        }
-    };
-    Observer.count = 0;
-    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused", .on_update = Observer.notify };
-    for (0..100) |_| host.publish(.running, 7, false, true, "ready", .{});
-    try std.testing.expectEqual(1, Observer.count);
-    host.publish(.running, 7, true, true, "ready", .{});
-    host.publish(.running, 7, true, true, "save failed", .{});
-    host.publish(.running, 7, false, false, "offline", .{});
-    try std.testing.expectEqual(4, Observer.count);
-}
-
-test "queued edits keep their submitted online session or offline target" {
-    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
-    host.publish(.running, 7, false, true, "online", .{});
-    {
-        try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
-        defer host.finishAdmin(false, "test complete", .{});
-        try host.verifySubmittedSession(true);
-        host.publish(.running, 7, false, false, "disconnected", .{});
-        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(false));
-        host.publish(.running, 7, false, true, "new session, same UID", .{});
-        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
-    }
-    host.publish(.running, 7, false, false, "offline", .{});
-    try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
-    defer host.finishAdmin(false, "test complete", .{});
-    try host.verifySubmittedSession(false);
-    host.publish(.running, 7, false, true, "now online", .{});
-    try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
-}
 
 const Runtime = struct {
     host: *Host,
@@ -1010,12 +966,8 @@ const Runtime = struct {
         const target = host.admin_target;
         const active = runtime.online();
         const matches = if (active) |c| c.account.?.data.id == target else false;
-        if (host.pending_cleanup_discs) |mode| {
-            try host.verifySubmittedSession(matches);
-            return runtime.applyCleanupDiscs(if (matches) active else null, mode);
-        }
         const command = host.pending_command.?;
-        if (command == .edit or command == .apply_loadout or command == .kick) try host.verifySubmittedSession(matches);
+        if (command == .edit or command == .apply_loadout or command == .cleanup_discs or command == .kick) try host.verifySubmittedSession(matches);
         if (command == .edit) {
             if (matches) return runtime.applyEdit(active);
             return runtime.applyEdit(null);
@@ -1025,6 +977,7 @@ const Runtime = struct {
             return runtime.applyLoadout(null);
         }
         switch (command) {
+            .cleanup_discs => |req| return runtime.applyCleanupDiscs(if (matches) active else null, req.mode),
             .delete_account => |selection| {
                 if (matches) return error.AccountOnline;
                 const record = runtime.store.getById(target) orelse return error.AccountNotFound;
@@ -1882,4 +1835,41 @@ test "Host startup reset clears stale save_pending and battle history" {
     try std.testing.expectEqual(@as(u16, 0), snap.battle_summary_count);
     try std.testing.expectEqual(@as(?BattleSummary, null), host.latestBattleSummary());
     try std.testing.expectEqual(@as(?BattleRecord, null), host.copyBattleRecord(0));
+}
+
+test "repeated packets only wake the desktop on a visible status change" {
+    const Observer = struct {
+        var count: usize = 0;
+        fn notify() void {
+            count += 1;
+        }
+    };
+    Observer.count = 0;
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused", .on_update = Observer.notify };
+    for (0..100) |_| host.publish(.running, 7, false, true, "ready", .{});
+    try std.testing.expectEqual(1, Observer.count);
+    host.publish(.running, 7, true, true, "ready", .{});
+    host.publish(.running, 7, true, true, "save failed", .{});
+    host.publish(.running, 7, false, false, "offline", .{});
+    try std.testing.expectEqual(4, Observer.count);
+}
+
+test "queued edits keep their submitted online session or offline target" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+    host.publish(.running, 7, false, true, "online", .{});
+    {
+        try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
+        defer host.finishAdmin(false, "test complete", .{});
+        try host.verifySubmittedSession(true);
+        host.publish(.running, 7, false, false, "disconnected", .{});
+        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(false));
+        host.publish(.running, 7, false, true, "new session, same UID", .{});
+        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
+    }
+    host.publish(.running, 7, false, false, "offline", .{});
+    try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
+    defer host.finishAdmin(false, "test complete", .{});
+    try host.verifySubmittedSession(false);
+    host.publish(.running, 7, false, true, "now online", .{});
+    try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
 }

@@ -109,19 +109,6 @@ pub const FixedDiscSpec = struct {
         }
         return out;
     }
-
-    pub fn toDiscSpec(self: *const FixedDiscSpec, buf: *[Player.Equipment.max_properties]Player.Equipment.Property) DiscSpec {
-        for (self.properties[0..self.prop_count], 0..) |p, i| {
-            buf[i] = .{ .key = p.key, .base_value = p.base_value, .add_value = p.add_value };
-        }
-        return .{
-            .slot = self.slot,
-            .id = self.id,
-            .level = self.level,
-            .star = self.star,
-            .properties = buf[0..self.prop_count],
-        };
-    }
 };
 
 pub const SnapshotAvatar = struct {
