@@ -4260,6 +4260,11 @@
         .en = "Corrupted Overlord - Pompey",
     },
     .{
+        .key = "OfficialName_Monster_VeritasPress",
+        .chs = "「真理号」",
+        .en = "",
+    },
+    .{
         .key = "OfficialName_Monster_Vesper",
         .chs = "叛律孤歌·薇斯珀",
         .en = "Discordant Solo - Vesper",

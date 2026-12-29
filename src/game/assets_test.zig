@@ -305,7 +305,7 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     try std.testing.expectEqual(@as(usize, 105), bin_assets.equipment_property_pools.len);
     try std.testing.expectEqual(@as(usize, 18), bin_assets.equipment_slot_rules.len);
     try std.testing.expectEqual(@as(usize, 1808), bin_assets.avatar_skill_names.len);
-    try std.testing.expectEqual(@as(usize, 1287), bin_assets.text_map.len);
+    try std.testing.expectEqual(@as(usize, 1288), bin_assets.text_map.len);
 
     // Lightweight save-validation path skips the 6 catalog/localization tables.
     var save_assets = try Assets.loadForSaveValidation(a, io, tmp.dir);
@@ -349,7 +349,7 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
         bin_cat.resolveText("Item_Weapon_S_1691_Name", .en).?,
     );
 
-    // Deadly Assault 202/202 room buff coverage + Boss name hits (31/32, VeritasPress safe null in CHS).
+    // Deadly Assault 202/202 room buff coverage + Boss name hits (32/32 CHS; missing beta EN falls back to CHS).
     var da_total: usize = 0;
     var boss_total: usize = 0;
     var boss_hit_chs: usize = 0;
@@ -377,8 +377,13 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     }
     try std.testing.expectEqual(@as(usize, 202), da_total);
     try std.testing.expectEqual(@as(usize, 32), boss_total);
-    try std.testing.expectEqual(@as(usize, 31), boss_hit_chs);
-    try std.testing.expect(bin_assets.resolveText("OfficialName_Monster_VeritasPress", .zh_cn) == null);
+    try std.testing.expectEqual(@as(usize, 32), boss_hit_chs);
+    try std.testing.expectEqualStrings("「真理号」", bin_assets.resolveText("OfficialName_Monster_VeritasPress", .zh_cn).?);
+    try std.testing.expectEqualStrings("「真理号」", bin_assets.resolveText("OfficialName_Monster_VeritasPress", .en).?);
+    try std.testing.expectEqualStrings("「真理号」", bin_cat.resolveText("OfficialName_Monster_VeritasPress", .en).?);
+    try std.testing.expectEqualStrings("异构·以太异体·特里薇亚", bin_assets.resolveText("OfficialName_Monster_HollowHeretics", .zh_cn).?);
+    try std.testing.expectEqualStrings("异构·以太异体·特里薇亚", bin_assets.resolveText("OfficialName_Monster_HollowHeretics", .en).?);
+    try std.testing.expectEqualStrings("异构·以太异体·特里薇亚", bin_cat.resolveText("OfficialName_Monster_HollowHeretics", .en).?);
     try std.testing.expect(bin_assets.isValidHadalRoomBuff(89001011, 1009917));
     try std.testing.expect(!bin_assets.isValidHadalRoomBuff(89001011, 9999999));
 
