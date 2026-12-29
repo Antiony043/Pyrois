@@ -154,6 +154,7 @@ pub fn formatSkillFallback(buf: []u8, skill_id: u32, skill_type: u32) []const u8
 pub fn formatReport(out: *std.Io.Writer, entry: BattleSummary, lookup: NameLookup) !void {
     var name_buf: [128]u8 = undefined;
     var skill_buf: [128]u8 = undefined;
+    var anomaly_buf: [64]u8 = undefined;
     const secs = entry.duration_ms / 1000;
     const ms = entry.duration_ms % 1000;
     try out.print("#{d} UID {d} | mode={t}", .{ entry.seq, entry.uid, entry.mode });
@@ -197,6 +198,16 @@ pub fn formatReport(out: *std.Io.Writer, entry: BattleSummary, lookup: NameLooku
             });
         }
         try out.writeByte('\n');
+        const anomalies = m.topAnomalies();
+        if (anomalies.len > 0) {
+            try out.writeAll("    anomalies:");
+            for (anomalies, 0..) |an, idx| {
+                if (idx != 0) try out.writeByte(',');
+                const alabel = game.BattleSummary.formatAnomalyTypeName(&anomaly_buf, an.anomaly_type, true);
+                try out.print(" {s}={d} (x{d})", .{ alabel, an.damage, an.count });
+            }
+            try out.writeByte('\n');
+        }
         const skills = m.topSkills();
         if (skills.len > 0) {
             try out.writeAll("    skills:");
@@ -350,8 +361,11 @@ test "exportRecord writes pure-LF report and loadout ZON and leaks nothing acros
         .dps = 20_000,
         .anomaly_damage = 50_000,
         .top_skill_count = 1,
+        .top_anomaly_count = 2,
     };
     member.top_skills[0] = .{ .skill_id = 1011001, .skill_type = 1, .damage = 200_000 };
+    member.top_anomalies[0] = .{ .anomaly_type = 38, .count = 2, .damage = 35_000 };
+    member.top_anomalies[1] = .{ .anomaly_type = 31, .count = 3, .damage = 15_000 };
     summary.appendMember(member);
     summary.total_dps = 20_000;
 
@@ -375,6 +389,7 @@ test "exportRecord writes pure-LF report and loadout ZON and leaks nothing acros
     defer a.free(txt);
     try std.testing.expect(std.mem.indexOf(u8, txt, "total_dmg=250000 total_dps=20000") != null);
     try std.testing.expect(std.mem.indexOf(u8, txt, "direct=200000 anomaly=50000") != null);
+    try std.testing.expect(std.mem.indexOf(u8, txt, "anomalies: Disorder=35000 (x2), Shock=15000 (x3)") != null);
     try std.testing.expect(std.mem.indexOfScalar(u8, txt, '\r') == null);
 
     const zon = try tmp.dir.readFileAlloc(io, "snap1.loadout.zon", a, .limited(16 * 1024));

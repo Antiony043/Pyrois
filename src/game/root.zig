@@ -8,6 +8,7 @@ pub const Messages = @import("messages.zig");
 pub const Hadal = @import("hadal.zig");
 pub const World = @import("world.zig");
 pub const Session = @import("session.zig");
+pub const BattleSummary = @import("battle_summary.zig");
 pub const Training = @import("training.zig");
 pub const Preset = @import("preset.zig");
 pub const LoadDiagnostics = @import("load_diagnostics.zig");

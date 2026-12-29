@@ -73,10 +73,17 @@ pub const BattleDataSource = enum(u8) {
 pub const BattleSummary = struct {
     pub const max_members: usize = 8;
     pub const max_top_skills: usize = 5;
+    pub const max_top_anomalies: usize = 4;
 
     pub const SkillEntry = struct {
         skill_id: u32 = 0,
         skill_type: u32 = 0,
+        damage: u64 = 0,
+    };
+
+    pub const AnomalyEntry = struct {
+        anomaly_type: u32 = 0,
+        count: u32 = 0,
         damage: u64 = 0,
     };
 
@@ -92,6 +99,8 @@ pub const BattleSummary = struct {
         shield: u32 = 0,
         top_skill_count: u8 = 0,
         top_skills: [max_top_skills]SkillEntry = @splat(.{}),
+        top_anomaly_count: u8 = 0,
+        top_anomalies: [max_top_anomalies]AnomalyEntry = @splat(.{}),
 
         pub fn skillDamage(m: Member) u64 {
             return m.damage -| m.anomaly_damage;
@@ -99,6 +108,10 @@ pub const BattleSummary = struct {
 
         pub fn topSkills(m: *const Member) []const SkillEntry {
             return m.top_skills[0..m.top_skill_count];
+        }
+
+        pub fn topAnomalies(m: *const Member) []const AnomalyEntry {
+            return m.top_anomalies[0..m.top_anomaly_count];
         }
     };
 
