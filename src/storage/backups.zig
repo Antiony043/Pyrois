@@ -155,7 +155,7 @@ pub fn list(allocator: Allocator, io: Io, dir: Io.Dir, assets: *const game.Asset
 
 pub fn deleteBackupFile(io: Io, backups_dir: Io.Dir, filename: []const u8) !void {
     if (filename.len == 0 or !std.mem.endsWith(u8, filename, extension)) return error.InvalidBackupPath;
-    if (std.mem.indexOfAny(u8, filename, "/\\\x00") != null or std.mem.indexOf(u8, filename, "..") != null) return error.InvalidBackupPath;
+    if (std.mem.indexOfAny(u8, filename, "/\\:\x00") != null or std.mem.indexOf(u8, filename, "..") != null) return error.InvalidBackupPath;
     try backups_dir.deleteFile(io, filename);
 }
 

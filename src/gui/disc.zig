@@ -150,6 +150,19 @@ pub const Rules = struct {
         for (seen_quality) |ok| {
             if (!ok) return error.InvalidDiscRule;
         }
+        for (1..7) |slot_usize| {
+            const slot: u8 = @intCast(slot_usize);
+            var main_count: usize = 0;
+            for (out.stats[0..out.stat_len]) |stat| {
+                if (stat.acceptsMain(slot) and stat.main_base != 0) main_count += 1;
+            }
+            if (main_count == 0) return error.InvalidDiscRule;
+        }
+        var sub_count: usize = 0;
+        for (out.stats[0..out.stat_len]) |stat| {
+            if (stat.sub_base != 0) sub_count += 1;
+        }
+        if (sub_count < 5) return error.InvalidDiscRule;
         return out;
     }
 
@@ -311,6 +324,7 @@ pub fn random(rng: std.Random, suit: u32, fixed_slot: ?u8, properties: *[5]Prope
         pool[count] = stat;
         count += 1;
     }
+    if (count == 0) return error.InvalidDiscRule;
     const main = pool[rng.uintLessThan(usize, count)];
     properties[0] = .{ .key = main.key, .base_value = main.main_base, .add_value = 1 };
     count = 0;
@@ -319,6 +333,7 @@ pub fn random(rng: std.Random, suit: u32, fixed_slot: ?u8, properties: *[5]Prope
         pool[count] = stat;
         count += 1;
     }
+    if (count < 4) return error.InvalidDiscRule;
     rng.shuffleWithIndex(Stat, pool[0..count], usize);
     const cap = maxSubUpgrades(.s);
     const total_upgrades = rng.intRangeAtMost(usize, if (cap > 1) cap - 1 else cap, cap);
@@ -481,4 +496,37 @@ test "free disc selection applies and survives save validation with its exact pr
     try std.testing.expectEqual(31026, @backingInt(loaded.id));
     try std.testing.expectEqual(item.uid, loaded.uid);
     try std.testing.expectEqualSlices(Property, spec.properties, loaded.properties.constSlice());
+}
+
+test "Rules.fromTables rejects missing S-rank slot main stats or fewer than 5 rollable substats" {
+    const sub_pool_ok = [_]game.Assets.EquipmentPropertyPool{
+        .{ .id = 1, .pool_id = 401, .weight = 100, .property_id = 11103, .base_value = 550 },
+        .{ .id = 2, .pool_id = 402, .weight = 100, .property_id = 12103, .base_value = 79 },
+        .{ .id = 3, .pool_id = 403, .weight = 100, .property_id = 13103, .base_value = 46 },
+        .{ .id = 4, .pool_id = 404, .weight = 100, .property_id = 20103, .base_value = 600 },
+        .{ .id = 5, .pool_id = 405, .weight = 100, .property_id = 31503, .base_value = 750 },
+        .{ .id = 6, .pool_id = 406, .weight = 100, .property_id = 30502, .base_value = 1500 },
+        .{ .id = 7, .pool_id = 4000, .weight = 100, .property_id = 11103, .base_value = 112 },
+        .{ .id = 8, .pool_id = 4000, .weight = 100, .property_id = 11102, .base_value = 300 },
+        .{ .id = 9, .pool_id = 4000, .weight = 100, .property_id = 12103, .base_value = 19 },
+        .{ .id = 10, .pool_id = 4000, .weight = 100, .property_id = 12102, .base_value = 300 },
+        .{ .id = 11, .pool_id = 4000, .weight = 100, .property_id = 13103, .base_value = 15 },
+    };
+    const all_slots_rules = [_]game.Assets.EquipmentSlotRule{
+        .{ .id = 1, .rarity = 2, .slot = 1, .main_pool_id = 401, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 9 },
+        .{ .id = 2, .rarity = 3, .slot = 1, .main_pool_id = 401, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 12 },
+        .{ .id = 3, .rarity = 4, .slot = 1, .main_pool_id = 401, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 15 },
+        .{ .id = 4, .rarity = 4, .slot = 2, .main_pool_id = 402, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 15 },
+        .{ .id = 5, .rarity = 4, .slot = 3, .main_pool_id = 403, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 15 },
+        .{ .id = 6, .rarity = 4, .slot = 4, .main_pool_id = 404, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 15 },
+        .{ .id = 7, .rarity = 4, .slot = 5, .main_pool_id = 405, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 15 },
+        .{ .id = 8, .rarity = 4, .slot = 6, .main_pool_id = 406, .sub_pool_id = 4000, .upgrade_step = 3, .max_level = 15 },
+    };
+    _ = try Rules.fromTables(&sub_pool_ok, &all_slots_rules);
+
+    // Missing S-rank slot 6 rule fails with InvalidDiscRule.
+    try std.testing.expectError(error.InvalidDiscRule, Rules.fromTables(&sub_pool_ok, all_slots_rules[0..7]));
+
+    // Only 4 rollable substats (< 5 required when main stat overlaps) fails with InvalidDiscRule.
+    try std.testing.expectError(error.InvalidDiscRule, Rules.fromTables(sub_pool_ok[0..10], &all_slots_rules));
 }

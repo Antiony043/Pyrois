@@ -282,7 +282,7 @@ fn writeAtomicNew(io: Io, path: []const u8, bytes: []const u8) !void {
     var atomic = try Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = false });
     defer atomic.deinit(io);
     try atomic.file.writePositionalAll(io, bytes, 0);
-    try atomic.link(io);
+    try core.Store.commitAtomic(io, &atomic, .{ .replace = false, .sync = true });
 }
 
 pub fn generateKeys(self: *Setup, host: *const core.Host, launcher_path: ?[]const u8) !void {

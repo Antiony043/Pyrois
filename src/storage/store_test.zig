@@ -979,3 +979,19 @@ test "store rejects truncated headers/payloads, illegal lengths, bad watermarks,
     defer gpa.free(disk_after);
     try std.testing.expectEqualSlices(u8, valid, disk_after);
 }
+
+test "Store.validateName rejects embedded NUL and ASCII control characters" {
+    try Store.validateName("alice");
+    try Store.validateName("绳匠 Proxy-1");
+    for ([_][]const u8{
+        "alice\x00x",
+        "\x00",
+        "bad\nname",
+        "bad\rname",
+        "bad\tname",
+        "bad\x1fname",
+        "bad\x7fname",
+    }) |bad| {
+        try std.testing.expectError(error.InvalidAccountName, Store.validateName(bad));
+    }
+}

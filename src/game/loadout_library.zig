@@ -141,8 +141,8 @@ pub fn readSource(allocator: Allocator, io: Io, dir_path: []const u8, name: []co
     if (st.kind != .file) return error.NotRegularFile;
     if (st.size > max_source_bytes) return error.StreamTooLong;
     var file_reader = file.reader(io, &.{});
-    return file_reader.interface.allocRemaining(allocator, .limited(max_source_bytes + 1)) catch |err| switch (err) {
-        error.ReadFailed => return file_reader.err.?,
+    return file_reader.interface.allocRemaining(allocator, .limited(max_source_bytes)) catch |err| switch (err) {
+        error.ReadFailed => return file_reader.err orelse error.ReadFailed,
         error.OutOfMemory, error.StreamTooLong => |e| return e,
     };
 }

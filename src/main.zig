@@ -331,7 +331,7 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
             launcher.refreshState(host.allocator);
             publishClientResult(&notifications, &clients, now_ms);
         }
-        if (pollBackupFeedback(&backups, host, &notifications, now_ms)) management.listed_player = null;
+        if (pollBackupFeedback(&backups, host, snapshot, &notifications, now_ms)) management.listed_player = null;
         const logs_was_busy = logs.task != null;
         logs.poll();
         if (logs_was_busy and logs.task == null) publishLogResult(&notifications, logs.request, logs.result_error, now_ms);
@@ -518,7 +518,7 @@ pub const Workspace = struct {
                 }
                 // BeginDisabled alone cannot stop draw's first-visit refresh.
                 const seq: ?u32 = if (w.backups.busy()) null else w.backups.message_seq;
-                w.backups.draw(w.host);
+                w.backups.draw(w.host, snapshot);
                 if (seq) |prev| if (!w.backups.busy() and !w.backups.ok and w.backups.message_seq != prev) publishBackupResult(w.notifications, w.backups, false, now_ms);
             },
             .control => {
@@ -859,10 +859,10 @@ fn publishBackupResult(notifications: *Notifications, backups: *const Backups, f
 }
 
 /// A confirmed deletion invalidates the control panel's cached UID list.
-fn pollBackupFeedback(backups: *Backups, host: *phaethon.Host, notifications: *Notifications, now_ms: i64) bool {
+fn pollBackupFeedback(backups: *Backups, host: *phaethon.Host, snapshot: phaethon.Snapshot, notifications: *Notifications, now_ms: i64) bool {
     const was_busy = backups.busy();
     const from_service = backups.pending_host;
-    backups.poll(host);
+    backups.poll(host, snapshot);
     if (!was_busy or backups.busy()) return false;
     const operation = @tagName(backups.job);
     if (backups.ok) std.log.info("Account file operation {s} completed", .{operation}) else std.log.warn("Account file operation {s} failed", .{operation});
@@ -1020,7 +1020,7 @@ test "desktop panels retain mailbox ownership across stale snapshots and complet
     management.update(&host, backup_stale, false);
     try std.testing.expect(controlPageBlocked(&backups, false, false));
     try std.testing.expect(management.pending == null);
-    backups.poll(&host);
+    backups.poll(&host, host.snapshot());
     try std.testing.expect(!controlPageBlocked(&backups, false, false));
     try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&backups.message, 0), "backup-result") != null);
     try std.testing.expectEqualStrings("management-save-result", std.mem.sliceTo(&management.history.entries[0].chinese, 0));
@@ -1065,11 +1065,11 @@ test "desktop completion feedback publishes once and suppresses automatic read s
     var backups: Backups = .{ .pending_host = true };
     defer backups.deinit(&host);
     var notices: Notifications = .{};
-    try std.testing.expect(!pollBackupFeedback(&backups, &host, &notices, 1000));
+    try std.testing.expect(!pollBackupFeedback(&backups, &host, host.snapshot(), &notices, 1000));
     try std.testing.expect(notices.current.?.source == .backups and notices.current.?.ok);
     try std.testing.expect(!backups.pending_host);
     notices.dismiss();
-    try std.testing.expect(!pollBackupFeedback(&backups, &host, &notices, 2000));
+    try std.testing.expect(!pollBackupFeedback(&backups, &host, host.snapshot(), &notices, 2000));
     try std.testing.expect(notices.current == null);
     backups.job = .refresh;
     publishBackupResult(&notices, &backups, false, 3000);

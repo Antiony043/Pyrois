@@ -114,6 +114,19 @@ pub const Evidence = struct {
     }
 };
 
+fn formatLogPath(a: std.mem.Allocator, exe_dir: []const u8, now_ms: i64, nonce: [4]u8) ![]u8 {
+    var name_buf: [64]u8 = undefined;
+    const name = std.fmt.bufPrint(&name_buf, "zift-{d}-{x}.log", .{ now_ms, nonce }) catch unreachable;
+    return std.fs.path.join(a, &.{ exe_dir, "logs", name });
+}
+
+fn prepareLogPath(a: std.mem.Allocator, io: Io, exe_dir: []const u8, now_ms: i64, nonce: [4]u8) ![]u8 {
+    const logs_dir = try std.fs.path.join(a, &.{ exe_dir, "logs" });
+    defer a.free(logs_dir);
+    try Io.Dir.cwd().createDirPath(io, logs_dir);
+    return formatLogPath(a, exe_dir, now_ms, nonce);
+}
+
 pub const LineFn = *const fn (*anyopaque, []const u8) void;
 pub fn run(a: std.mem.Allocator, io: Io, helper_exe: []const u8, package: []const u8, directory: []const u8, preview: Preview, callback: LineFn, ctx: *anyopaque) !void {
     const now = try inspect(a, io, package, directory);
@@ -123,7 +136,7 @@ pub fn run(a: std.mem.Allocator, io: Io, helper_exe: []const u8, package: []cons
     var nonce: [4]u8 = undefined;
     io.random(&nonce);
     const now_ms = @max(0, Io.Clock.real.now(io).toMilliseconds());
-    const log_path = try a.print("{s}/logs/zift-{d}-{x}.log", .{ exe_dir, now_ms, nonce });
+    const log_path = try prepareLogPath(a, io, exe_dir, now_ms, nonce);
     defer a.free(log_path);
     callback(ctx, log_path);
     try runTool(a, io, &.{ helper_exe, helper_arg, package, directory }, directory, log_path, callback, ctx);
@@ -477,4 +490,25 @@ test "ZIFF inspect rejects truncated, malformed, overflowed headers/footers/jour
 
     // 9. OOM injection across inspect() leaks zero memory.
     try std.testing.checkAllAllocationFailures(a, inspectOomCase, .{ path, root });
+}
+
+test "prepareLogPath joins drive roots cleanly and creates missing logs directory" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+
+    const root_joined = try formatLogPath(a, "C:\\", 1234, .{ 0xde, 0xad, 0xbe, 0xef });
+    defer a.free(root_joined);
+    try std.testing.expectEqualStrings("C:\\logs\\zift-1234-deadbeef.log", root_joined);
+    try std.testing.expect(std.mem.indexOf(u8, root_joined, "\\/") == null);
+    try std.testing.expect(std.mem.indexOf(u8, root_joined, "\\\\") == null);
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(base);
+    const created = try prepareLogPath(a, io, base, 5678, .{ 0x01, 0x02, 0x03, 0x04 });
+    defer a.free(created);
+    try std.testing.expect(std.mem.endsWith(u8, created, "\\logs\\zift-5678-01020304.log"));
+    var logs_dir = try tmp.dir.openDir(io, "logs", .{});
+    logs_dir.close(io);
 }

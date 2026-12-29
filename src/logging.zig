@@ -332,9 +332,26 @@ pub const Journal = struct {
         var output = try target_dir.createFileAtomic(self.io, target_name, .{ .replace = true });
         defer output.deinit(self.io);
         try output.file.writeStreamingAll(self.io, contents);
-        try output.replace(self.io);
+        try commitReplaceSynced(self.io, &output);
     }
 };
+
+const transient_commit_delays_ms = [_]u32{ 10, 20, 40, 80 };
+
+fn commitReplaceSynced(io: Io, atomic: *Io.File.Atomic) !void {
+    try atomic.file.sync(io);
+    var attempt: usize = 0;
+    while (true) {
+        atomic.replace(io) catch |err| {
+            const transient = err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
+            if (!transient or attempt >= transient_commit_delays_ms.len) return err;
+            io.sleep(Io.Duration.fromMilliseconds(transient_commit_delays_ms[attempt]), .awake) catch {};
+            attempt += 1;
+            continue;
+        };
+        return;
+    }
+}
 
 fn validSegment(name: []const u8) bool {
     if (name.len >= 80 or !std.mem.startsWith(u8, name, "session-") or !std.mem.endsWith(u8, name, ".log")) return false;

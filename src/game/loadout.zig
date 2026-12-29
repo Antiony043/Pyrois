@@ -275,25 +275,24 @@ pub fn validateDiscSpec(assets: *const Assets, spec: DiscSpec) !void {
     try draft.validateSpec(assets, spec.properties);
 
     const rarity = (spec.id / 10) % 10;
-    if (assets.findEquipmentSlotRule(rarity, spec.slot)) |rule| {
-        if (spec.level > rule.max_level) return error.InvalidItem;
-        if (assets.findEquipmentProperty(rule.main_pool_id, spec.properties[0].key) == null) {
+    const rule = assets.findEquipmentSlotRule(rarity, spec.slot) orelse return error.InvalidItem;
+    if (spec.level > rule.max_level) return error.InvalidItem;
+    if (assets.findEquipmentProperty(rule.main_pool_id, spec.properties[0].key) == null) {
+        return error.InvalidDiscProperty;
+    }
+    var total_upgrades: u32 = 0;
+    const max_upgrades = rule.maxSubUpgrades();
+    for (spec.properties[1..], 1..) |sub, idx| {
+        if (sub.key == 0) return error.InvalidDiscProperty;
+        for (spec.properties[0..idx]) |prev| {
+            if (prev.key == sub.key) return error.DuplicateDiscProperty;
+        }
+        if (assets.findEquipmentProperty(rule.sub_pool_id, sub.key) == null) {
             return error.InvalidDiscProperty;
         }
-        var total_upgrades: u32 = 0;
-        const max_upgrades = rule.maxSubUpgrades();
-        for (spec.properties[1..], 1..) |sub, idx| {
-            if (sub.key == 0) return error.InvalidDiscProperty;
-            for (spec.properties[0..idx]) |prev| {
-                if (prev.key == sub.key) return error.DuplicateDiscProperty;
-            }
-            if (assets.findEquipmentProperty(rule.sub_pool_id, sub.key) == null) {
-                return error.InvalidDiscProperty;
-            }
-            if (sub.add_value < 1) return error.InvalidDiscProperty;
-            total_upgrades += sub.add_value - 1;
-            if (total_upgrades > max_upgrades) return error.TooManyDiscUpgrades;
-        }
+        if (sub.add_value < 1) return error.InvalidDiscProperty;
+        total_upgrades += sub.add_value - 1;
+        if (total_upgrades > max_upgrades) return error.TooManyDiscUpgrades;
     }
 }
 
@@ -1027,6 +1026,18 @@ test "loadout parse enforces 128 KiB limit and rejects malformed syntax/duplicat
     try std.testing.expectEqual(before_weapons, player.weapons.items.len);
     try std.testing.expectEqual(before_discs, player.equipment.items.len);
     try std.testing.expectEqual(before_wuid, player.avatar(@fromBackingInt(1011)).?.weapon_uid);
+
+    // 4. Missing EquipmentSlotRule for a disc's rarity/slot rejects explicitly instead of skipping validation.
+    var no_rules_assets = assets;
+    no_rules_assets.equipment_slot_rules = &.{};
+    const slot1_main = [_]Player.Equipment.Property{.{ .key = 11103, .base_value = 550, .add_value = 1 }};
+    try std.testing.expectError(error.InvalidItem, validateDiscSpec(&no_rules_assets, .{
+        .slot = 1,
+        .id = 31041,
+        .level = 15,
+        .star = 5,
+        .properties = &slot1_main,
+    }));
 }
 
 fn multiAvatarApplyOomCase(failing_alloc: Allocator, assets: *const Assets, inject_owner: bool) !void {

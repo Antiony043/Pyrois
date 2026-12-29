@@ -124,7 +124,7 @@ fn writeMessage(buffer: *[2048:0]u8, comptime fmt: []const u8, args: anytype, fa
 const format = i18n.formatTruncate;
 
 /// Called independently of visibility; completion cannot be lost on page change.
-pub fn poll(panel: *Panel, host: *core.Host) void {
+pub fn poll(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
     if (panel.future != null and panel.done.load(.acquire)) {
         panel.future.?.await(host.io);
         panel.future = null;
@@ -132,7 +132,6 @@ pub fn poll(panel: *Panel, host: *core.Host) void {
         panel.refresh_after_write = panel.ok and (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset or panel.job == .delete_account or panel.job == .delete_backup);
     }
     if (panel.pending_host) {
-        const snapshot = host.snapshot();
         if (!snapshot.admin_pending) {
             panel.pending_host = false;
             panel.report(snapshot.admin_ok, "服务原始结果：{s}", "Original service result: {s}", .{std.mem.sliceTo(&snapshot.admin_result, 0)});
@@ -693,7 +692,7 @@ fn timestamp(ms: u64, buffer: *[32]u8) [:0]const u8 {
     });
 }
 
-pub fn draw(panel: *Panel, host: *core.Host) void {
+pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
     gui.pyrois_gui_muted(tr("恢复或导入账号包需先停止服务器。", "Stop the server before restoring or importing a package."));
     gui.pyrois_gui_control_gap(6);
     if (panel.dialog) |dialog| {
@@ -753,7 +752,7 @@ pub fn draw(panel: *Panel, host: *core.Host) void {
             if (panel.accounts.len == 0) gui.pyrois_gui_muted(tr("暂无账号。登录游戏后自动创建，或通过上方「导入…」添加。", "No accounts yet. Sign in once or use Import above."));
         }
     }
-    panel.drawDialog(host);
+    panel.drawDialog(host, snapshot);
 }
 
 fn latestForUid(entries: []const Backups.Entry, uid: u32) ?Backups.Entry {
@@ -894,7 +893,7 @@ fn drawDetails(package: *const Backups.Package) void {
     gui.pyrois_gui_muted(format(&buffer, "存档  ·  {s}  ·  v{d}  ·  {d} 字节", "Save  ·  {s}  ·  v{d}  ·  {d} bytes", .{ core.Store.filename(summary.uid, &name_buffer), core.Store.schema_version, package.bytes.len - Backups.header_size }));
 }
 
-fn drawDialog(panel: *Panel, host: *core.Host) void {
+fn drawDialog(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
     const dialog = panel.dialog orelse return;
     const missing = switch (dialog) {
         .create_backup, .create_preset => false,
@@ -1011,7 +1010,6 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
             gui.pyrois_gui_text_wrapped(directory.ptr, directory.len);
             const impact = tr("将移除此账号的登录记录和全部进度。删除前会自动生成安全备份，可随时在「备份文件」中恢复。", "Removes the account's login record and progress. A safety backup is created first and can be restored from Backup files.");
             gui.pyrois_gui_text_wrapped(impact.ptr, impact.len);
-            const snapshot = host.snapshot();
             const unavailable = if (snapshot.online and snapshot.player_uid == account.uid)
                 tr("此账号正在游戏中，请退出该账号并等待保存后再删除。", "This account is online. Sign out and wait for saving to finish before deleting.")
             else if (!host.done.load(.acquire) and snapshot.state != .running)
@@ -1198,7 +1196,7 @@ test "backup results retain both languages and original service messages" {
     @memcpy(host.view.admin_result[0..original.len], original);
     host.view.admin_ok = true;
     panel.pending_host = true;
-    panel.poll(&host);
+    panel.poll(&host, host.snapshot());
     try std.testing.expect(!panel.busy());
     try std.testing.expect(panel.refresh_after_write);
     try std.testing.expect(panel.ok);
@@ -1252,7 +1250,7 @@ fn runTestJob(panel: *Panel, host: *core.Host, job: Job) !void {
     panel.start(host, job);
     try std.testing.expect(panel.future != null);
     panel.future.?.await(host.io);
-    panel.poll(host);
+    panel.poll(host, host.snapshot());
 }
 
 test "a backup row cannot write to the same UID in a different data directory" {

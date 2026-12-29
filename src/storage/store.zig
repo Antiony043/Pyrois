@@ -368,6 +368,9 @@ pub fn parseAccountFilename(name: []const u8) !?u32 {
 pub fn validateName(name: []const u8) !void {
     if (name.len > 31) return error.NameTooLong;
     if (name.len == 0 or !std.unicode.utf8ValidateSlice(name)) return error.InvalidAccountName;
+    for (name) |b| {
+        if (b < 0x20 or b == 0x7f) return error.InvalidAccountName;
+    }
 }
 
 pub fn destroyRecord(gpa: Allocator, record: *Record) void {

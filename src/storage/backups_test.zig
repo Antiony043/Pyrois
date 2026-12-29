@@ -784,3 +784,25 @@ test "pbackup rejects truncated envelopes, illegal lengths, checksum/inner tampe
     // 5. Incremental FailingAllocator injection across Backups.load and Backups.list (with valid + corrupt files).
     try std.testing.checkAllAllocationFailures(a, loadAndListBackupOomCase, .{ dir, &assets });
 }
+
+test "deleteBackupFile rejects NTFS ADS colons, traversal, separators, NUL, and non-pbackup extensions" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "valid-1.pbackup", .data = "payload" });
+
+    for ([_][]const u8{
+        "",
+        "valid-1.txt",
+        "foo:bar.pbackup",
+        "C:valid-1.pbackup",
+        "../valid-1.pbackup",
+        "a/b.pbackup",
+        "a\\b.pbackup",
+        "a\x00b.pbackup",
+    }) |bad| {
+        try std.testing.expectError(error.InvalidBackupPath, Backups.deleteBackupFile(io, tmp.dir, bad));
+    }
+
+    try Backups.deleteBackupFile(io, tmp.dir, "valid-1.pbackup");
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "valid-1.pbackup", .{}));
+}

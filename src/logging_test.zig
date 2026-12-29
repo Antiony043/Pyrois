@@ -177,6 +177,28 @@ test "failed atomic diagnostics replacement preserves existing report and can re
     const current = try tmp.dir.readFileAlloc(io, "report.txt", a, .limited(1024));
     defer a.free(current);
     try std.testing.expect(std.mem.indexOf(u8, current, "Version: v2") != null);
+
+    // Transient Windows sharing/access errors retry and succeed after flushing sync().
+    const Flaky = struct {
+        var calls: usize = 0;
+        var orig_rename: @TypeOf(io.vtable.dirRename) = undefined;
+        fn rename(userdata: ?*anyopaque, old_dir: std.Io.Dir, old_sub: []const u8, new_dir: std.Io.Dir, new_sub: []const u8) std.Io.Dir.RenameError!void {
+            calls += 1;
+            if (calls <= 2) return error.AccessDenied;
+            return orig_rename(userdata, old_dir, old_sub, new_dir, new_sub);
+        }
+    };
+    Flaky.calls = 0;
+    Flaky.orig_rename = io.vtable.dirRename;
+    var retrying = io.vtable.*;
+    retrying.dirRename = Flaky.rename;
+    journal.io = .{ .userdata = io.userdata, .vtable = &retrying };
+    try journal.exportDiagnostics(tmp.dir, "report.txt", .{ .version = "v3", .service_state = "stopped" });
+    journal.io = io;
+    try std.testing.expectEqual(@as(usize, 3), Flaky.calls);
+    const retried = try tmp.dir.readFileAlloc(io, "report.txt", a, .limited(1024));
+    defer a.free(retried);
+    try std.testing.expect(std.mem.indexOf(u8, retried, "Version: v3") != null);
 }
 
 test "long generic log formatting is bounded and remains valid UTF8" {

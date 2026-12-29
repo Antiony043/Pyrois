@@ -671,6 +671,70 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
         try std.testing.expect(res.manifest == null);
         try std.testing.expectEqual(@as(?anyerror, error.Cancelled), res.manifest_err);
     }
+
+    // 4. effectivePhaseTimeout bounds cancellable phases and remaining budgets; repeated cancel/reset is race-free.
+    try std.testing.expectEqual(@as(i32, 10_000), Hotfix.effectivePhaseTimeout(10_000, null, false));
+    try std.testing.expectEqual(Hotfix.cancel_phase_timeout_ms, Hotfix.effectivePhaseTimeout(10_000, null, true));
+    try std.testing.expectEqual(@as(i32, 600), Hotfix.effectivePhaseTimeout(10_000, 600, true));
+    try std.testing.expectEqual(@as(i32, 1), Hotfix.effectivePhaseTimeout(10_000, 0, true));
+
+    // 5. Hung socket with cancellable bounded receive timeout unblocks without cross-thread handle close.
+    {
+        const HungServer = struct {
+            server: std.Io.net.Server,
+            accepted: std.atomic.Value(bool) = .init(false),
+            release: std.atomic.Value(bool) = .init(false),
+
+            fn serve(self: *@This()) void {
+                var stream = self.server.accept(io) catch return;
+                defer stream.close(io);
+                self.accepted.store(true, .release);
+                var waited: u32 = 0;
+                while (!self.release.load(.acquire) and waited < 2000) : (waited += 10) {
+                    io.sleep(.fromMilliseconds(10), .awake) catch {};
+                }
+            }
+        };
+        var hung: HungServer = .{ .server = try addr.listen(io, .{ .reuse_address = true }) };
+        defer hung.server.deinit(io);
+        var srv_task = try io.concurrent(HungServer.serve, .{&hung});
+        defer {
+            hung.release.store(true, .release);
+            srv_task.await(io);
+        }
+
+        var cancel: Hotfix.CancelControl = .{};
+        const Canceller = struct {
+            accepted: *std.atomic.Value(bool),
+            ctrl: *Hotfix.CancelControl,
+            fn run(self: @This()) void {
+                var waited: u32 = 0;
+                while (!self.accepted.load(.acquire) and waited < 500) : (waited += 10) {
+                    io.sleep(.fromMilliseconds(10), .awake) catch {};
+                }
+                self.ctrl.cancel(io);
+                self.ctrl.cancel(io); // repeated cancel stays idempotent
+            }
+        };
+        var cancel_task = try io.concurrent(Canceller.run, .{Canceller{ .accepted = &hung.accepted, .ctrl = &cancel }});
+        defer cancel_task.await(io);
+
+        var url_buf: [96]u8 = undefined;
+        const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/hung", .{hung.server.socket.address.getPort()});
+        const bounded: Hotfix.HttpTimeouts = .{
+            .resolve_ms = 500,
+            .connect_ms = 500,
+            .send_ms = 500,
+            .receive_ms = 120,
+            .total_budget_ms = 2000,
+        };
+        var res = Hotfix.checkUrlListWithCancel(allocator, io, &.{ url, "http://127.0.0.1:1/never-reached" }, false, bounded, null, &cancel);
+        defer res.deinit();
+        try std.testing.expect(res.manifest == null);
+        try std.testing.expectEqual(@as(?anyerror, error.Cancelled), res.manifest_err);
+        cancel.reset(io);
+        try std.testing.expect(!cancel.isCancelled(io));
+    }
 }
 
 test "mirror fallback handles version mismatch, inferred versions, URL output bounds, and real packaging/hotfix.zon" {
