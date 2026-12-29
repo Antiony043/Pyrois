@@ -526,6 +526,37 @@ pub fn installPatch(self: *Setup, host: *const core.Host, settings: *Settings, l
     );
 }
 
+pub fn configStatusText(state: ItemState, english: bool) ?[:0]const u8 {
+    return switch (state) {
+        .missing => if (english)
+            "Missing server config: phaethon.zon"
+        else
+            "缺少服务器配置文件：phaethon.zon",
+        .invalid => if (english)
+            "Invalid server config: phaethon.zon"
+        else
+            "服务器配置文件无效：phaethon.zon",
+        .ready, .unchecked => null,
+    };
+}
+
+pub fn missingConfigGuidance(english: bool) [:0]const u8 {
+    return if (english)
+        "Extract the full release archive and run inside the original folder without moving Pyrois.exe alone (create a shortcut for desktop access)."
+    else
+        "请完整解压发行包并在原目录运行，勿单独移动 Pyrois.exe（如需桌面入口请创建快捷方式）。";
+}
+
+/// Returns bilingual recovery guidance when a pre-start check or service runtime
+/// error indicates `phaethon.zon` is missing.
+pub fn runtimeFailureHint(self: *const Setup, detail: []const u8, english: bool) ?[:0]const u8 {
+    if (self.config == .missing) return missingConfigGuidance(english);
+    const mentions_not_found = std.mem.indexOf(u8, detail, "FileNotFound") != null;
+    const mentions_config = std.ascii.findIgnoreCase(detail, "phaethon.zon") != null;
+    if (mentions_not_found and mentions_config) return missingConfigGuidance(english);
+    return null;
+}
+
 pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Launcher, files_busy: bool) void {
     const title = if (settings.wizard) tr("首次配置", "Initial setup") else tr("启动前检查", "Pre-start check");
     const visible = gui.pyrois_gui_begin_card("run-setup", title, "");
@@ -535,8 +566,11 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
     var buf: [1152]u8 = undefined;
     const english = i18n.current == .en;
     switch (self.config) {
-        .missing => drawStatus(tr("缺少服务器配置文件：phaethon.zon", "Missing server config: phaethon.zon"), .failure),
-        .invalid => drawStatus(tr("服务器配置文件无效：phaethon.zon", "Invalid server config: phaethon.zon"), .failure),
+        .missing => {
+            drawStatus(configStatusText(.missing, english).?, .failure);
+            drawStatus(missingConfigGuidance(english), .pending);
+        },
+        .invalid => drawStatus(configStatusText(.invalid, english).?, .failure),
         .ready => {
             switch (self.keys) {
                 .missing => drawStatus(tr("缺少服务器密钥：private/keys.bin（可下方本地生成）", "Missing server keys: private/keys.bin (generate locally below)"), .pending),
@@ -963,4 +997,49 @@ test "ClientStatus.formatIssue truncates cleanly on UTF-8 boundaries across all 
             }
         }
     }
+}
+
+test "missing phaethon.zon sets missing state and provides bilingual archive extraction guidance" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const missing_cfg = try std.fs.path.join(a, &.{ root, "phaethon.zon" });
+    defer a.free(missing_cfg);
+
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = missing_cfg };
+    var setup: Setup = .{};
+    setup.refresh(&host, null);
+    try std.testing.expectEqual(ItemState.missing, setup.config);
+    try std.testing.expect(!setup.serverReady());
+    try std.testing.expect(setup.needsAttention(false));
+
+    const zh_status = configStatusText(.missing, false).?;
+    const en_status = configStatusText(.missing, true).?;
+    try std.testing.expect(std.mem.indexOf(u8, zh_status, "phaethon.zon") != null);
+    try std.testing.expect(std.mem.indexOf(u8, en_status, "phaethon.zon") != null);
+    try std.testing.expect(configStatusText(.ready, false) == null);
+    try std.testing.expect(configStatusText(.unchecked, true) == null);
+
+    const zh_hint = setup.runtimeFailureHint("", false).?;
+    const en_hint = setup.runtimeFailureHint("", true).?;
+    try std.testing.expect(std.unicode.utf8ValidateSlice(zh_hint));
+    try std.testing.expect(std.unicode.utf8ValidateSlice(en_hint));
+    try std.testing.expect(std.mem.indexOf(u8, zh_hint, "完整解压") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zh_hint, "Pyrois.exe") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zh_hint, "快捷方式") != null);
+    try std.testing.expect(std.mem.indexOf(u8, en_hint, "full release archive") != null);
+    try std.testing.expect(std.mem.indexOf(u8, en_hint, "Pyrois.exe") != null);
+    try std.testing.expect(std.mem.indexOf(u8, en_hint, "shortcut") != null);
+
+    // Runtime detail matching also detects FileNotFound + phaethon.zon even before refresh,
+    // while unrelated errors (or corrupt config) never show the archive-extraction hint.
+    const fresh: Setup = .{ .config = .unchecked };
+    try std.testing.expect(fresh.runtimeFailureHint("Phaethon 运行失败：FileNotFound；配置：X:\\Pyrois\\PHAETHON.ZON", false) != null);
+    try std.testing.expect(fresh.runtimeFailureHint("Phaethon failed (FileNotFound) using configuration X:\\Pyrois\\phaethon.zon", true) != null);
+    try std.testing.expect(fresh.runtimeFailureHint("Phaethon failed (AccessDenied) using configuration X:\\Pyrois\\phaethon.zon", true) == null);
+    const invalid_setup: Setup = .{ .config = .invalid };
+    try std.testing.expect(invalid_setup.runtimeFailureHint("InvalidCharacter", false) == null);
 }

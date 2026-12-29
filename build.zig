@@ -260,6 +260,7 @@ fn configureNativeGui(b: *std.Build, module: *std.Build.Module) void {
     module.addIncludePath(b.path("vendor/imgui/backends"));
     module.addCSourceFiles(.{
         .files = &.{
+            "src/gui/platform_win32.cpp",
             "src/gui/native.cpp",
             "src/gui/console_widgets.cpp",
             "src/gui/form_widgets.cpp",

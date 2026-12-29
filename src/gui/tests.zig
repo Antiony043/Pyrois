@@ -1,7 +1,11 @@
 test {
     _ = @import("disc.zig");
+    _ = @import("disc_state.zig");
     _ = @import("disc_test.zig");
     _ = @import("i18n.zig");
+    _ = @import("boss_practice_state.zig");
+    _ = @import("battle_stats_state.zig");
+    _ = @import("loadout_state.zig");
     _ = @import("management_state.zig");
     _ = @import("notifications.zig");
     _ = @import("management.zig");
