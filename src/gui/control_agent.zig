@@ -41,7 +41,7 @@ fn skillValue(skills: game.Player.AvatarSkills, tag: SkillField) u32 {
 
 fn skillLabel(tag: SkillField) [:0]const u8 {
     return switch (tag) {
-        .common => tr("普通攻击", "Basic"),
+        .common => tr("普攻", "Basic"),
         .evade => tr("闪避", "Dodge"),
         .assist => tr("支援技", "Assist"),
         .special => tr("特殊技", "Special"),
@@ -153,7 +153,7 @@ pub fn draw(
         const host_open = gui.pyrois_gui_v9_begin_split_host("control_agent_body", 56.0);
         defer gui.pyrois_gui_v9_end_split_host();
         if (host_open) {
-            const left_open = gui.pyrois_gui_v9_begin_split_pane("control_agent_list", gui.pyrois_gui_v9_px(244), true, true);
+            const left_open = gui.pyrois_gui_v9_begin_split_pane("control_agent_list", gui.pyrois_gui_v9_px(248), false, true);
             if (left_open) {
                 const row_w = @max(gui.pyrois_gui_v9_px(120), gui.pyrois_gui_v9_avail_width());
                 _ = gui.pyrois_gui_v9_inline_input_text(
@@ -232,7 +232,7 @@ pub fn draw(
                     const fav_w = gui.pyrois_gui_v9_measure_toggle_w(fav_lbl);
                     gui.pyrois_gui_same_line();
                     gui.pyrois_gui_v9_align_right_in_px(content_w, fav_w);
-                    _ = gui.pyrois_gui_v9_toggle("agent_favorite", fav_lbl, &draft.favorite, !ready, if (!ready) tr("请先启动服务器并读取账号", "Start the server and load an account first") else null);
+                    _ = gui.pyrois_gui_v9_toggle_vc("agent_favorite", fav_lbl, &draft.favorite, 28, !ready, if (!ready) tr("请先启动服务器并读取账号", "Start the server and load an account first") else null);
 
                     gui.pyrois_gui_v9_hairline(true);
 

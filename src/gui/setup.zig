@@ -5,7 +5,6 @@ const i18n = @import("i18n.zig");
 const tr = i18n.tr;
 const Launcher = @import("client_launcher.zig");
 const Settings = @import("settings.zig");
-const Notifications = @import("notifications.zig");
 const patch = @import("client_patch");
 const client_files = @import("client_files");
 const client_process = @import("client_process");
@@ -132,7 +131,6 @@ feedback: [512:0]u8 = @splat(0),
 feedback_en: [512:0]u8 = @splat(0),
 feedback_ok: bool = false,
 feedback_seq: u32 = 0,
-flushed_seq: u32 = 0,
 
 pub fn inspectClientDir(allocator: std.mem.Allocator, io: Io, launcher_path: []const u8) ClientStatus {
     const source_dir = findPatchSourceDir(allocator, io) catch null;
@@ -172,7 +170,7 @@ fn fileExists(dir: Io.Dir, io: Io, sub_path: []const u8) bool {
 }
 
 fn copyBounded(dest: []u8, src: []const u8) void {
-    _ = Notifications.copyText(dest, src);
+    _ = i18n.copyTruncate(dest, src);
 }
 
 pub fn refresh(self: *Setup, host: *const core.Host, launcher_path: ?[]const u8) void {
@@ -255,12 +253,6 @@ pub fn hasAudioCacheMismatch(self: *const Setup) bool {
 
 pub fn needsAttention(self: *const Setup, has_launcher: bool) bool {
     return self.checked and (!self.serverReady() or (has_launcher and (!self.client.ready() or self.hasAudioCacheMismatch())));
-}
-
-pub fn flushNotification(self: *Setup, notifications: *Notifications, now_ms: i64) void {
-    if (self.feedback_seq == self.flushed_seq) return;
-    self.flushed_seq = self.feedback_seq;
-    notifications.publish(.settings, self.feedback_ok, std.mem.sliceTo(&self.feedback, 0), std.mem.sliceTo(&self.feedback_en, 0), now_ms);
 }
 
 fn setFeedback(self: *Setup, ok: bool, comptime zh: []const u8, comptime en: []const u8, args: anytype) void {

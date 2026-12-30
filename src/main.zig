@@ -15,7 +15,6 @@ const Combat = @import("gui/combat.zig");
 const DiscState = @import("gui/disc_state.zig");
 const logging = @import("logging");
 const Logs = @import("gui/logs.zig");
-const Notifications = @import("gui/notifications.zig");
 const phaethon = @import("phaethon");
 const client_profile = @import("client_profile");
 const release = @import("release");
@@ -239,9 +238,7 @@ const AppState = struct {
     backups: Backups = .{},
     clients: ClientPanel = .{},
     logs: Logs,
-    notifications: Notifications = .{},
     pending: LeavePrompt = .{},
-    service_request: ?ServiceRequest = null,
     audio_guard: AudioGuardPrompt = .{},
     schedule_state: ScheduleState = ScheduleState.init(),
     combat: Combat,
@@ -298,14 +295,11 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         .backups = &app.backups,
         .clients = &app.clients,
         .logs = &app.logs,
-        .notifications = &app.notifications,
         .pending = &app.pending,
-        .service_request = &app.service_request,
         .audio_guard = &app.audio_guard,
     };
     var exit_prompt = false;
     var previous_state: phaethon.State = .stopped;
-    var previous_save_pending = false;
     while (true) {
         const frame = gui.pyrois_gui_begin_frame();
         switch (frame) {
@@ -331,8 +325,6 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
             app.pending.request(.close);
         }
         const snapshot = host.snapshot();
-        const now_ms = std.Io.Clock.awake.now(host.io).toMilliseconds();
-        app.notifications.poll(now_ms);
         const done = host.done.load(.acquire);
         if (done) host.join();
         // Requests and child processes continue to settle while another page
@@ -347,28 +339,19 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
             };
         }
         app.management.update(host, snapshot, closing);
-        app.management.flushNotification(&app.notifications, now_ms);
         app.combat.poll(host, snapshot);
-        app.combat.flushNotification(&app.notifications, now_ms);
         app.launcher.poll(host.io);
         if (closing and (app.launcher.stop == .manual or app.launcher.stop == .elevation)) {
             app.navigation.page = .run;
         }
-        app.launcher.flushNotification(&app.notifications, now_ms);
         const client_was_busy = app.clients.busy();
         app.clients.poll(host);
         if (client_was_busy and !app.clients.busy()) {
             app.launcher.refreshState(host.allocator);
-            publishClientResult(&app.notifications, &app.clients, now_ms);
         }
-        if (pollBackupFeedback(&app.backups, host, snapshot, &app.notifications, now_ms)) app.management.listed_player = null;
-        const logs_was_busy = app.logs.task != null;
+        if (pollBackups(&app.backups, host, snapshot)) app.management.listed_player = null;
         app.logs.poll();
-        if (logs_was_busy and app.logs.task == null) publishLogResult(&app.notifications, app.logs.request, app.logs.result_error, now_ms);
         app.settings.poll(host, snapshot);
-        app.settings.flushNotification(&app.notifications, now_ms);
-        app.setup.flushNotification(&app.notifications, now_ms);
-        pollServiceFeedback(&app.notifications, &app.service_request, previous_state, previous_save_pending, snapshot, now_ms);
         if (snapshot.state != previous_state) std.log.info("Service state: {t}", .{snapshot.state});
         if (app.launcher.client_state == .stopped and previous_client_state == .running) {
             if (app.launcher.path) |p| app.settings.refreshClientCheck(host.allocator, host.io, p);
@@ -393,19 +376,13 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
             startClient(host, &app.launcher, &app.clients) catch |err| app.launcher.reportStartError(err);
         }
         previous_state = snapshot.state;
-        previous_save_pending = snapshot.save_pending;
         if (frame == .ready) {
             const visible = gui.pyrois_gui_begin_workspace();
             if (visible) {
-                workspace.drawService(snapshot, done, closing, now_ms);
+                workspace.drawService(snapshot, done, closing);
                 workspace.drawLeaveDialogs(&exit_prompt, &closing);
-                app.management.flushNotification(&app.notifications, now_ms);
-                app.combat.flushNotification(&app.notifications, now_ms);
-                app.settings.flushNotification(&app.notifications, now_ms);
-                app.setup.flushNotification(&app.notifications, now_ms);
             }
             gui.pyrois_gui_end_workspace();
-            if (visible) app.notifications.draw();
             if (!gui.pyrois_gui_render()) {
                 const failure = guiFailure(false);
                 stopAfterGuiFailure(host);
@@ -442,7 +419,6 @@ pub const LeavePrompt = struct {
         self.open_requested = false;
     }
 };
-pub const ServiceRequest = enum { start, retry_save };
 pub const AudioGuardAction = enum { start_server, launch_game };
 pub const AudioGuardPrompt = struct {
     action: ?AudioGuardAction = null,
@@ -476,12 +452,10 @@ pub const Workspace = struct {
     backups: *Backups,
     clients: *ClientPanel,
     logs: *Logs,
-    notifications: *Notifications,
     pending: *LeavePrompt,
-    service_request: *?ServiceRequest,
     audio_guard: *AudioGuardPrompt,
 
-    pub fn drawService(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool, now_ms: i64) void {
+    pub fn drawService(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool) void {
         const about_id = tr("关于 Pyrois###about_pyrois", "About Pyrois###about_pyrois");
         switch (gui.pyrois_gui_take_menu_action()) {
             .none => {},
@@ -531,7 +505,7 @@ pub const Workspace = struct {
         switch (w.navigation.page) {
             .run => {
                 const files_busy = w.clients.busy() or w.backups.busy();
-                w.drawRunPage(snapshot, done, closing, files_busy, now_ms);
+                w.drawRunPage(snapshot, done, closing, files_busy);
             },
             .combat => {
                 const combat_blocked = combatPageBlocked(w.management, w.backups, w.settings.trainingPending(), closing);
@@ -551,9 +525,7 @@ pub const Workspace = struct {
                     return;
                 }
                 // BeginDisabled alone cannot stop draw's first-visit refresh.
-                const seq: ?u32 = if (w.backups.busy()) null else w.backups.message_seq;
                 w.backups.draw(w.host, snapshot);
-                if (seq) |prev| if (!w.backups.busy() and !w.backups.ok and w.backups.message_seq != prev) publishBackupResult(w.notifications, w.backups, false, now_ms);
             },
             .control => {
                 if (controlPageBlocked(w.backups, w.combat.busy() or w.settings.trainingPending(), closing)) {
@@ -572,13 +544,9 @@ pub const Workspace = struct {
                 w.management.draw(w.host, snapshot, closing);
             },
             .updates => {
-                const msg_seq: ?u32 = if (w.clients.busy()) null else w.clients.message_seq;
-                const log_seq = w.logs.feedback_seq;
                 if (w.clients.draw(w.host, w.launcher, closing or w.backups.busy(), w.logs, .{ .version = release.version, .service_state = @tagName(snapshot.state), .client_running = w.launcher.client_state == .running, .unsaved = snapshot.dirty })) {
                     w.pending.request(.{ .settings_child = .game_assets });
                 }
-                if (msg_seq) |prev| if (!w.clients.busy() and !w.clients.ok and w.clients.message[0] != 0 and w.clients.message_seq != prev) publishClientResult(w.notifications, w.clients, now_ms);
-                if (w.logs.task == null and w.logs.feedback_seq != log_seq) publishOriginal(w.notifications, .logs, false, "未能导出诊断。", "Cannot export diagnostics.", std.mem.sliceTo(&w.logs.feedback, 0), now_ms);
             },
             .settings => {
                 w.settings.draw(w.host, snapshot, w.launcher, closing or w.backups.busy() or w.management.pending != null or w.combat.busy(), w.clients.busy());
@@ -803,7 +771,6 @@ pub const Workspace = struct {
             w.settings.setMessage(.{ "请先在设置里配置游戏路径。", "Choose your game path in Settings first." }, .{});
             w.pending.request(.{ .settings_child = .game_assets });
         } else {
-            w.service_request.* = .start;
             w.host.start() catch |err| std.log.err("Could not start the Phaethon worker ({t})", .{err});
         }
     }
@@ -822,7 +789,7 @@ pub const Workspace = struct {
 
     // v9 Run page: 50px topbar with distinct display title, single-line status + action + linked toggle bar,
     // conditional alert/setup fold-out, and framed full-canvas virtualized log viewport.
-    fn drawRunPage(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool, files_busy: bool, now_ms: i64) void {
+    fn drawRunPage(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool, files_busy: bool) void {
         const launching = w.launcher.client_state != .running and (w.launcher.process != null or w.launcher.launcher_state == .running);
         const option_disabled = !done or closing or files_busy or launching or w.launcher.stop != .idle or w.launcher.client_state == .running;
         const option_reason: ?[*:0]const u8 = if (option_disabled)
@@ -834,7 +801,7 @@ pub const Workspace = struct {
         if (gui.pyrois_gui_v9_begin_topbar("run_topbar", tr("运行", "Run"))) {}
         gui.pyrois_gui_v9_end_topbar();
 
-        const body_open = gui.pyrois_gui_v9_begin_body("run_body", 0, false);
+        const body_open = gui.pyrois_gui_v9_begin_body_pad("run_body", 0, 22.0, 10.0, false);
         defer gui.pyrois_gui_v9_end_body();
         if (!body_open) return;
 
@@ -865,9 +832,9 @@ pub const Workspace = struct {
             .stopped, .not_configured => .neutral,
         };
 
-        gui.pyrois_gui_v9_status_dot_text(server, service_tone, true);
+        gui.pyrois_gui_v9_status_dot_text_vc(server, service_tone, true, 34);
         gui.pyrois_gui_v9_same_line_gap(14);
-        gui.pyrois_gui_v9_status_dot_text(client, client_tone, true);
+        gui.pyrois_gui_v9_status_dot_text_vc(client, client_tone, true, 34);
         if (!done and snapshot.player_uid != 0) {
             var uid_buf: [96]u8 = undefined;
             const uid_text = i18n.bufPrintTruncateZ(&uid_buf, "UID {d} · {s}", .{
@@ -875,11 +842,11 @@ pub const Workspace = struct {
                 if (snapshot.online) tr("在线", "Online") else tr("离线", "Offline"),
             });
             gui.pyrois_gui_v9_same_line_gap(14);
-            gui.pyrois_gui_v9_status_dot_text(uid_text, if (snapshot.online) .active else .neutral, false);
+            gui.pyrois_gui_v9_status_dot_text_vc(uid_text, if (snapshot.online) .active else .neutral, false, 34);
         }
         if (snapshot.dirty) {
             gui.pyrois_gui_v9_same_line_gap(10);
-            _ = gui.pyrois_gui_v9_badge_vc(tr("有未保存更改", "Unsaved"), .warn, 26);
+            _ = gui.pyrois_gui_v9_badge_vc(tr("有未保存更改", "Unsaved"), .warn, 34);
         }
 
         // Right-aligned cluster: primary server action(s) shifted left of the linked client toggle
@@ -925,7 +892,6 @@ pub const Workspace = struct {
             },
             .running, .starting => stopServiceAndClient(w.host, w.launcher, w.settings.saved.launch_with_service),
             .save_failed => {
-                w.service_request.* = .retry_save;
                 w.host.requestSave();
             },
             .stopping => {},
@@ -941,7 +907,7 @@ pub const Workspace = struct {
             }
         }
         gui.pyrois_gui_v9_same_line_gap(16);
-        _ = gui.pyrois_gui_v9_toggle("run_link_client", toggle_lbl, &with_game, option_disabled, option_reason);
+        _ = gui.pyrois_gui_v9_toggle_vc("run_link_client", toggle_lbl, &with_game, 34, option_disabled, option_reason);
         if (with_game != w.settings.saved.launch_with_service) {
             w.settings.setLaunchWithService(w.host, with_game) catch |err|
                 w.settings.setMessage(.{ "未能保存启动选项（{t}）。", "Could not save the launch option ({t})." }, .{err});
@@ -988,87 +954,21 @@ pub const Workspace = struct {
             w.setup.draw(w.host, w.settings, w.launcher, files_busy);
         }
 
-        gui.pyrois_gui_v9_vgap(2);
         gui.pyrois_gui_v9_hairline(false);
-        gui.pyrois_gui_v9_vgap(2);
         gui.pyrois_gui_begin_disabled(closing);
         defer gui.pyrois_gui_end_disabled();
-        const seq = w.logs.feedback_seq;
         w.logs.draw(.{ .version = release.version, .service_state = @tagName(snapshot.state), .client_running = w.launcher.client_state == .running, .unsaved = snapshot.dirty });
-        if (w.logs.task == null and w.logs.feedback_seq != seq) publishOriginal(w.notifications, .logs, false, "日志操作失败，请查看运行日志。", "Log operation failed. See Run for details.", std.mem.sliceTo(&w.logs.feedback, 0), now_ms);
     }
 };
 
-fn publishOriginal(notifications: *Notifications, source: Notifications.Source, ok: bool, chinese: []const u8, english: []const u8, detail: []const u8, now_ms: i64) void {
-    var zh_buffer: [Notifications.message_capacity]u8 = undefined;
-    var en_buffer: [Notifications.message_capacity]u8 = undefined;
-    const zh = std.fmt.bufPrint(&zh_buffer, "{s}\n原始结果：{s}", .{ chinese, detail }) catch "结果过长，请在对应页面查看详细结果。";
-    const en = std.fmt.bufPrint(&en_buffer, "{s}\nOriginal result: {s}", .{ english, detail }) catch "Result is too long; see the originating page for details.";
-    notifications.publish(source, ok, zh, en, now_ms);
-}
-
-fn publishBackupResult(notifications: *Notifications, backups: *const Backups, from_service: bool, now_ms: i64) void {
-    if (backups.ok and !from_service and (backups.job == .refresh or backups.job == .inspect_deletion or backups.job == .preview)) return;
-    notifications.publish(.backups, backups.ok, std.mem.sliceTo(&backups.message, 0), std.mem.sliceTo(&backups.message_en, 0), now_ms);
-}
-
 /// A confirmed deletion invalidates the control panel's cached UID list.
-fn pollBackupFeedback(backups: *Backups, host: *phaethon.Host, snapshot: phaethon.Snapshot, notifications: *Notifications, now_ms: i64) bool {
+fn pollBackups(backups: *Backups, host: *phaethon.Host, snapshot: phaethon.Snapshot) bool {
     const was_busy = backups.busy();
-    const from_service = backups.pending_host;
     backups.poll(host, snapshot);
     if (!was_busy or backups.busy()) return false;
     const operation = @tagName(backups.job);
     if (backups.ok) std.log.info("Account file operation {s} completed", .{operation}) else std.log.warn("Account file operation {s} failed", .{operation});
-    publishBackupResult(notifications, backups, from_service, now_ms);
     return backups.job == .delete_account and backups.ok;
-}
-
-fn publishClientResult(notifications: *Notifications, clients: *const ClientPanel, now_ms: i64) void {
-    const heading: struct { []const u8, []const u8 } = if (!clients.ok)
-        .{ "客户端更新未完成，请到「更新」查看详情。", "Client update did not complete. See Updates for details." }
-    else switch (clients.job) {
-        .review_update => .{ "更新包检查通过，请到「更新」确认开始。", "Update package checked. Confirm on Updates to start." },
-        .update => .{ "客户端更新已完成。", "Client update completed." },
-    };
-    publishOriginal(notifications, .updates, clients.ok, heading[0], heading[1], std.mem.sliceTo(&clients.message, 0), now_ms);
-}
-
-fn publishLogResult(notifications: *Notifications, request: @FieldType(Logs, "request"), result_error: ?anyerror, now_ms: i64) void {
-    if (result_error) |err| {
-        var chinese: [160]u8 = undefined;
-        var english: [160]u8 = undefined;
-        const zh = i18n.bufPrintTruncate(&chinese, "日志文件操作失败：{t}。请在「运行」页查看日志。", .{err});
-        const en = i18n.bufPrintTruncate(&english, "Log file operation failed: {t}. See the log on Run.", .{err});
-        notifications.publish(.logs, false, zh, en, now_ms);
-    } else if (request == .export_report) {
-        notifications.publish(.logs, true, "诊断报告已导出（敏感信息已省略）。", "Diagnostics report exported (sensitive lines omitted).", now_ms);
-    }
-}
-
-fn publishServiceCompletion(notifications: *Notifications, previous_state: phaethon.State, previous_save_pending: bool, snapshot: phaethon.Snapshot, now_ms: i64) void {
-    const retried_save = previous_save_pending and !snapshot.save_pending and snapshot.state == .save_failed;
-    if (previous_state == snapshot.state and !retried_save) return;
-    switch (snapshot.state) {
-        .running => notifications.publish(.service, true, "服务已启动。", "Service started.", now_ms),
-        .stopped => notifications.publish(.service, true, "服务已停止并完成保存。", "Service stopped and saving completed.", now_ms),
-        .failed => publishOriginal(notifications, .service, false, "服务启动或运行失败，请在运行页查看详情。", "Service startup or execution failed. See Run for details.", std.mem.sliceTo(&snapshot.detail, 0), now_ms),
-        .save_failed => publishOriginal(notifications, .service, false, "保存失败，停止尚未完成；请在运行页重试保存。", "Saving failed and shutdown is incomplete. Retry saving on Run.", std.mem.sliceTo(&snapshot.detail, 0), now_ms),
-        .starting, .stopping => {},
-    }
-}
-
-fn pollServiceFeedback(notifications: *Notifications, requested: *?ServiceRequest, previous_state: phaethon.State, previous_save_pending: bool, snapshot: phaethon.Snapshot, now_ms: i64) void {
-    // A retry may fail before the next frame observes starting/save_pending.
-    // Keep that explicit request until its terminal result has been published.
-    const completed = if (requested.*) |request| switch (request) {
-        .start => snapshot.state == .running or snapshot.state == .failed,
-        .retry_save => !snapshot.save_pending and (snapshot.state == .stopped or snapshot.state == .save_failed),
-    } else false;
-    if (completed) {
-        requested.* = null;
-        publishServiceCompletion(notifications, .starting, true, snapshot, now_ms);
-    } else publishServiceCompletion(notifications, previous_state, previous_save_pending, snapshot, now_ms);
 }
 
 fn backupPageBlocked(management: *const Management, settings_training_pending: bool, closing: bool, client_busy: bool) bool {
@@ -1184,76 +1084,17 @@ test "desktop panels retain mailbox ownership across stale snapshots and complet
     try std.testing.expectEqualStrings("management-save-result", std.mem.sliceTo(&management.history.entries[0].chinese, 0));
 }
 
-test "desktop feedback retains source and errors across unrelated successful completions" {
-    const a = std.testing.allocator;
-    var host: phaethon.Host = .{ .allocator = a, .io = std.testing.io, .config_path = "unused", .view = .{ .state = .running, .admin_ok = false } };
-    _ = try std.fmt.bufPrintSentinel(&host.view.admin_result, "save failed after edit", .{}, 0);
-    var management: Management = .{ .pending = .save, .pending_context = .{ .page = .discs, .uid = 17, .kind = .save } };
-    defer management.deinit(a);
-    var notices: Notifications = .{};
-    management.update(&host, host.snapshot(), true);
-    management.flushNotification(&notices, 1000);
-    try std.testing.expect(notices.current.?.source == .management and !notices.current.?.ok);
-    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&notices.current.?.english, 0), "UID 17 / Save player") != null);
-
-    var clients: ClientPanel = .{ .ok = true, .job = .update };
-    _ = try std.fmt.bufPrintSentinel(&clients.message, "update finished", .{}, 0);
-    publishClientResult(&notices, &clients, 2000);
-    publishServiceCompletion(&notices, .starting, false, .{ .state = .running }, 3000);
-    publishLogResult(&notices, .export_report, null, 4000);
-    notices.poll(1000000);
-    try std.testing.expect(notices.current.?.source == .management);
-    try std.testing.expectEqual(1000, notices.current.?.created_ms);
-    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&notices.current.?.english, 0), "save failed after edit") != null);
-
-    notices.dismiss();
-    management.flushNotification(&notices, 1000001);
-    try std.testing.expect(notices.current == null);
-    clients.ok = false;
-    _ = try std.fmt.bufPrintSentinel(&clients.message, "保留恢复文件", .{}, 0);
-    publishClientResult(&notices, &clients, 1000002);
-    try std.testing.expect(notices.current.?.source == .updates and !notices.current.?.ok);
-    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&notices.current.?.english, 0), "Original result: 保留恢复文件") != null);
-    try std.testing.expectEqualStrings("保留恢复文件", std.mem.sliceTo(&clients.message, 0));
-}
-
-test "desktop completion feedback publishes once and suppresses automatic read successes" {
+test "pollBackups invalidates cached account listing only on confirmed account deletion" {
     var host: phaethon.Host = .{ .allocator = std.testing.allocator, .io = std.testing.io, .config_path = "unused", .view = .{ .state = .running, .admin_ok = true } };
     _ = try std.fmt.bufPrintSentinel(&host.view.admin_result, "backup finished", .{}, 0);
-    var backups: Backups = .{ .pending_host = true };
+    var backups: Backups = .{ .pending_host = true, .job = .backup };
     defer backups.deinit(&host);
-    var notices: Notifications = .{};
-    try std.testing.expect(!pollBackupFeedback(&backups, &host, host.snapshot(), &notices, 1000));
-    try std.testing.expect(notices.current.?.source == .backups and notices.current.?.ok);
+    try std.testing.expect(!pollBackups(&backups, &host, host.snapshot()));
     try std.testing.expect(!backups.pending_host);
-    notices.dismiss();
-    try std.testing.expect(!pollBackupFeedback(&backups, &host, host.snapshot(), &notices, 2000));
-    try std.testing.expect(notices.current == null);
-    backups.job = .refresh;
-    publishBackupResult(&notices, &backups, false, 3000);
-    publishLogResult(&notices, .list, null, 3000);
-    publishLogResult(&notices, .load, null, 3000);
-    try std.testing.expect(notices.current == null);
-    publishServiceCompletion(&notices, .running, false, .{ .state = .running }, 3000);
-    try std.testing.expect(notices.current == null);
-    publishLogResult(&notices, .export_report, error.AccessDenied, 4000);
-    try std.testing.expect(notices.current.?.source == .logs and !notices.current.?.ok);
-    notices.dismiss();
-    publishServiceCompletion(&notices, .stopping, false, .{ .state = .save_failed }, 5000);
-    try std.testing.expect(notices.current.?.source == .service and !notices.current.?.ok);
-    notices.dismiss();
-    var requested: ?ServiceRequest = .start;
-    pollServiceFeedback(&notices, &requested, .failed, false, .{ .state = .failed }, 6000);
-    try std.testing.expect(notices.current.?.source == .service and !notices.current.?.ok);
-    try std.testing.expect(requested == null);
-    notices.dismiss();
-    pollServiceFeedback(&notices, &requested, .failed, false, .{ .state = .failed }, 6001);
-    try std.testing.expect(notices.current == null);
-    notices.dismiss();
-    publishServiceCompletion(&notices, .save_failed, false, .{ .state = .save_failed }, 5001);
-    try std.testing.expect(notices.current == null);
-    publishServiceCompletion(&notices, .save_failed, true, .{ .state = .save_failed }, 5002);
-    try std.testing.expect(notices.current.?.source == .service and !notices.current.?.ok);
+    backups.pending_host = true;
+    backups.job = .delete_account;
+    try std.testing.expect(pollBackups(&backups, &host, host.snapshot()));
+    try std.testing.expect(!pollBackups(&backups, &host, host.snapshot()));
 }
 
 fn stopServiceAndClient(host: *phaethon.Host, launcher: *ClientLauncher, linked: bool) void {

@@ -13,7 +13,6 @@ const tr = i18n.tr;
 const Names = @import("names.zig");
 const Disc = @import("disc.zig");
 const Settings = @import("settings.zig");
-const Notifications = @import("notifications.zig");
 const BossPracticeState = @import("boss_practice_state.zig");
 const BattleStatsState = @import("battle_stats_state.zig");
 const LoadoutState = @import("loadout_state.zig");
@@ -61,7 +60,6 @@ feedback: [512:0]u8 = @splat(0),
 feedback_en: [512:0]u8 = @splat(0),
 feedback_ok: bool = false,
 feedback_seq: u32 = 0,
-flushed_seq: u32 = 0,
 
 pub fn init(allocator: std.mem.Allocator) Combat {
     return .{
@@ -89,22 +87,10 @@ pub fn busy(self: *const Combat) bool {
         self.pending_inspect_token != null;
 }
 
-pub fn flushNotification(self: *Combat, notifications: *Notifications, now_ms: i64) void {
-    if (self.feedback_seq == self.flushed_seq) return;
-    self.flushed_seq = self.feedback_seq;
-    notifications.publish(
-        .combat,
-        self.feedback_ok,
-        std.mem.sliceTo(&self.feedback, 0),
-        std.mem.sliceTo(&self.feedback_en, 0),
-        now_ms,
-    );
-}
-
 fn setFeedback(self: *Combat, ok: bool, zh: []const u8, en: []const u8) void {
     self.feedback_ok = ok;
-    _ = Notifications.copyText(&self.feedback, zh);
-    _ = Notifications.copyText(&self.feedback_en, en);
+    _ = i18n.copyTruncate(&self.feedback, zh);
+    _ = i18n.copyTruncate(&self.feedback_en, en);
     self.feedback_seq +%= 1;
 }
 
@@ -330,15 +316,13 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
             gui.pyrois_gui_v9_vgap(14);
             switch (settings.server_training_draft) {
                 .none => {
-                    const info_open = gui.pyrois_gui_v9_begin_hairline_card("vr_default_info", false, 18, 16, max_w, 0);
+                    const info_open = gui.pyrois_gui_v9_begin_hairline_card("vr_default_info", false, 18, 14, max_w, 0);
                     defer gui.pyrois_gui_v9_end_hairline_card();
                     if (info_open) {
-                        gui.pyrois_gui_v9_section_label(tr("当前行为说明", "Current Behavior"));
-                        gui.pyrois_gui_v9_vgap(6);
+                        gui.pyrois_gui_v9_heading_label(tr("当前行为说明", "Current Behavior"));
+                        gui.pyrois_gui_v9_vgap(2);
                         gui.pyrois_gui_v9_muted_text(tr("• 游戏内进入实战模拟室 / VR 自由训练将按原生 120 关配置加载。", "• VR Free Training loads its original 120-stage native mapping."));
-                        gui.pyrois_gui_v9_vgap(4);
                         gui.pyrois_gui_v9_muted_text(tr("• 如需自由定格拍照与多镜头预览，请切换上方「拍照作战模式」并选择对应版本与关卡。", "• Switch to Combat Pause Mode above to launch photo-mode combat stages (v2.3 / v3.1)."));
-                        gui.pyrois_gui_v9_vgap(4);
                         gui.pyrois_gui_v9_muted_text(tr("• 练习房木桩覆写请前往左侧「Boss 练习」子页配置。", "• Use the Boss Practice subpage on the left to override the training dummy."));
                     }
                 },
@@ -470,8 +454,8 @@ fn drawBossPractice(self: *Combat, host: *core.Host, snapshot: core.Snapshot, bl
         if (host_open) {
             const locale = Names.currentLocale();
 
-            // Left full-bleed Boss catalog & filter column
-            const left_open = gui.pyrois_gui_v9_begin_split_pane("boss_list_pane", gui.pyrois_gui_v9_px(296), true, true);
+            // Left full-bleed Boss catalog & filter column (canvas surface decoupled from sidebar)
+            const left_open = gui.pyrois_gui_v9_begin_split_pane("boss_list_pane", gui.pyrois_gui_v9_px(296), false, true);
             if (left_open) {
                 const row_w = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
                 if (catalog == null or !self.boss_catalog_loaded) {
@@ -1162,8 +1146,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
         const body_open = gui.pyrois_gui_v9_begin_split_host("combat_loadout_body", 56.0);
         defer gui.pyrois_gui_v9_end_split_host();
         if (body_open) {
-            // Left full-bleed preset list column
-            const left_open = gui.pyrois_gui_v9_begin_split_pane("loadout_list_pane", gui.pyrois_gui_v9_px(244), true, true);
+            // Left full-bleed preset list column (canvas surface decoupled from sidebar)
+            const left_open = gui.pyrois_gui_v9_begin_split_pane("loadout_list_pane", gui.pyrois_gui_v9_px(248), false, true);
             if (left_open) {
                 const row_w = @max(gui.pyrois_gui_v9_px(120), gui.pyrois_gui_v9_avail_width());
                 const prev_hash = std.hash.Wyhash.hash(0, self.loadout.searchSlice());
@@ -1453,13 +1437,12 @@ fn drawCreateLoadoutModal(self: *Combat, host: *core.Host) void {
     }
 }
 
-test "Combat.poll settles practice override, arms loadout reinspect, clears on stop, and publishes once" {
+test "Combat.poll settles practice override, arms loadout reinspect, and clears on stop" {
     const a = std.testing.allocator;
     const io = std.testing.io;
     var host: core.Host = .{ .allocator = a, .io = io, .config_path = "unused" };
     var combat = Combat.init(a);
     defer combat.deinit(a);
-    var notices: Notifications = .{};
 
     // 1. Practice override success records confirmed entry in BossPractice recent LRU.
     combat.pending_practice_token = 3;
@@ -1468,11 +1451,7 @@ test "Combat.poll settles practice override, arms loadout reinspect, clears on s
     combat.poll(&host, .{ .state = .running, .admin_pending = false, .admin_ok = true, .admin_token = 3, .practice_override = target });
     try std.testing.expect(!combat.busy());
     try std.testing.expectEqual(@as(usize, 1), combat.boss_practice.recent.len);
-    combat.flushNotification(&notices, 100);
-    try std.testing.expect(notices.current != null and notices.current.?.source == .combat and notices.current.?.ok);
-    notices.dismiss();
-    combat.flushNotification(&notices, 200);
-    try std.testing.expect(notices.current == null);
+    try std.testing.expect(combat.feedback_ok and combat.feedback_seq == 1);
 
     // 2. Loadout apply success arms post-apply reinspect (kept pending when selected_uid == 0).
     combat.pending_loadout_token = 5;

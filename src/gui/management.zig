@@ -4,7 +4,6 @@ const game = @import("game");
 const gui = @import("native.zig");
 const i18n = @import("i18n.zig");
 const tr = i18n.tr;
-const Notifications = @import("notifications.zig");
 const logging = @import("logging");
 const Disc = @import("disc.zig");
 const Names = @import("names.zig");
@@ -12,6 +11,7 @@ const PlayerState = @import("management_state.zig");
 const ControlAgent = @import("control_agent.zig");
 const DiscState = @import("disc_state.zig");
 const ScheduleState = @import("schedule_state.zig");
+const BossPracticeState = @import("boss_practice_state.zig");
 const Panel = @This();
 
 const AvatarField = PlayerState.AvatarField;
@@ -150,7 +150,6 @@ history: History = .{},
 history_open: bool = false,
 history_page_only: bool = true,
 history_uid_only: bool = false,
-notification: ?Entry = null,
 page: Page = .avatar,
 avatar_tab: enum { agents, weapons } = .agents,
 weapon_rank_filter: enum { all, s_only, a_only } = .all,
@@ -272,7 +271,6 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
                 panel.cleanup.markCompleted(if (panel.data.view) |*v| v else null);
             }
             if (pending == .edit and snapshot.admin_ok and panel.agent_queue_pos < panel.agent_queue_len and !closing and snapshot.state == .running) {
-                panel.notification = null;
                 const next_field = panel.agent_queue[panel.agent_queue_pos];
                 panel.agent_queue_pos += 1;
                 if (panel.sendEdit(host, .{ .avatar = .{ .id = panel.agent_queue_avatar_id, .field = next_field } })) |_| {
@@ -313,7 +311,6 @@ pub fn update(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing:
                 .history_open = panel.history_open,
                 .history_page_only = panel.history_page_only,
                 .history_uid_only = panel.history_uid_only,
-                .notification = panel.notification,
             };
         }
     }
@@ -329,46 +326,10 @@ fn editOperationKind(panel: *const Panel, operation: game.Admin.Operation) Kind 
 
 fn record(panel: *Panel, when_ms: i64, context: Context, ok: bool, chinese: []const u8, english: []const u8, original: bool) void {
     var entry: Entry = .{ .when_ms = when_ms, .context = context, .ok = ok, .original = original };
-    const shortened_chinese = Notifications.copyText(&entry.chinese, chinese);
-    const shortened_english = Notifications.copyText(&entry.english, english);
+    const shortened_chinese = i18n.copyTruncate(&entry.chinese, chinese);
+    const shortened_english = i18n.copyTruncate(&entry.english, english);
     entry.truncated = shortened_chinese or shortened_english;
     panel.history.append(entry);
-    panel.notification = entry;
-}
-
-/// Main calls after update and after drawing to include synchronous rejections.
-pub fn flushNotification(panel: *Panel, notifications: *Notifications, now_ms: i64) void {
-    const entry = panel.notification orelse return;
-    panel.notification = null;
-    var chinese: [1024]u8 = undefined;
-    var english: [1024]u8 = undefined;
-    const target = entry.context.uid;
-    if (entry.ok) {
-        const result: struct { []const u8, []const u8 } = switch (entry.context.kind) {
-            .avatar => .{ "角色已修改", "Agent updated" },
-            .weapons => .{ "音擎已创建", "W-Engines created" },
-            .discs, .random_discs => .{ "驱动盘已创建", "Drive Discs created" },
-            .cleanup_discs => .{ "闲置驱动盘已清理", "Idle Drive Discs cleaned up" },
-            .schedule => .{ "日程期号已保存，重登生效", "Schedule saved. Sign in again to apply." },
-            .save => .{ "账号已保存", "Account saved" },
-            .disconnect => .{ "玩家已断开", "Player disconnected" },
-            .backup => .{ "账号已备份", "Account backed up" },
-            .operation_file => .{ "操作已应用", "Changes applied" },
-        };
-        const zh = if (target) |uid| i18n.bufPrintTruncate(&chinese, "{s} · UID {d}", .{ result[0], uid }) else result[0];
-        const en = if (target) |uid| i18n.bufPrintTruncate(&english, "{s} / UID {d}", .{ result[1], uid }) else result[1];
-        notifications.publish(.management, true, zh, en, now_ms);
-        return;
-    }
-    const zh = if (target) |uid|
-        i18n.bufPrintTruncate(&chinese, "UID {d} · {s}\n{s}{s}", .{ uid, entry.context.kind.chinese(), if (entry.original) "服务原文：" else "", std.mem.sliceTo(&entry.chinese, 0) })
-    else
-        i18n.bufPrintTruncate(&chinese, "全局 · {s}\n{s}{s}", .{ entry.context.kind.chinese(), if (entry.original) "服务原文：" else "", std.mem.sliceTo(&entry.chinese, 0) });
-    const en = if (target) |uid|
-        i18n.bufPrintTruncate(&english, "UID {d} / {s}\n{s}{s}", .{ uid, entry.context.kind.english(), if (entry.original) "Original service message: " else "", std.mem.sliceTo(&entry.english, 0) })
-    else
-        i18n.bufPrintTruncate(&english, "Global / {s}\n{s}{s}", .{ entry.context.kind.english(), if (entry.original) "Original service message: " else "", std.mem.sliceTo(&entry.english, 0) });
-    notifications.publish(.management, entry.ok, zh, en, now_ms);
 }
 
 fn drawEntry(entry: *const Entry) void {
@@ -707,16 +668,16 @@ fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: 
     const p = &panel.player;
     const inner_w = @max(gui.pyrois_gui_v9_px(220), gui.pyrois_gui_v9_avail_width());
 
+    // Compact header row: section title on left + All/S/A filter inline on right
     gui.pyrois_gui_v9_section_label(tr("选择音擎", "Select W-Engine"));
-    gui.pyrois_gui_v9_vgap(8);
-
+    gui.pyrois_gui_v9_same_line_gap(14);
     const rank_labels = [_][*:0]const u8{
         tr("全部", "All"),
         "S",
         "A",
     };
     var rank_idx: c_int = @backingInt(panel.weapon_rank_filter);
-    if (gui.pyrois_gui_v9_segmented("weapon_rank_seg", &rank_labels, 3, &rank_idx, 34, 0, false, null)) {
+    if (gui.pyrois_gui_v9_segmented("weapon_rank_seg", &rank_labels, 3, &rank_idx, 28, 0, false, null)) {
         panel.weapon_rank_filter = switch (rank_idx) {
             1 => .s_only,
             2 => .a_only,
@@ -724,26 +685,31 @@ fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: 
         };
     }
 
-    gui.pyrois_gui_v9_vgap(8);
     var preview_buf: [200]u8 = undefined;
     var wname_buf: [64]u8 = undefined;
     const w_preview: [:0]const u8 = if (p.weapon.id == 0 or Names.isBRankWeapon(p.weapon.id))
         tr("请选择 A 级或 S 级音擎…", "Select an A- or S-Rank W-Engine...")
     else blk: {
-        const nm = weaponDisplayName(p.weapon.id, locale, &wname_buf);
-        break :blk i18n.bufPrintTruncateZ(&preview_buf, "[{c}] {s} · ID {d}", .{ Names.weaponRank(p.weapon.id), nm, p.weapon.id });
+        const raw_nm = Names.lookupLocale(.weapon, p.weapon.id, locale);
+        if (raw_nm != null and !Names.isPlaceholderText(raw_nm.?)) {
+            break :blk i18n.bufPrintTruncateZ(&preview_buf, "[{c}]  {s}  ·  #{d}", .{ Names.weaponRank(p.weapon.id), raw_nm.?, p.weapon.id });
+        }
+        const fallback = weaponDisplayName(p.weapon.id, locale, &wname_buf);
+        break :blk i18n.bufPrintTruncateZ(&preview_buf, "[{c}]  {s}", .{ Names.weaponRank(p.weapon.id), fallback });
     };
-    if (gui.pyrois_gui_v9_combo_trigger("weapon_select_combo", w_preview, inner_w, 34, false, null)) {
+    if (gui.pyrois_gui_v9_combo_trigger("weapon_select_combo", w_preview, inner_w, 36, false, null)) {
         gui.pyrois_gui_open_popup("weapon_select_popup");
     }
-    if (gui.pyrois_gui_v9_begin_combo_popup("weapon_select_popup", inner_w, 320)) {
+    if (gui.pyrois_gui_v9_begin_combo_popup("weapon_select_popup", @max(inner_w, gui.pyrois_gui_v9_px(360)), 360)) {
         defer gui.pyrois_gui_v9_end_combo_popup();
         gui.pyrois_gui_picker_search(tr("搜索音擎名称或 ID…", "Search name or ID..."), &p.weapon_search, p.weapon_search.len + 1);
         gui.pyrois_gui_v9_vgap(4);
+        const pop_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
         const search = std.mem.sliceTo(&p.weapon_search, 0);
         var found: usize = 0;
         var choices = Names.byDescendingId(.weapon);
-        var item_buf: [256]u8 = undefined;
+        var id_key_buf: [32]u8 = undefined;
+        var id_tag_buf: [32]u8 = undefined;
         while (choices.next()) |entry| {
             if (Names.isBRankWeapon(entry.id)) continue;
             const rk = Names.weaponRank(entry.id);
@@ -752,13 +718,14 @@ fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: 
             if (!matchesEntry(search, entry.chs, entry.en, entry.id)) continue;
             found += 1;
             const raw_lbl = entry.label(locale);
-            var wn_buf: [64]u8 = undefined;
-            const disp_lbl: [:0]const u8 = if (Names.isPlaceholderText(raw_lbl))
-                i18n.bufPrintTruncateZ(&wn_buf, "ID {d}", .{entry.id})
+            const unnamed = Names.isPlaceholderText(raw_lbl);
+            const disp_name: [:0]const u8 = if (unnamed)
+                tr("未命名音擎", "Unnamed W-Engine")
             else
                 raw_lbl;
-            const lbl = i18n.bufPrintTruncateZ(&item_buf, "[{c}] {s} · ID {d}###wp_{d}", .{ rk, disp_lbl, entry.id, entry.id });
-            if (gui.pyrois_gui_selectable(lbl, p.weapon.id == entry.id)) {
+            const id_tag = i18n.bufPrintTruncateZ(&id_tag_buf, "#{d}", .{entry.id});
+            const row_id = i18n.bufPrintTruncateZ(&id_key_buf, "wp_{d}", .{entry.id});
+            if (gui.pyrois_gui_v9_weapon_picker_item(row_id, rk, disp_name, id_tag, p.weapon.id == entry.id, pop_w)) {
                 p.weapon.id = entry.id;
                 gui.pyrois_gui_close_popup();
             }
@@ -766,15 +733,12 @@ fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: 
         if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的音擎。", "No matching W-Engines."));
     }
 
-    gui.pyrois_gui_v9_vgap(14);
     gui.pyrois_gui_v9_hairline(true);
-    gui.pyrois_gui_v9_vgap(14);
 
     // Level (promotion tier automatically follows level)
     gui.pyrois_gui_v9_section_label(tr("等级", "Level"));
     gui.pyrois_gui_v9_same_line_gap(10);
     gui.pyrois_gui_v9_muted_text_vc(tr("突破随等级自动匹配", "Promotion matches level"), 22);
-    gui.pyrois_gui_v9_vgap(8);
     var lv_i: c_int = @intCast(std.math.clamp(p.weapon.level, 1, 60));
     if (gui.pyrois_gui_v9_stepper("weapon_lv", &lv_i, 1, 60, 60, 10, gui.pyrois_gui_v9_px(142), false, null)) {
         p.weapon.level = @intCast(std.math.clamp(lv_i, 1, 60));
@@ -793,24 +757,22 @@ fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: 
         p.weapon.refine = 5;
     }
 
-    gui.pyrois_gui_v9_vgap(18);
+    gui.pyrois_gui_v9_vgap(10);
 
     // Refinement (1-5)
     const digits5 = [_][*:0]const u8{ "1", "2", "3", "4", "5" };
     gui.pyrois_gui_v9_section_label(tr("精炼等级", "Refinement"));
-    gui.pyrois_gui_v9_vgap(8);
     var ref_idx: c_int = @intCast(std.math.clamp(p.weapon.refine, 1, 5) - 1);
     if (gui.pyrois_gui_v9_direct_select("weapon_refine", &digits5, 5, &ref_idx, false, 36)) {
         p.weapon.refine = @intCast(std.math.clamp(ref_idx, 0, 4) + 1);
     }
 
-    gui.pyrois_gui_v9_vgap(18);
+    gui.pyrois_gui_v9_vgap(10);
 
     // Batch count
     gui.pyrois_gui_v9_section_label(tr("发放件数", "Count"));
     gui.pyrois_gui_v9_same_line_gap(10);
     _ = gui.pyrois_gui_v9_badge_vc(tr("单次最多 40 件", "Max 40"), .muted, 24);
-    gui.pyrois_gui_v9_vgap(8);
     var cnt_i: c_int = @intCast(std.math.clamp(p.weapon_count, 1, max_weapon_batch));
     if (gui.pyrois_gui_v9_stepper("weapon_cnt", &cnt_i, 1, max_weapon_batch, 1, 5, gui.pyrois_gui_v9_px(142), false, null)) {
         p.weapon_count = @intCast(std.math.clamp(cnt_i, 1, max_weapon_batch));
@@ -828,9 +790,8 @@ fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: 
     }
 
     if (host.admin_path) |file| {
-        gui.pyrois_gui_v9_vgap(16);
+        gui.pyrois_gui_v9_vgap(12);
         gui.pyrois_gui_v9_hairline(true);
-        gui.pyrois_gui_v9_vgap(10);
         if (gui.pyrois_gui_v9_button("weapon_admin_file", tr("应用操作文件", "Apply operation file"), if (ready) .secondary else .disabled, 132, 32, if (!ready) tr("请先启动服务器并读取账号", "Start the server and load an account first") else null)) {
             panel.applyFile(host, file) catch |err| panel.reportError(host, .operation_file, "应用操作文件", "Apply operation file", err);
         }
@@ -848,7 +809,7 @@ fn drawWeaponPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32)
     const inner_w = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
     if (p.weapon.id == 0 or Names.isBRankWeapon(p.weapon.id)) {
         gui.pyrois_gui_v9_section_label(tr("音擎属性预览", "W-Engine Preview"));
-        gui.pyrois_gui_v9_vgap(8);
+        gui.pyrois_gui_v9_vgap(6);
         const well = gui.pyrois_gui_v9_begin_soft_well("weapon_prev_empty", 14, 14, 0);
         defer gui.pyrois_gui_v9_end_soft_well();
         if (well) {
@@ -858,21 +819,19 @@ fn drawWeaponPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32)
     }
 
     var wname_buf: [64]u8 = undefined;
+    var id_tag_buf: [24]u8 = undefined;
     const nm = weaponDisplayName(p.weapon.id, locale, &wname_buf);
-    gui.pyrois_gui_v9_rank_badge(Names.weaponRank(p.weapon.id), 26);
-    gui.pyrois_gui_v9_same_line_gap(10);
-    gui.pyrois_gui_v9_section_label(nm);
-    gui.pyrois_gui_v9_vgap(4);
+    const id_tag = i18n.bufPrintTruncateZ(&id_tag_buf, "#{d}", .{p.weapon.id});
+    gui.pyrois_gui_v9_item_header(Names.weaponRank(p.weapon.id), nm, id_tag, inner_w);
+
     var meta_buf: [96]u8 = undefined;
-    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&meta_buf, "等级 {d} / 60  ·  精炼 {d}  ·  ID {d}", "Lv.{d} / 60  ·  R{d}  ·  ID {d}", .{
+    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&meta_buf, "Lv.{d} / 60  ·  精炼 {d}", "Lv.{d} / 60  ·  R{d}", .{
         p.weapon.level,
         p.weapon.refine,
-        p.weapon.id,
     }));
 
-    gui.pyrois_gui_v9_vgap(12);
-    gui.pyrois_gui_v9_muted_text(tr("属性面板", "Stats"));
-    gui.pyrois_gui_v9_vgap(6);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_micro_label(tr("属性面板", "Stats"));
 
     const eff_star = Disc.weaponStarForLevel(p.weapon.level);
     if (Names.activeCatalog()) |cat| {
@@ -882,7 +841,6 @@ fn drawWeaponPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32)
             const base_v = Disc.formatPropertyValue(&base_v_buf, st.base_key, st.base_value);
             const rand_v = Disc.formatPropertyValue(&rand_v_buf, st.rand_key, st.rand_value);
             gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(st.base_key), null, base_v, true, inner_w, 36);
-            gui.pyrois_gui_v9_vgap(6);
             gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(st.rand_key), null, rand_v, false, inner_w, 36);
         } else {
             gui.pyrois_gui_v9_muted_text(tr("当前模板暂无属性明细。", "No stat preview available for this template."));
@@ -891,21 +849,10 @@ fn drawWeaponPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32)
         gui.pyrois_gui_v9_muted_text(tr("资源目录加载后将显示实时属性。", "Stats preview available once catalog loads."));
     }
 
-    gui.pyrois_gui_v9_vgap(14);
+    gui.pyrois_gui_v9_vgap(4);
     var ref_buf: [64]u8 = undefined;
-    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&ref_buf, "精炼阶段 {d} / 5", "Refinement {d} / 5", .{p.weapon.refine}));
-    gui.pyrois_gui_v9_vgap(6);
+    gui.pyrois_gui_v9_micro_label(i18n.formatTruncate(&ref_buf, "精炼阶段 {d} / 5", "Refinement {d} / 5", .{p.weapon.refine}));
     gui.pyrois_gui_v9_disc_pip_bar("weapon_refine_pips", p.weapon.refine, 5, inner_w);
-
-    gui.pyrois_gui_v9_vgap(14);
-    gui.pyrois_gui_v9_hairline(true);
-    gui.pyrois_gui_v9_vgap(10);
-    var foot_buf: [128]u8 = undefined;
-    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&foot_buf, "批量发放 {d} 件，已按 Lv.{d} 自动匹配突破阶段 {d}。", "Batch x{d}; promotion tier {d} auto-matched for Lv.{d}.", .{
-        p.weapon_count,
-        p.weapon.level,
-        eff_star,
-    }));
 }
 
 fn ensureSlot5Grouping(panel: *Panel) *const DiscState.Slot5Grouping {
@@ -932,18 +879,29 @@ fn drawDiscSetCombo(panel: *Panel, suit: *u32, width_px: f32) void {
     if (gui.pyrois_gui_v9_combo_trigger("disc_set_combo", preview, width_px, 34, false, null)) {
         gui.pyrois_gui_open_popup("disc_set_popup");
     }
-    if (gui.pyrois_gui_v9_begin_combo_popup("disc_set_popup", width_px, 320)) {
+    if (gui.pyrois_gui_v9_begin_combo_popup("disc_set_popup", @max(width_px, gui.pyrois_gui_v9_px(340)), 340)) {
         defer gui.pyrois_gui_v9_end_combo_popup();
         gui.pyrois_gui_picker_search(tr("搜索套装名称或 ID…", "Search set name or ID..."), &panel.disc_search, panel.disc_search.len + 1);
         gui.pyrois_gui_v9_vgap(4);
+        const pop_w = @max(gui.pyrois_gui_v9_px(220), gui.pyrois_gui_v9_avail_width());
         const search = std.mem.sliceTo(&panel.disc_search, 0);
         var choices = Names.byDescendingId(.disc);
-        var item_buf: [256]u8 = undefined;
+        var row_id_buf: [32]u8 = undefined;
+        var id_tag_buf: [32]u8 = undefined;
         var found: usize = 0;
         while (choices.next()) |entry| {
             if (!matchesEntry(search, entry.chs, entry.en, entry.id)) continue;
             found += 1;
-            if (gui.pyrois_gui_selectable(entryLabel(&item_buf, entry.label(locale), entry.id), suit.* == entry.id)) {
+            const raw_lbl = entry.label(locale);
+            const disp_name: [:0]const u8 = if (Names.isPlaceholderText(raw_lbl)) tr("未命名套装", "Unnamed set") else raw_lbl;
+            if (gui.pyrois_gui_v9_weapon_picker_item(
+                i18n.bufPrintTruncateZ(&row_id_buf, "ds_{d}", .{entry.id}),
+                'S',
+                disp_name,
+                i18n.bufPrintTruncateZ(&id_tag_buf, "#{d}", .{entry.id}),
+                suit.* == entry.id,
+                pop_w,
+            )) {
                 suit.* = entry.id;
                 gui.pyrois_gui_close_popup();
             }
@@ -965,13 +923,13 @@ fn drawDiscConfigFields(
     const suit_ptr = if (p.random_discs) &p.suit else if (p.free_disc) &p.custom_disc.suit else &p.normal_disc.suit;
 
     // 1. Set
-    gui.pyrois_gui_v9_section_label(tr("套装", "Set"));
+    gui.pyrois_gui_v9_heading_label(tr("套装", "Set"));
     drawDiscSetCombo(panel, suit_ptr, inner_w);
 
     gui.pyrois_gui_v9_vgap(2);
 
     // 2. Slot
-    gui.pyrois_gui_v9_section_label(tr("盘位", "Slot"));
+    gui.pyrois_gui_v9_heading_label(tr("盘位", "Slot"));
     if (p.random_discs) {
         const rlabels = [_][*:0]const u8{ tr("随机", "Random"), "1", "2", "3", "4", "5", "6" };
         var ridx: c_int = if (p.random_slot) |s| @intCast(s) else 0;
@@ -1164,7 +1122,7 @@ fn drawNormalDiscV9(panel: *Panel, draft: *Disc.Normal, properties: *[5]Property
     const english = i18n.current == .en;
     const prev_main = draft.main;
 
-    gui.pyrois_gui_v9_section_label(tr("主属性", "Main Stat"));
+    gui.pyrois_gui_v9_heading_label(tr("主属性", "Main Stat"));
 
     if (draft.slot <= 3) {
         if (Disc.statByKey(draft.main)) |s| {
@@ -1179,14 +1137,14 @@ fn drawNormalDiscV9(panel: *Panel, draft: *Disc.Normal, properties: *[5]Property
         }
     } else if (draft.slot == 5) {
         const grp = ensureSlot5Grouping(panel);
-        _ = panel.slot5_selector.syncFromMainKey(grp, draft.main);
+        const has_main = draft.main != 0 and panel.slot5_selector.syncFromMainKey(grp, draft.main);
 
         var cat_labels: [DiscState.Slot5Grouping.max_direct + 1][*:0]const u8 = undefined;
         var cat_count: usize = 0;
-        var active_idx: c_int = 0;
+        var active_idx: c_int = -1;
         for (grp.directEntries()) |entry| {
             cat_labels[cat_count] = entry.label().ptr;
-            if (panel.slot5_selector.category == .direct and panel.slot5_selector.category.direct == entry.key) {
+            if (has_main and panel.slot5_selector.category == .direct and panel.slot5_selector.category.direct == entry.key) {
                 active_idx = @intCast(cat_count);
             }
             cat_count += 1;
@@ -1194,7 +1152,7 @@ fn drawNormalDiscV9(panel: *Panel, draft: *Disc.Normal, properties: *[5]Property
         const elem_idx = cat_count;
         if (grp.hasElementalGroup()) {
             cat_labels[cat_count] = DiscState.Slot5Grouping.elementalCategoryLabel(english).ptr;
-            if (panel.slot5_selector.category == .elemental_dmg) {
+            if (has_main and panel.slot5_selector.category == .elemental_dmg) {
                 active_idx = @intCast(cat_count);
             }
             cat_count += 1;
@@ -1210,7 +1168,7 @@ fn drawNormalDiscV9(panel: *Panel, draft: *Disc.Normal, properties: *[5]Property
                 }
             }
         }
-        if (panel.slot5_selector.category == .elemental_dmg and grp.hasElementalGroup()) {
+        if (has_main and panel.slot5_selector.category == .elemental_dmg and grp.hasElementalGroup()) {
             var el_bufs: [DiscState.Slot5Grouping.max_elements][32]u8 = undefined;
             var el_labels: [DiscState.Slot5Grouping.max_elements][*:0]const u8 = undefined;
             var el_active: c_int = 0;
@@ -1265,10 +1223,10 @@ fn drawNormalDiscV9(panel: *Panel, draft: *Disc.Normal, properties: *[5]Property
     const max_up = Disc.maxSubUpgrades(.s);
 
     gui.pyrois_gui_v9_vgap(2);
-    gui.pyrois_gui_v9_section_label(tr("副属性", "Substats"));
+    gui.pyrois_gui_v9_heading_label(tr("副属性", "Substats"));
     gui.pyrois_gui_v9_same_line_gap(10);
     var up_buf: [64]u8 = undefined;
-    _ = gui.pyrois_gui_v9_badge_vc(i18n.formatTruncate(&up_buf, "额外强化 {d} / {d}", "Extra rolls {d} / {d}", .{ total_used, max_up }), if (total_used == max_up) .focus else .muted, 24);
+    _ = gui.pyrois_gui_v9_badge_vc(i18n.formatTruncate(&up_buf, "额外强化 {d} / {d}", "Extra rolls {d} / {d}", .{ total_used, max_up }), .muted, 22);
 
     const sub_step_w = gui.pyrois_gui_v9_px(110);
     const sub_combo_w = @max(gui.pyrois_gui_v9_px(140), inner_w - sub_step_w - gui.pyrois_gui_v9_px(10));
@@ -1325,7 +1283,7 @@ fn drawFreeDiscV9(p: *PlayerDraft, properties: *[5]Property, inner_w: f32) ?game
     const sub_step_w = gui.pyrois_gui_v9_px(110);
     const sub_combo_w = @max(gui.pyrois_gui_v9_px(140), inner_w - sub_step_w - gui.pyrois_gui_v9_px(10));
 
-    gui.pyrois_gui_v9_section_label(tr("主属性", "Main Stat"));
+    gui.pyrois_gui_v9_heading_label(tr("主属性", "Main Stat"));
     {
         const key = draft.properties[0].key;
         var kbuf: [64]u8 = undefined;
@@ -1345,9 +1303,9 @@ fn drawFreeDiscV9(p: *PlayerDraft, properties: *[5]Property, inner_w: f32) ?game
     }
 
     gui.pyrois_gui_v9_vgap(2);
-    gui.pyrois_gui_v9_section_label(tr("副属性", "Substats"));
+    gui.pyrois_gui_v9_heading_label(tr("副属性", "Substats"));
     gui.pyrois_gui_v9_same_line_gap(10);
-    _ = gui.pyrois_gui_v9_badge_vc(tr("可重复 · 单项 ≤ 14", "Duplicates ok · ≤ 14"), .muted, 24);
+    _ = gui.pyrois_gui_v9_badge_vc(tr("可重复 · 单项 ≤ 14", "Duplicates ok · ≤ 14"), .muted, 22);
     for (0..4) |index| {
         const row = index + 1;
         const key = if (row <= draft.sub_count and !p.free_omitted[index]) draft.properties[row].key else 0;
@@ -1460,7 +1418,7 @@ fn drawDiscSetBonusSection(suit_id: u32, inner_w: f32) void {
     if (suit_tpl.primary_suit_propertys.len == 0) return;
 
     gui.pyrois_gui_v9_hairline(true);
-    gui.pyrois_gui_v9_muted_text(tr("套装效果", "Set Bonus"));
+    gui.pyrois_gui_v9_micro_label(tr("套装效果", "Set Bonus"));
     for (suit_tpl.primary_suit_propertys) |st| {
         var lbl_buf: [64]u8 = undefined;
         var val_buf: [32]u8 = undefined;
@@ -1476,31 +1434,26 @@ fn drawDiscSetBonusSection(suit_id: u32, inner_w: f32) void {
 }
 
 fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, batch_n: usize) void {
+    _ = batch_n;
     const p = &panel.player;
     const locale = Names.currentLocale();
     const card_w: f32 = if (side_by_side) width_px else 0;
-    const open = gui.pyrois_gui_v9_begin_hairline_card("disc_preview_card", false, 16, 12, card_w, 0);
+    const open = gui.pyrois_gui_v9_begin_hairline_card("disc_preview_card", false, 16, 14, card_w, 0);
     defer gui.pyrois_gui_v9_end_hairline_card();
     if (!open) return;
 
     const inner_w = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
     if (p.random_discs) {
         var set_buf: [64]u8 = undefined;
-        var title_buf: [96]u8 = undefined;
+        var slot_buf: [24]u8 = undefined;
         const set_nm = if (p.suit == 0) tr("未选择套装", "No set selected") else Names.lookupLocale(.disc, p.suit, locale) orelse i18n.bufPrintTruncateZ(&set_buf, "ID {d}", .{p.suit});
-        const title: [:0]const u8 = if (p.random_slot) |s|
-            i18n.bufPrintTruncateZ(&title_buf, "{s} [{d}]", .{ set_nm, s })
+        const slot_tag: [:0]const u8 = if (p.random_slot) |s|
+            i18n.bufPrintTruncateZ(&slot_buf, "[{d}]", .{s})
         else
-            set_nm;
-        gui.pyrois_gui_v9_rank_badge('S', 26);
-        gui.pyrois_gui_v9_same_line_gap(10);
-        gui.pyrois_gui_v9_section_label(title);
-        var meta_buf: [96]u8 = undefined;
-        gui.pyrois_gui_v9_muted_text(if (p.random_slot) |s|
-            i18n.formatTruncate(&meta_buf, "等级 15 / 15  ·  {d} 号位  ·  批量 {d} 件", "Lv.15 / 15  ·  Slot {d}  ·  x{d}", .{ s, batch_n })
-        else
-            i18n.formatTruncate(&meta_buf, "等级 15 / 15  ·  随机槽位  ·  批量 {d} 件", "Lv.15 / 15  ·  Random slot  ·  x{d}", .{batch_n}));
-        gui.pyrois_gui_v9_muted_text(tr("主属性", "Main Stat"));
+            tr("随机", "Rnd");
+        gui.pyrois_gui_v9_item_header('S', set_nm, slot_tag, inner_w);
+        gui.pyrois_gui_v9_hairline(true);
+        gui.pyrois_gui_v9_micro_label(tr("主属性", "Main Stat"));
         if (p.random_slot) |s| {
             if (s <= 3) {
                 const fixed_key: u32 = switch (s) {
@@ -1518,7 +1471,7 @@ fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, b
         } else {
             gui.pyrois_gui_v9_stat_pill(tr("按随机盘位生成", "Matches rolled slot"), null, "Lv.15", true, inner_w, 34);
         }
-        gui.pyrois_gui_v9_muted_text(tr("副属性", "Substats"));
+        gui.pyrois_gui_v9_micro_label(tr("副属性", "Substats"));
         gui.pyrois_gui_v9_stat_pill(tr("不重复副词条", "Unique substats"), null, tr("4 条", "4 lines"), false, inner_w, 32);
         gui.pyrois_gui_v9_stat_pill(tr("额外强化总计", "Extra upgrades"), null, "+4 ~ +5", false, inner_w, 32);
         if (p.suit != 0) drawDiscSetBonusSection(p.suit, inner_w);
@@ -1530,11 +1483,6 @@ fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, b
     const slot = if (is_free) p.custom_disc.slot else p.normal_disc.slot;
     const lv: u8 = if (is_free) p.custom_disc.level else 15;
     const quality: Disc.Quality = if (is_free) p.custom_disc.quality else .s;
-    const max_lv: u8 = switch (quality) {
-        .s => 15,
-        .a => 12,
-        .b => 9,
-    };
     const rank_ch: u8 = switch (quality) {
         .s => 'S',
         .a => 'A',
@@ -1542,17 +1490,14 @@ fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, b
     };
 
     var set_buf: [64]u8 = undefined;
-    var title_buf: [96]u8 = undefined;
+    var slot_buf: [16]u8 = undefined;
     const set_nm = if (suit == 0) tr("未选择套装", "No set selected") else Names.lookupLocale(.disc, suit, locale) orelse i18n.bufPrintTruncateZ(&set_buf, "ID {d}", .{suit});
-    const title = i18n.bufPrintTruncateZ(&title_buf, "{s} [{d}]", .{ set_nm, slot });
+    const slot_tag = i18n.bufPrintTruncateZ(&slot_buf, "[{d}]", .{slot});
 
-    gui.pyrois_gui_v9_rank_badge(rank_ch, 26);
-    gui.pyrois_gui_v9_same_line_gap(10);
-    gui.pyrois_gui_v9_section_label(title);
-    var meta_buf: [96]u8 = undefined;
-    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&meta_buf, "等级 {d} / {d}  ·  批量 {d} 件", "Lv.{d} / {d}  ·  Batch x{d}", .{ lv, max_lv, batch_n }));
+    gui.pyrois_gui_v9_item_header(rank_ch, set_nm, slot_tag, inner_w);
+    gui.pyrois_gui_v9_hairline(true);
 
-    gui.pyrois_gui_v9_muted_text(tr("主属性", "Main Stat"));
+    gui.pyrois_gui_v9_micro_label(tr("主属性", "Main Stat"));
     {
         const main_key: u32 = if (is_free) p.custom_disc.properties[0].key else p.normal_disc.main;
         const main_base: u32 = if (is_free)
@@ -1576,7 +1521,7 @@ fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, b
         gui.pyrois_gui_v9_stat_pill(main_lbl, null, val_str, true, inner_w, 34);
     }
 
-    gui.pyrois_gui_v9_muted_text(tr("副属性", "Substats"));
+    gui.pyrois_gui_v9_micro_label(tr("副属性", "Substats"));
     if (!is_free) {
         var used: u32 = 0;
         var any = false;
@@ -1597,7 +1542,7 @@ fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, b
         }
         if (!any) gui.pyrois_gui_v9_muted_text(tr("未添加副属性", "No substats"));
         var pb: [64]u8 = undefined;
-        gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&pb, "强化分配 {d} / 5", "Upgrades {d} / 5", .{used}));
+        gui.pyrois_gui_v9_micro_label(i18n.formatTruncate(&pb, "强化分配 {d} / 5", "Upgrades {d} / 5", .{used}));
         gui.pyrois_gui_v9_disc_pip_bar("disc_preview_pips", @intCast(used), 5, inner_w);
     } else {
         var any = false;
@@ -1841,10 +1786,11 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                 if (gui.pyrois_gui_v9_combo_trigger(cid, preview, combo_w, 34, !ready, if (!ready) tr("请先启动服务器", "Start the server first") else null)) {
                     gui.pyrois_gui_open_popup(pid);
                 }
-                if (gui.pyrois_gui_v9_begin_combo_popup(pid, @max(combo_w, gui.pyrois_gui_v9_px(340)), 320)) {
+                if (gui.pyrois_gui_v9_begin_combo_popup(pid, @max(combo_w, gui.pyrois_gui_v9_px(420)), 360)) {
                     defer gui.pyrois_gui_v9_end_combo_popup();
                     gui.pyrois_gui_picker_search(tr("搜索期号或首领名称…", "Search ID or Boss..."), &row.search, row.search.len + 1);
                     gui.pyrois_gui_v9_vgap(4);
+                    const pop_w = @max(gui.pyrois_gui_v9_px(260), gui.pyrois_gui_v9_avail_width());
                     const q = std.mem.sliceTo(&row.search, 0);
                     switch (row.kind) {
                         .assault_trial, .assault_extreme => {
@@ -1873,15 +1819,17 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                             var found: usize = 0;
                             for (shown_zones[0..shown_len]) |zp| {
                                 var boss_b: [192]u8 = undefined;
-                                var sb: [256]u8 = undefined;
+                                var per_b: [24]u8 = undefined;
+                                var opt_id_b: [32]u8 = undefined;
+                                var search_b: [256]u8 = undefined;
                                 const boss_txt: [:0]const u8 = if (cat) |c| ScheduleState.formatZoneBossPreview(c, zp.raw, locale, &boss_b) else "";
-                                const lbl = if (boss_txt.len > 0)
-                                    i18n.bufPrintTruncateZ(&sb, "{d}  ·  {s}###sopt_{d}_{d}", .{ zp.disp, boss_txt, i, zp.disp })
-                                else
-                                    i18n.bufPrintTruncateZ(&sb, "{d}###sopt_{d}_{d}", .{ zp.disp, i, zp.disp });
-                                if (q.len != 0 and std.ascii.findIgnoreCase(lbl, q) == null) continue;
+                                const per_txt = i18n.bufPrintTruncateZ(&per_b, "{d}", .{zp.disp});
+                                const searchable = i18n.bufPrintTruncateZ(&search_b, "{s} {s}", .{ per_txt, boss_txt });
+                                if (q.len != 0 and std.ascii.findIgnoreCase(searchable, q) == null) continue;
                                 found += 1;
-                                if (gui.pyrois_gui_selectable(lbl, row.draft_input == zp.disp)) {
+                                const opt_id = i18n.bufPrintTruncateZ(&opt_id_b, "sopt_{d}_{d}", .{ i, zp.disp });
+                                const detail_ptr: ?[*:0]const u8 = if (boss_txt.len > 0) boss_txt.ptr else null;
+                                if (gui.pyrois_gui_v9_schedule_picker_item(opt_id, per_txt, detail_ptr, row.kind == .assault_trial, row.draft_input == zp.disp, pop_w)) {
                                     panel.schedule.setDraft(i, zp.disp, panel.rotations, panel.shiyu_rotations);
                                     syncScheduleInputText(panel, i);
                                     gui.pyrois_gui_close_popup();
@@ -1908,12 +1856,22 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                             var found: usize = 0;
                             for (sh_idx[0..sh_len]) |ri| {
                                 const r = panel.shiyu_rotations[ri];
-                                var ob: [96]u8 = undefined;
+                                var per_b: [24]u8 = undefined;
+                                var opt_id_b: [32]u8 = undefined;
+                                var search_b: [96]u8 = undefined;
+                                const per_txt = i18n.bufPrintTruncateZ(&per_b, "{d}", .{r.zone_id});
                                 const tag = ScheduleState.formatShiyuLayerTag(r, locale);
-                                const lbl = i18n.bufPrintTruncateZ(&ob, "{d}  ·  {s}###shopt_{d}", .{ r.zone_id, tag, r.zone_id });
-                                if (q.len != 0 and std.ascii.findIgnoreCase(lbl, q) == null) continue;
+                                const searchable = i18n.bufPrintTruncateZ(&search_b, "{s} {s}", .{ per_txt, tag });
+                                if (q.len != 0 and std.ascii.findIgnoreCase(searchable, q) == null) continue;
                                 found += 1;
-                                if (gui.pyrois_gui_selectable(lbl, row.draft_input == r.zone_id)) {
+                                if (gui.pyrois_gui_v9_schedule_picker_item(
+                                    i18n.bufPrintTruncateZ(&opt_id_b, "shopt_{d}", .{r.zone_id}),
+                                    per_txt,
+                                    tag.ptr,
+                                    false,
+                                    row.draft_input == r.zone_id,
+                                    pop_w,
+                                )) {
                                     panel.schedule.setDraft(i, r.zone_id, panel.rotations, panel.shiyu_rotations);
                                     syncScheduleInputText(panel, i);
                                     gui.pyrois_gui_close_popup();
@@ -1958,69 +1916,65 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                     syncScheduleInputText(panel, i);
                 }
 
-                // Row 3: Live Boss lineup / Shiyu rotation summary well + validation or mapping feedback
-                var well_id_buf: [24]u8 = undefined;
-                const well_open = gui.pyrois_gui_v9_begin_soft_well(i18n.bufPrintTruncateZ(&well_id_buf, "sch_well_{d}", .{i}), 14, 8, 0);
-                if (well_open) {
-                    if (panel.schedule_syntax_err[i]) {
-                        gui.pyrois_gui_v9_status_dot_text(tr("请输入正整数期号 ID。", "Enter a positive integer rotation ID."), .failure, true);
-                    } else if (row.issue != .none) {
-                        const imsg: [:0]const u8 = switch (row.issue) {
-                            .none => "",
-                            .empty => tr("期号不能为空。", "Rotation ID cannot be empty."),
-                            .unknown_zone => tr("当前版本不存在该期号，请核对 ID。", "Rotation ID not found in current templates."),
-                            .wrong_group => tr("该期号属于其他玩法入口，不能用于此项。", "This rotation ID belongs to a different mode."),
-                            .no_extreme_for_period => tr("该期号仅有危局试炼，没有对应的危局绝境。", "This Trial period has no matching Extreme rotation."),
-                        };
-                        gui.pyrois_gui_v9_status_dot_text(imsg, .failure, true);
-                    } else switch (row.kind) {
-                        .assault_trial, .assault_extreme => {
-                            var boss_buf: [256]u8 = undefined;
-                            const bosses: [:0]const u8 = if (cat) |c|
-                                (if (target_zone != 0) ScheduleState.formatZoneBossPreview(c, target_zone, locale, &boss_buf) else "")
+                // Row 3: Active Buffs (Deadly Assault) / Quick-pick chips (Shiyu) / Validation feedback
+                gui.pyrois_gui_v9_hairline(true);
+                if (panel.schedule_syntax_err[i]) {
+                    gui.pyrois_gui_v9_status_dot_text_vc(tr("请输入正整数期号 ID。", "Enter a positive integer rotation ID."), .failure, true, 26);
+                } else if (row.issue != .none) {
+                    const imsg: [:0]const u8 = switch (row.issue) {
+                        .none => "",
+                        .empty => tr("期号不能为空。", "Rotation ID cannot be empty."),
+                        .unknown_zone => tr("当前版本不存在该期号，请核对 ID。", "Rotation ID not found in current templates."),
+                        .wrong_group => tr("该期号属于其他玩法入口，不能用于此项。", "This rotation ID belongs to a different mode."),
+                        .no_extreme_for_period => tr("该期号仅有危局试炼，没有对应的危局绝境。", "This Trial period has no matching Extreme rotation."),
+                    };
+                    gui.pyrois_gui_v9_status_dot_text_vc(imsg, .failure, true, 26);
+                } else switch (row.kind) {
+                    .assault_trial, .assault_extreme => {
+                        var buff_ids: [6]u32 = undefined;
+                        const buffs: []const u32 = if (cat) |c|
+                            (if (target_zone != 0) ScheduleState.collectZoneBuffIds(c, target_zone, &buff_ids) else &.{})
+                        else
+                            &.{};
+                        if (buffs.len > 0) {
+                            gui.pyrois_gui_v9_muted_text_vc(tr("本期 Buff", "Active Buffs"), 26);
+                            for (buffs) |bid| {
+                                var btitle_buf: [64]u8 = undefined;
+                                const btitle = BossPracticeState.resolveBuffTitle(cat.?, bid, locale, &btitle_buf);
+                                gui.pyrois_gui_v9_same_line_gap(8);
+                                _ = gui.pyrois_gui_v9_badge_vc(btitle, .muted, 26);
+                            }
+                        } else {
+                            gui.pyrois_gui_v9_muted_text_vc(if (running)
+                                tr("选择期号以预览当期增益词条。", "Choose a rotation to preview its active buffs.")
                             else
-                                "";
-                            if (bosses.len > 0) {
-                                gui.pyrois_gui_v9_muted_text_vc(tr("本期首领", "Boss lineup"), 22);
-                                gui.pyrois_gui_v9_same_line_gap(12);
-                                gui.pyrois_gui_v9_text_vc(bosses, 22, false);
-                            } else {
-                                gui.pyrois_gui_v9_muted_text(if (running)
-                                    tr("选择期号以预览对应首领阵容。", "Choose a rotation to preview its Boss lineup.")
-                                else
-                                    tr("启动服务器后自动加载全部可选期号与首领阵容。", "Start the server to load available rotations and Boss lineups."));
-                            }
-                            if (row.resolved_zone_id) |rz| {
-                                if (rz != row.draft_input and (row.kind == .assault_extreme or game.Hadal.displayZoneId(rz) != row.draft_input)) {
-                                    var hbuf: [96]u8 = undefined;
-                                    gui.pyrois_gui_v9_vgap(4);
-                                    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&hbuf, "将自动映射提交为期号 {d}", "Auto-maps to rotation {d} on save", .{rz}));
+                                tr("启动服务器后自动加载全部可选期号与当期增益。", "Start the server to load available rotations and buffs."), 26);
+                        }
+                    },
+                    .shiyu_critical => {
+                        var picks_buf: [4]ScheduleState.ShiyuQuickPick = undefined;
+                        const picks = ScheduleState.collectShiyuQuickPicks(panel.shiyu_rotations, def_val, &picks_buf);
+                        if (picks.len > 0) {
+                            gui.pyrois_gui_v9_muted_text_vc(tr("快捷期号", "Quick picks"), 28);
+                            for (picks) |pk| {
+                                var qid_buf: [28]u8 = undefined;
+                                var qlbl_buf: [64]u8 = undefined;
+                                const qid = i18n.bufPrintTruncateZ(&qid_buf, "sh_qp_{d}", .{pk.zone_id});
+                                const qlbl = i18n.bufPrintTruncateZ(&qlbl_buf, "{s} · {d}", .{ pk.tag(locale), pk.zone_id });
+                                gui.pyrois_gui_v9_same_line_gap(8);
+                                if (gui.pyrois_gui_v9_button(qid, qlbl, if (!ready) .disabled else if (row.draft_input == pk.zone_id) .selected else .subtle, 0, 28, null)) {
+                                    panel.schedule.setDraft(i, pk.zone_id, panel.rotations, panel.shiyu_rotations);
+                                    syncScheduleInputText(panel, i);
                                 }
                             }
-                        },
-                        .shiyu_critical => {
-                            var sinfo_buf: [160]u8 = undefined;
-                            var layer_tag: ?[:0]const u8 = null;
-                            for (panel.shiyu_rotations) |sr| {
-                                if (sr.zone_id == target_zone) {
-                                    layer_tag = ScheduleState.formatShiyuLayerTag(sr, locale);
-                                    break;
-                                }
-                            }
-                            if (layer_tag) |lt| {
-                                gui.pyrois_gui_v9_muted_text_vc(tr("节点结构", "Stage layout"), 22);
-                                gui.pyrois_gui_v9_same_line_gap(12);
-                                gui.pyrois_gui_v9_text_vc(i18n.formatTruncate(&sinfo_buf, "{s}  ·  当前版本共 {d} 期可选", "{s}  ·  {d} rotations available", .{ lt, panel.shiyu_rotations.len }), 22, false);
-                            } else {
-                                gui.pyrois_gui_v9_muted_text(if (running)
-                                    tr("支持 5 位简写自动补全（如 62066 → 620661）。", "Supports 5-digit shorthand completion (e.g. 62066 -> 620661).")
-                                else
-                                    tr("启动服务器后自动加载全部式舆防卫战期号。", "Start the server to load Shiyu Defense rotations."));
-                            }
-                        },
-                    }
+                        } else {
+                            gui.pyrois_gui_v9_muted_text_vc(if (running)
+                                tr("暂无可选式舆期号。", "No Shiyu rotations loaded.")
+                            else
+                                tr("启动服务器后自动加载全部式舆防卫战期号。", "Start the server to load Shiyu Defense rotations."), 26);
+                        }
+                    },
                 }
-                gui.pyrois_gui_v9_end_soft_well();
             }
         }
     }
@@ -2651,17 +2605,12 @@ test "language changes retain player IDs and drafts and local errors have both t
     try std.testing.expect(panel.data.editor.dirty);
 }
 
-test "successful edit toast shows the result once and retains the server detail in history" {
+test "successful edit records the server detail in operation history" {
     var panel: Panel = .{};
-    var notices: Notifications = .{};
     const detail = "UID 17：已处理角色，在线同步已入队。";
     panel.record(12, .{ .page = .avatar, .uid = 17, .kind = .avatar }, true, detail, detail, true);
-    panel.flushNotification(&notices, 14);
-    try std.testing.expectEqualStrings("角色已修改 · UID 17", std.mem.sliceTo(&notices.current.?.chinese, 0));
+    try std.testing.expectEqual(@as(usize, 1), panel.history.len);
     try std.testing.expectEqualStrings(detail, std.mem.sliceTo(&panel.history.entries[0].chinese, 0));
-    notices.dismiss();
-    panel.flushNotification(&notices, 15);
-    try std.testing.expect(notices.current == null);
 }
 
 test "management result keeps submitted target and category after page and selection changes" {
@@ -2691,15 +2640,6 @@ test "management result keeps submitted target and category after page and selec
     try std.testing.expect(!entry.matches(null, 29));
     try std.testing.expect(panel.data.editor.dirty);
     @memset(&host.view.admin_result, 0);
-    try std.testing.expectEqualStrings(failure, std.mem.sliceTo(&entry.chinese, 0));
-
-    var notices: Notifications = .{};
-    panel.flushNotification(&notices, 1000);
-    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&notices.current.?.english, 0), "UID 17 / Save player") != null);
-    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&notices.current.?.english, 0), failure) != null);
-    notices.dismiss();
-    panel.flushNotification(&notices, 1001);
-    try std.testing.expect(notices.current == null);
     try std.testing.expectEqualStrings(failure, std.mem.sliceTo(&entry.chinese, 0));
 }
 
@@ -2866,7 +2806,7 @@ test "cleanup_discs submission routes through edit pending state and settles cle
     try std.testing.expect(panel.history.entries[0].context.kind == .cleanup_discs);
 }
 
-test "agent edit queue drains sequentially and emits only one final toast" {
+test "agent edit queue drains sequentially and refreshes after final edit" {
     const allocator = std.testing.allocator;
     var host: core.Host = .{ .io = std.testing.io, .allocator = allocator, .config_path = "unused", .view = .{ .state = .running } };
     defer if (host.player_view) |*view| view.deinit(allocator);
@@ -2885,9 +2825,8 @@ test "agent edit queue drains sequentially and emits only one final toast" {
     host.view.admin_pending = false;
     host.view.admin_ok = true;
 
-    // First completion drains second item and suppresses intermediate toast.
+    // First completion drains second item before queueing inspect refresh.
     panel.update(&host, host.snapshot(), false);
-    try std.testing.expect(panel.notification == null);
     try std.testing.expect(panel.pending == .edit);
     try std.testing.expect(host.pending_command != null and host.pending_command.? == .edit);
     allocator.free(host.pending_command.?.edit.source);
@@ -2895,11 +2834,11 @@ test "agent edit queue drains sequentially and emits only one final toast" {
     host.view.admin_pending = false;
     host.view.admin_ok = true;
 
-    // Second completion emits the final toast and queues inspect refresh.
+    // Second completion clears queue and queues inspect refresh.
     panel.update(&host, host.snapshot(), false);
-    try std.testing.expect(panel.notification != null and panel.notification.?.ok);
     try std.testing.expect(panel.pending == .inspect);
     try std.testing.expectEqual(@as(u8, 0), panel.agent_queue_len);
     try std.testing.expectEqual(@as(u8, 0), panel.agent_queue_pos);
     try std.testing.expect(host.pending_command != null and host.pending_command.? == .inspect);
+    try std.testing.expectEqual(@as(usize, 2), panel.history.len);
 }

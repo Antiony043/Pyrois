@@ -7,7 +7,6 @@ const tr = i18n.tr;
 const core = @import("phaethon");
 const Launcher = @import("client_launcher.zig");
 const client_process = @import("client_process");
-const Notifications = @import("notifications.zig");
 const setup = @import("setup.zig");
 const Settings = @This();
 
@@ -33,7 +32,6 @@ launcher_path: [32768:0]u8 = @splat(0),
 message: [1024:0]u8 = @splat(0),
 message_en: [1024:0]u8 = @splat(0),
 result_revision: u64 = 0,
-flushed_revision: u64 = 0,
 result_ok: bool = false,
 load_error: ?anyerror = null,
 wizard: bool = false,
@@ -241,18 +239,18 @@ pub fn setMessage(self: *Settings, comptime translations: struct { []const u8, [
 
 fn setResult(self: *Settings, ok: bool, comptime translations: struct { []const u8, []const u8 }, args: anytype) void {
     _ = std.fmt.bufPrintSentinel(&self.message, translations[0], args, 0) catch {
-        _ = Notifications.copyText(&self.message, "设置结果过长，请查看设置页。");
+        _ = i18n.copyTruncate(&self.message, "设置结果过长，请查看设置页。");
     };
     _ = std.fmt.bufPrintSentinel(&self.message_en, translations[1], args, 0) catch {
-        _ = Notifications.copyText(&self.message_en, "Settings result is too long; see Settings for details.");
+        _ = i18n.copyTruncate(&self.message_en, "Settings result is too long; see Settings for details.");
     };
     self.result_ok = ok;
     self.result_revision += 1;
 }
 
 fn setRawResult(self: *Settings, ok: bool, zh: []const u8, en: []const u8) void {
-    _ = Notifications.copyText(&self.message, zh);
-    _ = Notifications.copyText(&self.message_en, en);
+    _ = i18n.copyTruncate(&self.message, zh);
+    _ = i18n.copyTruncate(&self.message_en, en);
     self.result_ok = ok;
     self.result_revision += 1;
 }
@@ -288,12 +286,6 @@ fn activeSavedClientCheck(self: *const Settings) ?setup.ClientStatus {
 
 pub fn messageText(self: *const Settings) [:0]const u8 {
     return std.mem.sliceTo(if (i18n.current == .en) &self.message_en else &self.message, 0);
-}
-
-pub fn flushNotification(self: *Settings, notifications: *Notifications, now_ms: i64) void {
-    if (self.result_revision == self.flushed_revision) return;
-    self.flushed_revision = self.result_revision;
-    notifications.publish(.settings, self.result_ok, std.mem.sliceTo(&self.message, 0), std.mem.sliceTo(&self.message_en, 0), now_ms);
 }
 
 fn applyAppearance(self: *Settings) void {
@@ -1497,27 +1489,16 @@ test "invalid game selections preserve the previous launcher draft" {
     try std.testing.expectEqualStrings(settings.saved.launcher_path, std.mem.sliceTo(&settings.launcher_path, 0));
 }
 
-test "settings notifications publish each result once and keep an undismissed failure" {
+test "settings result messages record bilingual status and increment revision" {
     var settings: Settings = .{ .path = "unused" };
-    var notices: Notifications = .{};
     settings.setMessage(.{ "保存失败：{t}", "Save failed: {t}" }, .{error.AccessDenied});
-    settings.flushNotification(&notices, 1000);
-    try std.testing.expect(notices.current.?.source == .settings and !notices.current.?.ok);
-    try std.testing.expectEqualStrings("Save failed: AccessDenied", std.mem.sliceTo(&notices.current.?.english, 0));
-    settings.flushNotification(&notices, 2000);
-    try std.testing.expectEqual(1000, notices.current.?.created_ms);
+    try std.testing.expect(!settings.result_ok);
+    try std.testing.expectEqual(@as(u64, 1), settings.result_revision);
+    try std.testing.expectEqualStrings("Save failed: AccessDenied", std.mem.sliceTo(&settings.message_en, 0));
     settings.setResult(true, .{ "设置已保存", "Preferences saved" }, .{});
-    settings.flushNotification(&notices, 3000);
-    notices.poll(1000000);
-    try std.testing.expect(!notices.current.?.ok);
-    try std.testing.expectEqualStrings("Save failed: AccessDenied", std.mem.sliceTo(&notices.current.?.english, 0));
-    notices.dismiss();
-    settings.flushNotification(&notices, 1000001);
-    try std.testing.expect(notices.current == null);
-    settings.setResult(true, .{ "设置已保存", "Preferences saved" }, .{});
-    settings.flushNotification(&notices, 1000002);
-    try std.testing.expect(notices.current.?.ok);
-    try std.testing.expectEqualStrings("Preferences saved", std.mem.sliceTo(&notices.current.?.english, 0));
+    try std.testing.expect(settings.result_ok);
+    try std.testing.expectEqual(@as(u64, 2), settings.result_revision);
+    try std.testing.expectEqualStrings("Preferences saved", std.mem.sliceTo(&settings.message_en, 0));
 }
 
 const TestNative = struct {
