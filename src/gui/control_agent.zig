@@ -33,6 +33,13 @@ pub const Action = enum {
     apply_admin_file,
 };
 
+pub const FooterFeedback = struct {
+    pending: bool = false,
+    active: bool = false,
+    ok: bool = true,
+    text: [:0]const u8 = "",
+};
+
 fn skillValue(skills: game.Player.AvatarSkills, tag: SkillField) u32 {
     return switch (tag) {
         inline else => |t| @field(skills, @tagName(t)),
@@ -139,6 +146,7 @@ pub fn draw(
     ready: bool,
     running: bool,
     has_admin_file: bool,
+    feedback: FooterFeedback,
 ) Action {
     var action: Action = .none;
     const locale = Names.currentLocale();
@@ -323,7 +331,7 @@ pub fn draw(
                             if (gui.pyrois_gui_v9_stepper("agent_skin_step", &skin_i, 0, 9_999_999, @intCast(@min(@backingInt(item.skin_id), 9_999_999)), 10, cw, !ready, dis_reason)) {
                                 draft.skin = @intCast(std.math.clamp(skin_i, 0, 9_999_999));
                             }
-                            gui.pyrois_gui_v9_muted_text(tr("0 表示角色默认外观", "0 = Default outfit"));
+                            gui.pyrois_gui_v9_micro_label(tr("0 表示角色默认外观", "0 = Default outfit"));
                         }
                     }
                     if (two_col) {
@@ -338,7 +346,7 @@ pub fn draw(
                             if (gui.pyrois_gui_v9_stepper("agent_awake_step", &awake_i, 0, 9_999_999, @intCast(@min(@backingInt(item.awakening_id), 9_999_999)), 10, cw, !ready, dis_reason)) {
                                 draft.awakening = @intCast(std.math.clamp(awake_i, 0, 9_999_999));
                             }
-                            gui.pyrois_gui_v9_muted_text(tr("0 表示未启用觉醒状态", "0 = Awakening disabled"));
+                            gui.pyrois_gui_v9_micro_label(tr("0 表示未启用觉醒状态", "0 = Awakening disabled"));
                         }
                     }
 
@@ -368,9 +376,15 @@ pub fn draw(
         const footer_open = gui.pyrois_gui_v9_begin_sticky_footer("control_agent_footer", 56.0);
         defer gui.pyrois_gui_v9_end_sticky_footer();
         if (footer_open) {
-            if (dirty_n > 0) {
+            if (feedback.pending) {
+                gui.pyrois_gui_v9_status_dot_text_vc(tr("正在应用修改…", "Applying changes..."), .pending, true, 34);
+                gui.pyrois_gui_same_line();
+            } else if (dirty_n > 0) {
                 var dbuf: [64]u8 = undefined;
                 _ = gui.pyrois_gui_v9_badge_vc(i18n.formatTruncate(&dbuf, "{d} 项待应用", "{d} pending", .{dirty_n}), .focus, 34);
+                gui.pyrois_gui_same_line();
+            } else if (feedback.active and feedback.text.len != 0) {
+                gui.pyrois_gui_v9_status_dot_text_vc(feedback.text, if (feedback.ok) .active else .failure, true, 34);
                 gui.pyrois_gui_same_line();
             } else if (!running) {
                 gui.pyrois_gui_v9_muted_text_vc(tr("服务器未运行", "Server stopped"), 34);

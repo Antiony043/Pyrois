@@ -138,6 +138,26 @@ const PlayerDraft = struct {
     },
 };
 
+pub const AvatarTab = enum { agents, weapons };
+const InlineReceipt = struct {
+    active: bool = false,
+    page: Page = .avatar,
+    avatar_tab: AvatarTab = .agents,
+    ok: bool = true,
+    zh: [200:0]u8 = @splat(0),
+    en: [200:0]u8 = @splat(0),
+
+    fn text(self: *const InlineReceipt) [:0]const u8 {
+        return std.mem.sliceTo(if (i18n.current == .en) &self.en else &self.zh, 0);
+    }
+
+    fn matches(self: *const InlineReceipt, page: Page, tab: AvatarTab) bool {
+        if (!self.active or self.page != page) return false;
+        if (page == .avatar and self.avatar_tab != tab) return false;
+        return true;
+    }
+};
+
 ids: []u32 = &.{},
 listed_player: ?u32 = null,
 list_error: ?anyerror = null,
@@ -146,12 +166,15 @@ data: PlayerState = .{},
 pending: ?enum { inspect, edit, save, other } = null,
 pending_context: ?Context = null,
 submitted_avatar: bool = false,
+submitted_count: usize = 0,
+submitted_item_id: u32 = 0,
+receipt: InlineReceipt = .{},
 history: History = .{},
 history_open: bool = false,
 history_page_only: bool = true,
 history_uid_only: bool = false,
 page: Page = .avatar,
-avatar_tab: enum { agents, weapons } = .agents,
+avatar_tab: AvatarTab = .agents,
 weapon_rank_filter: enum { all, s_only, a_only } = .all,
 agent_draft: ControlAgent.Draft = .{},
 agent_queue: [ControlAgent.max_changes]AvatarField = undefined,
@@ -218,7 +241,98 @@ fn selectUid(panel: *Panel, host: *core.Host, uid: u32) void {
     panel.cleanup.syncFromView(null);
     panel.disc_search = @splat(0);
     panel.local_error[0] = 0;
+    panel.clearReceipt();
     if (uid != 0) panel.inspect(host);
+}
+
+fn clearReceipt(panel: *Panel) void {
+    panel.receipt.active = false;
+    panel.receipt.zh[0] = 0;
+    panel.receipt.en[0] = 0;
+}
+
+fn setReceipt(panel: *Panel, page: Page, tab: AvatarTab, ok: bool, zh: []const u8, en: []const u8) void {
+    panel.receipt.active = true;
+    panel.receipt.page = page;
+    panel.receipt.avatar_tab = tab;
+    panel.receipt.ok = ok;
+    _ = i18n.copyTruncate(&panel.receipt.zh, zh);
+    _ = i18n.copyTruncate(&panel.receipt.en, en);
+}
+
+/// Resets Drive Disc editing state after a confirmed creation so users get clear
+/// visual confirmation without accidental duplicate minting: preserves the selected
+/// set (and slot/main stat), resets substats/rolls to blank, and resets count to 1.
+pub fn resetDiscDraftAfterSubmit(p: *PlayerDraft, random_mode: bool) void {
+    p.disc_count_text = @splat(0);
+    p.disc_count_text[0] = '1';
+    if (random_mode) return;
+    if (!p.free_disc) {
+        p.normal_disc.subs = @splat(.{});
+    } else {
+        p.custom_disc.sub_count = 0;
+        p.free_omitted = @splat(false);
+        for (1..p.custom_disc.properties.len) |idx| {
+            p.custom_disc.properties[idx] = .{};
+        }
+    }
+}
+
+fn recordInlineCompletion(panel: *Panel, target: Context, ok: bool, original: []const u8) void {
+    const tab: AvatarTab = if (target.kind == .weapons) .weapons else .agents;
+    if (!ok) {
+        const msg = if (original.len != 0) original else "Operation failed";
+        panel.setReceipt(target.page, tab, false, if (original.len != 0) original else "操作未完成", msg);
+        return;
+    }
+    var zh_buf: [200]u8 = undefined;
+    var en_buf: [200]u8 = undefined;
+    const n = @max(@as(usize, 1), panel.submitted_count);
+    switch (target.kind) {
+        .avatar => panel.setReceipt(.avatar, .agents, true, "已保存角色修改", "Agent changes saved"),
+        .weapons => {
+            var wn_zh: [64]u8 = undefined;
+            var wn_en: [64]u8 = undefined;
+            const name_zh = weaponDisplayName(panel.submitted_item_id, .zh_cn, &wn_zh);
+            const name_en = weaponDisplayName(panel.submitted_item_id, .en, &wn_en);
+            panel.setReceipt(
+                .avatar,
+                .weapons,
+                true,
+                i18n.bufPrintTruncate(&zh_buf, "已发放 {d} 件「{s}」", .{ n, name_zh }),
+                i18n.bufPrintTruncate(&en_buf, "Created {d} x \"{s}\"", .{ n, name_en }),
+            );
+        },
+        .discs => {
+            var sn_zh: [64]u8 = undefined;
+            var sn_en: [64]u8 = undefined;
+            const name_zh = Names.lookupLocale(.disc, panel.submitted_item_id, .zh_cn) orelse i18n.bufPrintTruncateZ(&sn_zh, "ID {d}", .{panel.submitted_item_id});
+            const name_en = Names.lookupLocale(.disc, panel.submitted_item_id, .en) orelse i18n.bufPrintTruncateZ(&sn_en, "ID {d}", .{panel.submitted_item_id});
+            panel.setReceipt(
+                .discs,
+                .agents,
+                true,
+                i18n.bufPrintTruncate(&zh_buf, "已发放 {d} 件「{s}」（副词条已重置）", .{ n, name_zh }),
+                i18n.bufPrintTruncate(&en_buf, "Created {d} x \"{s}\" (substats reset)", .{ n, name_en }),
+            );
+        },
+        .random_discs => {
+            var sn_zh: [64]u8 = undefined;
+            var sn_en: [64]u8 = undefined;
+            const name_zh = Names.lookupLocale(.disc, panel.submitted_item_id, .zh_cn) orelse i18n.bufPrintTruncateZ(&sn_zh, "ID {d}", .{panel.submitted_item_id});
+            const name_en = Names.lookupLocale(.disc, panel.submitted_item_id, .en) orelse i18n.bufPrintTruncateZ(&sn_en, "ID {d}", .{panel.submitted_item_id});
+            panel.setReceipt(
+                .discs,
+                .agents,
+                true,
+                i18n.bufPrintTruncate(&zh_buf, "已生成 {d} 件「{s}」随机盘", .{ n, name_zh }),
+                i18n.bufPrintTruncate(&en_buf, "Rolled {d} random \"{s}\" discs", .{ n, name_en }),
+            );
+        },
+        .cleanup_discs => panel.setReceipt(.discs, .agents, true, "已清理闲置驱动盘", "Idle discs cleaned"),
+        .schedule => panel.setReceipt(.schedule, .agents, true, "日程已保存，重登游戏生效", "Schedule saved; sign back in to apply"),
+        else => {},
+    }
 }
 
 fn inspect(panel: *Panel, host: *core.Host) void {
@@ -243,6 +357,18 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
             panel.schedule.resetDraft(panel.rotations, panel.shiyu_rotations);
             panel.schedule_syntax_err = @splat(false);
             panel.schedule_inputs_synced = false;
+        }
+        if (snapshot.admin_ok) {
+            switch (target.kind) {
+                .discs => resetDiscDraftAfterSubmit(&panel.player, false),
+                .random_discs => resetDiscDraftAfterSubmit(&panel.player, true),
+                .weapons => panel.player.weapon_count = 1,
+                else => {},
+            }
+        }
+        const is_mid_agent_batch = pending == .edit and snapshot.admin_ok and panel.agent_queue_pos < panel.agent_queue_len and !closing and snapshot.state == .running;
+        if (!is_mid_agent_batch) {
+            panel.recordInlineCompletion(target, snapshot.admin_ok, original);
         }
     }
     switch (pending) {
@@ -416,7 +542,11 @@ pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: b
                 };
                 var seg_idx: c_int = @backingInt(panel.avatar_tab);
                 if (gui.pyrois_gui_v9_segmented("ctrl_avatar_seg", &seg_labels, 2, &seg_idx, 30, 0, false, null)) {
-                    panel.avatar_tab = if (seg_idx == 1) .weapons else .agents;
+                    const next_tab: AvatarTab = if (seg_idx == 1) .weapons else .agents;
+                    if (next_tab != panel.avatar_tab) {
+                        panel.avatar_tab = next_tab;
+                        panel.clearReceipt();
+                    }
                 }
             },
             .discs => {
@@ -428,6 +558,7 @@ pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: b
                 var mode_idx: c_int = if (panel.player.random_discs) 2 else if (panel.player.free_disc) 1 else 0;
                 const prev_mode = mode_idx;
                 if (gui.pyrois_gui_v9_segmented("ctrl_disc_seg", &seg_labels, 3, &mode_idx, 30, 0, false, null) and mode_idx != prev_mode) {
+                    panel.clearReceipt();
                     const was_free = panel.player.free_disc;
                     switch (mode_idx) {
                         0 => {
@@ -562,14 +693,25 @@ pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: b
 }
 
 fn drawAgentsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) void {
-    const act = ControlAgent.draw(&panel.agent_draft, &panel.data, ready, running, host.admin_path != null);
+    const fb: ControlAgent.FooterFeedback = .{
+        .pending = panel.pending == .edit and (if (panel.pending_context) |c| c.kind == .avatar else false),
+        .active = panel.receipt.matches(.avatar, .agents),
+        .ok = panel.receipt.ok,
+        .text = panel.receipt.text(),
+    };
+    const act = ControlAgent.draw(&panel.agent_draft, &panel.data, ready, running, host.admin_path != null, fb);
     switch (act) {
         .none => {},
-        .reset_draft => if (panel.data.avatar()) |item| panel.agent_draft.loadFromAvatar(item),
+        .reset_draft => {
+            panel.clearReceipt();
+            if (panel.data.avatar()) |item| panel.agent_draft.loadFromAvatar(item);
+        },
         .apply_admin_file => if (host.admin_path) |file| {
+            panel.clearReceipt();
             panel.applyFile(host, file) catch |err| panel.reportError(host, .operation_file, "应用操作文件", "Apply operation file", err);
         },
         .apply_changes => if (panel.data.avatar()) |item| {
+            panel.clearReceipt();
             const changes = panel.agent_draft.collectChanges(item, &panel.agent_queue);
             if (changes.len == 0) return;
             panel.agent_queue_avatar_id = @backingInt(item.id);
@@ -599,7 +741,7 @@ fn drawWeaponsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) v
             const right_pane_w = gui.pyrois_gui_v9_px(336);
             const left_w = @max(gui.pyrois_gui_v9_px(360), avail - right_pane_w);
 
-            const left_open = gui.pyrois_gui_v9_begin_split_pane("weapon_config_pane", left_w, false, false);
+            const left_open = gui.pyrois_gui_v9_begin_split_pane("weapon_config_pane", left_w, false, true);
             if (left_open) {
                 drawWeaponConfigFields(panel, host, ready, locale);
             }
@@ -627,12 +769,19 @@ fn drawWeaponsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) v
         const footer_open = gui.pyrois_gui_v9_begin_sticky_footer("control_weapons_footer", 56.0);
         defer gui.pyrois_gui_v9_end_sticky_footer();
         if (footer_open) {
-            var sum_buf: [128]u8 = undefined;
-            gui.pyrois_gui_v9_muted_text_vc(i18n.formatTruncate(&sum_buf, "Lv.{d} · 精炼 {d} · 共 {d} 件", "Lv.{d} · R{d} · x{d}", .{
-                p.weapon.level,
-                p.weapon.refine,
-                p.weapon_count,
-            }), 34);
+            const is_submitting = panel.pending == .edit and (if (panel.pending_context) |c| c.kind == .weapons else false);
+            if (is_submitting) {
+                gui.pyrois_gui_v9_status_dot_text_vc(tr("正在发放音擎…", "Creating W-Engines..."), .pending, true, 34);
+            } else if (panel.receipt.matches(.avatar, .weapons)) {
+                gui.pyrois_gui_v9_status_dot_text_vc(panel.receipt.text(), if (panel.receipt.ok) .active else .failure, true, 34);
+            } else {
+                var sum_buf: [128]u8 = undefined;
+                gui.pyrois_gui_v9_muted_text_vc(i18n.formatTruncate(&sum_buf, "Lv.{d} · 精炼 {d} · 共 {d} 件", "Lv.{d} · R{d} · x{d}", .{
+                    p.weapon.level,
+                    p.weapon.refine,
+                    p.weapon_count,
+                }), 34);
+            }
 
             const count = weaponBatchCount(p);
             const can_create = ready and count != null;
@@ -657,6 +806,9 @@ fn drawWeaponsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) v
                 var item = p.weapon;
                 item.star = Disc.weaponStarForLevel(item.level);
                 const items: [max_weapon_batch]Weapon = @splat(item);
+                panel.submitted_count = count.?;
+                panel.submitted_item_id = item.id;
+                panel.clearReceipt();
                 panel.sendEdit(host, .{ .weapons = items[0..count.?] }) catch |err|
                     panel.reportError(host, .weapons, "创建音擎", "Create W-Engines", err);
             }
@@ -666,6 +818,13 @@ fn drawWeaponsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) v
 
 fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: game.Assets.Locale) void {
     const p = &panel.player;
+    const prev_weapon = p.weapon;
+    const prev_count = p.weapon_count;
+    defer {
+        if (!std.meta.eql(prev_weapon, p.weapon) or prev_count != p.weapon_count) {
+            panel.clearReceipt();
+        }
+    }
     const inner_w = @max(gui.pyrois_gui_v9_px(220), gui.pyrois_gui_v9_avail_width());
 
     // Compact header row: section title on left + All/S/A filter inline on right
@@ -799,11 +958,12 @@ fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: 
 }
 
 fn drawWeaponPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32) void {
+    _ = side_by_side;
+    _ = width_px;
     const p = &panel.player;
     const locale = Names.currentLocale();
-    const card_w: f32 = if (side_by_side) width_px else 0;
-    const open = gui.pyrois_gui_v9_begin_hairline_card("weapon_preview_card", false, 18, 16, card_w, 0);
-    defer gui.pyrois_gui_v9_end_hairline_card();
+    const open = gui.pyrois_gui_v9_begin_framed_well("weapon_preview_card", 18, 16, 0);
+    defer gui.pyrois_gui_v9_end_framed_well();
     if (!open) return;
 
     const inner_w = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
@@ -918,6 +1078,21 @@ fn drawDiscConfigFields(
     count: ?usize,
 ) ?game.Admin.DiscSpec {
     const p = &panel.player;
+    const prev_normal = p.normal_disc;
+    const prev_custom = p.custom_disc;
+    const prev_suit = p.suit;
+    const prev_rslot = p.random_slot;
+    const prev_cnt_text = p.disc_count_text;
+    defer {
+        if (!std.meta.eql(prev_normal, p.normal_disc) or
+            !std.meta.eql(prev_custom, p.custom_disc) or
+            prev_suit != p.suit or
+            prev_rslot != p.random_slot or
+            !std.mem.eql(u8, &prev_cnt_text, &p.disc_count_text))
+        {
+            panel.clearReceipt();
+        }
+    }
     var built_spec: ?game.Admin.DiscSpec = null;
     const inner_w = @max(gui.pyrois_gui_v9_px(220), gui.pyrois_gui_v9_avail_width());
     const suit_ptr = if (p.random_discs) &p.suit else if (p.free_disc) &p.custom_disc.suit else &p.normal_disc.suit;
@@ -1020,7 +1195,7 @@ fn drawDiscsPage(panel: *Panel, host: *core.Host, ready: bool, running: bool) vo
             const right_pane_w = gui.pyrois_gui_v9_px(344);
             const left_w = @max(gui.pyrois_gui_v9_px(360), avail - right_pane_w);
 
-            const left_open = gui.pyrois_gui_v9_begin_split_pane("disc_config_pane", left_w, false, false);
+            const left_open = gui.pyrois_gui_v9_begin_split_pane("disc_config_pane", left_w, false, true);
             if (left_open) {
                 built_spec = drawDiscConfigFields(panel, host, ready, &properties, count);
             }
@@ -1048,7 +1223,12 @@ fn drawDiscsPage(panel: *Panel, host: *core.Host, ready: bool, running: bool) vo
         const footer_open = gui.pyrois_gui_v9_begin_sticky_footer("control_discs_footer", 56.0);
         defer gui.pyrois_gui_v9_end_sticky_footer();
         if (footer_open) {
-            if (p.random_discs) {
+            const is_submitting = panel.pending == .edit and (if (panel.pending_context) |c| (c.kind == .discs or c.kind == .random_discs or c.kind == .cleanup_discs) else false);
+            if (is_submitting) {
+                gui.pyrois_gui_v9_status_dot_text_vc(tr("正在发放驱动盘…", "Creating Drive Discs..."), .pending, true, 34);
+            } else if (panel.receipt.matches(.discs, .agents)) {
+                gui.pyrois_gui_v9_status_dot_text_vc(panel.receipt.text(), if (panel.receipt.ok) .active else .failure, true, 34);
+            } else if (p.random_discs) {
                 var sbuf: [128]u8 = undefined;
                 gui.pyrois_gui_v9_muted_text_vc(if (p.random_slot) |s|
                     i18n.formatTruncate(&sbuf, "S 级 15 级 · {d} 号位 · 随机词条", "S-Rank Lv.15 · Slot {d} · Random stats", .{s})
@@ -1105,11 +1285,17 @@ fn drawDiscsPage(panel: *Panel, host: *core.Host, ready: bool, running: bool) vo
                         };
                     }
                     if (ok_build) {
+                        panel.submitted_count = count.?;
+                        panel.submitted_item_id = p.suit;
+                        panel.clearReceipt();
                         panel.sendEdit(host, .{ .discs = items[0..count.?] }) catch |err|
                             panel.reportError(host, .random_discs, "创建随机盘", "Create random discs", err);
                     }
                 } else {
                     const items: [40]game.Admin.DiscSpec = @splat(built_spec.?);
+                    panel.submitted_count = count.?;
+                    panel.submitted_item_id = if (p.free_disc) p.custom_disc.suit else p.normal_disc.suit;
+                    panel.clearReceipt();
                     panel.sendEdit(host, .{ .discs = items[0..count.?] }) catch |err|
                         panel.reportError(host, .discs, "创建驱动盘", "Create Drive Discs", err);
                 }
@@ -1434,12 +1620,13 @@ fn drawDiscSetBonusSection(suit_id: u32, inner_w: f32) void {
 }
 
 fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, batch_n: usize) void {
+    _ = side_by_side;
+    _ = width_px;
     _ = batch_n;
     const p = &panel.player;
     const locale = Names.currentLocale();
-    const card_w: f32 = if (side_by_side) width_px else 0;
-    const open = gui.pyrois_gui_v9_begin_hairline_card("disc_preview_card", false, 16, 14, card_w, 0);
-    defer gui.pyrois_gui_v9_end_hairline_card();
+    const open = gui.pyrois_gui_v9_begin_framed_well("disc_preview_card", 18, 16, 0);
+    defer gui.pyrois_gui_v9_end_framed_well();
     if (!open) return;
 
     const inner_w = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
@@ -1988,13 +2175,18 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
             for (panel.schedule.rows) |r| if (r.dirty) {
                 dirty_count += 1;
             };
-            if (any_syntax_err or dis_reason == .validation_error) {
-                gui.pyrois_gui_v9_status_dot_text(tr("请先修正无效的期号输入", "Fix invalid rotation IDs before saving"), .failure, true);
+            const is_submitting = panel.pending == .other and (if (panel.pending_context) |c| c.kind == .schedule else false);
+            if (is_submitting) {
+                gui.pyrois_gui_v9_status_dot_text_vc(tr("正在保存日程…", "Saving schedule..."), .pending, true, 34);
+            } else if (any_syntax_err or dis_reason == .validation_error) {
+                gui.pyrois_gui_v9_status_dot_text_vc(tr("请先修正无效的期号输入", "Fix invalid rotation IDs before saving"), .failure, true, 34);
             } else if (!running) {
                 gui.pyrois_gui_v9_muted_text_vc(tr("请先启动服务器后再保存日程", "Start the server before saving schedule changes"), 34);
             } else if (dirty_count > 0) {
                 var dbuf: [64]u8 = undefined;
                 _ = gui.pyrois_gui_v9_badge_vc(i18n.formatTruncate(&dbuf, "{d} 项待保存 · 重登生效", "{d} pending · sign in to apply", .{dirty_count}), .focus, 34);
+            } else if (panel.receipt.matches(.schedule, .agents)) {
+                gui.pyrois_gui_v9_status_dot_text_vc(panel.receipt.text(), if (panel.receipt.ok) .active else .failure, true, 34);
             } else {
                 gui.pyrois_gui_v9_muted_text_vc(tr("保存后重新登录游戏生效", "Sign back in after saving"), 34);
             }
@@ -2043,6 +2235,7 @@ pub fn selectPage(panel: *Panel, page: Page) void {
     panel.page = page;
     panel.player.search[0] = 0;
     panel.player.weapon_search[0] = 0;
+    panel.clearReceipt();
 }
 
 fn uidLabel(buffer: []u8, uid: u32, snapshot: core.Snapshot) [:0]const u8 {
@@ -2273,10 +2466,55 @@ fn scheduleChanges(panel: *const Panel, current: [nodes.len]u32, changes: *[node
 }
 
 fn submitSchedule(panel: *Panel, host: *core.Host, changes: []const game.Hadal.Change) !void {
+    panel.clearReceipt();
     var bytes = std.Io.Writer.Allocating.init(host.allocator);
     defer bytes.deinit();
     try std.zon.stringify.serialize(changes, .{ .whitespace = false }, &bytes.writer);
     try panel.submit(host, .{ .schedule = bytes.written() }, null);
+}
+
+test "resetDiscDraftAfterSubmit preserves suit while clearing substats and batch count" {
+    var draft: PlayerDraft = .{};
+    draft.normal_disc.suit = 34400;
+    draft.normal_disc.slot = 4;
+    draft.normal_disc.main = 20103;
+    draft.normal_disc.subs[0] = .{ .key = 21103, .rolls = 3 };
+    draft.normal_disc.subs[1] = .{ .key = 12102, .rolls = 2 };
+    _ = try std.fmt.bufPrintSentinel(&draft.disc_count_text, "5", .{}, 0);
+
+    resetDiscDraftAfterSubmit(&draft, false);
+    try std.testing.expectEqual(@as(u32, 34400), draft.normal_disc.suit);
+    try std.testing.expectEqual(@as(u8, 4), draft.normal_disc.slot);
+    try std.testing.expectEqual(@as(u32, 20103), draft.normal_disc.main);
+    for (draft.normal_disc.subs) |s| {
+        try std.testing.expectEqual(@as(u32, 0), s.key);
+        try std.testing.expectEqual(@as(u8, 0), s.rolls);
+    }
+    try std.testing.expectEqualStrings("1", std.mem.sliceTo(&draft.disc_count_text, 0));
+
+    // Custom mode preserves suit/slot/main while clearing substats & count.
+    draft.free_disc = true;
+    draft.custom_disc.suit = 34400;
+    draft.custom_disc.slot = 6;
+    draft.custom_disc.sub_count = 2;
+    draft.custom_disc.properties[0] = .{ .key = 12102, .base_value = 750, .add_value = 1 };
+    draft.custom_disc.properties[1] = .{ .key = 20103, .base_value = 240, .add_value = 4 };
+    _ = try std.fmt.bufPrintSentinel(&draft.disc_count_text, "10", .{}, 0);
+    resetDiscDraftAfterSubmit(&draft, false);
+    try std.testing.expectEqual(@as(u32, 34400), draft.custom_disc.suit);
+    try std.testing.expectEqual(@as(u32, 12102), draft.custom_disc.properties[0].key);
+    try std.testing.expectEqual(@as(u8, 0), draft.custom_disc.sub_count);
+    try std.testing.expectEqual(@as(u32, 0), draft.custom_disc.properties[1].key);
+    try std.testing.expectEqualStrings("1", std.mem.sliceTo(&draft.disc_count_text, 0));
+
+    // Random mode keeps suit/slot and resets count to 1.
+    draft.suit = 34400;
+    draft.random_slot = 5;
+    _ = try std.fmt.bufPrintSentinel(&draft.disc_count_text, "20", .{}, 0);
+    resetDiscDraftAfterSubmit(&draft, true);
+    try std.testing.expectEqual(@as(u32, 34400), draft.suit);
+    try std.testing.expectEqual(@as(?u8, 5), draft.random_slot);
+    try std.testing.expectEqualStrings("1", std.mem.sliceTo(&draft.disc_count_text, 0));
 }
 
 test "manual rotation IDs keep entrance drafts independent and reject an invalid batch" {
