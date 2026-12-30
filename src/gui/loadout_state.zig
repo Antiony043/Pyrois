@@ -9,9 +9,11 @@ const std = @import("std");
 const core = @import("phaethon");
 const game = @import("game");
 const i18n = @import("i18n.zig");
+const Disc = @import("disc.zig");
 
 const State = @This();
 const Assets = game.Assets;
+const Battle = game.Battle;
 const Loadout = game.Loadout;
 const LoadoutLibrary = game.LoadoutLibrary;
 
@@ -106,13 +108,19 @@ pub const ApplyPayload = struct {
 
 pub const CreateDraft = struct {
     name: [LoadoutLibrary.max_name_bytes + 2:0]u8 = @splat(0),
+    search: [96:0]u8 = @splat(0),
     selected_avatars: [Loadout.max_avatars]u32 = @splat(0),
     selected_count: usize = 0,
 
     pub fn reset(self: *CreateDraft) void {
         self.name = @splat(0);
+        self.search = @splat(0);
         self.selected_avatars = @splat(0);
         self.selected_count = 0;
+    }
+
+    pub fn searchSlice(self: *const CreateDraft) []const u8 {
+        return std.mem.sliceTo(&self.search, 0);
     }
 
     pub fn setName(self: *CreateDraft, input: []const u8) void {
@@ -186,6 +194,440 @@ pub const CreateDraft = struct {
         return true;
     }
 };
+
+/// Pure Zig draft for in-place modification of an avatar's currently equipped W-Engine
+/// (mutates only model ID and refine level; preserves UID, level, and star).
+pub const WeaponEditDraft = struct {
+    avatar_id: u32 = 0,
+    orig_id: u32 = 0,
+    orig_level: u8 = 60,
+    orig_star: u8 = 5,
+    orig_refine: u8 = 1,
+    id: u32 = 0,
+    refine: u8 = 1,
+    search: [96:0]u8 = @splat(0),
+    sync_preset: bool = true,
+    can_sync_preset: bool = false,
+    live_differs_from_preset: bool = false,
+
+    pub fn initFromWeapon(
+        avatar_id: u32,
+        w: game.Player.Weapon,
+        can_sync_preset: bool,
+        live_differs: bool,
+    ) WeaponEditDraft {
+        const wid: u32 = @backingInt(w.id);
+        const ref: u8 = @intCast(std.math.clamp(w.refine, 1, 5));
+        return .{
+            .avatar_id = avatar_id,
+            .orig_id = wid,
+            .orig_level = @intCast(std.math.clamp(w.level, 1, 60)),
+            .orig_star = @intCast(std.math.clamp(w.star, 1, 5)),
+            .orig_refine = ref,
+            .id = wid,
+            .refine = ref,
+            .sync_preset = can_sync_preset,
+            .can_sync_preset = can_sync_preset,
+            .live_differs_from_preset = live_differs,
+        };
+    }
+
+    pub fn searchSlice(self: *const WeaponEditDraft) []const u8 {
+        return std.mem.sliceTo(&self.search, 0);
+    }
+
+    pub fn isDirty(self: *const WeaponEditDraft) bool {
+        return self.id != self.orig_id or self.refine != self.orig_refine;
+    }
+
+    pub fn toWeaponInput(self: *const WeaponEditDraft) Battle.WeaponInput {
+        return .{
+            .id = self.id,
+            .level = self.orig_level,
+            .star = self.orig_star,
+        };
+    }
+
+    pub fn toWeaponSpec(self: *const WeaponEditDraft) Loadout.WeaponSpec {
+        return .{
+            .id = self.id,
+            .level = self.orig_level,
+            .star = self.orig_star,
+            .refine = self.refine,
+        };
+    }
+
+    pub fn buildAdminZon(self: *const WeaponEditDraft, allocator: std.mem.Allocator, uid: u32) ![]u8 {
+        if (uid == 0 or self.avatar_id == 0 or self.id == 0) return error.InvalidWeaponEdit;
+        if (self.refine < 1 or self.refine > 5) return error.InvalidWeaponEdit;
+        return allocator.print(
+            ".{{ .uid = {d}, .operation = .{{ .equipped_weapon = .{{ .avatar_id = {d}, .id = {d}, .refine = {d} }} }} }}\n",
+            .{ uid, self.avatar_id, self.id, self.refine },
+        );
+    }
+};
+
+/// Pure Zig draft for in-place surgical adjustment of an avatar's currently equipped Drive Disc.
+/// Exposes every field (suit, quality, level, star, locked/trashed, main stat, and 0-4 substats
+/// including raw base_value & add_value in advanced mode) while preserving UID and slot invariant.
+pub const DiscEditDraft = struct {
+    avatar_id: u32 = 0,
+    slot: u8 = 1,
+    orig_id: u32 = 0,
+    orig_level: u8 = 15,
+    orig_star: u8 = 5,
+    orig_locked: bool = false,
+    orig_trashed: bool = false,
+    orig_sub_count: u8 = 0,
+    orig_properties: [5]game.Player.Equipment.Property = @splat(.{}),
+
+    suit: u32 = 31000,
+    quality: Disc.Quality = .s,
+    level: u8 = 15,
+    star: u8 = 5,
+    locked: bool = false,
+    trashed: bool = false,
+    sub_count: u8 = 0,
+    properties: [5]game.Player.Equipment.Property = @splat(.{}),
+    advanced: bool = false,
+    sync_preset: bool = true,
+    can_sync_preset: bool = false,
+    live_differs_from_preset: bool = false,
+
+    pub fn initFromEquipment(
+        avatar_id: u32,
+        slot: u8,
+        equip: core.PlayerView.Equipment,
+        catalog: ?*const Assets.TemplateBin.GuiCatalog,
+        can_sync_preset: bool,
+        live_differs: bool,
+    ) DiscEditDraft {
+        const raw_id: u32 = @backingInt(equip.id);
+        const suit = (raw_id / 100) * 100;
+        const quality: Disc.Quality = switch ((raw_id / 10) % 10) {
+            2 => .b,
+            3 => .a,
+            else => .s,
+        };
+        const props = equip.properties.constSlice();
+        const safe_sub: u8 = if (props.len > 1) @intCast(@min(props.len - 1, 4)) else 0;
+        var draft: DiscEditDraft = .{
+            .avatar_id = avatar_id,
+            .slot = std.math.clamp(slot, 1, 6),
+            .orig_id = raw_id,
+            .orig_level = @intCast(@min(equip.level, 15)),
+            .orig_star = @intCast(@min(equip.star, 5)),
+            .orig_locked = equip.locked,
+            .orig_trashed = equip.trashed,
+            .orig_sub_count = safe_sub,
+            .suit = if (suit != 0) suit else 31000,
+            .quality = quality,
+            .level = @intCast(@min(equip.level, 15)),
+            .star = @intCast(@min(equip.star, 5)),
+            .locked = equip.locked,
+            .trashed = equip.trashed,
+            .sub_count = safe_sub,
+            .can_sync_preset = can_sync_preset,
+            .live_differs_from_preset = live_differs,
+        };
+        for (props, 0..) |p, idx| {
+            if (idx >= 5) break;
+            draft.orig_properties[idx] = p;
+            draft.properties[idx] = p;
+        }
+        if (props.len == 0) {
+            draft.properties[0] = .{ .key = 11103, .base_value = 550, .add_value = 1 };
+        }
+        // Automatically enable advanced controls if the existing piece uses non-standard free-mode values.
+        const std_ok = draft.isStandardLoadoutValid(catalog);
+        draft.advanced = !std_ok;
+        draft.sync_preset = can_sync_preset and std_ok;
+        return draft;
+    }
+
+    pub fn templateId(self: *const DiscEditDraft) error{ InvalidSuitId, InvalidSlot }!u32 {
+        if (self.suit == 0 or self.suit % 100 != 0) return error.InvalidSuitId;
+        if (self.slot < 1 or self.slot > 6) return error.InvalidSlot;
+        return std.math.add(u32, self.suit, @as(u32, @backingInt(self.quality)) * 10 + self.slot) catch error.InvalidSuitId;
+    }
+
+    pub fn activeProperties(self: *const DiscEditDraft) []const game.Player.Equipment.Property {
+        return self.properties[0 .. 1 + @min(self.sub_count, 4)];
+    }
+
+    pub fn maxLevelForQuality(q: Disc.Quality) u8 {
+        return switch (q) {
+            .b => 9,
+            .a => 12,
+            .s => 15,
+        };
+    }
+
+    pub fn setQuality(self: *DiscEditDraft, next_q: Disc.Quality) void {
+        if (self.quality == next_q) return;
+        self.quality = next_q;
+        if (!self.advanced) {
+            self.level = @min(self.level, maxLevelForQuality(next_q));
+            if (Disc.mainBaseFor(next_q, self.properties[0].key)) |base| {
+                self.properties[0].base_value = base;
+            }
+            for (1..1 + @min(self.sub_count, 4)) |i| {
+                if (Disc.subBaseFor(next_q, self.properties[i].key)) |base| {
+                    self.properties[i].base_value = base;
+                }
+            }
+        }
+    }
+
+    pub fn setLocked(self: *DiscEditDraft, val: bool) void {
+        self.locked = val;
+        if (val) self.trashed = false;
+    }
+
+    pub fn setTrashed(self: *DiscEditDraft, val: bool) void {
+        self.trashed = val;
+        if (val) self.locked = false;
+    }
+
+    /// Selects a named stat on row 0 (main) or 1..4 (substat). Passing `null` on a substat row
+    /// removes that substat and compacts remaining substats cleanly.
+    pub fn selectStat(self: *DiscEditDraft, row: usize, maybe_stat: ?Disc.Stat) void {
+        if (row == 0) {
+            const stat = maybe_stat orelse return;
+            const base = Disc.mainBaseFor(self.quality, stat.key) orelse stat.referenceBase(true);
+            self.properties[0] = .{ .key = stat.key, .base_value = base, .add_value = 1 };
+            return;
+        }
+        if (row > 4) return;
+        if (maybe_stat) |stat| {
+            const base = Disc.subBaseFor(self.quality, stat.key) orelse stat.referenceBase(false);
+            if (row > self.sub_count) {
+                const idx = self.sub_count + 1;
+                self.properties[idx] = .{ .key = stat.key, .base_value = base, .add_value = 1 };
+                self.sub_count += 1;
+            } else {
+                const prev_add = @max(self.properties[row].add_value, 1);
+                self.properties[row] = .{ .key = stat.key, .base_value = base, .add_value = prev_add };
+            }
+        } else {
+            if (row > self.sub_count) return;
+            var i = row;
+            while (i < self.sub_count) : (i += 1) {
+                self.properties[i] = self.properties[i + 1];
+            }
+            self.properties[self.sub_count] = .{};
+            self.sub_count -= 1;
+        }
+    }
+
+    pub fn totalSubUpgrades(self: *const DiscEditDraft) u32 {
+        var total: u32 = 0;
+        for (self.properties[1 .. 1 + @min(self.sub_count, 4)]) |p| {
+            total += p.add_value -| 1;
+        }
+        return total;
+    }
+
+    pub fn isStandardLoadoutValid(self: *const DiscEditDraft, catalog: ?*const Assets.TemplateBin.GuiCatalog) bool {
+        const id = self.templateId() catch return false;
+        const props = self.activeProperties();
+        if (props.len == 0 or props.len > 5) return false;
+        if (self.level > maxLevelForQuality(self.quality) or self.star > 5) return false;
+        for (props) |p| {
+            if (p.key == 0 or p.key > 65535 or p.base_value > 65535 or p.add_value == 0 or p.add_value > 65535) return false;
+        }
+        const rarity: u32 = (id / 10) % 10;
+        if (catalog) |cat| {
+            const rule = cat.findEquipmentSlotRule(rarity, self.slot) orelse return false;
+            if (self.level > rule.max_level) return false;
+            if (Assets.findEquipmentPropertyIn(cat.equipment_property_pools, rule.main_pool_id, props[0].key) == null) return false;
+            var total: u32 = 0;
+            const max_up = rule.maxSubUpgrades();
+            for (props[1..], 1..) |sub, idx| {
+                for (props[0..idx]) |prev| if (prev.key == sub.key) return false;
+                if (Assets.findEquipmentPropertyIn(cat.equipment_property_pools, rule.sub_pool_id, sub.key) == null) return false;
+                total += sub.add_value - 1;
+                if (total > max_up) return false;
+            }
+            return true;
+        }
+        // Fallback check when catalog isn't loaded.
+        const main_stat = Disc.statByKey(props[0].key) orelse return false;
+        if (!main_stat.acceptsMain(self.slot)) return false;
+        const max_up = Disc.maxSubUpgrades(self.quality);
+        var total: u32 = 0;
+        for (props[1..], 1..) |sub, idx| {
+            for (props[0..idx]) |prev| if (prev.key == sub.key) return false;
+            const st = Disc.statByKey(sub.key) orelse return false;
+            if (st.sub_base == 0) return false;
+            total += sub.add_value - 1;
+            if (total > max_up) return false;
+        }
+        return true;
+    }
+
+    pub fn validateEdit(self: *const DiscEditDraft) !void {
+        _ = try self.templateId();
+        if (self.level > 15 or self.star > 5 or self.sub_count > 4) return error.InvalidMetadata;
+        if (self.locked and self.trashed) return error.InvalidMetadata;
+        const props = self.activeProperties();
+        if (props.len == 0 or props[0].key == 0) return error.MissingMainProperty;
+        for (props) |p| {
+            if (p.key > 65535 or p.base_value > 65535 or p.add_value > 65535) return error.InvalidProperty;
+        }
+    }
+
+    pub fn isDirty(self: *const DiscEditDraft) bool {
+        const cur_id = self.templateId() catch return true;
+        if (cur_id != self.orig_id or
+            self.level != self.orig_level or
+            self.star != self.orig_star or
+            self.locked != self.orig_locked or
+            self.trashed != self.orig_trashed or
+            self.sub_count != self.orig_sub_count)
+        {
+            return true;
+        }
+        const len = 1 + @min(self.sub_count, 4);
+        for (0..len) |i| {
+            const a = self.properties[i];
+            const b = self.orig_properties[i];
+            if (a.key != b.key or a.base_value != b.base_value or a.add_value != b.add_value) return true;
+        }
+        return false;
+    }
+
+    pub fn toDiscInput(self: *const DiscEditDraft) !Battle.DiscInput {
+        const id = try self.templateId();
+        return .{
+            .id = id,
+            .level = self.level,
+            .properties = self.activeProperties(),
+        };
+    }
+
+    pub fn toDiscSpec(self: *const DiscEditDraft) !Loadout.DiscSpec {
+        const id = try self.templateId();
+        return .{
+            .slot = self.slot,
+            .id = id,
+            .level = self.level,
+            .star = self.star,
+            .properties = self.activeProperties(),
+        };
+    }
+
+    pub fn buildAdminZon(self: *const DiscEditDraft, allocator: std.mem.Allocator, uid: u32) ![]u8 {
+        if (uid == 0 or self.avatar_id == 0) return error.InvalidDiscEdit;
+        try self.validateEdit();
+        const id = try self.templateId();
+        var buf: std.Io.Writer.Allocating = .init(allocator);
+        defer buf.deinit();
+        const w = &buf.writer;
+        w.print(
+            ".{{ .uid = {d}, .operation = .{{ .equipped_disc = .{{ .avatar_id = {d}, .slot = {d}, .id = {d}, .level = {d}, .star = {d}, .locked = {s}, .trashed = {s}, .properties = .{{ ",
+            .{
+                uid,
+                self.avatar_id,
+                self.slot,
+                id,
+                self.level,
+                self.star,
+                if (self.locked) "true" else "false",
+                if (self.trashed) "true" else "false",
+            },
+        ) catch return error.OutOfMemory;
+        for (self.activeProperties(), 0..) |p, idx| {
+            if (idx > 0) w.writeAll(", ") catch return error.OutOfMemory;
+            w.print(".{{ .key = {d}, .base_value = {d}, .add_value = {d} }}", .{ p.key, p.base_value, p.add_value }) catch return error.OutOfMemory;
+        }
+        w.writeAll(" } } } }\n") catch return error.OutOfMemory;
+        return buf.toOwnedSlice();
+    }
+};
+
+/// Computes full combat stats for an avatar using either live `PlayerView` gear or a preset
+/// `Loadout.AvatarSpec`, with optional single-weapon or single-slot disc override for live edit diffs.
+pub fn computeAvatarStatsPreview(
+    catalog: *const Assets.TemplateBin.GuiCatalog,
+    avatar_id: u32,
+    live_avatar: ?game.Player.Avatar,
+    weapon: ?Battle.WeaponInput,
+    discs: []const Battle.DiscInput,
+) ?Battle.ComputedStats {
+    const level: u32 = if (live_avatar) |av| @max(av.level, 1) else 60;
+    const rank: u32 = if (live_avatar) |av| av.rank else 6;
+    const core_level: u32 = if (live_avatar) |av| std.math.clamp(av.skills.core, 1, 7) else 7;
+    return Battle.computeAvatarStats(catalog, avatar_id, level, rank, core_level, weapon, discs) catch null;
+}
+
+/// Checks whether a live avatar's currently equipped weapon and 6 discs match a preset entry.
+pub fn liveAvatarMatchesSpec(view: *const core.PlayerView, av_spec: Loadout.AvatarSpec) bool {
+    const live_av = findViewAvatar(view, av_spec.id) orelse return false;
+    // Compare W-Engine.
+    if (av_spec.weapon) |ws| {
+        const w_uid = live_av.weapon_uid.get() orelse return false;
+        const w = findViewWeapon(view, w_uid) orelse return false;
+        if (@backingInt(w.id) != ws.id or w.level != ws.level or w.star != ws.star or w.refine != ws.refine) return false;
+    } else if (live_av.weapon_uid.get() != null) {
+        return false;
+    }
+    // Compare 6 Drive Disc slots.
+    var by_slot: [6]?Loadout.DiscSpec = @splat(null);
+    for (av_spec.discs) |d| {
+        if (d.slot >= 1 and d.slot <= 6) by_slot[d.slot - 1] = d;
+    }
+    const slots = live_av.equipment.values();
+    for (0..6) |s| {
+        if (by_slot[s]) |ds| {
+            const d_uid = slots[s].get() orelse return false;
+            const eq = findViewEquip(view, d_uid) orelse return false;
+            if (@backingInt(eq.id) != ds.id or eq.level != ds.level or eq.star != ds.star) return false;
+            const ep = eq.properties.constSlice();
+            if (ep.len != ds.properties.len) return false;
+            if (ep.len > 0) {
+                if (ep[0].key != ds.properties[0].key or ep[0].base_value != ds.properties[0].base_value or ep[0].add_value != ds.properties[0].add_value) return false;
+                var matched: [4]bool = @splat(false);
+                for (ep[1..]) |pa| {
+                    var ok = false;
+                    for (ds.properties[1..], 0..) |pb_item, j| {
+                        if (matched[j]) continue;
+                        if (pa.key == pb_item.key and pa.base_value == pb_item.base_value and pa.add_value == pb_item.add_value) {
+                            matched[j] = true;
+                            ok = true;
+                            break;
+                        }
+                    }
+                    if (!ok) return false;
+                }
+            }
+        } else if (slots[s].get() != null) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn findViewAvatar(view: *const core.PlayerView, avatar_id: u32) ?game.Player.Avatar {
+    for (view.avatars) |av| {
+        if (@backingInt(av.id) == avatar_id) return av;
+    }
+    return null;
+}
+
+pub fn findViewWeapon(view: *const core.PlayerView, uid: game.Player.WeaponUid) ?game.Player.Weapon {
+    for (view.weapons) |w| {
+        if (w.uid == uid) return w;
+    }
+    return null;
+}
+
+pub fn findViewEquip(view: *const core.PlayerView, uid: game.Player.DiscUid) ?core.PlayerView.Equipment {
+    for (view.equipment) |eq| {
+        if (eq.uid == uid) return eq;
+    }
+    return null;
+}
 
 library: LoadoutLibrary.List = .{},
 filtered: std.ArrayList(usize) = .empty,
@@ -489,6 +931,120 @@ pub fn saveFromBattleSnapshotWithHost(
 
     try self.refreshLibrary(allocator, io, dir_path);
     try self.selectPresetWithHost(allocator, io, dir_path, name, host, view);
+}
+
+/// Deletes the currently selected `.zon` preset from `dir_path`, refreshes the library,
+/// and selects the first remaining preset when available.
+pub fn deleteSelectedPresetWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    host: *core.Host,
+    view: ?*const core.PlayerView,
+) !void {
+    const name_slice = self.selectedName() orelse return error.NoPresetSelected;
+    var name_buf: [LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
+    const name_copy = i18n.bufPrintTruncate(&name_buf, "{s}", .{name_slice});
+
+    try LoadoutLibrary.delete(allocator, io, dir_path, name_copy);
+    self.clearSelection(allocator);
+    try self.refreshLibrary(allocator, io, dir_path);
+    if (self.library.names.len > 0) {
+        try self.selectPresetWithHost(allocator, io, dir_path, self.library.names[0], host, view);
+    }
+}
+
+/// Updates an avatar's W-Engine (model ID + refine, keeping level/star) inside the currently
+/// selected `.zon` preset file and refreshes its preview and diff summary.
+pub fn updateAvatarWeaponInPresetWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    host: *core.Host,
+    view: ?*const core.PlayerView,
+    avatar_id: u32,
+    new_weapon: Loadout.WeaponSpec,
+) !void {
+    const name_slice = self.selectedName() orelse return error.NoPresetSelected;
+    const spec = self.selected_spec orelse return error.NoPresetSelected;
+    var name_buf: [LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
+    const name_copy = i18n.bufPrintTruncate(&name_buf, "{s}", .{name_slice});
+
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const next_avatars = try a.alloc(Loadout.AvatarSpec, spec.avatars.len);
+    var found = false;
+    for (spec.avatars, next_avatars) |av, *dst| {
+        dst.* = av;
+        if (av.id == avatar_id) {
+            dst.weapon = new_weapon;
+            found = true;
+        }
+    }
+    if (!found) return error.AvatarNotInPreset;
+
+    const next_spec: Loadout.Spec = .{ .version = spec.version, .avatars = next_avatars };
+    try LoadoutLibrary.writeSpec(allocator, io, dir_path, name_copy, next_spec);
+    try self.refreshLibrary(allocator, io, dir_path);
+    try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
+}
+
+/// Updates or inserts a Drive Disc in `new_disc.slot` for `avatar_id` inside the currently
+/// selected `.zon` preset file and refreshes its preview and diff summary.
+pub fn updateAvatarDiscInPresetWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    host: *core.Host,
+    view: ?*const core.PlayerView,
+    avatar_id: u32,
+    new_disc: Loadout.DiscSpec,
+) !void {
+    const name_slice = self.selectedName() orelse return error.NoPresetSelected;
+    const spec = self.selected_spec orelse return error.NoPresetSelected;
+    var name_buf: [LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
+    const name_copy = i18n.bufPrintTruncate(&name_buf, "{s}", .{name_slice});
+
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const next_avatars = try a.alloc(Loadout.AvatarSpec, spec.avatars.len);
+    var found = false;
+    for (spec.avatars, next_avatars) |av, *dst| {
+        dst.* = av;
+        if (av.id == avatar_id) {
+            found = true;
+            var discs: std.ArrayList(Loadout.DiscSpec) = .empty;
+            var replaced = false;
+            for (av.discs) |d| {
+                if (d.slot == new_disc.slot) {
+                    try discs.append(a, new_disc);
+                    replaced = true;
+                } else {
+                    try discs.append(a, d);
+                }
+            }
+            if (!replaced) try discs.append(a, new_disc);
+            std.mem.sort(Loadout.DiscSpec, discs.items, {}, struct {
+                fn lessThan(_: void, lhs: Loadout.DiscSpec, rhs: Loadout.DiscSpec) bool {
+                    return lhs.slot < rhs.slot;
+                }
+            }.lessThan);
+            dst.discs = discs.items;
+        }
+    }
+    if (!found) return error.AvatarNotInPreset;
+
+    const next_spec: Loadout.Spec = .{ .version = spec.version, .avatars = next_avatars };
+    try LoadoutLibrary.writeSpec(allocator, io, dir_path, name_copy, next_spec);
+    try self.refreshLibrary(allocator, io, dir_path);
+    try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
 }
 
 pub fn buildApplyPayload(self: *const State, uid: u32) error{ InvalidUid, NoPresetSelected, PresetNotApplicable }!ApplyPayload {
@@ -828,4 +1384,124 @@ test "loadout state built-in sample presets cover 3 agents, 3 weapons, and 18 di
         }
         try std.testing.expectEqual(@as(usize, 18), discs);
     }
+}
+
+test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and preset delete/sync work cleanly" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+
+    var asset_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer asset_dir.close(io);
+    var assets = try Assets.load(a, io, asset_dir);
+    defer assets.deinit();
+    var catalog = try Assets.TemplateBin.loadGuiCatalog(a, io, asset_dir);
+    defer catalog.deinit();
+
+    var player = try game.Player.initNew(a, &assets, @fromBackingInt(@as(u32, 55)));
+    defer player.deinit(a);
+
+    var arena_state: std.heap.ArenaAllocator = .init(a);
+    defer arena_state.deinit();
+    var dirty = false;
+    _ = try Loadout.apply(arena_state.allocator(), &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .avatars = &.{.{
+            .id = 1011,
+            .weapon = .{ .id = 14001, .level = 55, .star = 4, .refine = 2 },
+            .discs = &.{.{
+                .slot = 1,
+                .id = 31041,
+                .level = 15,
+                .star = 5,
+                .properties = &.{
+                    .{ .key = 11103, .base_value = 550, .add_value = 1 },
+                    .{ .key = 20103, .base_value = 240, .add_value = 3 },
+                },
+            }},
+        }},
+    });
+
+    var view = try core.PlayerView.init(a, &player);
+    defer view.deinit(a);
+
+    // 1. WeaponEditDraft builds valid Admin.Request ZON that mutates only id & refine in-place.
+    const av1011 = findViewAvatar(&view, 1011).?;
+    const live_w = findViewWeapon(&view, av1011.weapon_uid.get().?).?;
+    var wd = WeaponEditDraft.initFromWeapon(1011, live_w, true, false);
+    try std.testing.expect(!wd.isDirty());
+    wd.id = 14109;
+    wd.refine = 5;
+    try std.testing.expect(wd.isDirty());
+    const w_zon = try wd.buildAdminZon(a, 55);
+    defer a.free(w_zon);
+    const w_zon_z = try a.dupeSentinel(u8, w_zon, 0);
+    defer a.free(w_zon_z);
+    var w_diag: std.zon.parse.Diagnostics = undefined;
+    const w_req = try std.zon.parse.fromSlice(game.Admin.Request, .{ .gpa = a, .arena = arena_state.allocator(), .source = w_zon_z, .diagnostics = &w_diag });
+    _ = try game.Admin.apply(arena_state.allocator(), &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, w_req);
+    const after_w = player.weapon(av1011.weapon_uid.get().?).?;
+    try std.testing.expectEqual(@as(u32, 14109), @backingInt(after_w.id));
+    try std.testing.expectEqual(@as(u32, 55), after_w.level);
+    try std.testing.expectEqual(@as(u32, 4), after_w.star);
+    try std.testing.expectEqual(@as(u32, 5), after_w.refine);
+
+    // 2. DiscEditDraft edits suit, substats, rolls, lock/trash, and round-trips through Admin.apply.
+    const live_d = findViewEquip(&view, av1011.equipment.one.get().?).?;
+    var dd = DiscEditDraft.initFromEquipment(1011, 1, live_d, &catalog, true, false);
+    try std.testing.expect(!dd.isDirty());
+    try std.testing.expect(dd.isStandardLoadoutValid(&catalog));
+    dd.suit = 32700;
+    dd.selectStat(2, Disc.statByKey(21103).?);
+    dd.properties[2].add_value = 3; // +2 rolls (total = 2+2 = 4 <= 5)
+    dd.setLocked(true);
+    try std.testing.expect(dd.locked and !dd.trashed);
+    dd.setTrashed(true);
+    try std.testing.expect(!dd.locked and dd.trashed);
+    dd.setLocked(true);
+    try std.testing.expect(dd.isDirty());
+    try std.testing.expect(dd.isStandardLoadoutValid(&catalog));
+
+    const d_zon = try dd.buildAdminZon(a, 55);
+    defer a.free(d_zon);
+    const d_zon_z = try a.dupeSentinel(u8, d_zon, 0);
+    defer a.free(d_zon_z);
+    var d_diag: std.zon.parse.Diagnostics = undefined;
+    const d_req = try std.zon.parse.fromSlice(game.Admin.Request, .{ .gpa = a, .arena = arena_state.allocator(), .source = d_zon_z, .diagnostics = &d_diag });
+    _ = try game.Admin.apply(arena_state.allocator(), &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, d_req);
+    const after_d = player.equip(av1011.equipment.one.get().?).?;
+    try std.testing.expectEqual(@as(u32, 32741), @backingInt(after_d.id));
+    try std.testing.expect(after_d.locked and !after_d.trashed);
+    try std.testing.expectEqual(@as(usize, 3), after_d.properties.constSlice().len);
+
+    // 3. Preset sync & delete lifecycle on disk.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const lib_dir = try std.fs.path.join(a, &.{ root, "loadouts" });
+    defer a.free(lib_dir);
+
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = "unused", .assets = &assets };
+    var state = State.init(a);
+    defer state.deinit(a);
+
+    state.create_draft.setName("team-a");
+    _ = try state.create_draft.toggleAvatar(&view, 1011);
+    try state.exportTeamWithHost(a, io, lib_dir, &host, &view);
+
+    state.create_draft.reset();
+    state.create_draft.setName("team-b");
+    _ = try state.create_draft.toggleAvatar(&view, 1011);
+    try state.exportTeamWithHost(a, io, lib_dir, &host, &view);
+    try std.testing.expectEqualStrings("team-b", state.selectedName().?);
+
+    try state.updateAvatarWeaponInPresetWithHost(a, io, lib_dir, &host, &view, 1011, wd.toWeaponSpec());
+    try std.testing.expectEqual(@as(u32, 14109), state.selected_spec.?.avatars[0].weapon.?.id);
+    try std.testing.expectEqual(@as(u8, 5), state.selected_spec.?.avatars[0].weapon.?.refine);
+
+    try state.updateAvatarDiscInPresetWithHost(a, io, lib_dir, &host, &view, 1011, try dd.toDiscSpec());
+    try std.testing.expectEqual(@as(u32, 32741), state.selected_spec.?.avatars[0].discs[0].id);
+
+    try state.deleteSelectedPresetWithHost(a, io, lib_dir, &host, &view);
+    try std.testing.expectEqual(@as(usize, 1), state.library.names.len);
+    try std.testing.expectEqualStrings("team-a", state.selectedName().?);
 }

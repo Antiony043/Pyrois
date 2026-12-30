@@ -21,138 +21,6 @@ pub const max_slots = core.battle_history_capacity;
 
 pub const ViewMode = enum { single, compare };
 
-/// Built-in read-only sample battle records displayed only when no real battles
-/// have been recorded yet, allowing users to preview the full Damage Stats UI.
-pub fn sampleRecords() [2]BattleRecord {
-    var rec1: BattleRecord = .{};
-    rec1.summary = .{
-        .seq = 1,
-        .started_unix_ms = 1_767_100_671_550,
-        .ended_unix_ms = 1_767_100_800_000,
-        .uid = 0,
-        .mode = .hadal,
-        .source = .battle_stats,
-        .zone_id = 6905411,
-        .layer_index = 1,
-        .duration_ms = 128_450,
-        .total_damage = 18_420_500,
-        .total_dps = 143_406,
-        .member_count = 3,
-    };
-    rec1.summary.members[0] = .{
-        .id = 1091,
-        .damage = 10_720_000,
-        .dps = 83_456,
-        .anomaly_damage = 3_420_000,
-        .top_skill_count = 5,
-        .top_anomaly_count = 2,
-    };
-    rec1.summary.members[0].top_skills[0] = .{ .skill_id = 0, .skill_type = 5, .damage = 2_850_000 };
-    rec1.summary.members[0].top_skills[1] = .{ .skill_id = 0, .skill_type = 4, .damage = 1_920_000 };
-    rec1.summary.members[0].top_skills[2] = .{ .skill_id = 0, .skill_type = 1, .damage = 1_450_000 };
-    rec1.summary.members[0].top_skills[3] = .{ .skill_id = 0, .skill_type = 6, .damage = 680_000 };
-    rec1.summary.members[0].top_skills[4] = .{ .skill_id = 0, .skill_type = 3, .damage = 400_000 };
-    rec1.summary.members[0].top_anomalies[0] = .{ .anomaly_type = 37, .count = 4, .damage = 2_120_000 };
-    rec1.summary.members[0].top_anomalies[1] = .{ .anomaly_type = 38, .count = 2, .damage = 1_300_000 };
-
-    rec1.summary.members[1] = .{
-        .id = 1221,
-        .damage = 4_860_500,
-        .dps = 37_839,
-        .anomaly_damage = 2_640_000,
-        .top_skill_count = 3,
-        .top_anomaly_count = 2,
-    };
-    rec1.summary.members[1].top_skills[0] = .{ .skill_id = 0, .skill_type = 5, .damage = 1_180_500 };
-    rec1.summary.members[1].top_skills[1] = .{ .skill_id = 0, .skill_type = 1, .damage = 640_000 };
-    rec1.summary.members[1].top_skills[2] = .{ .skill_id = 0, .skill_type = 6, .damage = 400_000 };
-    rec1.summary.members[1].top_anomalies[0] = .{ .anomaly_type = 31, .count = 3, .damage = 1_420_000 };
-    rec1.summary.members[1].top_anomalies[1] = .{ .anomaly_type = 38, .count = 2, .damage = 1_220_000 };
-
-    rec1.summary.members[2] = .{
-        .id = 1311,
-        .damage = 2_840_000,
-        .dps = 22_111,
-        .anomaly_damage = 620_000,
-        .top_skill_count = 3,
-        .top_anomaly_count = 1,
-    };
-    rec1.summary.members[2].top_skills[0] = .{ .skill_id = 0, .skill_type = 4, .damage = 1_040_000 };
-    rec1.summary.members[2].top_skills[1] = .{ .skill_id = 0, .skill_type = 3, .damage = 760_000 };
-    rec1.summary.members[2].top_skills[2] = .{ .skill_id = 0, .skill_type = 5, .damage = 420_000 };
-    rec1.summary.members[2].top_anomalies[0] = .{ .anomaly_type = 34, .count = 1, .damage = 620_000 };
-
-    var rec2: BattleRecord = .{};
-    rec2.summary = .{
-        .seq = 2,
-        .started_unix_ms = 1_767_101_305_800,
-        .ended_unix_ms = 1_767_101_400_000,
-        .uid = 0,
-        .mode = .hadal,
-        .from_wood_dummy = true,
-        .source = .battle_stats,
-        .zone_id = 6905411,
-        .layer_index = 2,
-        .duration_ms = 94_200,
-        .total_damage = 14_180_000,
-        .total_dps = 150_531,
-        .member_count = 3,
-    };
-    rec2.summary.members[0] = .{
-        .id = 1221,
-        .damage = 7_940_000,
-        .dps = 84_289,
-        .anomaly_damage = 5_120_000,
-        .top_skill_count = 4,
-        .top_anomaly_count = 2,
-    };
-    rec2.summary.members[0].top_skills[0] = .{ .skill_id = 0, .skill_type = 5, .damage = 1_360_000 };
-    rec2.summary.members[0].top_skills[1] = .{ .skill_id = 0, .skill_type = 1, .damage = 820_000 };
-    rec2.summary.members[0].top_skills[2] = .{ .skill_id = 0, .skill_type = 4, .damage = 410_000 };
-    rec2.summary.members[0].top_skills[3] = .{ .skill_id = 0, .skill_type = 6, .damage = 230_000 };
-    rec2.summary.members[0].top_anomalies[0] = .{ .anomaly_type = 31, .count = 5, .damage = 2_840_000 };
-    rec2.summary.members[0].top_anomalies[1] = .{ .anomaly_type = 38, .count = 3, .damage = 2_280_000 };
-
-    rec2.summary.members[1] = .{
-        .id = 1171,
-        .damage = 4_360_000,
-        .dps = 46_285,
-        .anomaly_damage = 3_180_000,
-        .top_skill_count = 3,
-        .top_anomaly_count = 1,
-    };
-    rec2.summary.members[1].top_skills[0] = .{ .skill_id = 0, .skill_type = 4, .damage = 640_000 };
-    rec2.summary.members[1].top_skills[1] = .{ .skill_id = 0, .skill_type = 5, .damage = 340_000 };
-    rec2.summary.members[1].top_skills[2] = .{ .skill_id = 0, .skill_type = 7, .damage = 200_000 };
-    rec2.summary.members[1].top_anomalies[0] = .{ .anomaly_type = 6, .count = 4, .damage = 3_180_000 };
-
-    rec2.summary.members[2] = .{
-        .id = 1311,
-        .damage = 1_880_000,
-        .dps = 19_957,
-        .anomaly_damage = 320_000,
-        .top_skill_count = 2,
-    };
-    rec2.summary.members[2].top_skills[0] = .{ .skill_id = 0, .skill_type = 4, .damage = 960_000 };
-    rec2.summary.members[2].top_skills[1] = .{ .skill_id = 0, .skill_type = 3, .damage = 600_000 };
-
-    return .{ rec1, rec2 };
-}
-
-/// Built-in sample stored reports (newest-first) for offline Single & Compare preview.
-pub fn sampleStoredReports() [2]StoredReport {
-    const recs = sampleRecords();
-    var latest: StoredReport = .{ .record = recs[1] };
-    latest.setFilename("battle-1767101400000-2.zon");
-    latest.setTitle(if (i18n.current == .en) "Yanagi-Burnice Practice" else "柳柏木桩二测");
-
-    var baseline: StoredReport = .{ .record = recs[0] };
-    baseline.setFilename("battle-1767100800000-1.zon");
-    baseline.setTitle(if (i18n.current == .en) "Miyabi-Yanagi Baseline" else "雅柳危局基线");
-
-    return .{ latest, baseline };
-}
-
 pub const DeltaMetric = struct {
     a: u64 = 0,
     b: u64 = 0,
@@ -1135,19 +1003,47 @@ test "battle stats lazily syncs 16-slot host history, preserves seq selection, a
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "#20 UID 1001") != null);
 }
 
-test "battle stats built-in sample records have coherent totals and anomaly breakdowns" {
-    const samples = sampleRecords();
-    for (samples) |rec| {
-        try std.testing.expect(hasRawDamageBreakdown(&rec.summary));
-        try std.testing.expect(rec.summary.started_unix_ms > 0);
-        try std.testing.expect(rec.summary.ended_unix_ms > rec.summary.started_unix_ms);
-        try std.testing.expectEqual(@as(usize, 3), rec.summary.memberSlice().len);
-        const split = teamDamageSplit(&rec.summary);
-        try std.testing.expectEqual(rec.summary.total_damage, split.total_damage);
-        try std.testing.expectEqual(@as(u16, 1000), split.direct_pct_x10 + split.anomaly_pct_x10);
-        try std.testing.expect(rec.summary.members[0].topSkills().len >= 3);
-        try std.testing.expect(rec.summary.members[0].topAnomalies().len >= 2);
-    }
+fn testFixtureRecords() [2]BattleRecord {
+    var rec1: BattleRecord = .{};
+    rec1.summary = .{
+        .seq = 1,
+        .started_unix_ms = 1_767_100_671_550,
+        .ended_unix_ms = 1_767_100_800_000,
+        .uid = 1,
+        .mode = .hadal,
+        .source = .battle_stats,
+        .zone_id = 6905411,
+        .layer_index = 1,
+        .duration_ms = 128_450,
+        .total_damage = 18_420_500,
+        .total_dps = 143_406,
+        .member_count = 3,
+    };
+    rec1.summary.members[0] = .{ .id = 1091, .damage = 10_720_000, .dps = 83_456, .anomaly_damage = 3_420_000 };
+    rec1.summary.members[1] = .{ .id = 1221, .damage = 4_860_500, .dps = 37_839, .anomaly_damage = 2_640_000 };
+    rec1.summary.members[2] = .{ .id = 1311, .damage = 2_840_000, .dps = 22_111, .anomaly_damage = 620_000 };
+
+    var rec2: BattleRecord = .{};
+    rec2.summary = .{
+        .seq = 2,
+        .started_unix_ms = 1_767_101_305_800,
+        .ended_unix_ms = 1_767_101_400_000,
+        .uid = 1,
+        .mode = .hadal,
+        .from_wood_dummy = true,
+        .source = .battle_stats,
+        .zone_id = 6905411,
+        .layer_index = 2,
+        .duration_ms = 94_200,
+        .total_damage = 14_180_000,
+        .total_dps = 150_531,
+        .member_count = 3,
+    };
+    rec2.summary.members[0] = .{ .id = 1221, .damage = 7_940_000, .dps = 84_289, .anomaly_damage = 5_120_000 };
+    rec2.summary.members[1] = .{ .id = 1171, .damage = 4_360_000, .dps = 46_285, .anomaly_damage = 3_180_000 };
+    rec2.summary.members[2] = .{ .id = 1311, .damage = 1_880_000, .dps = 19_957, .anomaly_damage = 320_000 };
+
+    return .{ rec1, rec2 };
 }
 
 test "battle stats time range formatter handles same-day, cross-day, and zero timestamps" {
@@ -1162,7 +1058,7 @@ test "battle stats time range formatter handles same-day, cross-day, and zero ti
 }
 
 test "battle stats A/B comparison computes exact deltas, zero-baseline safety, and member union" {
-    const samples = sampleRecords();
+    const samples = testFixtureRecords();
     const cmp = computeComparison(&samples[0].summary, &samples[1].summary);
     // B (14,180,000) - A (18,420,500) = -4,240,500 (-23.0%)
     try std.testing.expectEqual(@as(i64, -4_240_500), cmp.total_damage.delta);
@@ -1195,7 +1091,7 @@ test "battle stats stored report store integrates load, rename, and delete clean
     const dir_path = try tmp.dir.realPathFileAlloc(io, ".", a);
     defer a.free(dir_path);
 
-    const samples = sampleRecords();
+    const samples = testFixtureRecords();
     _ = try core.BattleHistory.saveStoredReport(a, io, dir_path, samples[0], "");
     _ = try core.BattleHistory.saveStoredReport(a, io, dir_path, samples[1], "二测");
 
