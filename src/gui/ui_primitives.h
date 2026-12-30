@@ -22,12 +22,12 @@ constexpr ImU32 rgb(uint32_t hex, uint8_t alpha = 255) noexcept {
 // Typography scale (logical px) + page display heading and concentric corner radii.
 struct Metrics {
     float dpi_scale = 1.0f;
-    float fs_hero = 24.0f;
-    float fs_page = 23.0f;
-    float fs_title = 16.5f;
-    float fs_body = 14.5f;
-    float fs_meta = 13.0f;
-    float fs_micro = 12.0f;
+    float fs_hero = 25.0f;
+    float fs_page = 23.5f;
+    float fs_title = 17.5f;
+    float fs_body = 15.0f;
+    float fs_meta = 13.8f;
+    float fs_micro = 12.2f;
 
     float r_window = 12.0f;
     float r_panel = 10.0f;
@@ -313,7 +313,8 @@ bool combo_trigger(const char* id, const char* preview_text, float width_px, flo
 void skill_bar_card(const char* id, const char* skill_name, int* level, int base_level,
                     ImVec2 p0, ImVec2 p1, bool disabled = false) noexcept;
 
-void dual_proportion_bar(const char* id, float direct_ratio, float width_px, float logical_h = 8.0f) noexcept;
+void dual_proportion_bar(const char* id, float direct_ratio, float width_px, float logical_h = 10.0f,
+                         const char* tooltip = nullptr) noexcept;
 
 float table_header(ImDrawList* dl, ImVec2 p0, float width_px, const TableCol* cols, int col_count) noexcept;
 float table_row(ImDrawList* dl, ImVec2 p0, float width_px, float logical_h,

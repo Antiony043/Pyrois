@@ -115,6 +115,10 @@ pub extern fn pyrois_gui_v9_stepper(id: [*:0]const u8, value: *c_int, min_v: c_i
 pub extern fn pyrois_gui_v9_badge(label: [*:0]const u8, kind: V9BadgeKind) f32;
 pub extern fn pyrois_gui_v9_rank_badge(rank: u8, logical_sz: f32) void;
 pub extern fn pyrois_gui_v9_dual_bar(id: [*:0]const u8, direct_ratio: f32, width_px: f32, logical_h: f32) void;
+pub extern fn pyrois_gui_v9_dual_bar_tip(id: [*:0]const u8, direct_ratio: f32, width_px: f32, logical_h: f32, tooltip: ?[*:0]const u8) void;
+pub extern fn pyrois_gui_v9_split_legend(left_label: [*:0]const u8, right_label: [*:0]const u8, row_h_logical: f32) void;
+pub extern fn pyrois_gui_v9_row_rule(width_px: f32) void;
+pub extern fn pyrois_gui_v9_compare_metric(label: [*:0]const u8, pair_text: [*:0]const u8, delta_text: [*:0]const u8, delta_tone: StatusTone, tooltip: ?[*:0]const u8, width_px: f32) void;
 pub extern fn pyrois_gui_v9_elided_text(text: [*:0]const u8, max_w: f32, mode: V9ElideMode, short_form: ?[*:0]const u8, pin_suffix: ?[*:0]const u8) bool;
 pub extern fn pyrois_gui_v9_disabled_hint(reason: ?[*:0]const u8) void;
 pub extern fn pyrois_gui_v9_readable_width(available_width: f32, max_logical_width: f32) f32;

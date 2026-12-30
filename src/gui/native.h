@@ -129,6 +129,11 @@ bool pyrois_gui_v9_stepper(const char* id, int* value, int min_v, int max_v, int
 float pyrois_gui_v9_badge(const char* label, int kind);
 void pyrois_gui_v9_rank_badge(char rank, float logical_sz);
 void pyrois_gui_v9_dual_bar(const char* id, float direct_ratio, float width_px, float logical_h);
+void pyrois_gui_v9_dual_bar_tip(const char* id, float direct_ratio, float width_px, float logical_h, const char* tooltip);
+void pyrois_gui_v9_split_legend(const char* left_label, const char* right_label, float row_h_logical);
+void pyrois_gui_v9_row_rule(float width_px);
+void pyrois_gui_v9_compare_metric(const char* label, const char* pair_text, const char* delta_text,
+    int delta_tone, const char* tooltip, float width_px);
 bool pyrois_gui_v9_elided_text(const char* text, float max_w, int mode,
     const char* short_form, const char* pin_suffix);
 void pyrois_gui_v9_disabled_hint(const char* reason);
