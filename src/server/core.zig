@@ -252,6 +252,49 @@ pub const Host = struct {
         return host.view.admin_token;
     }
 
+    pub fn submitApplyLoadout(host: *Host, uid: u32, source: []const u8) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .apply_loadout = .{ .uid = uid, .source = source } });
+        return host.view.admin_token;
+    }
+
+    pub fn submitInspect(host: *Host, uid: u32) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .inspect = uid });
+        return host.view.admin_token;
+    }
+
+    pub const LoadoutPlanSummary = struct {
+        counts: game.Loadout.PlanCounts = .{},
+        create_weapons: usize = 0,
+        create_discs: usize = 0,
+    };
+
+    /// Computes a read-only loadout diff preview while holding `host.mutex` so
+    /// the worker-owned `Assets` pointer cannot be invalidated mid-plan.
+    pub fn planLoadoutFromView(
+        host: *Host,
+        allocator: std.mem.Allocator,
+        view: *const PlayerView,
+        spec: game.Loadout.Spec,
+    ) !?LoadoutPlanSummary {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const assets_ptr = host.assets orelse return null;
+        var arena: std.heap.ArenaAllocator = .init(allocator);
+        defer arena.deinit();
+        const planned = try game.Loadout.planFromView(arena.allocator(), view, assets_ptr, spec);
+        return .{
+            .counts = planned.counts,
+            .create_weapons = planned.create_weapons,
+            .create_discs = planned.create_discs,
+        };
+    }
+
     pub fn submitBackupForDirectory(host: *Host, uid: ?u32, label: []const u8, expected_data: []const u8) !void {
         try host.submitForDirectory(.{ .backup = .{ .uid = uid, .label = label } }, expected_data);
     }
