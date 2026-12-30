@@ -393,6 +393,27 @@ pub fn setLaunchWithService(self: *Settings, host: *core.Host, enabled: bool) !v
     if (self.document) |*document| document.value.launch_with_service = enabled;
 }
 
+pub fn setBattleMonitor(self: *Settings, host: *core.Host, enabled: bool, include_vr: bool) !void {
+    var value = self.saved;
+    value.battle_monitor_enabled = enabled;
+    value.battle_monitor_vr = include_vr;
+    try prefs.save(host.allocator, host.io, self.path, value);
+    self.saved.battle_monitor_enabled = enabled;
+    self.saved.battle_monitor_vr = include_vr;
+    self.draft.battle_monitor_enabled = enabled;
+    self.draft.battle_monitor_vr = include_vr;
+    if (self.document) |*document| {
+        document.value.battle_monitor_enabled = enabled;
+        document.value.battle_monitor_vr = include_vr;
+    }
+    host.setBattleMonitor(.{
+        .enabled = enabled,
+        .filter_test_stages = true,
+        .include_vr = include_vr,
+        .auto_save_reports = enabled,
+    });
+}
+
 fn saveAppearance(self: *Settings, host: *core.Host, theme: prefs.Theme, language: i18n.Language, reduced_motion: bool) !void {
     if (theme == self.saved.theme and language == self.saved.language and reduced_motion == self.saved.reduced_motion) return;
     var value = self.saved;
@@ -459,7 +480,7 @@ fn drawGameSection(self: *Settings, host: *core.Host, launcher: *Launcher, max_w
     const locked = launcher.path != null and launcher.modificationBlocked();
     const locked_reason: ?[*:0]const u8 = if (locked) tr("请先退出游戏与启动器，再更换路径", "Exit the game and launcher before changing the path") else null;
 
-    const card_open = gui.pyrois_gui_v9_begin_hairline_card("settings_game_card", false, 18, 12, max_w, 0);
+    const card_open = gui.pyrois_gui_v9_begin_hairline_card("settings_game_card", false, 20, 16, max_w, 0);
     defer gui.pyrois_gui_v9_end_hairline_card();
     if (!card_open) return;
 
@@ -467,26 +488,27 @@ fn drawGameSection(self: *Settings, host: *core.Host, launcher: *Launcher, max_w
     gui.pyrois_gui_v9_section_label(tr("游戏启动器与补丁", "Game launcher & patch"));
     gui.pyrois_gui_v9_same_line_gap(10);
     gui.pyrois_gui_v9_muted_text_vc(tr("Eous.exe", "Eous.exe"), 24);
+    gui.pyrois_gui_v9_vgap(4);
 
     const gap_px = gui.pyrois_gui_v9_px(8);
     const browse_label = tr("浏览###settings-browse-eous", "Browse###settings-browse-eous");
     const setup_label = tr("首次配置###settings-open-setup", "First-time Setup###settings-open-setup");
-    const browse_w = gui.pyrois_gui_v9_measure_button_w(browse_label, 78, 32);
-    const setup_w = gui.pyrois_gui_v9_measure_button_w(setup_label, 98, 32);
+    const browse_w = gui.pyrois_gui_v9_measure_button_w(browse_label, 80, 34);
+    const setup_w = gui.pyrois_gui_v9_measure_button_w(setup_label, 102, 34);
     const path_w = @max(gui.pyrois_gui_v9_px(120), inner_w - browse_w - setup_w - gap_px * 2);
 
     const current_path = std.mem.sliceTo(&self.launcher_path, 0);
     const display_path: [*:0]const u8 = if (current_path.len == 0) tr("尚未选择 Eous.exe", "Eous.exe not selected") else current_path.ptr;
-    _ = gui.pyrois_gui_v9_elided_text_vc(display_path, path_w, 32, .middle_path, null, null);
+    _ = gui.pyrois_gui_v9_elided_text_sized_vc(display_path, path_w, 34, 15.5, false, current_path.len == 0, .middle_path);
     gui.pyrois_gui_same_line();
     gui.pyrois_gui_v9_align_right_in_px(inner_w, browse_w + gap_px + setup_w);
-    if (gui.pyrois_gui_v9_button("settings_browse", browse_label, if (locked) .disabled else .secondary, 78, 32, locked_reason)) {
+    if (gui.pyrois_gui_v9_button("settings_browse", browse_label, if (locked) .disabled else .secondary, 80, 34, locked_reason)) {
         if (self.pickExecutable(host.allocator, false, &self.launcher_path)) |picked| {
             if (picked) self.refreshDraftClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
         } else |err| self.setMessage(.{ "选择启动器失败（{t}）。", "Cannot select launcher ({t})." }, .{err});
     }
     gui.pyrois_gui_v9_same_line_gap(8);
-    if (gui.pyrois_gui_v9_button("settings_setup", setup_label, if (locked) .disabled else .secondary, 98, 32, locked_reason)) {
+    if (gui.pyrois_gui_v9_button("settings_setup", setup_label, if (locked) .disabled else .secondary, 102, 34, locked_reason)) {
         self.setup_popup_requested = true;
     }
 
@@ -1036,10 +1058,11 @@ fn drawAssetsSections(self: *Settings, host: *core.Host, snapshot: core.Snapshot
 
     // 1. Voice pack card
     {
-        const vc_open = gui.pyrois_gui_v9_begin_hairline_card("settings_voice_card", false, 18, 12, max_w, 0);
+        const vc_open = gui.pyrois_gui_v9_begin_hairline_card("settings_voice_card", false, 20, 16, max_w, 0);
         defer gui.pyrois_gui_v9_end_hairline_card();
         if (vc_open) {
             gui.pyrois_gui_v9_section_label(tr("语音包与本地缓存", "Voice pack & local cache"));
+            gui.pyrois_gui_v9_vgap(4);
             const voice_labels = [_][*:0]const u8{
                 tr("保持当前", "Keep current"),
                 tr("获取最新", "Latest"),
@@ -1050,7 +1073,7 @@ fn drawAssetsSections(self: *Settings, host: *core.Host, snapshot: core.Snapshot
                 .latest => 1,
                 .off => 2,
             };
-            if (gui.pyrois_gui_v9_segmented("settings_voice_mode", &voice_labels, 3, &voice_idx, 32, 0, !stopped or fetching, voice_disabled_reason)) {
+            if (gui.pyrois_gui_v9_segmented("settings_voice_mode", &voice_labels, 3, &voice_idx, 34, 0, !stopped or fetching, voice_disabled_reason)) {
                 const next_mode: core.Profile.AudioOverlayMode = switch (voice_idx) {
                     0 => .keep_current,
                     1 => .latest,
@@ -1124,14 +1147,15 @@ fn drawAssetsSections(self: *Settings, host: *core.Host, snapshot: core.Snapshot
         }
     }
 
-    gui.pyrois_gui_v9_vgap(2);
+    gui.pyrois_gui_v9_vgap(6);
 
     // 2. Resource Hotfix card
     {
-        const hf_open = gui.pyrois_gui_v9_begin_hairline_card("settings_hotfix_card", false, 18, 12, max_w, 0);
+        const hf_open = gui.pyrois_gui_v9_begin_hairline_card("settings_hotfix_card", false, 20, 16, max_w, 0);
         defer gui.pyrois_gui_v9_end_hairline_card();
         if (hf_open) {
             gui.pyrois_gui_v9_section_label(tr("资源热更", "Resource hotfix"));
+            gui.pyrois_gui_v9_vgap(2);
             const active_summary = if (snapshot.state == .running) snapshot.hotfix else self.hotfix_summary;
             var status_buf: [256]u8 = undefined;
             const source_tag = switch (active_summary.source) {
@@ -1229,7 +1253,7 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
     var reduced_motion = self.saved.reduced_motion;
 
     {
-        const ap_open = gui.pyrois_gui_v9_begin_hairline_card("settings_appearance_card", false, 18, 12, max_w, 0);
+        const ap_open = gui.pyrois_gui_v9_begin_hairline_card("settings_appearance_card", false, 20, 16, max_w, 0);
         defer gui.pyrois_gui_v9_end_hairline_card();
         if (ap_open) {
             const inner_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
@@ -1237,7 +1261,7 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
             const col2_x = @max(gui.pyrois_gui_v9_px(220), inner_w * 0.44);
 
             gui.pyrois_gui_v9_section_label(tr("外观与交互", "Appearance & interaction"));
-            gui.pyrois_gui_v9_vgap(2);
+            gui.pyrois_gui_v9_vgap(4);
 
             gui.pyrois_gui_v9_heading_label(tr("主题", "Theme"));
             if (side_by_side) {
@@ -1248,7 +1272,7 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
 
             const theme_labels = [_][*:0]const u8{ tr("浅色", "Light"), tr("深色", "Dark") };
             var theme_idx: c_int = if (theme == .light) 0 else 1;
-            if (gui.pyrois_gui_v9_segmented("settings_theme", &theme_labels, 2, &theme_idx, 32, 0, false, null)) {
+            if (gui.pyrois_gui_v9_segmented("settings_theme", &theme_labels, 2, &theme_idx, 34, 0, false, null)) {
                 theme = if (theme_idx == 0) .light else .dark;
             }
 
@@ -1264,7 +1288,7 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
                 .zh_cn => 1,
                 .en => 2,
             };
-            if (gui.pyrois_gui_v9_segmented("settings_language", &lang_labels, 3, &lang_idx, 32, 0, false, null)) {
+            if (gui.pyrois_gui_v9_segmented("settings_language", &lang_labels, 3, &lang_idx, 34, 0, false, null)) {
                 language = switch (lang_idx) {
                     0 => .auto,
                     1 => .zh_cn,
@@ -1272,8 +1296,10 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
                 };
             }
 
+            gui.pyrois_gui_v9_vgap(2);
             gui.pyrois_gui_v9_hairline(true);
-            _ = gui.pyrois_gui_v9_toggle("settings_reduced_motion", tr("减弱界面动态效果", "Reduce interface motion"), &reduced_motion, false, null);
+            gui.pyrois_gui_v9_vgap(2);
+            _ = gui.pyrois_gui_v9_toggle_vc("settings_reduced_motion", tr("减弱界面动态效果", "Reduce interface motion"), &reduced_motion, 28, false, null);
             gui.pyrois_gui_v9_muted_text(tr("开启后跳过过渡动画并立即切换状态；同时自动尊重 Windows 系统的动画偏好。", "Skips transition animations for instant updates; also respects Windows system animation preferences."));
         }
     }
@@ -1281,14 +1307,14 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
     self.saveAppearance(host, theme, language, reduced_motion) catch |err|
         self.setMessage(.{ "保存外观设置失败（{t}）。请检查桌面设置文件。", "Could not save appearance ({t}). Check the preferences file." }, .{err});
 
-    gui.pyrois_gui_v9_vgap(2);
+    gui.pyrois_gui_v9_vgap(6);
 
     {
-        const lc_open = gui.pyrois_gui_v9_begin_hairline_card("settings_lifecycle_card", false, 18, 12, max_w, 0);
+        const lc_open = gui.pyrois_gui_v9_begin_hairline_card("settings_lifecycle_card", false, 20, 16, max_w, 0);
         defer gui.pyrois_gui_v9_end_hairline_card();
         if (lc_open) {
             gui.pyrois_gui_v9_section_label(tr("启停与自动备份", "Lifecycle & automatic backups"));
-            gui.pyrois_gui_v9_vgap(2);
+            gui.pyrois_gui_v9_vgap(4);
 
             const stopped = host.done.load(.acquire);
             const launching = launcher.client_state != .running and (launcher.process != null or launcher.launcher_state == .running);
@@ -1298,15 +1324,17 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
             else
                 null;
             var with_game = self.saved.launch_with_service;
-            if (gui.pyrois_gui_v9_toggle("settings_launch_with_service", tr("随服务启停客户端", "Start and stop client with server"), &with_game, link_disabled, link_reason)) {
+            if (gui.pyrois_gui_v9_toggle_vc("settings_launch_with_service", tr("随服务启停客户端", "Start and stop client with server"), &with_game, 28, link_disabled, link_reason)) {
                 self.setLaunchWithService(host, with_game) catch |err|
                     self.setMessage(.{ "未能保存启动选项（{t}）。", "Could not save the launch option ({t})." }, .{err});
             }
             gui.pyrois_gui_v9_muted_text(tr("启动服务器时自动拉起游戏客户端，停服时尝试联动关闭客户端。", "Automatically starts the game client with the server and attempts to close it on stop."));
 
+            gui.pyrois_gui_v9_vgap(2);
             gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(2);
 
-            _ = gui.pyrois_gui_v9_toggle("settings_auto_backup", tr("开启自动账号备份", "Enable automatic account backups"), &self.draft.auto_backup, false, null);
+            _ = gui.pyrois_gui_v9_toggle_vc("settings_auto_backup", tr("开启自动账号备份", "Enable automatic account backups"), &self.draft.auto_backup, 28, false, null);
             gui.pyrois_gui_v9_muted_text(tr("正常停服后自动更新当前备份。", "Updates each account's current backup after a normal stop."));
         }
     }
@@ -1359,7 +1387,7 @@ pub fn draw(self: *Settings, host: *core.Host, snapshot: core.Snapshot, launcher
             switch (self.subpage) {
                 .game_assets => {
                     self.drawGameSection(host, launcher, max_w);
-                    gui.pyrois_gui_v9_vgap(2);
+                    gui.pyrois_gui_v9_vgap(6);
                     self.drawAssetsSections(host, snapshot, max_w);
                 },
                 .preferences_backup => {
@@ -1381,9 +1409,9 @@ pub fn draw(self: *Settings, host: *core.Host, snapshot: core.Snapshot, launcher
                 self.saveAppearance(host, defaults.theme, defaults.language, defaults.reduced_motion) catch |err|
                     self.setMessage(.{ "恢复默认外观失败（{t}）。请检查桌面设置文件。", "Could not restore the default appearance ({t}). Check the preferences file." }, .{err});
             }
-            if (!self.result_ok and self.message[0] != 0) {
-                gui.pyrois_gui_v9_same_line_gap(10);
-                gui.pyrois_gui_v9_status_dot_text(self.messageText(), .failure, false);
+            if (self.message[0] != 0 and (!self.result_ok or !is_dirty)) {
+                gui.pyrois_gui_v9_same_line_gap(12);
+                gui.pyrois_gui_v9_status_dot_text_vc(self.messageText(), if (self.result_ok) .active else .failure, true, 34);
             }
             const revert_label = tr("还原", "Revert");
             const save_label = tr("保存更改", "Save changes");

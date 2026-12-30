@@ -273,6 +273,12 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     }
     try app.launcher.setPath(host.allocator, app.settings.saved.launcher_path);
     host.auto_backup.store(app.settings.saved.auto_backup, .release);
+    host.setBattleMonitor(.{
+        .enabled = app.settings.saved.battle_monitor_enabled,
+        .filter_test_stages = true,
+        .include_vr = app.settings.saved.battle_monitor_vr,
+        .auto_save_reports = app.settings.saved.battle_monitor_enabled,
+    });
     app.setup.refresh(host, app.launcher.path);
     Names.reloadForHost(host);
     defer Names.deinit();

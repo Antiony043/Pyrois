@@ -20,6 +20,8 @@ pub const Values = struct {
     auto_backup: bool = true,
     launch_with_service: bool = false,
     reduced_motion: bool = false,
+    battle_monitor_enabled: bool = false,
+    battle_monitor_vr: bool = false,
     wizard_completed: bool = false,
     window: Geometry = .{},
 

@@ -6,6 +6,7 @@
 //! export pre-state management.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const core = @import("phaethon");
 const game = @import("game");
 const i18n = @import("i18n.zig");
@@ -15,7 +16,10 @@ const Assets = game.Assets;
 const GuiCatalog = Assets.TemplateBin.GuiCatalog;
 pub const BattleSummary = game.Session.BattleSummary;
 pub const BattleRecord = core.BattleRecord;
+pub const StoredReport = core.BattleHistory.StoredReport;
 pub const max_slots = core.battle_history_capacity;
+
+pub const ViewMode = enum { single, compare };
 
 /// Built-in read-only sample battle records displayed only when no real battles
 /// have been recorded yet, allowing users to preview the full Damage Stats UI.
@@ -23,6 +27,8 @@ pub fn sampleRecords() [2]BattleRecord {
     var rec1: BattleRecord = .{};
     rec1.summary = .{
         .seq = 1,
+        .started_unix_ms = 1_767_100_671_550,
+        .ended_unix_ms = 1_767_100_800_000,
         .uid = 0,
         .mode = .hadal,
         .source = .battle_stats,
@@ -79,6 +85,8 @@ pub fn sampleRecords() [2]BattleRecord {
     var rec2: BattleRecord = .{};
     rec2.summary = .{
         .seq = 2,
+        .started_unix_ms = 1_767_101_305_800,
+        .ended_unix_ms = 1_767_101_400_000,
         .uid = 0,
         .mode = .hadal,
         .from_wood_dummy = true,
@@ -129,6 +137,263 @@ pub fn sampleRecords() [2]BattleRecord {
     rec2.summary.members[2].top_skills[1] = .{ .skill_id = 0, .skill_type = 3, .damage = 600_000 };
 
     return .{ rec1, rec2 };
+}
+
+/// Built-in sample stored reports (newest-first) for offline Single & Compare preview.
+pub fn sampleStoredReports() [2]StoredReport {
+    const recs = sampleRecords();
+    var latest: StoredReport = .{ .record = recs[1] };
+    latest.setFilename("battle-1767101400000-2.zon");
+    latest.setTitle(if (i18n.current == .en) "Yanagi-Burnice Practice" else "柳柏木桩二测");
+
+    var baseline: StoredReport = .{ .record = recs[0] };
+    baseline.setFilename("battle-1767100800000-1.zon");
+    baseline.setTitle(if (i18n.current == .en) "Miyabi-Yanagi Baseline" else "雅柳危局基线");
+
+    return .{ latest, baseline };
+}
+
+pub const DeltaMetric = struct {
+    a: u64 = 0,
+    b: u64 = 0,
+    /// Signed difference (`b - a`), saturated to `i64`.
+    delta: i64 = 0,
+    /// Signed relative percentage scaled by 10 (`+125` => `+12.5%`), null when `a == 0`.
+    pct_x10: ?i32 = null,
+
+    pub fn compute(a: u64, b: u64) DeltaMetric {
+        const diff128: i128 = @as(i128, b) - @as(i128, a);
+        const clamped_delta: i64 = if (diff128 > std.math.maxInt(i64))
+            std.math.maxInt(i64)
+        else if (diff128 < std.math.minInt(i64))
+            std.math.minInt(i64)
+        else
+            @intCast(diff128);
+        const pct: ?i32 = if (a == 0) null else blk: {
+            const a128: i128 = @as(i128, a);
+            const scaled = diff128 * 1000;
+            const rounded = if (scaled >= 0) @divTrunc(scaled + @divTrunc(a128, 2), a128) else @divTrunc(scaled - @divTrunc(a128, 2), a128);
+            const capped = std.math.clamp(rounded, -999_999, 999_999);
+            break :blk @intCast(capped);
+        };
+        return .{ .a = a, .b = b, .delta = clamped_delta, .pct_x10 = pct };
+    }
+};
+
+pub const CompareMemberRow = struct {
+    id: u32 = 0,
+    is_buddy: bool = false,
+    present_a: bool = false,
+    present_b: bool = false,
+    damage: DeltaMetric = .{},
+    dps: DeltaMetric = .{},
+    share_a_x10: u16 = 0,
+    share_b_x10: u16 = 0,
+};
+
+pub const CompareSummary = struct {
+    total_damage: DeltaMetric = .{},
+    total_dps: DeltaMetric = .{},
+    duration_ms: DeltaMetric = .{},
+    split_a: DamageSplit = .{},
+    split_b: DamageSplit = .{},
+    members: [BattleSummary.max_members * 2]CompareMemberRow = @splat(.{}),
+    member_count: usize = 0,
+
+    pub fn memberSlice(self: *const CompareSummary) []const CompareMemberRow {
+        return self.members[0..self.member_count];
+    }
+};
+
+/// Computes exact A-vs-B comparison metrics (`delta = B - A`), aligning members
+/// across both battles by `(id, is_buddy)` and sorting by peak damage descending.
+pub fn computeComparison(a: *const BattleSummary, b: *const BattleSummary) CompareSummary {
+    var out: CompareSummary = .{
+        .total_damage = DeltaMetric.compute(a.total_damage, b.total_damage),
+        .total_dps = DeltaMetric.compute(a.total_dps, b.total_dps),
+        .duration_ms = DeltaMetric.compute(a.duration_ms, b.duration_ms),
+        .split_a = teamDamageSplit(a),
+        .split_b = teamDamageSplit(b),
+    };
+
+    for (a.memberSlice()) |ma| {
+        if (out.member_count >= out.members.len) break;
+        out.members[out.member_count] = .{
+            .id = ma.id,
+            .is_buddy = ma.is_buddy,
+            .present_a = true,
+            .damage = DeltaMetric.compute(ma.damage, 0),
+            .dps = DeltaMetric.compute(ma.dps, 0),
+            .share_a_x10 = @intCast(BattleSummary.sharePercentX10(ma.damage, a.total_damage)),
+        };
+        out.member_count += 1;
+    }
+
+    for (b.memberSlice()) |mb| {
+        const share_b: u16 = @intCast(BattleSummary.sharePercentX10(mb.damage, b.total_damage));
+        var merged = false;
+        for (out.members[0..out.member_count]) |*row| {
+            if (row.id == mb.id and row.is_buddy == mb.is_buddy) {
+                row.present_b = true;
+                row.damage = DeltaMetric.compute(row.damage.a, mb.damage);
+                row.dps = DeltaMetric.compute(row.dps.a, mb.dps);
+                row.share_b_x10 = share_b;
+                merged = true;
+                break;
+            }
+        }
+        if (!merged and out.member_count < out.members.len) {
+            out.members[out.member_count] = .{
+                .id = mb.id,
+                .is_buddy = mb.is_buddy,
+                .present_b = true,
+                .damage = DeltaMetric.compute(0, mb.damage),
+                .dps = DeltaMetric.compute(0, mb.dps),
+                .share_b_x10 = share_b,
+            };
+            out.member_count += 1;
+        }
+    }
+
+    std.mem.sort(CompareMemberRow, out.members[0..out.member_count], {}, struct {
+        fn lessThan(_: void, lhs: CompareMemberRow, rhs: CompareMemberRow) bool {
+            const lmax = @max(lhs.damage.a, lhs.damage.b);
+            const rmax = @max(rhs.damage.a, rhs.damage.b);
+            if (lmax != rmax) return lmax > rmax;
+            if (lhs.is_buddy != rhs.is_buddy) return !lhs.is_buddy;
+            return lhs.id < rhs.id;
+        }
+    }.lessThan);
+
+    return out;
+}
+
+const WinSystemTime = extern struct {
+    year: u16 = 0,
+    month: u16 = 0,
+    day_of_week: u16 = 0,
+    day: u16 = 0,
+    hour: u16 = 0,
+    minute: u16 = 0,
+    second: u16 = 0,
+    milliseconds: u16 = 0,
+};
+
+const WinTimeZoneInfo = extern struct {
+    bias: i32 = 0,
+    standard_name: [32]u16 = @splat(0),
+    standard_date: WinSystemTime = .{},
+    standard_bias: i32 = 0,
+    daylight_name: [32]u16 = @splat(0),
+    daylight_date: WinSystemTime = .{},
+    daylight_bias: i32 = 0,
+};
+
+const win_tz_fn = if (builtin.os.tag == .windows) struct {
+    extern "kernel32" fn GetTimeZoneInformation(lpTimeZoneInformation: *WinTimeZoneInfo) callconv(.winapi) u32;
+}.GetTimeZoneInformation else null;
+
+/// Returns local UTC offset in minutes (e.g. `+480` for UTC+8) without heap allocation.
+pub fn localTimezoneOffsetMinutes() i32 {
+    if (builtin.os.tag == .windows) {
+        var info: WinTimeZoneInfo = .{};
+        const kind = win_tz_fn(&info);
+        if (kind == 0xFFFF_FFFF) return 0;
+        const total_bias = info.bias + switch (kind) {
+            2 => info.daylight_bias,
+            1 => info.standard_bias,
+            else => 0,
+        };
+        return -total_bias;
+    }
+    return 0;
+}
+
+/// Formats `[started_unix_ms, ended_unix_ms]` using `offset_minutes` from UTC.
+/// Same-day battles render as `MM-DD HH:MM:SS–HH:MM:SS`; cross-day renders both dates.
+pub fn formatTimeRangeWithOffset(
+    buf: []u8,
+    started_unix_ms: i64,
+    ended_unix_ms: i64,
+    offset_minutes: i32,
+) [:0]const u8 {
+    if (ended_unix_ms <= 0) return i18n.bufPrintTruncateZ(buf, "", .{});
+    const start_raw = if (started_unix_ms > 0 and started_unix_ms <= ended_unix_ms) started_unix_ms else ended_unix_ms;
+    const offset_ms = @as(i64, offset_minutes) * 60_000;
+    const start_adj = start_raw + offset_ms;
+    const end_adj = ended_unix_ms + offset_ms;
+    if (start_adj < 0 or end_adj < 0) return i18n.bufPrintTruncateZ(buf, "", .{});
+
+    const start_ep: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(start_adj, 1000)) };
+    const end_ep: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(end_adj, 1000)) };
+    const s_day = start_ep.getEpochDay();
+    const e_day = end_ep.getEpochDay();
+    const s_md = s_day.calculateYearDay().calculateMonthDay();
+    const e_md = e_day.calculateYearDay().calculateMonthDay();
+    const s_t = start_ep.getDaySeconds();
+    const e_t = end_ep.getDaySeconds();
+
+    if (s_day.day == e_day.day) {
+        return i18n.bufPrintTruncateZ(
+            buf,
+            "{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}-{d:0>2}:{d:0>2}:{d:0>2}",
+            .{
+                s_md.month.numeric(),
+                @as(u8, s_md.day_index) + 1,
+                s_t.getHoursIntoDay(),
+                s_t.getMinutesIntoHour(),
+                s_t.getSecondsIntoMinute(),
+                e_t.getHoursIntoDay(),
+                e_t.getMinutesIntoHour(),
+                e_t.getSecondsIntoMinute(),
+            },
+        );
+    }
+    return i18n.bufPrintTruncateZ(
+        buf,
+        "{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}",
+        .{
+            s_md.month.numeric(),
+            @as(u8, s_md.day_index) + 1,
+            s_t.getHoursIntoDay(),
+            s_t.getMinutesIntoHour(),
+            s_t.getSecondsIntoMinute(),
+            e_md.month.numeric(),
+            @as(u8, e_md.day_index) + 1,
+            e_t.getHoursIntoDay(),
+            e_t.getMinutesIntoHour(),
+            e_t.getSecondsIntoMinute(),
+        },
+    );
+}
+
+pub fn formatTimeRangeLocal(buf: []u8, started_unix_ms: i64, ended_unix_ms: i64) [:0]const u8 {
+    return formatTimeRangeWithOffset(buf, started_unix_ms, ended_unix_ms, localTimezoneOffsetMinutes());
+}
+
+/// Formats a report title/timestamp selector label combining optional custom title,
+/// start-end timestamp range, stage mode, and compact total damage.
+pub fn formatReportDisplayLabel(
+    buf: []u8,
+    title: []const u8,
+    summary: *const BattleSummary,
+    mode_label: []const u8,
+    offset_minutes: i32,
+) [:0]const u8 {
+    var time_buf: [48]u8 = undefined;
+    var dmg_buf: [40]u8 = undefined;
+    const trange = formatTimeRangeWithOffset(&time_buf, summary.started_unix_ms, summary.ended_unix_ms, offset_minutes);
+    const dmg = i18n.formatDamageCompact(&dmg_buf, summary.total_damage);
+    if (title.len > 0 and trange.len > 0) {
+        return i18n.bufPrintTruncateZ(buf, "{s} · {s} · {s}", .{ title, trange, dmg });
+    }
+    if (title.len > 0) {
+        return i18n.bufPrintTruncateZ(buf, "{s} · {s} · {s}", .{ title, mode_label, dmg });
+    }
+    if (trange.len > 0) {
+        return i18n.bufPrintTruncateZ(buf, "{s} · {s} · {s}", .{ trange, mode_label, dmg });
+    }
+    return i18n.bufPrintTruncateZ(buf, "#{d} · {s} · {s}", .{ summary.seq, mode_label, dmg });
 }
 
 pub const DamageSplit = struct {
@@ -193,19 +458,149 @@ last_synced_seq: u64 = 0,
 synced: bool = false,
 selected_battle_index: ?usize = null,
 selected_member_index: ?usize = null,
+stored: []StoredReport = &.{},
+stored_loaded: bool = false,
+selected_stored_index: ?usize = null,
+selected_stored_filename: [core.BattleHistory.max_filename_bytes + 1:0]u8 = @splat(0),
+view_mode: ViewMode = .single,
+compare_a_index: usize = 1,
+compare_b_index: usize = 0,
+rename_buf: [core.BattleHistory.max_title_bytes + 2:0]u8 = @splat(0),
 export_in_flight: bool = false,
 export_name: [game.LoadoutLibrary.max_name_bytes + 2:0]u8 = @splat(0),
 
 pub fn deinit(self: *State, allocator: std.mem.Allocator) void {
     allocator.free(self.records);
+    allocator.free(self.stored);
     self.records = &.{};
+    self.stored = &.{};
+    self.stored_loaded = false;
+    self.selected_stored_index = null;
+    self.selected_stored_filename = @splat(0);
     self.count = 0;
     self.last_synced_seq = 0;
     self.synced = false;
     self.selected_battle_index = null;
     self.selected_member_index = null;
+    self.view_mode = .single;
+    self.compare_a_index = 1;
+    self.compare_b_index = 0;
+    self.rename_buf = @splat(0);
     self.export_in_flight = false;
     self.export_name = @splat(0);
+}
+
+pub fn loadStoredReports(self: *State, allocator: std.mem.Allocator, io: std.Io, dir_path: []const u8) !void {
+    const prev_file = std.mem.sliceTo(&self.selected_stored_filename, 0);
+    var saved_file: [core.BattleHistory.max_filename_bytes + 1]u8 = @splat(0);
+    @memcpy(saved_file[0..prev_file.len], prev_file);
+    const saved_len = prev_file.len;
+    const prev_member = self.selectedMemberIdentity();
+
+    const loaded = try core.BattleHistory.listStoredReports(allocator, io, dir_path, core.BattleHistory.max_stored_reports);
+    allocator.free(self.stored);
+    self.stored = loaded;
+    self.stored_loaded = true;
+
+    if (self.stored.len == 0) {
+        self.selected_stored_index = null;
+        self.selected_stored_filename[0] = 0;
+        self.compare_a_index = 0;
+        self.compare_b_index = 0;
+        if (self.count == 0) {
+            self.selected_member_index = null;
+            self.export_name[0] = 0;
+        }
+        return;
+    }
+
+    var chosen: usize = 0;
+    if (saved_len > 0) {
+        for (self.stored, 0..) |*rep, i| {
+            if (std.mem.eql(u8, rep.filenameSlice(), saved_file[0..saved_len])) {
+                chosen = i;
+                break;
+            }
+        }
+    }
+    self.selected_stored_index = chosen;
+    const chosen_fn = self.stored[chosen].filenameSlice();
+    @memcpy(self.selected_stored_filename[0..chosen_fn.len], chosen_fn);
+    self.selected_stored_filename[chosen_fn.len] = 0;
+
+    if (self.stored.len == 1) {
+        self.compare_a_index = 0;
+        self.compare_b_index = 0;
+    } else {
+        if (self.compare_a_index >= self.stored.len) self.compare_a_index = 1;
+        if (self.compare_b_index >= self.stored.len) self.compare_b_index = 0;
+        if (self.compare_a_index == self.compare_b_index) {
+            self.compare_b_index = 0;
+            self.compare_a_index = 1;
+        }
+    }
+
+    self.restoreMemberForSummary(&self.stored[chosen].record.summary, prev_member);
+    _ = suggestedLoadoutName(&self.stored[chosen].record.summary, &self.export_name);
+}
+
+pub fn storedSlice(self: *const State) []const StoredReport {
+    return self.stored;
+}
+
+pub fn selectedStoredReport(self: *const State) ?*const StoredReport {
+    const idx = self.selected_stored_index orelse return null;
+    if (idx >= self.stored.len) return null;
+    return &self.stored[idx];
+}
+
+pub fn selectStoredIndex(self: *State, index: usize) error{InvalidBattleIndex}!void {
+    if (index >= self.stored.len) return error.InvalidBattleIndex;
+    const prev_member = self.selectedMemberIdentity();
+    self.selected_stored_index = index;
+    const fname = self.stored[index].filenameSlice();
+    @memcpy(self.selected_stored_filename[0..fname.len], fname);
+    self.selected_stored_filename[fname.len] = 0;
+    self.restoreMemberForSummary(&self.stored[index].record.summary, prev_member);
+    _ = suggestedLoadoutName(&self.stored[index].record.summary, &self.export_name);
+}
+
+pub fn prepareRenameDraft(self: *State) void {
+    self.rename_buf = @splat(0);
+    const rep = self.selectedStoredReport() orelse return;
+    _ = i18n.bufPrintTruncateZ(&self.rename_buf, "{s}", .{rep.titleSlice()});
+}
+
+pub fn renameDraftSlice(self: *const State) []const u8 {
+    return std.mem.sliceTo(&self.rename_buf, 0);
+}
+
+pub fn renameSelectedStored(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    new_title: []const u8,
+) !void {
+    const idx = self.selected_stored_index orelse return error.NoBattleSelected;
+    if (idx >= self.stored.len) return error.NoBattleSelected;
+    const trimmed = std.mem.trim(u8, new_title, " \t");
+    try core.BattleHistory.validateReportTitle(trimmed);
+    try core.BattleHistory.renameStoredReport(allocator, io, dir_path, self.stored[idx].filenameSlice(), trimmed);
+    self.stored[idx].setTitle(trimmed);
+}
+
+pub fn deleteSelectedStored(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+) !void {
+    const idx = self.selected_stored_index orelse return error.NoBattleSelected;
+    if (idx >= self.stored.len) return error.NoBattleSelected;
+    try core.BattleHistory.deleteStoredReport(io, dir_path, self.stored[idx].filenameSlice());
+    self.selected_stored_filename[0] = 0;
+    try self.loadStoredReports(allocator, io, dir_path);
 }
 
 pub fn reset(self: *State) void {
@@ -273,6 +668,7 @@ pub fn recordSlice(self: *const State) []const BattleRecord {
 }
 
 pub fn selectedRecord(self: *const State) ?*const BattleRecord {
+    if (self.selectedStoredReport()) |rep| return &rep.record;
     const idx = self.selected_battle_index orelse return null;
     if (idx >= self.count) return null;
     return &self.records[idx];
@@ -449,7 +845,10 @@ pub fn formatSummaryReport(
     const secs = summary.duration_ms / 1000;
     const ms = summary.duration_ms % 1000;
     const split = teamDamageSplit(summary);
+    var trange_buf: [48]u8 = undefined;
+    const trange = formatTimeRangeLocal(&trange_buf, summary.started_unix_ms, summary.ended_unix_ms);
     try writer.print("#{d} UID {d} | mode={t}", .{ summary.seq, summary.uid, summary.mode });
+    if (trange.len > 0) try writer.print(" | time={s}", .{trange});
     if (summary.from_wood_dummy) try writer.writeAll(" [PRACTICE]");
     if (summary.zone_id != 0) try writer.print(" zone={d}/L{d}", .{ summary.zone_id, summary.layer_index });
     try writer.print(" | duration={d}.{d:0>3}s total_dmg={d} total_dps={d} source={t}\n", .{
@@ -538,6 +937,10 @@ fn restoreMemberForSelectedBattle(self: *State, prev_member: ?MemberIdentity) vo
         self.selected_member_index = null;
         return;
     };
+    self.restoreMemberForSummary(summary, prev_member);
+}
+
+fn restoreMemberForSummary(self: *State, summary: *const BattleSummary, prev_member: ?MemberIdentity) void {
     const members = summary.memberSlice();
     if (members.len == 0) {
         self.selected_member_index = null;
@@ -736,6 +1139,8 @@ test "battle stats built-in sample records have coherent totals and anomaly brea
     const samples = sampleRecords();
     for (samples) |rec| {
         try std.testing.expect(hasRawDamageBreakdown(&rec.summary));
+        try std.testing.expect(rec.summary.started_unix_ms > 0);
+        try std.testing.expect(rec.summary.ended_unix_ms > rec.summary.started_unix_ms);
         try std.testing.expectEqual(@as(usize, 3), rec.summary.memberSlice().len);
         const split = teamDamageSplit(&rec.summary);
         try std.testing.expectEqual(rec.summary.total_damage, split.total_damage);
@@ -743,4 +1148,67 @@ test "battle stats built-in sample records have coherent totals and anomaly brea
         try std.testing.expect(rec.summary.members[0].topSkills().len >= 3);
         try std.testing.expect(rec.summary.members[0].topAnomalies().len >= 2);
     }
+}
+
+test "battle stats time range formatter handles same-day, cross-day, and zero timestamps" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("", formatTimeRangeWithOffset(&buf, 0, 0, 480));
+    // 2025-12-30 13:28:25 UTC => 2025-12-30 21:28:25 UTC+8
+    const s1 = formatTimeRangeWithOffset(&buf, 1_767_101_305_800, 1_767_101_400_000, 480);
+    try std.testing.expectEqualStrings("12-30 21:28:25-21:30:00", s1);
+    // Crosses midnight in UTC+8 (23:59:30 -> 00:01:00 next day).
+    const s2 = formatTimeRangeWithOffset(&buf, 1_767_110_370_000, 1_767_110_460_000, 480);
+    try std.testing.expectEqualStrings("12-30 23:59:30-12-31 00:01:00", s2);
+}
+
+test "battle stats A/B comparison computes exact deltas, zero-baseline safety, and member union" {
+    const samples = sampleRecords();
+    const cmp = computeComparison(&samples[0].summary, &samples[1].summary);
+    // B (14,180,000) - A (18,420,500) = -4,240,500 (-23.0%)
+    try std.testing.expectEqual(@as(i64, -4_240_500), cmp.total_damage.delta);
+    try std.testing.expectEqual(@as(?i32, -230), cmp.total_damage.pct_x10);
+    // DPS: B (150,531) - A (143,406) = +7,125 (+5.0%)
+    try std.testing.expectEqual(@as(i64, 7_125), cmp.total_dps.delta);
+    try std.testing.expectEqual(@as(?i32, 50), cmp.total_dps.pct_x10);
+    // Duration: B (94,200) - A (128,450) = -34,250ms (-26.7%)
+    try std.testing.expectEqual(@as(i64, -34_250), cmp.duration_ms.delta);
+    try std.testing.expectEqual(@as(?i32, -267), cmp.duration_ms.pct_x10);
+
+    // Union of {1091, 1221, 1311} and {1221, 1171, 1311} = 4 members sorted by max damage.
+    const rows = cmp.memberSlice();
+    try std.testing.expectEqual(@as(usize, 4), rows.len);
+    try std.testing.expectEqual(@as(u32, 1091), rows[0].id);
+    try std.testing.expect(rows[0].present_a and !rows[0].present_b);
+    try std.testing.expectEqual(@as(u32, 1221), rows[1].id);
+    try std.testing.expect(rows[1].present_a and rows[1].present_b);
+    try std.testing.expectEqual(@as(i64, 7_940_000 - 4_860_500), rows[1].damage.delta);
+    try std.testing.expectEqual(@as(u32, 1171), rows[2].id);
+    try std.testing.expect(!rows[2].present_a and rows[2].present_b);
+    try std.testing.expectEqual(@as(?i32, null), rows[2].damage.pct_x10);
+}
+
+test "battle stats stored report store integrates load, rename, and delete cleanly" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir_path);
+
+    const samples = sampleRecords();
+    _ = try core.BattleHistory.saveStoredReport(a, io, dir_path, samples[0], "");
+    _ = try core.BattleHistory.saveStoredReport(a, io, dir_path, samples[1], "二测");
+
+    var state: State = .{};
+    defer state.deinit(a);
+    try state.loadStoredReports(a, io, dir_path);
+    try std.testing.expectEqual(@as(usize, 2), state.storedSlice().len);
+    try std.testing.expectEqualStrings("二测", state.selectedStoredReport().?.titleSlice());
+
+    try state.renameSelectedStored(a, io, dir_path, "二测改名");
+    try std.testing.expectEqualStrings("二测改名", state.selectedStoredReport().?.titleSlice());
+
+    try state.deleteSelectedStored(a, io, dir_path);
+    try std.testing.expectEqual(@as(usize, 1), state.storedSlice().len);
+    try std.testing.expectEqual(@as(u64, 1), state.selectedStoredReport().?.record.summary.seq);
 }
