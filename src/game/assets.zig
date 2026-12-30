@@ -971,8 +971,11 @@ pub fn findAvatar(assets: *const Assets, id: u32) ?*const Avatar {
 pub fn findBuddy(assets: *const Assets, id: u32) ?*const Id {
     return binaryFind(Id, assets.buddies, "id", id);
 }
+pub fn findWeaponIn(rows: []const Weapon, id: u32) ?*const Weapon {
+    return binaryFind(Weapon, rows, "item_id", id);
+}
 pub fn findWeapon(assets: *const Assets, id: u32) ?*const Weapon {
-    return binaryFind(Weapon, assets.weapons, "item_id", id);
+    return findWeaponIn(assets.weapons, id);
 }
 pub fn findEquipment(assets: *const Assets, id: u32) ?*const Equipment {
     return binaryFind(Equipment, assets.equipment, "item_id", id);
@@ -1004,15 +1007,18 @@ pub fn findZoneInfo(assets: *const Assets, zone_id: u32, layer_index: u32, sub_l
     }.cmp) orelse return null;
     return &assets.zone_layers[idx];
 }
-pub fn zoneLayersForZone(assets: *const Assets, zone_id: u32) []const Layer {
-    const start = std.sort.lowerBound(Layer, assets.zone_layers, zone_id, struct {
+pub fn zoneLayersForZoneIn(rows: []const Layer, zone_id: u32) []const Layer {
+    const start = std.sort.lowerBound(Layer, rows, zone_id, struct {
         fn cmp(target: u32, item: Layer) std.math.Order {
             return std.math.order(target, item.zone_id);
         }
     }.cmp);
     var end = start;
-    while (end < assets.zone_layers.len and assets.zone_layers[end].zone_id == zone_id) : (end += 1) {}
-    return assets.zone_layers[start..end];
+    while (end < rows.len and rows[end].zone_id == zone_id) : (end += 1) {}
+    return rows[start..end];
+}
+pub fn zoneLayersForZone(assets: *const Assets, zone_id: u32) []const Layer {
+    return zoneLayersForZoneIn(assets.zone_layers, zone_id);
 }
 pub fn findBattleEvent(assets: *const Assets, id: u32) ?*const BattleEvent {
     return binaryFind(BattleEvent, assets.battle_events, "id", id);
@@ -1058,17 +1064,29 @@ pub fn findAdvance(assets: *const Assets, avatar_id: u32, rank: u32) ?*const Adv
 pub fn findPassive(assets: *const Assets, skill_id: u32) ?*const Passive {
     return binaryFind(Passive, assets.passives, "skill_id", skill_id);
 }
+pub fn findWeaponLevelIn(rows: []const WeaponLevel, rarity: u32, level: u32) ?*const WeaponLevel {
+    return binaryFind2(WeaponLevel, rows, "rarity", "level", rarity, level);
+}
 pub fn findWeaponLevel(assets: *const Assets, rarity: u32, level: u32) ?*const WeaponLevel {
-    return binaryFind2(WeaponLevel, assets.weapon_levels, "rarity", "level", rarity, level);
+    return findWeaponLevelIn(assets.weapon_levels, rarity, level);
+}
+pub fn findWeaponStarIn(rows: []const WeaponStar, rarity: u32, star: u32) ?*const WeaponStar {
+    return binaryFind2(WeaponStar, rows, "rarity", "star", rarity, star);
 }
 pub fn findWeaponStar(assets: *const Assets, rarity: u32, star: u32) ?*const WeaponStar {
-    return binaryFind2(WeaponStar, assets.weapon_stars, "rarity", "star", rarity, star);
+    return findWeaponStarIn(assets.weapon_stars, rarity, star);
+}
+pub fn findDiscLevelIn(rows: []const DiscLevel, rarity: u32, level: u32) ?*const DiscLevel {
+    return binaryFind2(DiscLevel, rows, "rarity", "level", rarity, level);
 }
 pub fn findDiscLevel(assets: *const Assets, rarity: u32, level: u32) ?*const DiscLevel {
-    return binaryFind2(DiscLevel, assets.disc_levels, "rarity", "level", rarity, level);
+    return findDiscLevelIn(assets.disc_levels, rarity, level);
+}
+pub fn findSuitIn(rows: []const Suit, id: u32) ?*const Suit {
+    return binaryFind(Suit, rows, "id", id);
 }
 pub fn findSuit(assets: *const Assets, id: u32) ?*const Suit {
-    return binaryFind(Suit, assets.suits, "id", id);
+    return findSuitIn(assets.suits, id);
 }
 pub fn findZoneQuest(assets: *const Assets, layer_id: u32) ?*const ZoneQuest {
     const idx = std.sort.lowerBound(ZoneQuest, assets.zone_quests, layer_id, struct {

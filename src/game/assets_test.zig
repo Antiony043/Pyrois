@@ -331,9 +331,19 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     try std.testing.expectEqualDeep(zon_cat.weapons, bin_cat.weapons);
     try std.testing.expectEqualDeep(zon_cat.discs, bin_cat.discs);
     try std.testing.expectEqualDeep(zon_cat.buddies, bin_cat.buddies);
+    try std.testing.expectEqualDeep(zon_cat.weapon_specs, bin_cat.weapon_specs);
+    try std.testing.expectEqualSlices(Assets.WeaponLevel, zon_cat.weapon_levels, bin_cat.weapon_levels);
+    try std.testing.expectEqualSlices(Assets.WeaponStar, zon_cat.weapon_stars, bin_cat.weapon_stars);
+    try std.testing.expectEqualSlices(Assets.DiscLevel, zon_cat.disc_levels, bin_cat.disc_levels);
+    try std.testing.expectEqualDeep(zon_cat.suits, bin_cat.suits);
     try std.testing.expectEqual(@as(usize, 109), bin_cat.weapons.len);
     try std.testing.expectEqual(@as(usize, 32), bin_cat.discs.len);
     try std.testing.expectEqual(@as(usize, 45), bin_cat.buddies.len);
+    try std.testing.expect(bin_cat.findWeaponSpec(14001) != null);
+    try std.testing.expect(bin_cat.findWeaponLevel(4, 60) != null);
+    try std.testing.expect(bin_cat.findWeaponStar(4, 5) != null);
+    try std.testing.expectEqual(@as(i32, 30000), bin_cat.findDiscLevel(4, 15).?.property_rate);
+    try std.testing.expect(bin_cat.findSuit(31000) != null);
 
     // Verify NUL sentinel on stringAtZ-backed TextMap slices.
     for (bin_cat.text_map) |entry| {

@@ -861,6 +861,11 @@ pub const GuiCatalog = struct {
     weapons: []const NameEntry = &.{},
     discs: []const NameEntry = &.{},
     buddies: []const NameEntry = &.{},
+    weapon_specs: []const Assets.Weapon = &.{},
+    weapon_levels: []const Assets.WeaponLevel = &.{},
+    weapon_stars: []const Assets.WeaponStar = &.{},
+    disc_levels: []const Assets.DiscLevel = &.{},
+    suits: []const Assets.Suit = &.{},
     zone_layers: []const Assets.Layer = &.{},
     layer_infos: []const Assets.LayerInfo = &.{},
     hadal_room_buffs: []const Assets.HadalRoomBuff = &.{},
@@ -897,6 +902,30 @@ pub const GuiCatalog = struct {
 
     pub fn equipmentPropertyPool(self: *const GuiCatalog, pool_id: u32) []const Assets.EquipmentPropertyPool {
         return Assets.equipmentPropertyPoolIn(self.equipment_property_pools, pool_id);
+    }
+
+    pub fn findWeaponSpec(self: *const GuiCatalog, item_id: u32) ?*const Assets.Weapon {
+        return Assets.findWeaponIn(self.weapon_specs, item_id);
+    }
+
+    pub fn findWeaponLevel(self: *const GuiCatalog, rarity: u32, level: u32) ?*const Assets.WeaponLevel {
+        return Assets.findWeaponLevelIn(self.weapon_levels, rarity, level);
+    }
+
+    pub fn findWeaponStar(self: *const GuiCatalog, rarity: u32, star: u32) ?*const Assets.WeaponStar {
+        return Assets.findWeaponStarIn(self.weapon_stars, rarity, star);
+    }
+
+    pub fn findDiscLevel(self: *const GuiCatalog, rarity: u32, level: u32) ?*const Assets.DiscLevel {
+        return Assets.findDiscLevelIn(self.disc_levels, rarity, level);
+    }
+
+    pub fn findSuit(self: *const GuiCatalog, id: u32) ?*const Assets.Suit {
+        return Assets.findSuitIn(self.suits, id);
+    }
+
+    pub fn zoneLayersForZone(self: *const GuiCatalog, zone_id: u32) []const Assets.Layer {
+        return Assets.zoneLayersForZoneIn(self.zone_layers, zone_id);
     }
 };
 
@@ -1028,16 +1057,40 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
         const raw_weapons_bin = try tableSlice(RawWeapon, bytes, v.header, .weapons);
         const wp_keys = try allocator.alloc(RawKey, raw_weapons_bin.len);
         defer allocator.free(wp_keys);
-        for (raw_weapons_bin, wp_keys) |raw, *dst| {
-            dst.* = .{ .id = raw.item_id, .name = try stringAt(v.strings, raw.name_off, raw.name_len) };
+        const weapon_specs = try arena.alloc(Assets.Weapon, raw_weapons_bin.len);
+        for (raw_weapons_bin, wp_keys, weapon_specs) |raw, *dst, *spec| {
+            const name = try stringAt(v.strings, raw.name_off, raw.name_len);
+            dst.* = .{ .id = raw.item_id, .name = name };
+            spec.* = .{
+                .base_property = raw.base_property,
+                .rand_property = raw.rand_property,
+                .item_id = raw.item_id,
+                .avatar_id = raw.avatar_id,
+                .star_limit = raw.star_limit,
+                .refine_limit = raw.refine_limit,
+                .weapon_name = name,
+            };
         }
+        catalog.weapon_specs = weapon_specs;
+        catalog.weapon_levels = try tableSlice(Assets.WeaponLevel, bytes, v.header, .weapon_levels);
+        catalog.weapon_stars = try tableSlice(Assets.WeaponStar, bytes, v.header, .weapon_stars);
+        catalog.disc_levels = try tableSlice(Assets.DiscLevel, bytes, v.header, .disc_levels);
 
         const raw_suits_bin = try tableSlice(RawSuit, bytes, v.header, .suits);
         const suit_keys = try allocator.alloc(RawKey, raw_suits_bin.len);
         defer allocator.free(suit_keys);
-        for (raw_suits_bin, suit_keys) |raw, *dst| {
-            dst.* = .{ .id = raw.id, .name = try stringAt(v.strings, raw.name_off, raw.name_len) };
+        const suits = try arena.alloc(Assets.Suit, raw_suits_bin.len);
+        for (raw_suits_bin, suit_keys, suits) |raw, *dst, *suit| {
+            const name = try stringAt(v.strings, raw.name_off, raw.name_len);
+            dst.* = .{ .id = raw.id, .name = name };
+            suit.* = .{
+                .id = raw.id,
+                .name = name,
+                .primary_condition = raw.primary_condition,
+                .primary_suit_propertys = try subSlice(Assets.Stat, v.stats, raw.stats_start, raw.stats_len),
+            };
         }
+        catalog.suits = suits;
 
         const raw_buddies = try tableSlice(Assets.Id, bytes, v.header, .buddies);
 
@@ -1046,6 +1099,9 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
         try validateStrictlyAscending1(Assets.HadalBuff, catalog.hadal_buffs, "id");
         try validateStrictlyAscending2(Assets.EquipmentPropertyPool, catalog.equipment_property_pools, "pool_id", "property_id");
         try validateStrictlyAscending2(Assets.EquipmentSlotRule, catalog.equipment_slot_rules, "rarity", "slot");
+        try validateStrictlyAscending2(Assets.WeaponLevel, catalog.weapon_levels, "rarity", "level");
+        try validateStrictlyAscending2(Assets.WeaponStar, catalog.weapon_stars, "rarity", "star");
+        try validateStrictlyAscending2(Assets.DiscLevel, catalog.disc_levels, "rarity", "level");
         try validateStrictlyAscending1(Assets.AvatarSkillName, catalog.avatar_skill_names, "skill_id");
         try validateStrictlyAscending3(Assets.Layer, catalog.zone_layers, "zone_id", "layer_index", "sub_layer_index");
         try validateStrictlyAscending1(Assets.LayerInfo, catalog.layer_infos, "layer_id");
@@ -1141,11 +1197,39 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
 
     const wp_keys = try allocator.alloc(RawKey, tmp.weapons.len);
     defer allocator.free(wp_keys);
-    for (tmp.weapons, wp_keys) |item, *dst| dst.* = .{ .id = item.item_id, .name = item.weapon_name };
+    const weapon_specs = try arena.alloc(Assets.Weapon, tmp.weapons.len);
+    for (tmp.weapons, wp_keys, weapon_specs) |item, *dst, *spec| {
+        const name = try arena.dupe(u8, item.weapon_name);
+        dst.* = .{ .id = item.item_id, .name = name };
+        spec.* = .{
+            .base_property = item.base_property,
+            .rand_property = item.rand_property,
+            .item_id = item.item_id,
+            .avatar_id = item.avatar_id,
+            .star_limit = item.star_limit,
+            .refine_limit = item.refine_limit,
+            .weapon_name = name,
+        };
+    }
+    catalog.weapon_specs = weapon_specs;
+    catalog.weapon_levels = try arena.dupe(Assets.WeaponLevel, tmp.weapon_levels);
+    catalog.weapon_stars = try arena.dupe(Assets.WeaponStar, tmp.weapon_stars);
+    catalog.disc_levels = try arena.dupe(Assets.DiscLevel, tmp.disc_levels);
 
     const suit_keys = try allocator.alloc(RawKey, tmp.suits.len);
     defer allocator.free(suit_keys);
-    for (tmp.suits, suit_keys) |item, *dst| dst.* = .{ .id = item.id, .name = item.name };
+    const suits = try arena.alloc(Assets.Suit, tmp.suits.len);
+    for (tmp.suits, suit_keys, suits) |item, *dst, *suit| {
+        const name = try arena.dupe(u8, item.name);
+        dst.* = .{ .id = item.id, .name = name };
+        suit.* = .{
+            .id = item.id,
+            .name = name,
+            .primary_condition = item.primary_condition,
+            .primary_suit_propertys = try arena.dupe(Assets.Stat, item.primary_suit_propertys),
+        };
+    }
+    catalog.suits = suits;
 
     const built = try buildNameEntriesFromRaw(arena, catalog.text_map, av_keys, wp_keys, suit_keys, tmp.buddies);
     catalog.avatars = built.avatars;
