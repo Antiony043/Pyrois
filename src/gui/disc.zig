@@ -237,6 +237,120 @@ pub fn subBaseFor(quality: Quality, key: u32) ?u32 {
     return if (s.sub_base != 0) s.sub_base else null;
 }
 
+/// Returns true for basis-point (10,000 = 100%) percentage properties in game templates.
+pub fn isPercentProperty(key: u32) bool {
+    return switch (key) {
+        11103, 12101, 12103, 13101, 13103, 23203, 31203 => false,
+        else => true,
+    };
+}
+
+/// Concise in-game display name for preview cards (e.g., "防御力" alongside "4.8%").
+pub fn propertyShortLabel(key: u32) [:0]const u8 {
+    return switch (key) {
+        11102, 11103 => i18n.tr("生命值", "HP"),
+        12101 => i18n.tr("基础攻击力", "Base ATK"),
+        12102, 12103 => i18n.tr("攻击力", "ATK"),
+        12202 => i18n.tr("冲击力", "Impact"),
+        13101 => i18n.tr("基础防御力", "Base DEF"),
+        13102, 13103 => i18n.tr("防御力", "DEF"),
+        20103 => i18n.tr("暴击率", "CRIT Rate"),
+        21103 => i18n.tr("暴击伤害", "CRIT DMG"),
+        23103 => i18n.tr("穿透率", "PEN Ratio"),
+        23203 => i18n.tr("穿透值", "PEN"),
+        30502 => i18n.tr("能量自动回复", "Energy Regen"),
+        31203 => i18n.tr("异常精通", "Anomaly Prof."),
+        31402 => i18n.tr("异常掌控", "Anomaly Mastery"),
+        31503 => i18n.tr("物理伤害加成", "Physical DMG"),
+        31603 => i18n.tr("火属性伤害加成", "Fire DMG"),
+        31703 => i18n.tr("冰属性伤害加成", "Ice DMG"),
+        31803 => i18n.tr("电属性伤害加成", "Electric DMG"),
+        31903 => i18n.tr("以太伤害加成", "Ether DMG"),
+        32303 => i18n.tr("风属性伤害加成", "Wind DMG"),
+        else => if (statByKey(key)) |s| s.label() else i18n.tr("未知属性", "Unknown"),
+    };
+}
+
+/// Formats a raw combat property value matching in-game presentation:
+/// flat integers render as plain numbers (e.g. `2200`, `18`), while basis-point
+/// ratios render as `%` with 1 decimal when non-integer (`4.8%`, `14.4%`, `30%`).
+pub fn formatPropertyValue(buf: []u8, key: u32, raw_value: i64) [:0]const u8 {
+    if (!isPercentProperty(key)) {
+        return i18n.bufPrintTruncateZ(buf, "{d}", .{raw_value});
+    }
+    const neg = raw_value < 0;
+    const abs_v: u64 = if (neg) @intCast(-raw_value) else @intCast(raw_value);
+    const rounded_tenths = (abs_v + 5) / 10;
+    const whole = rounded_tenths / 10;
+    const frac = rounded_tenths % 10;
+    const sign: []const u8 = if (neg) "-" else "";
+    if (frac == 0) {
+        return i18n.bufPrintTruncateZ(buf, "{s}{d}%", .{ sign, whole });
+    }
+    return i18n.bufPrintTruncateZ(buf, "{s}{d}.{d}%", .{ sign, whole, frac });
+}
+
+/// Computes Drive Disc main stat value using the exact same formula as `game/battle.zig`.
+pub fn calcDiscMainValue(catalog: ?*const game.Assets.TemplateBin.GuiCatalog, quality: Quality, level: u8, base_value: u32) i64 {
+    const rarity: u32 = @backingInt(quality);
+    const rate: i32 = if (catalog) |cat|
+        (if (cat.findDiscLevel(rarity, level)) |row| row.property_rate else 0)
+    else switch (quality) {
+        .s => @as(i32, @min(level, 15)) * 2000,
+        .a => @as(i32, @min(level, 12)) * 2500,
+        .b => @divTrunc(@as(i32, @min(level, 9)) * 10000 + 1, 3),
+    };
+    const base_f: f32 = @floatFromInt(base_value);
+    const rate_f: f32 = @floatFromInt(rate);
+    return @intFromFloat(base_f + base_f * rate_f / 10_000.0);
+}
+
+/// Computes Drive Disc substat value (`base_value * add_value`, where `add_value = 1 + extra_rolls`).
+pub fn calcDiscSubValue(base_value: u32, add_value: u32) i64 {
+    return @as(i64, base_value) * @as(i64, add_value);
+}
+
+/// Maps W-Engine level (1..60) to its corresponding promotion tier (1..5),
+/// satisfying both `WeaponStarTemplateTb` caps (20/30/40/50/60) and `Weapon.validateSpec` (star >= 1).
+pub fn weaponStarForLevel(level: u8) u8 {
+    const lv = std.math.clamp(level, 1, 60);
+    return @intCast(std.math.clamp((@as(u32, lv) - 1) / 10, 1, 5));
+}
+
+pub const WeaponComputedStats = struct {
+    base_key: u32,
+    base_value: i64,
+    rand_key: u32,
+    rand_value: i64,
+};
+
+/// Computes W-Engine base and advanced stats using the exact formula from `game/battle.zig`.
+pub fn calcWeaponStats(catalog: *const game.Assets.TemplateBin.GuiCatalog, weapon_id: u32, level: u8, star: u8) ?WeaponComputedStats {
+    const tpl = catalog.findWeaponSpec(weapon_id) orelse return null;
+    const rarity = weapon_id / 1000 % 10;
+    const lvl_row = catalog.findWeaponLevel(rarity, level) orelse return null;
+    const star_row = catalog.findWeaponStar(rarity, star) orelse return null;
+
+    const rate_scale: f32 = 10_000.0;
+    const lvl_rate: f32 = @floatFromInt(lvl_row.rate);
+    const star_rate: f32 = @floatFromInt(star_row.star_rate);
+    const rand_rate: f32 = @floatFromInt(star_row.rand_rate);
+
+    const base_val: f32 = @floatFromInt(tpl.base_property.value);
+    const lvl_add: i32 = @intFromFloat((base_val * lvl_rate) / rate_scale);
+    const star_add: i32 = @intFromFloat((base_val * star_rate) / rate_scale);
+
+    const rand_val: f32 = @floatFromInt(tpl.rand_property.value);
+    const rand_add: i32 = @intFromFloat((rand_val * rand_rate) / rate_scale);
+
+    return .{
+        .base_key = tpl.base_property.property,
+        .base_value = @as(i64, tpl.base_property.value) + lvl_add + star_add,
+        .rand_key = tpl.rand_property.property,
+        .rand_value = @as(i64, tpl.rand_property.value) + rand_add,
+    };
+}
+
 /// Quality digits match equipment/slot/rarity rows in the reference
 /// catalog data and the current battle consumer. The separate star metadata
 /// is not the disc's quality.
@@ -529,4 +643,45 @@ test "Rules.fromTables rejects missing S-rank slot main stats or fewer than 5 ro
 
     // Only 4 rollable substats (< 5 required when main stat overlaps) fails with InvalidDiscRule.
     try std.testing.expectError(error.InvalidDiscRule, Rules.fromTables(sub_pool_ok[0..10], &all_slots_rules));
+}
+
+test "disc and weapon preview value helpers match in-game stat formulas" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer dir.close(io);
+    var catalog = try game.Assets.TemplateBin.loadGuiCatalog(a, io, dir);
+    defer catalog.deinit();
+
+    var buf: [32]u8 = undefined;
+    // In-game Lv.15 S-Rank Slot 1 HP: 550 * (1 + 30000/10000) = 2200
+    const hp15 = calcDiscMainValue(&catalog, .s, 15, 550);
+    try std.testing.expectEqual(@as(i64, 2200), hp15);
+    try std.testing.expectEqualStrings("2200", formatPropertyValue(&buf, 11103, hp15));
+
+    // In-game substats: DEF% +0 -> 4.8%, CRIT DMG +2 -> 14.4%, CRIT Rate +2 -> 7.2%, PEN +1 -> 18
+    try std.testing.expectEqualStrings("4.8%", formatPropertyValue(&buf, 13102, calcDiscSubValue(480, 1)));
+    try std.testing.expectEqualStrings("14.4%", formatPropertyValue(&buf, 21103, calcDiscSubValue(480, 3)));
+    try std.testing.expectEqualStrings("7.2%", formatPropertyValue(&buf, 20103, calcDiscSubValue(240, 3)));
+    try std.testing.expectEqualStrings("18", formatPropertyValue(&buf, 23203, calcDiscSubValue(9, 2)));
+    // Whole percentages omit trailing .0
+    try std.testing.expectEqualStrings("30%", formatPropertyValue(&buf, 12102, calcDiscMainValue(&catalog, .s, 15, 750)));
+    try std.testing.expectEqualStrings("24%", formatPropertyValue(&buf, 20103, calcDiscMainValue(&catalog, .s, 15, 600)));
+
+    // W-Engine level -> promotion mapping stays strictly within 1..5
+    try std.testing.expectEqual(@as(u8, 1), weaponStarForLevel(1));
+    try std.testing.expectEqual(@as(u8, 1), weaponStarForLevel(10));
+    try std.testing.expectEqual(@as(u8, 1), weaponStarForLevel(20));
+    try std.testing.expectEqual(@as(u8, 2), weaponStarForLevel(21));
+    try std.testing.expectEqual(@as(u8, 2), weaponStarForLevel(30));
+    try std.testing.expectEqual(@as(u8, 3), weaponStarForLevel(40));
+    try std.testing.expectEqual(@as(u8, 4), weaponStarForLevel(50));
+    try std.testing.expectEqual(@as(u8, 5), weaponStarForLevel(51));
+    try std.testing.expectEqual(@as(u8, 5), weaponStarForLevel(60));
+
+    // W-Engine live stat calculation produces positive Lv.60 ATK and advanced stat.
+    const wstats = calcWeaponStats(&catalog, 14109, 60, weaponStarForLevel(60)).?;
+    try std.testing.expectEqual(@as(u32, 12101), wstats.base_key);
+    try std.testing.expect(wstats.base_value >= 600);
+    try std.testing.expect(wstats.rand_value > 0);
 }

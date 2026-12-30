@@ -5,8 +5,8 @@ const i18n = @import("i18n.zig");
 pub const Geometry = extern struct {
     x: i32 = 0,
     y: i32 = 0,
-    width: i32 = 1280,
-    height: i32 = 800,
+    width: i32 = 960,
+    height: i32 = 620,
     maximized: bool = false,
     valid: bool = false,
 };
@@ -19,6 +19,7 @@ pub const Values = struct {
     language: i18n.Language = .auto,
     auto_backup: bool = true,
     launch_with_service: bool = false,
+    reduced_motion: bool = false,
     wizard_completed: bool = false,
     window: Geometry = .{},
 
@@ -80,7 +81,7 @@ test "UI preferences roundtrip independently from server configuration" {
     var initial = try load(std.testing.allocator, std.testing.io, path);
     defer initial.deinit();
     try std.testing.expectEqual(Theme.light, initial.value.theme);
-    const value: Values = .{ .launcher_path = "C:\\游戏 目录\\Eous.exe", .config_path = "C:\\配置\\phaethon.zon", .theme = .dark, .language = .en, .auto_backup = false, .launch_with_service = true, .wizard_completed = true, .window = .{ .x = -1200, .width = 1000, .height = 700, .maximized = true, .valid = true } };
+    const value: Values = .{ .launcher_path = "C:\\游戏 目录\\Eous.exe", .config_path = "C:\\配置\\phaethon.zon", .theme = .dark, .language = .en, .auto_backup = false, .launch_with_service = true, .reduced_motion = true, .wizard_completed = true, .window = .{ .x = -1200, .width = 1000, .height = 700, .maximized = true, .valid = true } };
     try save(std.testing.allocator, std.testing.io, path, value);
     var document = try load(std.testing.allocator, std.testing.io, path);
     defer document.deinit();

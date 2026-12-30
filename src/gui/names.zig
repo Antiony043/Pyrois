@@ -91,6 +91,11 @@ pub fn lookupLocale(kind: Kind, id: u32, locale: game.Assets.Locale) ?[:0]const 
     return if (text.len != 0) text else null;
 }
 
+pub fn isPlaceholderText(text: []const u8) bool {
+    const trimmed = std.mem.trim(u8, text, " \t\r\n");
+    return trimmed.len == 0 or std.mem.eql(u8, trimmed, "...") or std.mem.eql(u8, trimmed, "\xe2\x80\xa6");
+}
+
 pub fn lookup(kind: Kind, id: u32) ?[:0]const u8 {
     return lookupLocale(kind, id, currentLocale());
 }
@@ -103,4 +108,13 @@ pub fn lookupOrId(kind: Kind, id: u32, buf: *[32]u8) [:0]const u8 {
 /// This is the same rarity digit consumed by game/battle.zig.
 pub fn isBRankWeapon(id: u32) bool {
     return id / 1000 % 10 == 2;
+}
+
+pub fn weaponRank(id: u32) u8 {
+    return switch (id / 1000 % 10) {
+        4 => 'S',
+        3 => 'A',
+        2 => 'B',
+        else => '?',
+    };
 }

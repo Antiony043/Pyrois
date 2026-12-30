@@ -6,6 +6,7 @@ const Notifications = @This();
 
 pub const Source = enum {
     management,
+    combat,
     backups,
     client,
     updates,
@@ -16,6 +17,7 @@ pub const Source = enum {
     fn label(source: Source) [:0]const u8 {
         return switch (source) {
             .management => tr("管理", "Management"),
+            .combat => tr("实战", "Combat"),
             .backups => tr("账号", "Accounts"),
             .client => tr("游戏", "Game"),
             .updates => tr("更新", "Updates"),

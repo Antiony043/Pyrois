@@ -289,6 +289,136 @@ fn computeDiff(
     return summary;
 }
 
+pub fn selectPresetWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    name: []const u8,
+    host: *core.Host,
+    maybe_view: ?*const core.PlayerView,
+) !void {
+    try LoadoutLibrary.validateName(name);
+    self.clearSelectedPreview(allocator);
+    _ = i18n.bufPrintTruncateZ(&self.selected_name, "{s}", .{name});
+    errdefer {
+        _ = self.preview_arena.reset(.free_all);
+        self.selected_name[0] = 0;
+    }
+
+    const source = LoadoutLibrary.readSource(allocator, io, dir_path, name) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            self.load_error = err;
+            return;
+        },
+    };
+    errdefer allocator.free(source);
+
+    const spec = Loadout.parse(allocator, self.preview_arena.allocator(), source) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            allocator.free(source);
+            _ = self.preview_arena.reset(.free_all);
+            self.load_error = err;
+            return;
+        },
+    };
+    const next_diff = try computeDiffWithHost(allocator, spec, host, maybe_view);
+    self.selected_source = source;
+    self.selected_spec = spec;
+    self.load_error = null;
+    self.diff = next_diff;
+}
+
+pub fn recomputeDiffWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    host: *core.Host,
+    maybe_view: ?*const core.PlayerView,
+) !void {
+    const spec = self.selected_spec orelse {
+        self.diff = .{};
+        return;
+    };
+    self.diff = try computeDiffWithHost(allocator, spec, host, maybe_view);
+}
+
+fn computeDiffWithHost(
+    allocator: std.mem.Allocator,
+    spec: Loadout.Spec,
+    host: *core.Host,
+    maybe_view: ?*const core.PlayerView,
+) !DiffSummary {
+    var summary: DiffSummary = .{
+        .avatar_count = spec.avatars.len,
+    };
+    for (spec.avatars) |av| {
+        if (av.weapon != null) summary.weapon_count += 1;
+        summary.disc_count += av.discs.len;
+    }
+
+    const view = maybe_view orelse return summary;
+    const planned = host.planLoadoutFromView(allocator, view, spec) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            summary.plan_error = err;
+            summary.ready_to_apply = false;
+            return summary;
+        },
+    } orelse return summary;
+
+    summary.counts = planned.counts;
+    summary.create_weapons = planned.create_weapons;
+    summary.create_discs = planned.create_discs;
+    summary.no_changes = planned.counts.reused == 0 and planned.counts.created == 0 and planned.counts.unequipped == 0;
+    summary.ready_to_apply = true;
+    return summary;
+}
+
+pub fn exportTeamWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    host: *core.Host,
+    view: *const core.PlayerView,
+) !void {
+    try self.create_draft.validate();
+    const name = self.create_draft.nameSlice();
+
+    var export_arena: std.heap.ArenaAllocator = .init(allocator);
+    defer export_arena.deinit();
+    const spec = try Loadout.exportFromView(export_arena.allocator(), view, self.create_draft.selectedSlice());
+    try LoadoutLibrary.writeSpec(allocator, io, dir_path, name, spec);
+
+    var saved_name_buf: [LoadoutLibrary.max_name_bytes + 1:0]u8 = @splat(0);
+    const saved_name = i18n.bufPrintTruncateZ(&saved_name_buf, "{s}", .{name});
+    try self.refreshLibrary(allocator, io, dir_path);
+    try self.selectPresetWithHost(allocator, io, dir_path, saved_name, host, view);
+}
+
+pub fn saveFromBattleSnapshotWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    name: []const u8,
+    snapshot: *const Loadout.BattleLoadoutSnapshot,
+    host: *core.Host,
+    view: ?*const core.PlayerView,
+) !void {
+    try LoadoutLibrary.validateName(name);
+    if (snapshot.avatar_count == 0) return error.EmptyBattleLoadout;
+
+    const zon_bytes = try formatZon(allocator, snapshot);
+    defer allocator.free(zon_bytes);
+    try LoadoutLibrary.writeSource(allocator, io, dir_path, name, zon_bytes);
+
+    try self.refreshLibrary(allocator, io, dir_path);
+    try self.selectPresetWithHost(allocator, io, dir_path, name, host, view);
+}
+
 pub fn buildApplyPayload(self: *const State, uid: u32) error{ InvalidUid, NoPresetSelected, PresetNotApplicable }!ApplyPayload {
     if (uid == 0) return error.InvalidUid;
     const source = self.selected_source orelse return error.NoPresetSelected;
@@ -578,4 +708,37 @@ test "loadout state refreshLibrary and selectPreset leak or double-free zero mem
     try LoadoutLibrary.writeSpec(a, io, lib_dir, "oom-team", sample);
 
     try std.testing.checkAllAllocationFailures(a, loadoutRefreshAndSelectWithFailures, .{ lib_dir, &view, &assets });
+}
+
+test "Host.planLoadoutFromView returns null when assets absent and computes counts when loaded" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+
+    var asset_dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer asset_dir.close(io);
+    var assets = try Assets.load(a, io, asset_dir);
+    defer assets.deinit();
+
+    var player = try game.Player.initNew(a, &assets, @fromBackingInt(@as(u32, 88)));
+    defer player.deinit(a);
+    var view = try core.PlayerView.init(a, &player);
+    defer view.deinit(a);
+
+    const spec: Loadout.Spec = .{ .avatars = &.{.{
+        .id = 1011,
+        .weapon = .{ .id = 14001, .level = 60, .star = 5, .refine = 5 },
+    }} };
+
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = "unused" };
+    try std.testing.expectEqual(@as(?core.Host.LoadoutPlanSummary, null), try host.planLoadoutFromView(a, &view, spec));
+
+    host.assets = &assets;
+    var ref_arena: std.heap.ArenaAllocator = .init(a);
+    defer ref_arena.deinit();
+    const expected = try Loadout.planFromView(ref_arena.allocator(), &view, &assets, spec);
+    const planned = (try host.planLoadoutFromView(a, &view, spec)).?;
+    try std.testing.expectEqual(expected.create_weapons, planned.create_weapons);
+    try std.testing.expectEqual(expected.create_discs, planned.create_discs);
+    try std.testing.expectEqualDeep(expected.counts, planned.counts);
+    try std.testing.expectEqual(@as(usize, 1), planned.counts.kept + planned.counts.reused + planned.counts.created);
 }

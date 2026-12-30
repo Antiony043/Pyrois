@@ -354,7 +354,7 @@ fn findLayerInfo(rows: []const Assets.LayerInfo, layer_id: u32) ?*const Assets.L
     return &rows[idx];
 }
 
-fn resolveTextKey(catalog: *const GuiCatalog, key: []const u8, locale: Assets.Locale) ?[:0]const u8 {
+pub fn resolveTextKey(catalog: *const GuiCatalog, key: []const u8, locale: Assets.Locale) ?[:0]const u8 {
     if (key.len == 0) return null;
     if (catalog.resolveText(key, locale)) |exact| return exact;
     var alt_buf: [192]u8 = undefined;
