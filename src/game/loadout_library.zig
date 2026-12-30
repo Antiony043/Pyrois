@@ -179,6 +179,25 @@ pub fn writeSpec(allocator: Allocator, io: Io, dir_path: []const u8, name: []con
     try writeSource(allocator, io, dir_path, name, buf.written());
 }
 
+/// Safely deletes `<dir_path>/<name>.zon` after validating the single-component name
+/// and confirming both the directory and target file are non-symlink regular entries.
+pub fn delete(allocator: Allocator, io: Io, dir_path: []const u8, name: []const u8) !void {
+    const fname = try fileName(allocator, name);
+    defer allocator.free(fname);
+    var dir = try openSafeDir(io, dir_path, false);
+    defer dir.close(io);
+    {
+        var file = try dir.openFile(io, fname, .{
+            .allow_directory = false,
+            .follow_symlinks = false,
+        });
+        defer file.close(io);
+        const st = try file.stat(io);
+        if (st.kind != .file) return error.NotRegularFile;
+    }
+    try dir.deleteFile(io, fname);
+}
+
 test "validateName accepts valid UTF-8 names and rejects traversal, illegal chars, reserved devices, and length bounds" {
     // Valid names including CJK, hyphens, underscores, internal spaces/dots, and exact 64B length.
     const exact64: [max_name_bytes]u8 = @splat('a');
@@ -380,4 +399,28 @@ test "loadout library writeSpec and readSource leak zero memory across all alloc
         }},
     };
     try std.testing.checkAllAllocationFailures(a, readAndWriteSpecOomCase, .{ lib_dir, spec });
+}
+
+test "loadout library delete removes valid preset and rejects traversal or missing files" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const lib_dir = try std.fs.path.join(a, &.{ root, "loadouts" });
+    defer a.free(lib_dir);
+
+    try writeSource(a, io, lib_dir, "alpha", ".{}\n");
+    try writeSource(a, io, lib_dir, "beta", ".{}\n");
+
+    try delete(a, io, lib_dir, "alpha");
+    var remaining = try list(a, io, lib_dir);
+    defer remaining.deinit(a);
+    try std.testing.expectEqual(@as(usize, 1), remaining.names.len);
+    try std.testing.expectEqualStrings("beta", remaining.names[0]);
+
+    try std.testing.expectError(error.FileNotFound, delete(a, io, lib_dir, "alpha"));
+    try std.testing.expectError(error.PathTraversal, delete(a, io, lib_dir, "../beta"));
+    try std.testing.expectError(error.ReservedDeviceName, delete(a, io, lib_dir, "CON"));
 }

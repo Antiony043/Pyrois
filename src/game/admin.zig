@@ -28,6 +28,23 @@ pub const Operation = union(enum) {
     } },
     weapons: []const struct { id: u32, level: u8, star: u8, refine: u8 },
     discs: []const DiscSpec,
+    /// In-place mutation of an avatar's currently equipped W-Engine (changes only model ID & refine; keeps UID, level, star).
+    equipped_weapon: struct {
+        avatar_id: u32,
+        id: u32,
+        refine: u8,
+    },
+    /// In-place surgical mutation of an avatar's currently equipped Drive Disc in `slot` (keeps UID & slot invariant).
+    equipped_disc: struct {
+        avatar_id: u32,
+        slot: u8,
+        id: u32,
+        level: u8,
+        star: u8,
+        properties: []const Player.Equipment.Property,
+        locked: bool = false,
+        trashed: bool = false,
+    },
 };
 
 // Existing schema-1 saves can have sparse UIDs. Within the capacity-sized
@@ -129,6 +146,71 @@ pub fn apply(arena: Allocator, assets: *const Assets, target: Player.Edit, reque
             try result.emit(arena, 0, sync);
             player.equipment.appendSliceAssumeCapacity(drafts);
         },
+        .equipped_weapon => |edit| {
+            const avatar = for (player.avatars.items) |*av| {
+                if (@backingInt(av.id) == edit.avatar_id) break av;
+            } else return error.AvatarNotOwned;
+            const uid = avatar.weapon_uid.get() orelse return error.WeaponNotEquipped;
+            const weapon = for (player.weapons.items) |*w| {
+                if (w.uid == uid) break w;
+            } else return error.WeaponNotOwned;
+
+            var next_w = weapon.*;
+            next_w.id = @fromBackingInt(edit.id);
+            next_w.refine = edit.refine;
+            try next_w.validateSpec(assets);
+
+            var next_av = avatar.*;
+            if (next_av.show_weapon == 0 and assets.findWeapon(edit.id).?.avatar_id == edit.avatar_id) {
+                next_av.show_weapon = 3;
+            }
+
+            var builder: Messages.SyncBuilder = .{};
+            try builder.addWeapon(arena, Messages.packWeapon(next_w));
+            try builder.addAvatar(arena, try Messages.packAvatar(arena, &next_av));
+            try builder.emit(arena, &result);
+
+            weapon.* = next_w;
+            avatar.* = next_av;
+            target.needs_save.* = true;
+            try player.validate(assets);
+            return result;
+        },
+        .equipped_disc => |edit| {
+            const avatar = for (player.avatars.items) |*av| {
+                if (@backingInt(av.id) == edit.avatar_id) break av;
+            } else return error.AvatarNotOwned;
+            const slot_enum = std.enums.fromInt(Player.EquipmentSlots.Slot, edit.slot) orelse return error.InvalidSlot;
+            const uid = avatar.equipment.at(slot_enum).get() orelse return error.DiscNotEquipped;
+            const disc = for (player.equipment.items) |*d| {
+                if (d.uid == uid) break d;
+            } else return error.DiscNotOwned;
+
+            if (edit.id % 10 != edit.slot) return error.DiscSlotMismatch;
+            if (edit.properties.len == 0) return error.MissingMainProperty;
+            if (edit.locked and edit.trashed) return error.InvalidItem;
+
+            var next_d: Player.Equipment = .{
+                .uid = disc.uid,
+                .id = @fromBackingInt(edit.id),
+                .level = edit.level,
+                .star = edit.star,
+                .locked = edit.locked,
+                .trashed = edit.trashed,
+            };
+            try next_d.validateSpec(assets, edit.properties);
+            next_d.properties = Player.Equipment.Properties.fromSlice(edit.properties) catch return error.InvalidItem;
+
+            var builder: Messages.SyncBuilder = .{};
+            try builder.addEquip(arena, try Messages.packDisc(arena, next_d));
+            try builder.addAvatar(arena, try Messages.packAvatar(arena, avatar));
+            try builder.emit(arena, &result);
+
+            disc.* = next_d;
+            target.needs_save.* = true;
+            try player.validate(assets);
+            return result;
+        },
     }
     target.needs_save.* = true;
     return result;
@@ -162,4 +244,117 @@ test "allocateFreeIds handles zero count, capacity bounds, sparse high UIDs, ove
     };
     var free = try allocateFreeIds(cap, base, mixed[0..], 1);
     try std.testing.expectEqual(@as(usize, 2), free.toggleFirstSet().?);
+}
+
+test "Admin.apply edits equipped W-Engine and Drive Disc in-place without duplicating inventory items" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer dir.close(io);
+    var assets = try Assets.load(a, io, dir);
+    defer assets.deinit();
+
+    var player = try Player.initNew(a, &assets, @fromBackingInt(@as(u32, 19)));
+    defer player.deinit(a);
+
+    var arena_state: std.heap.ArenaAllocator = .init(a);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // Seed avatar 1011 with an equipped W-Engine (level 50, star 4, refine 1) and slot-1 Drive Disc.
+    const w_uid: Player.WeaponUid = @fromBackingInt(weapon_uid_base + 500);
+    const d_uid: Player.DiscUid = @fromBackingInt(disc_uid_base + 1);
+    try player.weapons.append(a, .{ .uid = w_uid, .id = @fromBackingInt(14001), .level = 50, .star = 4, .refine = 1 });
+    try player.equipment.append(a, .{
+        .uid = d_uid,
+        .id = @fromBackingInt(31041),
+        .level = 15,
+        .star = 5,
+        .properties = try Player.Equipment.Properties.fromSlice(&.{
+            .{ .key = 11103, .base_value = 550, .add_value = 1 },
+            .{ .key = 20103, .base_value = 240, .add_value = 2 },
+        }),
+    });
+    for (player.avatars.items) |*av| {
+        if (@backingInt(av.id) == 1011) {
+            av.weapon_uid = .fromUid(w_uid);
+            av.equipment.one = .fromUid(d_uid);
+            break;
+        }
+    }
+
+    const w_count_before = player.weapons.items.len;
+    const d_count_before = player.equipment.items.len;
+
+    // 1. In-place W-Engine edit updates ONLY template id & refine; keeps uid, level=50, star=4, inventory count.
+    var dirty = false;
+    const w_res = try apply(arena, &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .uid = 19,
+        .operation = .{ .equipped_weapon = .{ .avatar_id = 1011, .id = 14109, .refine = 5 } },
+    });
+    try std.testing.expect(dirty);
+    try std.testing.expectEqual(@as(usize, 1), w_res.outgoing.items.len);
+    try std.testing.expectEqual(w_count_before, player.weapons.items.len);
+    const mutated_w = player.weapon(w_uid).?;
+    try std.testing.expectEqual(@as(u32, 14109), @backingInt(mutated_w.id));
+    try std.testing.expectEqual(@as(u32, 50), mutated_w.level);
+    try std.testing.expectEqual(@as(u32, 4), mutated_w.star);
+    try std.testing.expectEqual(@as(u32, 5), mutated_w.refine);
+
+    // 2. Reject invalid refine or unequipped avatar without mutating state.
+    dirty = false;
+    try std.testing.expectError(error.InvalidItem, apply(arena, &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .uid = 19,
+        .operation = .{ .equipped_weapon = .{ .avatar_id = 1011, .id = 14109, .refine = 6 } },
+    }));
+    try std.testing.expectError(error.WeaponNotEquipped, apply(arena, &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .uid = 19,
+        .operation = .{ .equipped_weapon = .{ .avatar_id = 1021, .id = 14109, .refine = 1 } },
+    }));
+    try std.testing.expect(!dirty);
+
+    // 3. In-place surgical Drive Disc edit mutates suit, level, star, locked, and all properties while keeping uid.
+    const edited_props = [_]Player.Equipment.Property{
+        .{ .key = 11103, .base_value = 550, .add_value = 1 },
+        .{ .key = 20103, .base_value = 240, .add_value = 5 },
+        .{ .key = 21103, .base_value = 480, .add_value = 3 },
+    };
+    const d_res = try apply(arena, &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .uid = 19,
+        .operation = .{ .equipped_disc = .{
+            .avatar_id = 1011,
+            .slot = 1,
+            .id = 32741,
+            .level = 12,
+            .star = 4,
+            .properties = &edited_props,
+            .locked = true,
+            .trashed = false,
+        } },
+    });
+    try std.testing.expect(dirty);
+    try std.testing.expectEqual(@as(usize, 1), d_res.outgoing.items.len);
+    try std.testing.expectEqual(d_count_before, player.equipment.items.len);
+    const mutated_d = player.equip(d_uid).?;
+    try std.testing.expectEqual(@as(u32, 32741), @backingInt(mutated_d.id));
+    try std.testing.expectEqual(@as(u32, 12), mutated_d.level);
+    try std.testing.expectEqual(@as(u32, 4), mutated_d.star);
+    try std.testing.expect(mutated_d.locked and !mutated_d.trashed);
+    try std.testing.expectEqualSlices(Player.Equipment.Property, &edited_props, mutated_d.properties.constSlice());
+
+    // 4. Reject slot mismatch, locked+trashed, and unequipped slot without mutating state.
+    dirty = false;
+    try std.testing.expectError(error.DiscSlotMismatch, apply(arena, &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .uid = 19,
+        .operation = .{ .equipped_disc = .{ .avatar_id = 1011, .slot = 1, .id = 32742, .level = 15, .star = 5, .properties = &edited_props } },
+    }));
+    try std.testing.expectError(error.InvalidItem, apply(arena, &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .uid = 19,
+        .operation = .{ .equipped_disc = .{ .avatar_id = 1011, .slot = 1, .id = 32741, .level = 15, .star = 5, .properties = &edited_props, .locked = true, .trashed = true } },
+    }));
+    try std.testing.expectError(error.DiscNotEquipped, apply(arena, &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, .{
+        .uid = 19,
+        .operation = .{ .equipped_disc = .{ .avatar_id = 1011, .slot = 2, .id = 32742, .level = 15, .star = 5, .properties = &edited_props } },
+    }));
+    try std.testing.expect(!dirty);
 }

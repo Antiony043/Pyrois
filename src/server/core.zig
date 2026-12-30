@@ -261,6 +261,14 @@ pub const Host = struct {
         return host.view.admin_token;
     }
 
+    pub fn submitEdit(host: *Host, uid: u32, source: []const u8) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .edit = .{ .uid = uid, .source = source } });
+        return host.view.admin_token;
+    }
+
     pub fn submitInspect(host: *Host, uid: u32) !u64 {
         if (uid == 0) return error.InvalidUid;
         host.mutex.lockUncancelable(host.io);
@@ -1248,6 +1256,8 @@ const Runtime = struct {
             .avatar => .{ serverText("角色", "agents"), 1 },
             .weapons => |items| .{ serverText("音擎", "W-Engines"), items.len },
             .discs => |items| .{ serverText("驱动盘", "Drive Discs"), items.len },
+            .equipped_weapon => .{ serverText("已装音擎", "equipped W-Engine"), 1 },
+            .equipped_disc => .{ serverText("已装驱动盘", "equipped Drive Disc"), 1 },
         };
         host.finishAdmin(true, serverText("UID {d}：已处理 {s} x {d}（{s}）", "UID {d}: {s} x {d} ({s})"), .{ request.uid, action, count, if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline") });
     }

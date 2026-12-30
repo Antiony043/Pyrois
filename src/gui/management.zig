@@ -445,8 +445,9 @@ pub fn update(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing:
 fn editOperationKind(panel: *const Panel, operation: game.Admin.Operation) Kind {
     return switch (operation) {
         .avatar => .avatar,
-        .weapons => .weapons,
+        .weapons, .equipped_weapon => .weapons,
         .discs => if (panel.player.random_discs) .random_discs else .discs,
+        .equipped_disc => .discs,
     };
 }
 
