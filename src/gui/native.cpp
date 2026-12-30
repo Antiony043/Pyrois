@@ -16,6 +16,7 @@ namespace {
 struct UiHost {
     ImGuiContext* imgui = nullptr;
     ImFont* display_font = nullptr;
+    ImFont* rank_font = nullptr;
     ImFont* heading_font = nullptr;
     ImFont* body_font = nullptr;
     ImFont* console_font = nullptr;
@@ -177,18 +178,32 @@ bool pyrois_gui_open(bool hidden) {
     io.FontDefault = ui.body_font;
     ui.heading_font = add_ui_font("segoeuib.ttf", "msyhbd.ttc", 16.5f, 1.04f);
 
-    // Distinct display typeface for topbar page headings: Georgia Bold (Latin) + DengXian Bold (Chinese)
+    // Distinct display typeface for topbar page headings: Georgia Bold (Latin) + HarmonyOS Sans SC Bold (Chinese)
     // with safe OS fallbacks.
     const char* display_latin_candidates[] = {"georgiab.ttf", "cambriab.ttf", "segoeuib.ttf"};
-    const char* display_han_candidates[] = {"Dengb.ttf", "msyhbd.ttc"};
+    const char* display_han_candidates[] = {"HarmonyOS_Sans_SC_Bold.ttf", "msyhbd.ttc"};
     const char* display_latin = pick_existing_font(display_latin_candidates, 3, "segoeuib.ttf");
     const char* display_han = pick_existing_font(display_han_candidates, 2, "msyhbd.ttc");
     ui.display_font = add_ui_font(display_latin, display_han, 23.0f, 1.05f);
 
+    // Latin-only bold italic typeface for borderless S/A/B rank monograms (minimal atlas footprint).
+    const char* rank_candidates[] = {"georgiaz.ttf", "georgiab.ttf", "segoeuiz.ttf", "segoeuib.ttf"};
+    const char* rank_latin = pick_existing_font(rank_candidates, 4, "segoeuib.ttf");
+    {
+        ImFontConfig rank_cfg;
+        rank_cfg.Flags |= ImFontFlags_NoLoadError;
+        rank_cfg.PixelSnapH = true;
+        rank_cfg.OversampleH = 2;
+        rank_cfg.OversampleV = 2;
+        rank_cfg.RasterizerMultiply = 1.05f;
+        std::snprintf(font_path, sizeof(font_path), "%s\\Fonts\\%s", windows_directory, rank_latin);
+        ui.rank_font = io.Fonts->AddFontFromFileTTF(font_path, 28.0f, &rank_cfg);
+    }
+
     const char* mono_candidates[] = {"CascadiaMono.ttf", "consola.ttf"};
     const char* mono = pick_existing_font(mono_candidates, 2, "consola.ttf");
     ui.console_font = add_ui_font(mono, "msyh.ttc", 14.0f, 1.05f);
-    pyrois::ui::set_fonts(ui.body_font, ui.heading_font, ui.console_font, ui.display_font);
+    pyrois::ui::set_fonts(ui.body_font, ui.heading_font, ui.console_font, ui.display_font, ui.rank_font);
 
     ui.platform_ready = ImGui_ImplWin32_Init(pyrois_platform_window_handle());
     if (!ui.platform_ready) return pyrois_platform_fail("ImGui_ImplWin32_Init", pyrois_hresult_fail);
@@ -311,7 +326,7 @@ bool pyrois_gui_navigation_item(const char* label, bool selected, PyroisNavRow r
 }
 
 void pyrois_gui_muted(const char* text) {
-    ImGui::PushFont(pyrois_caption_font(), 13.5f);
+    ImGui::PushFont(pyrois_caption_font(), 12.5f);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
     ImGui::TextUnformatted(text);
     ImGui::PopStyleColor();

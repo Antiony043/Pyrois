@@ -206,6 +206,9 @@ bool pyrois_gui_v9_schedule_picker_item(const char* id, const char* period_text,
     bool two_line, bool selected, float width_px);
 bool pyrois_gui_v9_elided_text_sized_vc(const char* text, float max_w, float row_h_logical,
     float font_sz_logical, bool semibold, bool muted, int mode);
+void pyrois_gui_v9_begin_step_block(int step_number, const char* title, const char* status_badge,
+    int badge_kind, bool active, bool completed, bool is_last, float width_px);
+void pyrois_gui_v9_end_step_block(void);
 
 #ifdef __cplusplus
 }

@@ -6,12 +6,23 @@
 namespace pyrois::ui {
 
 namespace {
+struct StepBlockState {
+    bool open = false;
+    bool completed = false;
+    bool is_last = true;
+    float rail_cx = 0.0f;
+    float circle_bottom_y = 0.0f;
+    float content_x = 0.0f;
+    float right_x = 0.0f;
+};
+
 struct UiState {
     Palette pal = make_light_palette();
     Metrics m{};
     Fonts f{};
     MotionContext motion{};
     AnimPool<96> pool{};
+    StepBlockState step{};
 };
 
 UiState g_ui;
@@ -122,12 +133,12 @@ Palette make_light_palette() noexcept {
         rgb(0xFDECE9),     // err_bg
         rgb(0xD46555),     // err_bd
 
-        rgb(0xF7CF65),     // rank_s
-        rgb(0x1C1F22),     // rank_s_bg
-        rgb(0xDFA236),     // rank_s_bd
-        rgb(0xC9B6FF),     // rank_a
-        rgb(0x1D1B26),     // rank_a_bg
-        rgb(0x9A7AF5),     // rank_a_bd
+        rgb(0xC4820C),     // rank_s
+        rgb(0xC4820C, 58), // rank_s_bg (subtle offset echo)
+        rgb(0xC4820C, 96), // rank_s_bd
+        rgb(0x7C47C8),     // rank_a
+        rgb(0x7C47C8, 58), // rank_a_bg (subtle offset echo)
+        rgb(0x7C47C8, 96), // rank_a_bd
 
         rgb(0x5C6865), // chart_direct
         rgb(0xB03F24), // chart_anomaly
@@ -189,12 +200,12 @@ Palette make_dark_palette() noexcept {
         rgb(0x3E2222),     // err_bg
         rgb(0xD46B67),     // err_bd
 
-        rgb(0xF8D26E),     // rank_s
-        rgb(0x14171A),     // rank_s_bg
-        rgb(0xE0A83E),     // rank_s_bd
-        rgb(0xCFC0FF),     // rank_a
-        rgb(0x171522),     // rank_a_bg
-        rgb(0xA485FA),     // rank_a_bd
+        rgb(0xF4C456),     // rank_s
+        rgb(0xF4C456, 85), // rank_s_bg (subtle offset echo)
+        rgb(0xF4C456, 120), // rank_s_bd
+        rgb(0xBD92F8),     // rank_a
+        rgb(0xBD92F8, 85), // rank_a_bg (subtle offset echo)
+        rgb(0xBD92F8, 120), // rank_a_bd
 
         rgb(0x8A9A93), // chart_direct
         rgb(0xE7A186), // chart_anomaly
@@ -215,16 +226,18 @@ void set_theme(bool dark, float dpi_scale) noexcept {
     g_ui.m.dpi_scale = std::max(0.75f, dpi_scale);
 }
 
-void set_fonts(ImFont* body, ImFont* semi, ImFont* mono, ImFont* display) noexcept {
+void set_fonts(ImFont* body, ImFont* semi, ImFont* mono, ImFont* display, ImFont* rank) noexcept {
     g_ui.f.body = body;
     g_ui.f.semi = semi ? semi : body;
     g_ui.f.mono = mono ? mono : body;
     g_ui.f.display = display ? display : g_ui.f.semi;
+    g_ui.f.rank = rank ? rank : g_ui.f.display;
 }
 
 void reset_state() noexcept {
     g_ui.pool.reset();
     g_ui.motion = MotionContext{};
+    g_ui.step = StepBlockState{};
 }
 
 void begin_frame(const ImGuiIO& io, bool user_reduced_motion, bool system_reduced_motion) noexcept {
@@ -237,6 +250,7 @@ const Metrics& metrics() noexcept { return g_ui.m; }
 const Fonts& fonts() noexcept { return g_ui.f; }
 MotionContext& motion() noexcept { return g_ui.motion; }
 AnimPool<96>& anim_pool() noexcept { return g_ui.pool; }
+static StepBlockState& step_block_state() noexcept { return g_ui.step; }
 
 float readable_content_width(float available_width, float max_logical_width) noexcept {
     if (available_width <= 0.0f) return 0.0f;
@@ -988,30 +1002,17 @@ float badge(const char* label, BadgeKind kind) noexcept {
 }
 
 static void draw_rank_emblem(ImDrawList* dl, ImVec2 a, float sz, char rank) noexcept {
-    const float ch = std::max(3.0f, std::round(sz * 0.22f));
     const ImVec2 b{a.x + sz, a.y + sz};
-    // Angled ZZZ-inspired metallic obsidian badge (chamfered top-left and bottom-right).
-    const ImVec2 poly[6] = {
-        {a.x + ch, a.y},
-        {b.x, a.y},
-        {b.x, b.y - ch},
-        {b.x - ch, b.y},
-        {a.x, b.y},
-        {a.x, a.y + ch},
-    };
     const bool is_s = (rank == 'S');
     const bool is_a = (rank == 'A');
-    const ImU32 bg = is_s ? g_ui.pal.rank_s_bg : (is_a ? g_ui.pal.rank_a_bg : rgb(0x1B2327));
-    const ImU32 bd = is_s ? g_ui.pal.rank_s_bd : (is_a ? g_ui.pal.rank_a_bd : rgb(0x38BDF8));
-    const ImU32 fg = is_s ? g_ui.pal.rank_s : (is_a ? g_ui.pal.rank_a : rgb(0x7DD3FC));
-    const ImU32 accent = is_s ? rgb(0xF8D568, 175) : (is_a ? rgb(0xB89DFF, 165) : rgb(0x38BDF8, 160));
-    dl->AddConvexPolyFilled(poly, 6, bg);
-    // Crisp metallic top-right highlight strip inside the chamfered frame.
-    dl->AddLine({a.x + ch + 1.0f, a.y + 2.0f}, {b.x - 2.0f, a.y + 2.0f}, accent, std::max(1.2f, 1.4f * g_ui.m.dpi_scale));
-    dl->AddPolyline(poly, 6, bd, ImDrawFlags_Closed, std::max(1.2f, 1.35f * g_ui.m.dpi_scale));
+    const ImU32 fg = is_s ? g_ui.pal.rank_s : (is_a ? g_ui.pal.rank_a : (g_ui.pal.dark ? rgb(0x78B2E8) : rgb(0x3D75AD)));
+    const ImU32 echo = is_s ? g_ui.pal.rank_s_bg : (is_a ? g_ui.pal.rank_a_bg : (g_ui.pal.dark ? rgb(0x78B2E8, 82) : rgb(0x3D75AD, 56)));
     char txt[2] = {rank, 0};
-    ImFont* emblem_font = g_ui.f.display ? g_ui.f.display : g_ui.f.semi;
-    const float fsz = std::max(12.5f, (sz / g_ui.m.dpi_scale) * 0.58f);
+    ImFont* emblem_font = g_ui.f.rank ? g_ui.f.rank : (g_ui.f.display ? g_ui.f.display : g_ui.f.semi);
+    const float fsz = std::max(16.0f, (sz / g_ui.m.dpi_scale) * 0.88f);
+    const float dx = std::max(1.4f, sz * 0.062f);
+    const float dy = std::max(1.2f, sz * 0.055f);
+    draw_text_center(dl, emblem_font, fsz, {a.x + dx, a.y + dy}, {b.x + dx, b.y + dy}, echo, txt);
     draw_text_center(dl, emblem_font, fsz, a, b, fg, txt);
 }
 
@@ -1674,7 +1675,8 @@ void pyrois_gui_v9_muted_text(const char* text) {
     const auto& m = pyrois::ui::metrics();
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
-    ImGui::PushFont(f.body, m.font_px(m.fs_meta));
+    // PushFont expects an unscaled logical size; Dear ImGui multiplies by FontScaleDpi.
+    ImGui::PushFont(f.body, m.fs_micro);
     ImGui::PushStyleColor(ImGuiCol_Text, pal.text_muted);
     ImGui::TextUnformatted(text ? text : "");
     ImGui::PopStyleColor();
@@ -2128,7 +2130,7 @@ void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_ta
         pyrois::ui::draw_text_center(dl, f.mono, m.fs_meta, sa, sb, pal.text_secondary, slot_tag);
     }
 
-    const float tx = a.x + emblem_sz + m.px(12.0f);
+    const float tx = a.x + emblem_sz + m.px(8.0f);
     const float max_tw = std::max(24.0f, (a.x + w - (has_slot ? (slot_w + m.px(8.0f)) : 0.0f)) - tx);
     ImFont* title_font = f.display ? f.display : f.semi;
     const float title_sz = 20.0f;
@@ -2137,13 +2139,6 @@ void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_ta
     const float ty = a.y + (h - ts.y) * 0.5f;
     const auto er = pyrois::ui::draw_text_elided(dl, title_font, title_sz, {tx, ty}, max_tw,
                                                  pal.text_primary, t, pyrois::ui::ElideMode::End);
-    // Subtle metallic rank accent underline beneath the item name.
-    const ImU32 accent_col = (rank == 'S') ? pal.rank_s_bd : ((rank == 'A') ? pal.rank_a_bd : pal.border_strong);
-    const float bar_w = std::min(er.drawn_width, m.px(32.0f));
-    if (bar_w > 4.0f) {
-        const float uy = std::floor(a.y + h - m.px(2.0f));
-        dl->AddRectFilled({tx, uy}, {tx + bar_w, uy + m.px(2.0f)}, accent_col, m.px(1.0f));
-    }
     ImGui::Dummy({w, h});
     pyrois::ui::attach_truncated_tooltip(er.truncated, t);
 }
@@ -2269,6 +2264,94 @@ bool pyrois_gui_v9_elided_text_sized_vc(const char* text, float max_w, float row
     ImGui::Dummy({std::max(1.0f, res.drawn_width), row_h});
     pyrois::ui::attach_truncated_tooltip(res.truncated, vis);
     return res.truncated;
+}
+
+void pyrois_gui_v9_begin_step_block(int step_number, const char* title, const char* status_badge,
+                                    int badge_kind, bool active, bool completed, bool is_last, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const ImVec2 p{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const float d = m.px(28.0f);
+    const float h = m.px(30.0f);
+    const float r = d * 0.5f;
+    const ImVec2 c{p.x + r, p.y + h * 0.5f};
+    const float indent_px = m.px(42.0f);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 bg = active ? pal.ink : (completed ? pal.sel_bg : pal.bg_well);
+    const ImU32 fg = active ? pal.ink_fg : (completed ? pal.sel_fg : pal.text_muted);
+    dl->AddCircleFilled(c, r, bg, 24);
+    if (completed && !active) {
+        dl->AddCircle(c, r, pal.sel_bd, 24, std::max(1.2f, 1.3f * m.dpi_scale));
+    } else if (!active && !completed) {
+        dl->AddCircle(c, r, pal.border_strong, 24, 1.0f);
+    }
+
+    char num[12]{};
+    std::snprintf(num, sizeof(num), "%d", step_number);
+    pyrois::ui::draw_text_center(dl, f.mono, 13.5f, {c.x - r, c.y - r}, {c.x + r, c.y + r}, fg, num);
+
+    const char* t = title ? title : "";
+    const float tx = p.x + indent_px;
+    const bool has_badge = (status_badge && status_badge[0] != '\0');
+    const float badge_w = has_badge ? pyrois_gui_v9_measure_badge_w(status_badge) : 0.0f;
+    const float max_tw = std::max(24.0f, w - indent_px - (has_badge ? (badge_w + m.px(10.0f)) : 0.0f));
+    const ImVec2 ts = pyrois::ui::measure_text(f.semi, m.fs_title, t);
+    (void)pyrois::ui::draw_text_elided(dl, f.semi, m.fs_title, {tx, p.y + (h - ts.y) * 0.5f}, max_tw,
+                                       (active || completed) ? pal.text_primary : pal.text_secondary,
+                                       t, pyrois::ui::ElideMode::End);
+
+    if (has_badge) {
+        const float bh = m.px(24.0f);
+        const ImVec2 ba{std::floor(p.x + w - badge_w), std::floor(p.y + (h - bh) * 0.5f)};
+        const ImVec2 bb{ba.x + badge_w, ba.y + bh};
+        ImU32 bbg = pal.bg_well, bfg = pal.text_muted;
+        switch (static_cast<pyrois::ui::BadgeKind>(badge_kind)) {
+            case pyrois::ui::BadgeKind::Focus: bbg = pal.focus_soft; bfg = pal.focus_text; break;
+            case pyrois::ui::BadgeKind::Warn:  bbg = pal.warn_bg;    bfg = pal.warn; break;
+            case pyrois::ui::BadgeKind::Error: bbg = pal.err_bg;     bfg = pal.err; break;
+            default:                           bbg = pal.bg_well;    bfg = pal.text_muted; break;
+        }
+        dl->AddRectFilled(ba, bb, bbg, m.px(6.0f));
+        pyrois::ui::draw_text_center(dl, f.semi, m.fs_meta, ba, bb, bfg, status_badge);
+    }
+
+    ImGui::Dummy({w, h});
+
+    pyrois::ui::step_block_state() = pyrois::ui::StepBlockState{
+        true, completed, is_last,
+        c.x, c.y + r,
+        tx, p.x + w,
+    };
+    ImGui::Indent(indent_px);
+    ImGui::BeginGroup();
+}
+
+void pyrois_gui_v9_end_step_block() {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    ImGui::EndGroup();
+    ImGui::Unindent(m.px(42.0f));
+    const auto st = pyrois::ui::step_block_state();
+    pyrois::ui::step_block_state().open = false;
+    if (!st.open) return;
+
+    if (!st.is_last) {
+        ImGui::Dummy({0.0f, m.px(10.0f)});
+        const float div_y = std::floor(ImGui::GetCursorScreenPos().y);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        pyrois::ui::draw_hairline_h(dl, st.content_x, st.right_x, div_y, true);
+        ImGui::Dummy({0.0f, m.px(10.0f)});
+        const float next_top_y = std::floor(ImGui::GetCursorScreenPos().y);
+        const float rail_y0 = st.circle_bottom_y + m.px(4.0f);
+        const float rail_y1 = next_top_y - m.px(2.0f);
+        if (rail_y1 > rail_y0 + 1.0f) {
+            const ImU32 rail_col = st.completed ? pal.ink : pal.border_strong;
+            dl->AddLine({st.rail_cx, rail_y0}, {st.rail_cx, rail_y1}, rail_col, std::max(1.8f, 2.0f * m.dpi_scale));
+        }
+    }
 }
 
 } // extern "C"

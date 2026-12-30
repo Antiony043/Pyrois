@@ -176,3 +176,5 @@ pub extern fn pyrois_gui_v9_item_header(rank: u8, title: [*:0]const u8, slot_tag
 pub extern fn pyrois_gui_v9_weapon_picker_item(id: [*:0]const u8, rank: u8, name: [*:0]const u8, id_text: ?[*:0]const u8, selected: bool, width_px: f32) bool;
 pub extern fn pyrois_gui_v9_schedule_picker_item(id: [*:0]const u8, period_text: [*:0]const u8, detail_text: ?[*:0]const u8, two_line: bool, selected: bool, width_px: f32) bool;
 pub extern fn pyrois_gui_v9_elided_text_sized_vc(text: [*:0]const u8, max_w: f32, row_h_logical: f32, font_sz_logical: f32, semibold: bool, muted: bool, mode: V9ElideMode) bool;
+pub extern fn pyrois_gui_v9_begin_step_block(step_number: c_int, title: [*:0]const u8, status_badge: ?[*:0]const u8, badge_kind: V9BadgeKind, active: bool, completed: bool, is_last: bool, width_px: f32) void;
+pub extern fn pyrois_gui_v9_end_step_block() void;
