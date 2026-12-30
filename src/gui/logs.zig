@@ -239,7 +239,6 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
         gui.pyrois_gui_v9_muted_text(i18n.bufPrintTruncateZ(&buffer, "{s}: {d}", .{ tr("写入前被淘汰的记录", "Entries lost before persistence"), health.dropped }));
     }
     if (self.feedback[0] != 0) gui.pyrois_gui_text(&self.feedback);
-    gui.pyrois_gui_v9_vgap(10);
     const well_open = gui.pyrois_gui_v9_begin_framed_well("live_log_well", 14, 10, -1.0);
     defer gui.pyrois_gui_v9_end_framed_well();
     if (well_open) {
@@ -512,7 +511,6 @@ fn drawHistory(self: *Self) void {
     }
     if (self.feedback[0] != 0) gui.pyrois_gui_v9_muted_text(&self.feedback);
     if (task_busy) gui.pyrois_gui_v9_muted_text(tr("正在读取…", "Loading…"));
-    gui.pyrois_gui_v9_vgap(10);
     const well_open = gui.pyrois_gui_v9_begin_framed_well("hist_log_well", 14, 10, -1.0);
     defer gui.pyrois_gui_v9_end_framed_well();
     if (!well_open) return;

@@ -871,7 +871,6 @@ fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry, snapshot: 
     else
         format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?});
     const avail_w = gui.pyrois_gui_v9_avail_width();
-    gui.pyrois_gui_v9_vgap(10);
     _ = gui.pyrois_gui_v9_badge_vc(tr("已损坏", "Corrupted"), .err, 30);
     gui.pyrois_gui_v9_same_line_gap(8);
     _ = gui.pyrois_gui_v9_elided_text_vc(title, @max(gui.pyrois_gui_v9_px(120), avail_w * 0.45), 30, .end, null, null);
@@ -885,7 +884,6 @@ fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry, snapshot: 
         panel.requestDialog(.delete_backup);
     }
     gui.pyrois_gui_v9_muted_text(detail);
-    gui.pyrois_gui_v9_vgap(8);
     gui.pyrois_gui_v9_hairline(true);
     return false;
 }
@@ -928,9 +926,8 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
     var b2_id: [48]u8 = undefined;
     var b3_id: [48]u8 = undefined;
 
-    gui.pyrois_gui_v9_vgap(8);
     const avail_w = gui.pyrois_gui_v9_avail_width();
-    const row_h: f32 = 38;
+    const row_h: f32 = 30;
     const title_max_w = @max(
         gui.pyrois_gui_v9_px(110),
         avail_w * (if (file_row) file_col_fracs[0] else account_col_fracs[0]) - gui.pyrois_gui_v9_px(if (is_online) 28 else 12),
@@ -940,37 +937,37 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
         gui.pyrois_gui_v9_status_dot_text_vc("", .active, true, row_h);
         gui.pyrois_gui_v9_same_line_gap(0);
     }
-    _ = gui.pyrois_gui_v9_elided_text_sized_vc(title, title_max_w, row_h, if (file_row) 15.5 else 16.5, true, false, .end);
+    _ = gui.pyrois_gui_v9_elided_text_sized_vc(title, title_max_w, row_h, if (file_row) 15.0 else 15.8, true, false, .end);
 
     if (!file_row) {
         const col2_w = @max(gui.pyrois_gui_v9_px(90), avail_w * account_col_fracs[1] - gui.pyrois_gui_v9_px(14));
         const col3_w = @max(gui.pyrois_gui_v9_px(90), avail_w * account_col_fracs[2] - gui.pyrois_gui_v9_px(14));
         gui.pyrois_gui_same_line();
         gui.pyrois_gui_v9_set_cursor_x_rel(avail_w * account_col_fracs[0] + gui.pyrois_gui_v9_px(8));
-        _ = gui.pyrois_gui_v9_elided_text_sized_vc(detail, col2_w, row_h, 14.8, false, false, .end);
+        _ = gui.pyrois_gui_v9_elided_text_sized_vc(detail, col2_w, row_h, 14.5, false, false, .end);
         gui.pyrois_gui_same_line();
         gui.pyrois_gui_v9_set_cursor_x_rel(avail_w * (account_col_fracs[0] + account_col_fracs[1]) + gui.pyrois_gui_v9_px(8));
-        _ = gui.pyrois_gui_v9_elided_text_sized_vc(date, col3_w, row_h, 14.5, false, true, .end);
+        _ = gui.pyrois_gui_v9_elided_text_sized_vc(date, col3_w, row_h, 14.2, false, true, .end);
     } else {
         gui.pyrois_gui_same_line();
         gui.pyrois_gui_v9_set_cursor_x_rel(avail_w * file_col_fracs[0] + gui.pyrois_gui_v9_px(8));
-        _ = gui.pyrois_gui_v9_elided_text_sized_vc(detail, @max(gui.pyrois_gui_v9_px(80), avail_w * file_col_fracs[1] - gui.pyrois_gui_v9_px(16)), row_h, 14.5, false, false, .middle_path);
+        _ = gui.pyrois_gui_v9_elided_text_sized_vc(detail, @max(gui.pyrois_gui_v9_px(80), avail_w * file_col_fracs[1] - gui.pyrois_gui_v9_px(16)), row_h, 14.2, false, false, .middle_path);
     }
 
     if (!file_row) {
         const bak_lbl = tr("备份", "Back up");
         const del_lbl = tr("删除", "Delete");
-        const btns_w = gui.pyrois_gui_v9_measure_button_w(bak_lbl, 62, 32) + gap_px + gui.pyrois_gui_v9_measure_button_w(del_lbl, 62, 32);
+        const btns_w = gui.pyrois_gui_v9_measure_button_w(bak_lbl, 60, 30) + gap_px + gui.pyrois_gui_v9_measure_button_w(del_lbl, 60, 30);
         gui.pyrois_gui_same_line();
         gui.pyrois_gui_v9_align_right_in_px(avail_w - gui.pyrois_gui_v9_px(4), btns_w);
-        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b1_id, "bak_{s}", .{id_base}), bak_lbl, .secondary, 62, 32, null)) {
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b1_id, "bak_{s}", .{id_base}), bak_lbl, .secondary, 60, 30, null)) {
             panel.uid = account.uid;
             panel.backup_name[0] = 0;
             panel.requestDialog(.create_backup);
             return false;
         }
         gui.pyrois_gui_v9_same_line_gap(8);
-        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b2_id, "del_{s}", .{id_base}), del_lbl, .danger_ghost, 62, 32, null)) {
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b2_id, "del_{s}", .{id_base}), del_lbl, .danger_ghost, 60, 30, null)) {
             panel.uid = account.uid;
             panel.requestDialog(.delete_account);
             panel.start(host, .inspect_deletion);
@@ -984,12 +981,12 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
         const restore_disabled = !has_pkg or !stopped;
         const restore_reason: ?[*:0]const u8 = if (!has_pkg) tr("无有效备份包", "No valid package") else if (!stopped) tr("请先停止服务器再恢复备份", "Stop the server before restoring a backup") else null;
         const btns_w =
-            gui.pyrois_gui_v9_measure_button_w(exp_lbl, 58, 32) + gap_px +
-            gui.pyrois_gui_v9_measure_button_w(res_lbl, 58, 32) + gap_px +
-            gui.pyrois_gui_v9_measure_button_w(del_lbl, 58, 32);
+            gui.pyrois_gui_v9_measure_button_w(exp_lbl, 56, 30) + gap_px +
+            gui.pyrois_gui_v9_measure_button_w(res_lbl, 56, 30) + gap_px +
+            gui.pyrois_gui_v9_measure_button_w(del_lbl, 56, 30);
         gui.pyrois_gui_same_line();
         gui.pyrois_gui_v9_align_right_in_px(avail_w - gui.pyrois_gui_v9_px(4), btns_w);
-        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b1_id, "exp_{s}", .{id_base}), exp_lbl, if (!has_pkg) .disabled else .secondary, 58, 32, if (!has_pkg) tr("无有效备份包", "No valid package") else null)) {
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b1_id, "exp_{s}", .{id_base}), exp_lbl, if (!has_pkg) .disabled else .secondary, 56, 30, if (!has_pkg) tr("无有效备份包", "No valid package") else null)) {
             const selected = entry orelse return false;
             panel.clearSelection(host.allocator);
             _ = std.fmt.bufPrintSentinel(&panel.path, "{s}{c}{s}", .{ panel.backup_dir.?, std.fs.path.sep, selected.filename }, 0) catch {
@@ -1000,7 +997,7 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
             return true;
         }
         gui.pyrois_gui_v9_same_line_gap(8);
-        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b2_id, "res_{s}", .{id_base}), res_lbl, if (restore_disabled) .disabled else .danger_ghost, 58, 32, restore_reason)) {
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b2_id, "res_{s}", .{id_base}), res_lbl, if (restore_disabled) .disabled else .danger_ghost, 56, 30, restore_reason)) {
             const selected = entry orelse return false;
             _ = std.fmt.bufPrintSentinel(&panel.path, "{s}{c}{s}", .{ panel.backup_dir.?, std.fs.path.sep, selected.filename }, 0) catch {
                 panel.report(false, "备份路径过长。", "Backup path too long.", .{});
@@ -1011,7 +1008,7 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
             return true;
         }
         gui.pyrois_gui_v9_same_line_gap(8);
-        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b3_id, "fdel_{s}", .{id_base}), del_lbl, .danger_ghost, 58, 32, null)) {
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b3_id, "fdel_{s}", .{id_base}), del_lbl, .danger_ghost, 56, 30, null)) {
             const selected = entry orelse return false;
             @memcpy(panel.delete_filename[0..selected.filename.len], selected.filename);
             panel.delete_filename[selected.filename.len] = 0;
@@ -1021,7 +1018,6 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
         gui.pyrois_gui_v9_muted_text(date);
     }
 
-    gui.pyrois_gui_v9_vgap(4);
     gui.pyrois_gui_v9_hairline(true);
     return false;
 }

@@ -801,7 +801,7 @@ pub const Workspace = struct {
         if (gui.pyrois_gui_v9_begin_topbar("run_topbar", tr("运行", "Run"))) {}
         gui.pyrois_gui_v9_end_topbar();
 
-        const body_open = gui.pyrois_gui_v9_begin_body_pad("run_body", 0, 22.0, 10.0, false);
+        const body_open = gui.pyrois_gui_v9_begin_body_pad("run_body", 0, 22.0, 8.0, false);
         defer gui.pyrois_gui_v9_end_body();
         if (!body_open) return;
 
