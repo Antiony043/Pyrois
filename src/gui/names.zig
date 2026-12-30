@@ -105,16 +105,31 @@ pub fn lookupOrId(kind: Kind, id: u32, buf: *[32]u8) [:0]const u8 {
 }
 
 /// WeaponTemplateTb marks the 12xxx templates Weapon_B_*.
-/// This is the same rarity digit consumed by game/battle.zig.
+/// 14001..14003 (Cannon Rotor / Unfettered Game Ball / Electro-Lip Gloss) are
+/// Battle Pass A-Rank W-Engines (`exp_recycle = 6000`), while S-Rank begins at 141xx.
 pub fn isBRankWeapon(id: u32) bool {
     return id / 1000 % 10 == 2;
 }
 
 pub fn weaponRank(id: u32) u8 {
+    if (id >= 14000 and id < 14100) return 'A';
     return switch (id / 1000 % 10) {
         4 => 'S',
         3 => 'A',
         2 => 'B',
         else => '?',
     };
+}
+
+test "weaponRank classifies 14001..14003 Battle Pass W-Engines as A-Rank and 141xx as S-Rank" {
+    try std.testing.expectEqual(@as(u8, 'A'), weaponRank(14001));
+    try std.testing.expectEqual(@as(u8, 'A'), weaponRank(14002));
+    try std.testing.expectEqual(@as(u8, 'A'), weaponRank(14003));
+    try std.testing.expectEqual(@as(u8, 'A'), weaponRank(13101));
+    try std.testing.expectEqual(@as(u8, 'S'), weaponRank(14102));
+    try std.testing.expectEqual(@as(u8, 'S'), weaponRank(14109));
+    try std.testing.expectEqual(@as(u8, 'S'), weaponRank(14167));
+    try std.testing.expectEqual(@as(u8, 'B'), weaponRank(12001));
+    try std.testing.expect(isBRankWeapon(12001));
+    try std.testing.expect(!isBRankWeapon(14001));
 }

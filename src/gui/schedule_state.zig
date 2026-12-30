@@ -278,6 +278,90 @@ pub fn formatShiyuLayerTag(rotation: game.Assets.Rotation, locale: game.Assets.L
     };
 }
 
+/// Collects deduplicated Deadly Assault room buff IDs for a rotation zone from `GuiCatalog`.
+pub fn collectZoneBuffIds(
+    catalog: *const game.Assets.TemplateBin.GuiCatalog,
+    zone_id: u32,
+    out: *[6]u32,
+) []const u32 {
+    const layers = catalog.zoneLayersForZone(zone_id);
+    if (layers.len == 0) return out[0..0];
+    var len: usize = 0;
+    for (layers) |layer| {
+        if (layer.sub_layer_index != 0) continue;
+        const info_idx = std.sort.binarySearch(game.Assets.LayerInfo, catalog.layer_infos, layer.layer_id, struct {
+            fn cmp(target: u32, item: game.Assets.LayerInfo) std.math.Order {
+                return std.math.order(target, item.layer_id);
+            }
+        }.cmp) orelse continue;
+        const info = catalog.layer_infos[info_idx];
+        for (info.layer_room_ids) |room_id| {
+            const rb = catalog.findHadalRoomBuff(room_id) orelse continue;
+            for (rb.buff_ids) |bid| {
+                if (bid == 0) continue;
+                const dup = for (out[0..len]) |ex| {
+                    if (ex == bid) break true;
+                } else false;
+                if (dup) continue;
+                if (len < out.len) {
+                    out[len] = bid;
+                    len += 1;
+                }
+            }
+        }
+    }
+    return out[0..len];
+}
+
+pub const ShiyuQuickPick = struct {
+    zone_id: u32,
+    tag_zh: [:0]const u8,
+    tag_en: [:0]const u8,
+
+    pub fn tag(self: ShiyuQuickPick, locale: game.Assets.Locale) [:0]const u8 {
+        return switch (locale) {
+            .zh_cn => self.tag_zh,
+            .en => self.tag_en,
+        };
+    }
+};
+
+/// Selects up to 4 useful, deduplicated Shiyu Critical Node quick-pick rotations
+/// (latest 5-stage, default rotation, latest 7-stage, classic 62001).
+pub fn collectShiyuQuickPicks(
+    rotations: []const game.Assets.Rotation,
+    default_zone_id: u32,
+    out: *[4]ShiyuQuickPick,
+) []const ShiyuQuickPick {
+    var latest_5: u32 = 0;
+    var latest_7: u32 = 0;
+    var has_default = false;
+    var has_classic_62001 = false;
+    for (rotations) |r| {
+        if (r.group_id == 301) {
+            if (r.zone_id > latest_5) latest_5 = r.zone_id;
+        } else {
+            if (r.zone_id > latest_7) latest_7 = r.zone_id;
+        }
+        if (r.zone_id == default_zone_id) has_default = true;
+        if (r.zone_id == 62001) has_classic_62001 = true;
+    }
+    var len: usize = 0;
+    const appendUnique = struct {
+        fn push(dst: *[4]ShiyuQuickPick, count: *usize, zid: u32, zh: [:0]const u8, en: [:0]const u8) void {
+            if (zid == 0 or count.* >= dst.len) return;
+            for (dst[0..count.*]) |ex| if (ex.zone_id == zid) return;
+            dst[count.*] = .{ .zone_id = zid, .tag_zh = zh, .tag_en = en };
+            count.* += 1;
+        }
+    }.push;
+    appendUnique(out, &len, latest_5, "最新 5 层", "Latest 5-Stg");
+    if (has_default) appendUnique(out, &len, default_zone_id, "默认", "Default");
+    appendUnique(out, &len, latest_7, "最新 7 层", "Latest 7-Stg");
+    if (has_classic_62001) appendUnique(out, &len, 62001, "经典 7 层", "Classic 7-Stg");
+    return out[0..len];
+}
+
 /// Formats localized Boss names for a Deadly Assault zone (e.g. "Pompey · Butcher · Bringer")
 /// from the loaded `GuiCatalog`. Returns an empty string when no Boss layers are found.
 pub fn formatZoneBossPreview(
@@ -297,7 +381,7 @@ pub fn formatZoneBossPreview(
     for (layers) |layer| {
         if (layer.sub_layer_index != 0 or layer.name.len == 0) continue;
         const name: []const u8 = BossPracticeState.resolveTextKey(catalog, layer.name, locale) orelse layer.name;
-        if (count > 0) w.writeAll("  ·  ") catch break;
+        if (count > 0) w.writeAll("  /  ") catch break;
         w.writeAll(name) catch break;
         count += 1;
         if (count >= 3) break;
@@ -435,4 +519,21 @@ test "disabledReason covers all disabled states and buildSubmitChanges emits dir
     var boss_buf: [256]u8 = undefined;
     const preview = formatZoneBossPreview(&catalog, 6905411, .zh_cn, &boss_buf);
     try std.testing.expect(preview.len > 0);
+
+    var buff_ids: [6]u32 = undefined;
+    const buffs = collectZoneBuffIds(&catalog, 6905511, &buff_ids);
+    try std.testing.expectEqual(@as(usize, 3), buffs.len);
+    var btitle: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("刃咏", BossPracticeState.resolveBuffTitle(&catalog, buffs[0], .zh_cn, &btitle));
+
+    var extreme_buffs: [6]u32 = undefined;
+    const e_buffs = collectZoneBuffIds(&catalog, 6905421, &extreme_buffs);
+    try std.testing.expectEqual(@as(usize, 3), e_buffs.len);
+
+    var picks_buf: [4]ShiyuQuickPick = undefined;
+    const picks = collectShiyuQuickPicks(&test_shiyu_rotations, 620661, &picks_buf);
+    try std.testing.expectEqual(@as(usize, 3), picks.len);
+    try std.testing.expectEqual(@as(u32, 620671), picks[0].zone_id);
+    try std.testing.expectEqual(@as(u32, 620661), picks[1].zone_id);
+    try std.testing.expectEqual(@as(u32, 62001), picks[2].zone_id);
 }

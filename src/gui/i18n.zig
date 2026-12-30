@@ -62,6 +62,22 @@ pub fn formatTruncate(buffer: []u8, comptime chinese: []const u8, comptime engli
         bufPrintTruncateZ(buffer, chinese, args);
 }
 
+/// Copies UTF-8 text into `buffer`, reserving a NUL terminator and appending `...`
+/// without splitting multi-byte UTF-8 sequences when shortened. Returns `true` if truncated.
+pub fn copyTruncate(buffer: []u8, source: []const u8) bool {
+    std.debug.assert(buffer.len >= 4);
+    const shortened = source.len >= buffer.len;
+    var length = if (shortened) buffer.len - 4 else source.len;
+    if (shortened) while (length > 0 and source[length] & 0xc0 == 0x80) : (length -= 1) {};
+    @memcpy(buffer[0..length], source[0..length]);
+    if (shortened) {
+        @memcpy(buffer[length..][0..3], "...");
+        length += 3;
+    }
+    buffer[length] = 0;
+    return shortened;
+}
+
 pub fn resolve(language: Language, system_chinese: bool) Language {
     return if (language == .auto) (if (system_chinese) .zh_cn else .en) else language;
 }
@@ -292,4 +308,14 @@ test "copy lint helpers format ladders, pseudo-localize, and verify parity" {
     try std.testing.expect(containsForbiddenUiCopy("一键配装"));
     try std.testing.expect(!containsForbiddenUiCopy("配装方案"));
     try std.testing.expect(!containsForbiddenUiCopy("发放 1 件音擎"));
+
+    // copyTruncate preserves UTF-8 codepoint boundaries and appends ellipsis on overflow.
+    var small: [9]u8 = undefined;
+    try std.testing.expect(copyTruncate(&small, "失败信息很长"));
+    const shortened = std.mem.sliceTo(&small, 0);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(shortened));
+    try std.testing.expectEqualStrings("失...", shortened);
+    var fit: [16]u8 = undefined;
+    try std.testing.expect(!copyTruncate(&fit, "原始结果"));
+    try std.testing.expectEqualStrings("原始结果", std.mem.sliceTo(&fit, 0));
 }

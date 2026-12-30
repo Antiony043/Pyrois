@@ -327,7 +327,7 @@ pub const WeaponComputedStats = struct {
 /// Computes W-Engine base and advanced stats using the exact formula from `game/battle.zig`.
 pub fn calcWeaponStats(catalog: *const game.Assets.TemplateBin.GuiCatalog, weapon_id: u32, level: u8, star: u8) ?WeaponComputedStats {
     const tpl = catalog.findWeaponSpec(weapon_id) orelse return null;
-    const rarity = weapon_id / 1000 % 10;
+    const rarity: u32 = if (weapon_id >= 14000 and weapon_id < 14100) 3 else weapon_id / 1000 % 10;
     const lvl_row = catalog.findWeaponLevel(rarity, level) orelse return null;
     const star_row = catalog.findWeaponStar(rarity, star) orelse return null;
 
