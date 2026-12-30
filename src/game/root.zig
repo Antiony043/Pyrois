@@ -1,4 +1,5 @@
 pub const Assets = @import("assets.zig");
+pub const Battle = @import("battle.zig");
 pub const Player = @import("player.zig");
 pub const Admin = @import("admin.zig");
 pub const Loadout = @import("loadout.zig");

@@ -861,6 +861,9 @@ pub const GuiCatalog = struct {
     weapons: []const NameEntry = &.{},
     discs: []const NameEntry = &.{},
     buddies: []const NameEntry = &.{},
+    battle_avatars: []const Assets.BattleAvatar = &.{},
+    advances: []const Assets.Advance = &.{},
+    passives: []const Assets.Passive = &.{},
     weapon_specs: []const Assets.Weapon = &.{},
     weapon_levels: []const Assets.WeaponLevel = &.{},
     weapon_stars: []const Assets.WeaponStar = &.{},
@@ -904,8 +907,24 @@ pub const GuiCatalog = struct {
         return Assets.equipmentPropertyPoolIn(self.equipment_property_pools, pool_id);
     }
 
+    pub fn findBattleAvatar(self: *const GuiCatalog, id: u32) ?*const Assets.BattleAvatar {
+        return Assets.findBattleAvatarIn(self.battle_avatars, id);
+    }
+
+    pub fn findAdvance(self: *const GuiCatalog, avatar_id: u32, rank: u32) ?*const Assets.Advance {
+        return Assets.findAdvanceIn(self.advances, avatar_id, rank);
+    }
+
+    pub fn findPassive(self: *const GuiCatalog, skill_id: u32) ?*const Assets.Passive {
+        return Assets.findPassiveIn(self.passives, skill_id);
+    }
+
     pub fn findWeaponSpec(self: *const GuiCatalog, item_id: u32) ?*const Assets.Weapon {
         return Assets.findWeaponIn(self.weapon_specs, item_id);
+    }
+
+    pub fn findWeapon(self: *const GuiCatalog, item_id: u32) ?*const Assets.Weapon {
+        return self.findWeaponSpec(item_id);
     }
 
     pub fn findWeaponLevel(self: *const GuiCatalog, rarity: u32, level: u32) ?*const Assets.WeaponLevel {
@@ -1072,6 +1091,17 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
             };
         }
         catalog.weapon_specs = weapon_specs;
+        catalog.battle_avatars = try tableSlice(Assets.BattleAvatar, bytes, v.header, .battle_avatars);
+        catalog.advances = try tableSlice(Assets.Advance, bytes, v.header, .advances);
+        const raw_passives_bin = try tableSlice(RawPassive, bytes, v.header, .passives);
+        const passives = try arena.alloc(Assets.Passive, raw_passives_bin.len);
+        for (raw_passives_bin, passives) |raw, *dst| {
+            dst.* = .{
+                .skill_id = raw.skill_id,
+                .propertys = try subSlice(Assets.Stat, v.stats, raw.stats_start, raw.stats_len),
+            };
+        }
+        catalog.passives = passives;
         catalog.weapon_levels = try tableSlice(Assets.WeaponLevel, bytes, v.header, .weapon_levels);
         catalog.weapon_stars = try tableSlice(Assets.WeaponStar, bytes, v.header, .weapon_stars);
         catalog.disc_levels = try tableSlice(Assets.DiscLevel, bytes, v.header, .disc_levels);
@@ -1099,6 +1129,9 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
         try validateStrictlyAscending1(Assets.HadalBuff, catalog.hadal_buffs, "id");
         try validateStrictlyAscending2(Assets.EquipmentPropertyPool, catalog.equipment_property_pools, "pool_id", "property_id");
         try validateStrictlyAscending2(Assets.EquipmentSlotRule, catalog.equipment_slot_rules, "rarity", "slot");
+        try validateStrictlyAscending1(Assets.BattleAvatar, catalog.battle_avatars, "id");
+        try validateStrictlyAscending2(Assets.Advance, catalog.advances, "avatar_id", "id");
+        try validateStrictlyAscending1(Assets.Passive, catalog.passives, "skill_id");
         try validateStrictlyAscending2(Assets.WeaponLevel, catalog.weapon_levels, "rarity", "level");
         try validateStrictlyAscending2(Assets.WeaponStar, catalog.weapon_stars, "rarity", "star");
         try validateStrictlyAscending2(Assets.DiscLevel, catalog.disc_levels, "rarity", "level");
@@ -1212,6 +1245,16 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
         };
     }
     catalog.weapon_specs = weapon_specs;
+    catalog.battle_avatars = try arena.dupe(Assets.BattleAvatar, tmp.battle_avatars);
+    catalog.advances = try arena.dupe(Assets.Advance, tmp.advances);
+    const passives = try arena.alloc(Assets.Passive, tmp.passives.len);
+    for (tmp.passives, passives) |item, *dst| {
+        dst.* = .{
+            .skill_id = item.skill_id,
+            .propertys = try arena.dupe(Assets.Stat, item.propertys),
+        };
+    }
+    catalog.passives = passives;
     catalog.weapon_levels = try arena.dupe(Assets.WeaponLevel, tmp.weapon_levels);
     catalog.weapon_stars = try arena.dupe(Assets.WeaponStar, tmp.weapon_stars);
     catalog.disc_levels = try arena.dupe(Assets.DiscLevel, tmp.disc_levels);

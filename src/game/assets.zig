@@ -1055,14 +1055,23 @@ pub fn hasBossBattleDifficulty(assets: *const Assets, battle_type: u32, difficul
 pub fn findLayerInfo(assets: *const Assets, layer_id: u32) ?*const LayerInfo {
     return binaryFind(LayerInfo, assets.layer_infos, "layer_id", layer_id);
 }
+pub fn findBattleAvatarIn(rows: []const BattleAvatar, id: u32) ?*const BattleAvatar {
+    return binaryFind(BattleAvatar, rows, "id", id);
+}
 pub fn findBattleAvatar(assets: *const Assets, id: u32) ?*const BattleAvatar {
-    return binaryFind(BattleAvatar, assets.battle_avatars, "id", id);
+    return findBattleAvatarIn(assets.battle_avatars, id);
+}
+pub fn findAdvanceIn(rows: []const Advance, avatar_id: u32, rank: u32) ?*const Advance {
+    return binaryFind2(Advance, rows, "avatar_id", "id", avatar_id, rank);
 }
 pub fn findAdvance(assets: *const Assets, avatar_id: u32, rank: u32) ?*const Advance {
-    return binaryFind2(Advance, assets.advances, "avatar_id", "id", avatar_id, rank);
+    return findAdvanceIn(assets.advances, avatar_id, rank);
+}
+pub fn findPassiveIn(rows: []const Passive, skill_id: u32) ?*const Passive {
+    return binaryFind(Passive, rows, "skill_id", skill_id);
 }
 pub fn findPassive(assets: *const Assets, skill_id: u32) ?*const Passive {
-    return binaryFind(Passive, assets.passives, "skill_id", skill_id);
+    return findPassiveIn(assets.passives, skill_id);
 }
 pub fn findWeaponLevelIn(rows: []const WeaponLevel, rarity: u32, level: u32) ?*const WeaponLevel {
     return binaryFind2(WeaponLevel, rows, "rarity", "level", rarity, level);
