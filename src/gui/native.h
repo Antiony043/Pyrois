@@ -214,6 +214,11 @@ bool pyrois_gui_v9_elided_text_sized_vc(const char* text, float max_w, float row
 void pyrois_gui_v9_begin_step_block(int step_number, const char* title, const char* status_badge,
     int badge_kind, bool active, bool completed, bool is_last, float width_px);
 void pyrois_gui_v9_end_step_block(void);
+void pyrois_gui_v9_status_dot_text_sized_vc(const char* label, int tone, bool show_dot,
+    float font_sz_logical, float row_h_logical);
+void pyrois_gui_v9_muted_text_sized(const char* text, float font_sz_logical);
+void pyrois_gui_v9_stat_cell(const char* label, const char* value, const char* delta_text,
+    int delta_tone, float width_px);
 
 #ifdef __cplusplus
 }

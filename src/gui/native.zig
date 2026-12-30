@@ -182,3 +182,6 @@ pub extern fn pyrois_gui_v9_schedule_picker_item(id: [*:0]const u8, period_text:
 pub extern fn pyrois_gui_v9_elided_text_sized_vc(text: [*:0]const u8, max_w: f32, row_h_logical: f32, font_sz_logical: f32, semibold: bool, muted: bool, mode: V9ElideMode) bool;
 pub extern fn pyrois_gui_v9_begin_step_block(step_number: c_int, title: [*:0]const u8, status_badge: ?[*:0]const u8, badge_kind: V9BadgeKind, active: bool, completed: bool, is_last: bool, width_px: f32) void;
 pub extern fn pyrois_gui_v9_end_step_block() void;
+pub extern fn pyrois_gui_v9_status_dot_text_sized_vc(label: [*:0]const u8, tone: StatusTone, show_dot: bool, font_sz_logical: f32, row_h_logical: f32) void;
+pub extern fn pyrois_gui_v9_muted_text_sized(text: [*:0]const u8, font_sz_logical: f32) void;
+pub extern fn pyrois_gui_v9_stat_cell(label: [*:0]const u8, value: [*:0]const u8, delta_text: ?[*:0]const u8, delta_tone: StatusTone, width_px: f32) void;
