@@ -21,7 +21,6 @@ enum PyroisFrameResult pyrois_gui_begin_frame(void);
 bool pyrois_gui_render(void);
 bool pyrois_gui_begin_workspace(void);
 void pyrois_gui_end_workspace(void);
-bool pyrois_gui_notification(const char* title, const char* message, bool ok, bool* first_draw, const char* scroll_hint, const char* dismiss);
 bool pyrois_gui_begin_sidebar(int rows);
 bool pyrois_gui_begin_v9_content(const char* id);
 void pyrois_gui_end_child(void);
@@ -194,6 +193,19 @@ void pyrois_gui_v9_stat_pill(const char* label, const char* roll_tag, const char
     bool highlighted, float width_px, float logical_h);
 void pyrois_gui_v9_title_text(const char* text);
 void pyrois_gui_v9_heading_label(const char* text);
+bool pyrois_gui_v9_toggle_vc(const char* id, const char* label, bool* value, float row_h_logical,
+    bool disabled, const char* disabled_reason);
+void pyrois_gui_v9_status_dot_text_vc(const char* label, int tone, bool show_dot, float row_h_logical);
+bool pyrois_gui_v9_begin_body_pad(const char* id, float reserve_footer_logical_h,
+    float pad_x_logical, float pad_y_logical, bool scrollable);
+void pyrois_gui_v9_micro_label(const char* text);
+void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_tag, float width_px);
+bool pyrois_gui_v9_weapon_picker_item(const char* id, char rank, const char* name, const char* id_text,
+    bool selected, float width_px);
+bool pyrois_gui_v9_schedule_picker_item(const char* id, const char* period_text, const char* detail_text,
+    bool two_line, bool selected, float width_px);
+bool pyrois_gui_v9_elided_text_sized_vc(const char* text, float max_w, float row_h_logical,
+    float font_sz_logical, bool semibold, bool muted, int mode);
 
 #ifdef __cplusplus
 }

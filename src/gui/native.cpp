@@ -177,20 +177,13 @@ bool pyrois_gui_open(bool hidden) {
     io.FontDefault = ui.body_font;
     ui.heading_font = add_ui_font("segoeuib.ttf", "msyhbd.ttc", 16.5f, 1.04f);
 
-    // Distinct, refined editorial display typeface for topbar page headings with safe OS fallbacks.
-    const char* serif_han_candidates[] = {"STZHONGS.TTF", "NotoSerifSC-VF.ttf"};
-    const char* display_han = pick_existing_font(serif_han_candidates, 2, nullptr);
-    const char* display_latin = "segoeuib.ttf";
-    if (display_han) {
-        const char* serif_latin_candidates[] = {"georgiab.ttf", "cambriab.ttf", "segoeuib.ttf"};
-        display_latin = pick_existing_font(serif_latin_candidates, 3, "segoeuib.ttf");
-    } else {
-        const char* modern_han_candidates[] = {"Dengb.ttf", "msyhbd.ttc"};
-        const char* modern_latin_candidates[] = {"bahnschrift.ttf", "segoeuib.ttf"};
-        display_han = pick_existing_font(modern_han_candidates, 2, "msyhbd.ttc");
-        display_latin = pick_existing_font(modern_latin_candidates, 2, "segoeuib.ttf");
-    }
-    ui.display_font = add_ui_font(display_latin, display_han, 20.0f, 1.04f);
+    // Distinct display typeface for topbar page headings: Georgia Bold (Latin) + DengXian Bold (Chinese)
+    // with safe OS fallbacks.
+    const char* display_latin_candidates[] = {"georgiab.ttf", "cambriab.ttf", "segoeuib.ttf"};
+    const char* display_han_candidates[] = {"Dengb.ttf", "msyhbd.ttc"};
+    const char* display_latin = pick_existing_font(display_latin_candidates, 3, "segoeuib.ttf");
+    const char* display_han = pick_existing_font(display_han_candidates, 2, "msyhbd.ttc");
+    ui.display_font = add_ui_font(display_latin, display_han, 23.0f, 1.05f);
 
     const char* mono_candidates[] = {"CascadiaMono.ttf", "consola.ttf"};
     const char* mono = pick_existing_font(mono_candidates, 2, "consola.ttf");
@@ -256,92 +249,6 @@ bool pyrois_gui_begin_workspace() {
 }
 
 void pyrois_gui_end_workspace() { ImGui::End(); }
-
-bool pyrois_gui_notification(const char* title, const char* message, bool ok, bool* first_draw, const char* scroll_hint, const char* dismiss) {
-    // Confirmation dialogs and open selectors keep their normal stacking and hit testing.
-    if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return false;
-    const auto& viewport = *ImGui::GetMainViewport();
-    const auto& style = ImGui::GetStyle();
-    const auto& pal = pyrois::ui::palette();
-    const float scale = style.FontScaleDpi;
-    const float sidebar_w = 200.f * scale;
-    const float content_w = std::max(200.f * scale, viewport.WorkSize.x - sidebar_w);
-    const char* end = ok ? std::strchr(message, '\n') : nullptr;
-    const ImVec2 padding(14.f * scale, 9.f * scale);
-    const float heading_width = ok ? 0.f : ImGui::CalcTextSize(title).x;
-    const float preferred = 2 * padding.x + std::max(heading_width, ImGui::CalcTextSize(message, end).x) + 10.f * scale;
-    const float width = std::min({ 420.f * scale, content_w * 0.78f, std::max(180.f * scale, preferred) });
-    const float inner_width = width - 2 * padding.x;
-    const float text_height = ImGui::CalcTextSize(message, end, false, inner_width).y;
-    const float limit = 3 * ImGui::GetTextLineHeight();
-    const bool scrollable = text_height > limit;
-    const bool footer = !ok || scrollable;
-    const float title_height = ok ? 0.f : ImGui::GetTextLineHeight() + style.ItemSpacing.y;
-    const float height = 2 * padding.y + title_height + std::min(text_height, limit) +
-        (footer ? ImGui::GetFrameHeight() + style.ItemSpacing.y : 0.f) + 2.f;
-    auto& mctx = pyrois::ui::motion();
-    auto& pool = pyrois::ui::anim_pool();
-    const ImGuiID anim_id = ImGui::GetID("##action_feedback_alpha");
-    if (*first_draw) pool.set_immediate(anim_id, mctx.should_snap() ? 1.0f : 0.0f, mctx.frame_index);
-    const float toast_t = pool.damp(mctx, anim_id, 1.0f, 24.0f, 0.002f);
-    const float slide_y = (1.0f - toast_t) * (8.0f * scale);
-    // Anchor centered over the main workspace just above the 56px sticky footer so topbar
-    // actions and footer primary buttons are never obscured.
-    const float center_x = viewport.WorkPos.x + sidebar_w + content_w * 0.5f;
-    const float bottom_y = viewport.WorkPos.y + viewport.WorkSize.y - 68.f * scale;
-    ImGui::SetNextWindowPos(ImVec2(std::floor(center_x), std::floor(bottom_y + slide_y)), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
-    ImGui::SetNextWindowSize(ImVec2(width, height));
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, toast_t);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::ColorConvertU32ToFloat4(pal.bg_elevated));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(pal.border_strong));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 9.f * scale);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
-    const bool shown = ImGui::Begin("###ActionFeedback", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoFocusOnAppearing |
-        (footer ? 0 : ImGuiWindowFlags_NoInputs));
-    ImGui::PopStyleVar(4);
-    ImGui::PopStyleColor(2);
-    bool closed = false;
-    if (shown) {
-        ImGui::PushTextWrapPos(0);
-        const auto accent = ok ? theme_color(0x256640, 0x7ec99b) : theme_color(0xa33626, 0xffac9b);
-        if (!ok) {
-            ImGui::PushStyleColor(ImGuiCol_Text, accent);
-            ImGui::TextUnformatted(title);
-            ImGui::PopStyleColor();
-        }
-        if (scrollable) {
-            // This small child alone owns the wheel and scrollbar over long text.
-            if (*first_draw) ImGui::SetNextWindowScroll(ImVec2(0, 0));
-            if (ImGui::BeginChild("Details", ImVec2(0, limit), 0, ImGuiWindowFlags_AlwaysVerticalScrollbar)) {
-                ImGui::PushTextWrapPos(0);
-                ImGui::TextUnformatted(message, end);
-                ImGui::PopTextWrapPos();
-            }
-            ImGui::EndChild();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(scroll_hint);
-            ImGui::SameLine();
-        } else {
-            ImGui::TextUnformatted(message, end);
-        }
-        if (footer) {
-            const float button_width = ImGui::CalcTextSize(dismiss).x + 2 * style.FramePadding.x;
-            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), width - padding.x - button_width));
-            closed = ImGui::Button(dismiss);
-        }
-        const auto origin = ImGui::GetWindowPos();
-        ImGui::GetWindowDrawList()->AddRectFilled(
-            ImVec2(origin.x + 1.f, origin.y + 4.f * scale),
-            ImVec2(origin.x + 4.5f * scale, origin.y + height - 4.f * scale),
-            ImGui::GetColorU32(accent), 2.f * scale);
-        ImGui::PopTextWrapPos();
-        *first_draw = false;
-    }
-    ImGui::End();
-    return closed;
-}
 
 PyroisMenuAction pyrois_gui_take_menu_action() {
     const auto action = ui.menu_action;

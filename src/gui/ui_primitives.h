@@ -19,14 +19,15 @@ constexpr ImU32 rgb(uint32_t hex, uint8_t alpha = 255) noexcept {
     return IM_COL32((hex >> 16) & 0xFFu, (hex >> 8) & 0xFFu, hex & 0xFFu, alpha);
 }
 
-// Strict 4-tier typography scale (logical px) + page display heading and concentric corner radii.
+// Typography scale (logical px) + page display heading and concentric corner radii.
 struct Metrics {
     float dpi_scale = 1.0f;
     float fs_hero = 24.0f;
-    float fs_page = 20.0f;
+    float fs_page = 23.0f;
     float fs_title = 16.5f;
     float fs_body = 14.5f;
     float fs_meta = 13.0f;
+    float fs_micro = 12.0f;
 
     float r_window = 12.0f;
     float r_panel = 10.0f;
@@ -35,7 +36,7 @@ struct Metrics {
     float r_inner = 5.0f;
 
     float px(float logical) const noexcept { return std::round(logical * dpi_scale); }
-    float font_px(float logical) const noexcept { return std::max(12.5f, logical) * dpi_scale; }
+    float font_px(float logical) const noexcept { return std::max(11.5f, logical) * dpi_scale; }
 };
 
 struct Fonts {
@@ -109,8 +110,6 @@ struct Palette {
     ImU32 disabled_bd;
 
     ImU32 shadow_lift;
-    ImU32 toast_bg;
-    ImU32 toast_fg;
 };
 
 Palette make_light_palette() noexcept;
@@ -292,7 +291,8 @@ bool segmented_control(const char* id, const char* const* labels, int count, int
                        bool disabled = false, const char* disabled_reason = nullptr) noexcept;
 
 bool toggle_switch(const char* id, const char* label, bool* value,
-                   bool disabled = false, const char* disabled_reason = nullptr) noexcept;
+                   bool disabled = false, const char* disabled_reason = nullptr,
+                   float row_h_logical = 22.0f) noexcept;
 
 bool direct_select_bar(const char* id, const char* const* labels, int count, int* active_idx,
                        bool dirty, float logical_h = 28.0f) noexcept;

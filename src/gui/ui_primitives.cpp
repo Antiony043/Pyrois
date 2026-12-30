@@ -117,17 +117,17 @@ Palette make_light_palette() noexcept {
         rgb(0xFDF4DF),     // warn_bg
         rgb(0x8A5A10, 64), // warn_bd
 
-        rgb(0xA13232),     // err
+        rgb(0xB42318),     // err
         rgb(0xFFFFFF),     // err_btn_fg
-        rgb(0xFCEBEB),     // err_bg
-        rgb(0xA13232, 64), // err_bd
+        rgb(0xFDECE9),     // err_bg
+        rgb(0xD46555),     // err_bd
 
-        rgb(0xB87409),     // rank_s
-        rgb(0xFEF4D7),     // rank_s_bg
-        rgb(0xB87409, 68), // rank_s_bd
-        rgb(0x7C3AED),     // rank_a
-        rgb(0xF4ECFF),     // rank_a_bg
-        rgb(0x7C3AED, 58), // rank_a_bd
+        rgb(0xF7CF65),     // rank_s
+        rgb(0x1C1F22),     // rank_s_bg
+        rgb(0xDFA236),     // rank_s_bd
+        rgb(0xC9B6FF),     // rank_a
+        rgb(0x1D1B26),     // rank_a_bg
+        rgb(0x9A7AF5),     // rank_a_bd
 
         rgb(0x5C6865), // chart_direct
         rgb(0xB03F24), // chart_anomaly
@@ -140,8 +140,6 @@ Palette make_light_palette() noexcept {
         rgb(0x1F2524, 22), // disabled_bd
 
         rgb(0x1F2524, 14), // shadow_lift
-        rgb(0x232A28),     // toast_bg
-        rgb(0xF5F3EF),     // toast_fg
     };
 }
 
@@ -186,17 +184,17 @@ Palette make_dark_palette() noexcept {
         rgb(0xECCB86, 32), // warn_bg
         rgb(0xECCB86, 72), // warn_bd
 
-        rgb(0xE06C68),     // err
+        rgb(0xF5ACA9),     // err
         rgb(0x2B1615),     // err_btn_fg
-        rgb(0xF4ABA7, 32), // err_bg
-        rgb(0xF4ABA7, 72), // err_bd
+        rgb(0x3E2222),     // err_bg
+        rgb(0xD46B67),     // err_bd
 
-        rgb(0xF3C26B),     // rank_s
-        rgb(0xF3C26B, 38), // rank_s_bg
-        rgb(0xF3C26B, 88), // rank_s_bd
-        rgb(0xC4B5FD),     // rank_a
-        rgb(0x8B5CF6, 40), // rank_a_bg
-        rgb(0xA78BFA, 88), // rank_a_bd
+        rgb(0xF8D26E),     // rank_s
+        rgb(0x14171A),     // rank_s_bg
+        rgb(0xE0A83E),     // rank_s_bd
+        rgb(0xCFC0FF),     // rank_a
+        rgb(0x171522),     // rank_a_bg
+        rgb(0xA485FA),     // rank_a_bd
 
         rgb(0x8A9A93), // chart_direct
         rgb(0xE7A186), // chart_anomaly
@@ -209,8 +207,6 @@ Palette make_dark_palette() noexcept {
         rgb(0xEDF2EF, 20), // disabled_bd
 
         rgb(0x000000, 64), // shadow_lift
-        rgb(0x352E2A),     // toast_bg
-        rgb(0xEDF2EF),     // toast_fg
     };
 }
 
@@ -546,7 +542,8 @@ void draw_chevron_icon(ImDrawList* dl, ImVec2 center, float logical_size, ImU32 
 bool button(const char* id, const char* label, ButtonKind kind,
             float min_logical_w, float logical_h, const char* disabled_reason) noexcept {
     const bool disabled = (kind == ButtonKind::Disabled);
-    const bool bold = (kind == ButtonKind::Primary || kind == ButtonKind::Selected || kind == ButtonKind::Danger);
+    const bool bold = (kind == ButtonKind::Primary || kind == ButtonKind::Selected ||
+                       kind == ButtonKind::Danger || kind == ButtonKind::DangerGhost);
     ImFont* font = bold ? g_ui.f.semi : g_ui.f.body;
     const float fsz = (logical_h <= 25.0f) ? g_ui.m.fs_meta : g_ui.m.fs_body;
     const float pad_x = g_ui.m.px(logical_h <= 25.0f ? 11.0f : 15.0f);
@@ -588,7 +585,9 @@ bool button(const char* id, const char* label, ButtonKind kind,
             fill = g_ui.pal.err; hover_fill = g_ui.pal.err; active_fill = g_ui.pal.err;
             bd = g_ui.pal.err; fg = g_ui.pal.err_btn_fg; break;
         case ButtonKind::DangerGhost:
-            fill = 0; hover_fill = g_ui.pal.err_bg; active_fill = g_ui.pal.err_bg;
+            fill = g_ui.pal.err_bg;
+            hover_fill = g_ui.pal.dark ? rgb(0x4E2929) : rgb(0xFADCD7);
+            active_fill = g_ui.pal.dark ? rgb(0x5B3030) : rgb(0xF5C9C2);
             bd = g_ui.pal.err_bd; fg = g_ui.pal.err; break;
         case ButtonKind::Disabled:
             fill = g_ui.pal.disabled_bg; hover_fill = fill; active_fill = fill;
@@ -710,11 +709,14 @@ bool segmented_control(const char* id, const char* const* labels, int count, int
 }
 
 bool toggle_switch(const char* id, const char* label, bool* value,
-                   bool disabled, const char* disabled_reason) noexcept {
+                   bool disabled, const char* disabled_reason,
+                   float row_h_logical) noexcept {
     if (!value) return false;
-    const ImVec2 a = snap(ImGui::GetCursorScreenPos());
+    const ImVec2 base = snap(ImGui::GetCursorScreenPos());
     const float sw = g_ui.m.px(38.0f);
     const float sh = g_ui.m.px(22.0f);
+    const float row_h = std::max(sh, g_ui.m.px(row_h_logical));
+    const ImVec2 a{base.x, std::floor(base.y + (row_h - sh) * 0.5f)};
     const char* end = label ? visible_end(label) : "";
     const float label_w = (label && end > label) ? (g_ui.m.px(9.0f) + measure_text(g_ui.f.body, g_ui.m.fs_body, label, end).x) : 0.0f;
     const float total_w = sw + label_w;
@@ -723,12 +725,12 @@ bool toggle_switch(const char* id, const char* label, bool* value,
     ImGui::PushID(gid);
     bool toggled = false;
     if (!disabled) {
-        toggled = ImGui::InvisibleButton("##sw", {total_w, sh});
+        toggled = ImGui::InvisibleButton("##sw", {total_w, row_h});
         if (ImGui::IsItemFocused() && (ImGui::IsKeyPressed(ImGuiKey_Space) || ImGui::IsKeyPressed(ImGuiKey_Enter))) {
             toggled = true;
         }
     } else {
-        ImGui::Dummy({total_w, sh});
+        ImGui::Dummy({total_w, row_h});
     }
     ImGui::PopID();
 
@@ -750,7 +752,7 @@ bool toggle_switch(const char* id, const char* label, bool* value,
     dl->AddCircleFilled({cx, cy}, knob_r, knob_col, 18);
 
     if (label && end > label) {
-        draw_text_vc(dl, g_ui.f.body, g_ui.m.fs_body, a.x + sw + g_ui.m.px(9.0f), a.y, a.y + sh,
+        draw_text_vc(dl, g_ui.f.body, g_ui.m.fs_body, a.x + sw + g_ui.m.px(9.0f), base.y, base.y + row_h,
                      disabled ? g_ui.pal.disabled_fg : g_ui.pal.text_primary, label);
     }
     return toggled;
@@ -780,15 +782,17 @@ bool direct_select_bar(const char* id, const char* const* labels, int count, int
                 changed = true;
             }
         }
+        const bool hov = ImGui::IsItemHovered();
         ImGui::PopID();
         const bool is_act = (i == *active_idx);
-        const bool is_passed = (i < *active_idx);
-        const ImU32 fill = is_act ? g_ui.pal.sel_bg : (is_passed ? g_ui.pal.bg_well : g_ui.pal.bg_card);
-        const ImU32 bd = is_act ? (dirty ? g_ui.pal.ink : g_ui.pal.sel_bd) : g_ui.pal.border;
-        const ImU32 fg = is_act ? g_ui.pal.sel_fg : (is_passed ? g_ui.pal.text_primary : g_ui.pal.text_secondary);
+        const ImU32 act_fill = g_ui.pal.dark ? rgb(0x2F3B36) : rgb(0xF2EFEA);
+        const ImU32 act_bd = dirty ? g_ui.pal.ink : (g_ui.pal.dark ? rgb(0xEDF2EF, 165) : rgb(0x232928, 170));
+        const ImU32 fill = is_act ? act_fill : (hov ? g_ui.pal.bg_hover : g_ui.pal.bg_card);
+        const ImU32 bd = is_act ? act_bd : g_ui.pal.border;
+        const ImU32 fg = is_act ? g_ui.pal.text_primary : g_ui.pal.text_secondary;
         dl->AddRectFilled(ca, cb, fill, r);
-        dl->AddRect(ca, cb, bd, r, 0, 1.0f);
-        draw_text_center(dl, is_act ? g_ui.f.semi : g_ui.f.mono, g_ui.m.fs_body, ca, cb, fg, labels[i]);
+        dl->AddRect(ca, cb, bd, r, 0, is_act ? 1.3f : 1.0f);
+        draw_text_center(dl, is_act ? g_ui.f.semi : g_ui.f.body, g_ui.m.fs_body, ca, cb, fg, labels[i]);
     }
     ImGui::PopID();
     ImGui::SetCursorScreenPos(a0);
@@ -942,10 +946,7 @@ bool number_stepper(const char* id, int* value, int min_v, int max_v, int base_v
     const float r = g_ui.m.px(6.0f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(a, b, disabled ? g_ui.pal.disabled_bg : g_ui.pal.bg_card, r);
-    if (dirty && !disabled) {
-        dl->AddRectFilled({a.x + bw, a.y + 1.0f}, {b.x - bw, b.y - 1.0f}, g_ui.pal.focus_soft);
-    }
-    dl->AddRect(a, b, disabled ? g_ui.pal.disabled_bd : (dirty ? g_ui.pal.sel_bd : g_ui.pal.border_strong), r, 0, 1.0f);
+    dl->AddRect(a, b, disabled ? g_ui.pal.disabled_bd : g_ui.pal.border_strong, r, 0, 1.0f);
     draw_hairline_v(dl, a.x + bw, a.y + 1.0f, b.y - 1.0f, true);
     draw_hairline_v(dl, b.x - bw, a.y + 1.0f, b.y - 1.0f, true);
 
@@ -961,8 +962,8 @@ bool number_stepper(const char* id, int* value, int min_v, int max_v, int base_v
 
     char buf[24]{};
     std::snprintf(buf, sizeof(buf), "%d", *value);
-    draw_text_center(dl, g_ui.f.mono, g_ui.m.fs_body, {a.x + bw, a.y}, {b.x - bw, b.y},
-                     disabled ? g_ui.pal.disabled_fg : (dirty ? g_ui.pal.focus_text : g_ui.pal.text_primary), buf);
+    draw_text_center(dl, dirty ? g_ui.f.semi : g_ui.f.mono, g_ui.m.fs_body, {a.x + bw, a.y}, {b.x - bw, b.y},
+                     disabled ? g_ui.pal.disabled_fg : g_ui.pal.text_primary, buf);
     return changed;
 }
 
@@ -986,18 +987,38 @@ float badge(const char* label, BadgeKind kind) noexcept {
     return w;
 }
 
+static void draw_rank_emblem(ImDrawList* dl, ImVec2 a, float sz, char rank) noexcept {
+    const float ch = std::max(3.0f, std::round(sz * 0.22f));
+    const ImVec2 b{a.x + sz, a.y + sz};
+    // Angled ZZZ-inspired metallic obsidian badge (chamfered top-left and bottom-right).
+    const ImVec2 poly[6] = {
+        {a.x + ch, a.y},
+        {b.x, a.y},
+        {b.x, b.y - ch},
+        {b.x - ch, b.y},
+        {a.x, b.y},
+        {a.x, a.y + ch},
+    };
+    const bool is_s = (rank == 'S');
+    const bool is_a = (rank == 'A');
+    const ImU32 bg = is_s ? g_ui.pal.rank_s_bg : (is_a ? g_ui.pal.rank_a_bg : rgb(0x1B2327));
+    const ImU32 bd = is_s ? g_ui.pal.rank_s_bd : (is_a ? g_ui.pal.rank_a_bd : rgb(0x38BDF8));
+    const ImU32 fg = is_s ? g_ui.pal.rank_s : (is_a ? g_ui.pal.rank_a : rgb(0x7DD3FC));
+    const ImU32 accent = is_s ? rgb(0xF8D568, 175) : (is_a ? rgb(0xB89DFF, 165) : rgb(0x38BDF8, 160));
+    dl->AddConvexPolyFilled(poly, 6, bg);
+    // Crisp metallic top-right highlight strip inside the chamfered frame.
+    dl->AddLine({a.x + ch + 1.0f, a.y + 2.0f}, {b.x - 2.0f, a.y + 2.0f}, accent, std::max(1.2f, 1.4f * g_ui.m.dpi_scale));
+    dl->AddPolyline(poly, 6, bd, ImDrawFlags_Closed, std::max(1.2f, 1.35f * g_ui.m.dpi_scale));
+    char txt[2] = {rank, 0};
+    ImFont* emblem_font = g_ui.f.display ? g_ui.f.display : g_ui.f.semi;
+    const float fsz = std::max(12.5f, (sz / g_ui.m.dpi_scale) * 0.58f);
+    draw_text_center(dl, emblem_font, fsz, a, b, fg, txt);
+}
+
 void rank_badge(char rank, float logical_sz) noexcept {
     const ImVec2 a = snap(ImGui::GetCursorScreenPos());
     const float sz = g_ui.m.px(logical_sz);
-    const ImVec2 b{a.x + sz, a.y + sz};
-    const bool is_s = (rank == 'S');
-    const float r = g_ui.m.px(7.0f);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, b, is_s ? g_ui.pal.rank_s_bg : g_ui.pal.rank_a_bg, r);
-    dl->AddRect(a, b, is_s ? g_ui.pal.rank_s_bd : g_ui.pal.rank_a_bd, r, 0, 1.0f);
-    char txt[2] = {rank, 0};
-    draw_text_center(dl, g_ui.f.semi, logical_sz >= 26.0f ? g_ui.m.fs_body : g_ui.m.fs_meta, a, b,
-                     is_s ? g_ui.pal.rank_s : g_ui.pal.rank_a, txt);
+    draw_rank_emblem(ImGui::GetWindowDrawList(), a, sz, rank);
     ImGui::Dummy({sz, sz});
 }
 
@@ -1287,40 +1308,41 @@ void stat_pill(const char* label, const char* roll_tag, const char* value,
     const float w = std::max(1.0f, width_px);
     const float h = g_ui.m.px(logical_h);
     const ImVec2 b{a.x + w, a.y + h};
-    const float r = g_ui.m.px(8.0f);
+    const float r = g_ui.m.px(7.0f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImU32 bg = highlighted ? g_ui.pal.sel_bg : g_ui.pal.bg_well;
-    const ImU32 bd = highlighted ? g_ui.pal.sel_bd : g_ui.pal.border_subtle;
+    const ImU32 bg = highlighted ? g_ui.pal.bg_well : (g_ui.pal.dark ? rgb(0x212926) : rgb(0xFAF9F7));
+    const ImU32 bd = highlighted ? g_ui.pal.border_strong : g_ui.pal.border_subtle;
     dl->AddRectFilled(a, b, bg, r);
     dl->AddRect(a, b, bd, r, 0, 1.0f);
 
     const float pad_x = g_ui.m.px(12.0f);
     const char* val_txt = value ? value : "";
-    const float val_w = measure_text(g_ui.f.mono, g_ui.m.fs_body, val_txt).x;
+    const float val_w = measure_text(highlighted ? g_ui.f.semi : g_ui.f.mono, g_ui.m.fs_body, val_txt).x;
     const float val_x_right = b.x - pad_x;
     if (val_txt[0] != '\0') {
-        draw_text_right_vc(dl, g_ui.f.mono, g_ui.m.fs_body, val_x_right, a.y, b.y,
-                           highlighted ? g_ui.pal.text_primary : g_ui.pal.text_primary, val_txt);
+        draw_text_right_vc(dl, highlighted ? g_ui.f.semi : g_ui.f.mono, g_ui.m.fs_body, val_x_right, a.y, b.y,
+                           g_ui.pal.text_primary, val_txt);
     }
 
     const bool has_roll = (roll_tag && roll_tag[0] != '\0');
-    const float roll_w = has_roll ? (measure_text(g_ui.f.semi, g_ui.m.fs_meta, roll_tag).x + g_ui.m.px(12.0f)) : 0.0f;
+    const float roll_w = has_roll ? (measure_text(g_ui.f.mono, g_ui.m.fs_micro, roll_tag).x + g_ui.m.px(11.0f)) : 0.0f;
     const float left_budget = std::max(24.0f, (val_x_right - val_w - g_ui.m.px(10.0f)) - (a.x + pad_x) - (has_roll ? roll_w + g_ui.m.px(6.0f) : 0.0f));
     const char* lbl_txt = label ? label : "";
-    ImFont* lbl_font = (highlighted || has_roll) ? g_ui.f.semi : g_ui.f.body;
-    const ImU32 lbl_col = highlighted ? g_ui.pal.text_primary : (has_roll ? g_ui.pal.focus_text : g_ui.pal.text_primary);
+    ImFont* lbl_font = highlighted ? g_ui.f.semi : g_ui.f.body;
+    const ImU32 lbl_col = g_ui.pal.text_primary;
     const ImVec2 lts = measure_text(lbl_font, g_ui.m.fs_body, lbl_txt);
     const ElideResult er = draw_text_elided(dl, lbl_font, g_ui.m.fs_body,
                                             {a.x + pad_x, a.y + (h - lts.y) * 0.5f},
                                             left_budget, lbl_col, lbl_txt, ElideMode::End);
     if (has_roll) {
-        const float rx = a.x + pad_x + er.drawn_width + g_ui.m.px(6.0f);
-        const float rh = g_ui.m.px(20.0f);
+        const float rx = a.x + pad_x + er.drawn_width + g_ui.m.px(7.0f);
+        const float rh = g_ui.m.px(19.0f);
         const ImVec2 ra{std::floor(rx), std::floor(a.y + (h - rh) * 0.5f)};
         const ImVec2 rb{ra.x + roll_w, ra.y + rh};
-        dl->AddRectFilled(ra, rb, g_ui.pal.focus_soft, g_ui.m.px(5.0f));
-        dl->AddRect(ra, rb, g_ui.pal.focus_bd, g_ui.m.px(5.0f), 0, 1.0f);
-        draw_text_center(dl, g_ui.f.semi, g_ui.m.fs_meta, ra, rb, g_ui.pal.focus_text, roll_tag);
+        const ImU32 roll_bg = g_ui.pal.dark ? rgb(0x362C1E) : rgb(0xF7EFE2);
+        const ImU32 roll_fg = g_ui.pal.dark ? rgb(0xE8C27A) : rgb(0x9A5B13);
+        dl->AddRectFilled(ra, rb, roll_bg, g_ui.m.px(5.0f));
+        draw_text_center(dl, g_ui.f.mono, g_ui.m.fs_micro, ra, rb, roll_fg, roll_tag);
     }
     ImGui::Dummy({w, h});
 }
@@ -1400,7 +1422,7 @@ bool pyrois_gui_v9_begin_topbar(const char* id, const char* title) {
     const auto& m = pyrois::ui::metrics();
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
-    const float h = m.px(50.0f);
+    const float h = m.px(52.0f);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.bg_canvas);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(m.px(22.0f), 0.0f));
@@ -1420,7 +1442,7 @@ bool pyrois_gui_v9_begin_topbar(const char* id, const char* title) {
         pyrois::ui::draw_text_vc(dl, title_font, m.fs_page, tx, win_pos.y, win_pos.y + h, pal.text_primary, t);
         const float tw = pyrois::ui::measure_text(title_font, m.fs_page, t).x;
         ImGui::SetCursorScreenPos({tx, win_pos.y + (h - m.px(32.0f)) * 0.5f});
-        ImGui::Dummy({tw + m.px(16.0f), m.px(32.0f)});
+        ImGui::Dummy({tw + m.px(18.0f), m.px(32.0f)});
         ImGui::SameLine(0.0f, 0.0f);
     }
     return visible;
@@ -1508,7 +1530,7 @@ void pyrois_gui_v9_end_alert_well() {
 
 void pyrois_gui_v9_hairline(bool subtle) {
     const auto& m = pyrois::ui::metrics();
-    const float gap = m.px(6.0f);
+    const float gap = m.px(4.0f);
     const float avail = ImGui::GetContentRegionAvail().x;
     ImGui::Dummy({0.0f, gap});
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -1717,7 +1739,7 @@ bool pyrois_gui_v9_selectable_card(const char* id, const char* title, const char
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
     const bool has_sub = (subtitle && subtitle[0] != '\0');
-    const float h = m.px(has_sub ? 60.0f : 42.0f);
+    const float h = m.px(has_sub ? 64.0f : 44.0f);
     const float w = std::max(1.0f, width_px);
     const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
     const ImVec2 b{a.x + w, a.y + h};
@@ -1736,7 +1758,8 @@ bool pyrois_gui_v9_selectable_card(const char* id, const char* title, const char
     }
 
     const float ht = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), gid ^ 0x88u, (hovered && !selected) ? 1.0f : 0.0f, 28.0f);
-    const ImU32 fill = disabled ? pal.disabled_bg : (selected ? pal.sel_bg : pyrois::ui::lerp_col(pal.bg_card, pal.bg_hover, ht));
+    const ImU32 base_card = pal.dark ? pyrois::ui::rgb(0x232B28) : pyrois::ui::rgb(0xFAF9F7);
+    const ImU32 fill = disabled ? pal.disabled_bg : (selected ? pal.sel_bg : pyrois::ui::lerp_col(base_card, pal.bg_hover, ht));
     const ImU32 bd = disabled ? pal.disabled_bd : (selected ? pal.sel_bd : pal.border);
     const float r = m.px(8.0f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -1746,8 +1769,8 @@ bool pyrois_gui_v9_selectable_card(const char* id, const char* title, const char
     const float max_tw = std::max(8.0f, w - m.px(28.0f));
     if (has_sub) {
         const ImU32 tc = disabled ? pal.disabled_fg : (selected ? pal.sel_fg : pal.text_primary);
-        (void)pyrois::ui::draw_text_elided(dl, f.semi, m.fs_body, {tx, a.y + m.px(11.0f)}, max_tw, tc, title ? title : "", pyrois::ui::ElideMode::End);
-        (void)pyrois::ui::draw_text_elided(dl, f.body, m.fs_meta, {tx, a.y + m.px(33.0f)}, max_tw, disabled ? pal.disabled_fg : pal.text_muted, subtitle, pyrois::ui::ElideMode::End);
+        (void)pyrois::ui::draw_text_elided(dl, f.semi, 16.0f, {tx, a.y + m.px(11.0f)}, max_tw, tc, title ? title : "", pyrois::ui::ElideMode::End);
+        (void)pyrois::ui::draw_text_elided(dl, f.body, m.fs_meta, {tx, a.y + m.px(36.0f)}, max_tw, disabled ? pal.disabled_fg : pal.text_secondary, subtitle, pyrois::ui::ElideMode::End);
     } else {
         const ImU32 tc = disabled ? pal.disabled_fg : (selected ? pal.sel_fg : pal.text_primary);
         const ImVec2 ts = pyrois::ui::measure_text(selected ? f.semi : f.body, m.fs_body, title ? title : "");
@@ -1759,9 +1782,10 @@ bool pyrois_gui_v9_selectable_card(const char* id, const char* title, const char
 bool pyrois_gui_v9_begin_split_pane(const char* id, float width_px, bool soft_bg, bool border_right) {
     const auto& m = pyrois::ui::metrics();
     const auto& pal = pyrois::ui::palette();
+    const bool compact_pad = soft_bg || border_right;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, soft_bg ? pal.bg_well : pal.bg_canvas);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(m.px(soft_bg ? 14.0f : 22.0f), m.px(soft_bg ? 14.0f : 18.0f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(m.px(compact_pad ? 14.0f : 22.0f), m.px(compact_pad ? 14.0f : 18.0f)));
     const bool visible = ImGui::BeginChild(id, {width_px, 0.0f}, ImGuiChildFlags_AlwaysUseWindowPadding, 0);
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
@@ -2022,6 +2046,229 @@ void pyrois_gui_v9_heading_label(const char* text) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     pyrois::ui::draw_text(ImGui::GetWindowDrawList(), f.semi, m.fs_body, p, pal.text_secondary, t);
     ImGui::Dummy({ts.x, ts.y + m.px(2.0f)});
+}
+
+bool pyrois_gui_v9_toggle_vc(const char* id, const char* label, bool* value, float row_h_logical,
+                             bool disabled, const char* disabled_reason) {
+    return pyrois::ui::toggle_switch(id, label, value, disabled, disabled_reason, row_h_logical);
+}
+
+void pyrois_gui_v9_status_dot_text_vc(const char* label, int tone, bool show_dot, float row_h_logical) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const char* t = label ? label : "";
+    ImU32 dot_col = pal.text_muted;
+    ImU32 txt_col = pal.text_secondary;
+    switch (static_cast<PyroisStatusTone>(tone)) {
+        case PYROIS_STATUS_ACTIVE:  dot_col = pal.ok_dot;     txt_col = pal.text_primary; break;
+        case PYROIS_STATUS_PENDING: dot_col = pal.warn;       txt_col = pal.warn; break;
+        case PYROIS_STATUS_ERROR:   dot_col = pal.err;        txt_col = pal.err; break;
+        default:                    dot_col = pal.text_muted; txt_col = pal.text_secondary; break;
+    }
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float h = m.px(row_h_logical);
+    const float dot_space = show_dot ? m.px(15.0f) : 0.0f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (show_dot) {
+        dl->AddCircleFilled({p.x + m.px(4.0f), p.y + h * 0.5f}, m.px(4.0f), dot_col, 14);
+    }
+    pyrois::ui::draw_text_vc(dl, f.body, m.fs_body, p.x + dot_space, p.y, p.y + h, txt_col, t);
+    const float tw = pyrois::ui::measure_text(f.body, m.fs_body, t).x;
+    ImGui::Dummy({dot_space + tw, h});
+}
+
+bool pyrois_gui_v9_begin_body_pad(const char* id, float reserve_footer_logical_h,
+                                  float pad_x_logical, float pad_y_logical, bool scrollable) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const float h = (reserve_footer_logical_h > 0.0f) ? -m.px(reserve_footer_logical_h) : 0.0f;
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, pal.bg_canvas);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(m.px(pad_x_logical), m.px(pad_y_logical)));
+    const ImGuiWindowFlags flags = scrollable ? 0 : (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const bool visible = ImGui::BeginChild(id, {0.0f, h}, ImGuiChildFlags_AlwaysUseWindowPadding, flags);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    ImGui::PushTextWrapPos(0.0f);
+    return visible;
+}
+
+void pyrois_gui_v9_micro_label(const char* text) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const char* t = text ? text : "";
+    const ImVec2 ts = pyrois::ui::measure_text(f.body, m.fs_micro, t);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    pyrois::ui::draw_text(ImGui::GetWindowDrawList(), f.body, m.fs_micro, p, pal.text_muted, t);
+    ImGui::Dummy({ts.x, ts.y + m.px(1.0f)});
+}
+
+void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_tag, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const float emblem_sz = m.px(36.0f);
+    const float h = emblem_sz;
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    pyrois::ui::draw_rank_emblem(dl, a, emblem_sz, rank);
+
+    const bool has_slot = (slot_tag && slot_tag[0] != '\0');
+    const float slot_w = has_slot ? (pyrois::ui::measure_text(f.mono, m.fs_meta, slot_tag).x + m.px(14.0f)) : 0.0f;
+    if (has_slot) {
+        const float sh = m.px(24.0f);
+        const ImVec2 sa{std::floor(a.x + w - slot_w), std::floor(a.y + (h - sh) * 0.5f)};
+        const ImVec2 sb{sa.x + slot_w, sa.y + sh};
+        dl->AddRectFilled(sa, sb, pal.bg_well, m.px(6.0f));
+        dl->AddRect(sa, sb, pal.border, m.px(6.0f), 0, 1.0f);
+        pyrois::ui::draw_text_center(dl, f.mono, m.fs_meta, sa, sb, pal.text_secondary, slot_tag);
+    }
+
+    const float tx = a.x + emblem_sz + m.px(12.0f);
+    const float max_tw = std::max(24.0f, (a.x + w - (has_slot ? (slot_w + m.px(8.0f)) : 0.0f)) - tx);
+    ImFont* title_font = f.display ? f.display : f.semi;
+    const float title_sz = 20.0f;
+    const char* t = title ? title : "";
+    const ImVec2 ts = pyrois::ui::measure_text(title_font, title_sz, t);
+    const float ty = a.y + (h - ts.y) * 0.5f;
+    const auto er = pyrois::ui::draw_text_elided(dl, title_font, title_sz, {tx, ty}, max_tw,
+                                                 pal.text_primary, t, pyrois::ui::ElideMode::End);
+    // Subtle metallic rank accent underline beneath the item name.
+    const ImU32 accent_col = (rank == 'S') ? pal.rank_s_bd : ((rank == 'A') ? pal.rank_a_bd : pal.border_strong);
+    const float bar_w = std::min(er.drawn_width, m.px(32.0f));
+    if (bar_w > 4.0f) {
+        const float uy = std::floor(a.y + h - m.px(2.0f));
+        dl->AddRectFilled({tx, uy}, {tx + bar_w, uy + m.px(2.0f)}, accent_col, m.px(1.0f));
+    }
+    ImGui::Dummy({w, h});
+    pyrois::ui::attach_truncated_tooltip(er.truncated, t);
+}
+
+bool pyrois_gui_v9_weapon_picker_item(const char* id, char rank, const char* name, const char* id_text,
+                                      bool selected, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const float h = m.px(38.0f);
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImVec2 b{a.x + w, a.y + h};
+    const bool clicked = ImGui::InvisibleButton(id && id[0] ? id : "##wp_pick", {w, h});
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float r = m.px(7.0f);
+    if (selected) {
+        dl->AddRectFilled(a, b, pal.sel_bg, r);
+        dl->AddRectFilled({a.x + m.px(2.0f), a.y + m.px(7.0f)}, {a.x + m.px(5.0f), b.y - m.px(7.0f)}, pal.ink, m.px(1.5f));
+    } else if (hovered) {
+        dl->AddRectFilled(a, b, pal.bg_hover, r);
+    }
+
+    const float emblem_sz = m.px(22.0f);
+    const ImVec2 ea{a.x + m.px(10.0f), std::floor(a.y + (h - emblem_sz) * 0.5f)};
+    pyrois::ui::draw_rank_emblem(dl, ea, emblem_sz, rank);
+
+    const bool has_id = (id_text && id_text[0] != '\0');
+    const float id_w = has_id ? pyrois::ui::measure_text(f.mono, m.fs_micro, id_text).x : 0.0f;
+    if (has_id) {
+        pyrois::ui::draw_text_right_vc(dl, f.mono, m.fs_micro, b.x - m.px(10.0f), a.y, b.y, pal.text_muted, id_text);
+    }
+    const float tx = ea.x + emblem_sz + m.px(10.0f);
+    const float max_tw = std::max(24.0f, (b.x - m.px(14.0f) - id_w) - tx);
+    ImFont* nf = selected ? f.semi : f.body;
+    const char* n = name ? name : "";
+    const ImVec2 nts = pyrois::ui::measure_text(nf, m.fs_body, n);
+    (void)pyrois::ui::draw_text_elided(dl, nf, m.fs_body, {tx, a.y + (h - nts.y) * 0.5f}, max_tw,
+                                       selected ? pal.text_primary : pal.text_primary, n, pyrois::ui::ElideMode::End);
+    return clicked;
+}
+
+bool pyrois_gui_v9_schedule_picker_item(const char* id, const char* period_text, const char* detail_text,
+                                        bool two_line, bool selected, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const bool has_detail = (detail_text && detail_text[0] != '\0');
+    const float h = m.px((two_line && has_detail) ? 58.0f : 38.0f);
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImVec2 b{a.x + w, a.y + h};
+    const bool clicked = ImGui::InvisibleButton(id && id[0] ? id : "##sch_pick", {w, h});
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float r = m.px(7.0f);
+    if (selected) {
+        dl->AddRectFilled(a, b, pal.sel_bg, r);
+        dl->AddRectFilled({a.x + m.px(2.0f), a.y + m.px(8.0f)}, {a.x + m.px(5.0f), b.y - m.px(8.0f)}, pal.ink, m.px(1.5f));
+    } else if (hovered) {
+        dl->AddRectFilled(a, b, pal.bg_hover, r);
+    }
+
+    const char* pt = period_text ? period_text : "";
+    const float pw = pyrois::ui::measure_text(f.mono, m.fs_meta, pt).x + m.px(14.0f);
+    const float ph = m.px(22.0f);
+    if (two_line && has_detail) {
+        const ImVec2 pa{a.x + m.px(10.0f), a.y + m.px(7.0f)};
+        const ImVec2 pb{pa.x + pw, pa.y + ph};
+        dl->AddRectFilled(pa, pb, selected ? pal.bg_card : pal.bg_well, m.px(5.0f));
+        dl->AddRect(pa, pb, selected ? pal.sel_bd : pal.border_subtle, m.px(5.0f), 0, 1.0f);
+        pyrois::ui::draw_text_center(dl, f.mono, m.fs_meta, pa, pb, pal.text_primary, pt);
+
+        const float dx = a.x + m.px(12.0f);
+        const float max_dw = std::max(24.0f, w - m.px(24.0f));
+        const auto er = pyrois::ui::draw_text_elided(dl, selected ? f.semi : f.body, 13.8f,
+                                                     {dx, a.y + m.px(33.0f)}, max_dw,
+                                                     selected ? pal.text_primary : pal.text_secondary,
+                                                     detail_text, pyrois::ui::ElideMode::End);
+        pyrois::ui::attach_truncated_tooltip(er.truncated, detail_text);
+    } else {
+        const ImVec2 pa{a.x + m.px(10.0f), std::floor(a.y + (h - ph) * 0.5f)};
+        const ImVec2 pb{pa.x + pw, pa.y + ph};
+        dl->AddRectFilled(pa, pb, selected ? pal.bg_card : pal.bg_well, m.px(5.0f));
+        dl->AddRect(pa, pb, selected ? pal.sel_bd : pal.border_subtle, m.px(5.0f), 0, 1.0f);
+        pyrois::ui::draw_text_center(dl, f.mono, m.fs_meta, pa, pb, pal.text_primary, pt);
+        if (has_detail) {
+            const float dx = pb.x + m.px(10.0f);
+            const float max_dw = std::max(24.0f, (b.x - m.px(10.0f)) - dx);
+            const ImVec2 dts = pyrois::ui::measure_text(f.body, m.fs_body, detail_text);
+            (void)pyrois::ui::draw_text_elided(dl, f.body, m.fs_body, {dx, a.y + (h - dts.y) * 0.5f}, max_dw,
+                                               selected ? pal.text_primary : pal.text_secondary,
+                                               detail_text, pyrois::ui::ElideMode::End);
+        }
+    }
+    pyrois::ui::draw_hairline_h(dl, a.x + m.px(8.0f), b.x - m.px(8.0f), b.y, true);
+    return clicked;
+}
+
+bool pyrois_gui_v9_elided_text_sized_vc(const char* text, float max_w, float row_h_logical,
+                                        float font_sz_logical, bool semibold, bool muted, int mode) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const char* raw = text ? text : "";
+    const char* hash = std::strstr(raw, "##");
+    char vis[512]{};
+    const size_t vlen = std::min(sizeof(vis) - 1, hash ? static_cast<size_t>(hash - raw) : std::strlen(raw));
+    if (vlen > 0) std::memcpy(vis, raw, vlen);
+    vis[vlen] = '\0';
+
+    ImFont* font = semibold ? f.semi : f.body;
+    const ImU32 col = muted ? pal.text_secondary : pal.text_primary;
+    const float row_h = m.px(row_h_logical);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec2 ts = pyrois::ui::measure_text(font, font_sz_logical, vis);
+    const auto res = pyrois::ui::draw_text_elided(ImGui::GetWindowDrawList(), font, font_sz_logical,
+                                                  {p.x, p.y + (row_h - ts.y) * 0.5f}, max_w,
+                                                  col, vis,
+                                                  static_cast<pyrois::ui::ElideMode>(mode),
+                                                  nullptr, nullptr, pal.bg_card);
+    ImGui::Dummy({std::max(1.0f, res.drawn_width), row_h});
+    pyrois::ui::attach_truncated_tooltip(res.truncated, vis);
+    return res.truncated;
 }
 
 } // extern "C"
