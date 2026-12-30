@@ -6,7 +6,10 @@ test {
     _ = @import("boss_practice_state.zig");
     _ = @import("battle_stats_state.zig");
     _ = @import("loadout_state.zig");
+    _ = @import("combat.zig");
     _ = @import("management_state.zig");
+    _ = @import("control_agent.zig");
+    _ = @import("schedule_state.zig");
     _ = @import("notifications.zig");
     _ = @import("management.zig");
     _ = @import("logs.zig");

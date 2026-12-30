@@ -11,7 +11,21 @@ const Notifications = @import("notifications.zig");
 const setup = @import("setup.zig");
 const Settings = @This();
 
+pub const Subpage = enum {
+    game_assets,
+    preferences_backup,
+
+    pub fn label(sub: Subpage) [:0]const u8 {
+        return switch (sub) {
+            .game_assets => tr("游戏与资源", "Game & Assets"),
+            .preferences_backup => tr("偏好与备份", "Preferences & Backups"),
+        };
+    }
+};
+
 path: []const u8,
+subpage: Subpage = .game_assets,
+setup_popup_requested: bool = false,
 document: ?prefs.Document = null,
 saved: prefs.Values = .{},
 draft: prefs.Values = .{},
@@ -286,11 +300,13 @@ fn applyAppearance(self: *Settings) void {
     i18n.current = i18n.resolve(self.saved.language, gui.pyrois_gui_system_chinese());
     gui.pyrois_gui_set_language(i18n.current == .en);
     gui.pyrois_gui_set_theme(self.saved.theme == .light);
+    gui.pyrois_gui_set_reduced_motion(self.saved.reduced_motion);
 }
 
 pub fn dirty(self: *const Settings) bool {
     return self.saved.theme != self.draft.theme or self.saved.language != self.draft.language or
         self.saved.auto_backup != self.draft.auto_backup or self.saved.launch_with_service != self.draft.launch_with_service or
+        self.saved.reduced_motion != self.draft.reduced_motion or
         !std.mem.eql(u8, self.saved.launcher_path, std.mem.sliceTo(&self.launcher_path, 0));
 }
 
@@ -385,15 +401,17 @@ pub fn setLaunchWithService(self: *Settings, host: *core.Host, enabled: bool) !v
     if (self.document) |*document| document.value.launch_with_service = enabled;
 }
 
-fn saveAppearance(self: *Settings, host: *core.Host, theme: prefs.Theme, language: i18n.Language) !void {
-    if (theme == self.saved.theme and language == self.saved.language) return;
+fn saveAppearance(self: *Settings, host: *core.Host, theme: prefs.Theme, language: i18n.Language, reduced_motion: bool) !void {
+    if (theme == self.saved.theme and language == self.saved.language and reduced_motion == self.saved.reduced_motion) return;
     var value = self.saved;
     value.theme = theme;
     value.language = language;
+    value.reduced_motion = reduced_motion;
     try prefs.save(host.allocator, host.io, self.path, value);
     self.saved = value;
     self.draft.theme = theme;
     self.draft.language = language;
+    self.draft.reduced_motion = reduced_motion;
     if (self.document) |*document| document.value = value;
     self.applyAppearance();
     self.setResult(true, .{ "外观设置已保存。", "Appearance saved." }, .{});
@@ -445,63 +463,96 @@ fn selectGameExecutable(output: [:0]u8, allocator: std.mem.Allocator, game_path:
     output[path.len] = 0;
 }
 
-fn drawGameCard(self: *Settings, host: *core.Host, launcher: *Launcher) void {
-    const visible = gui.pyrois_gui_begin_settings_card("preferences-game", tr("游戏", "Game"), 0, false);
-    defer gui.pyrois_gui_end_card();
-    if (!visible) return;
+fn drawGameSection(self: *Settings, host: *core.Host, launcher: *Launcher, max_w: f32) void {
     const locked = launcher.path != null and launcher.modificationBlocked();
-    gui.pyrois_gui_begin_disabled(locked);
-    gui.pyrois_gui_muted(tr("游戏启动器路径（Eous.exe）", "Game launcher path (Eous.exe)"));
-    const setup_title = tr("首次配置###settings_game_setup", "First-time Setup###settings_game_setup");
-    var setup_clicked = false;
-    if (gui.pyrois_gui_game_path_row("##client-path", "C:\\Games\\ZZZ\\Eous.exe", &self.launcher_path, self.launcher_path.len + 1, tr("浏览", "Browse"), tr("首次配置", "First-time Setup"), &setup_clicked)) {
+    const locked_reason: ?[*:0]const u8 = if (locked) tr("请先退出游戏与启动器，再更换路径", "Exit the game and launcher before changing the path") else null;
+
+    const card_open = gui.pyrois_gui_v9_begin_hairline_card("settings_game_card", false, 18, 12, max_w, 0);
+    defer gui.pyrois_gui_v9_end_hairline_card();
+    if (!card_open) return;
+
+    const inner_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
+    gui.pyrois_gui_v9_section_label(tr("游戏启动器与补丁", "Game launcher & patch"));
+    gui.pyrois_gui_v9_same_line_gap(10);
+    gui.pyrois_gui_v9_muted_text_vc(tr("Eous.exe", "Eous.exe"), 24);
+
+    const gap_px = gui.pyrois_gui_v9_px(8);
+    const browse_label = tr("浏览###settings-browse-eous", "Browse###settings-browse-eous");
+    const setup_label = tr("首次配置###settings-open-setup", "First-time Setup###settings-open-setup");
+    const browse_w = gui.pyrois_gui_v9_measure_button_w(browse_label, 78, 32);
+    const setup_w = gui.pyrois_gui_v9_measure_button_w(setup_label, 98, 32);
+    const path_w = @max(gui.pyrois_gui_v9_px(120), inner_w - browse_w - setup_w - gap_px * 2);
+
+    const current_path = std.mem.sliceTo(&self.launcher_path, 0);
+    const display_path: [*:0]const u8 = if (current_path.len == 0) tr("尚未选择 Eous.exe", "Eous.exe not selected") else current_path.ptr;
+    _ = gui.pyrois_gui_v9_elided_text_vc(display_path, path_w, 32, .middle_path, null, null);
+    gui.pyrois_gui_same_line();
+    gui.pyrois_gui_v9_align_right_in_px(inner_w, browse_w + gap_px + setup_w);
+    if (gui.pyrois_gui_v9_button("settings_browse", browse_label, if (locked) .disabled else .secondary, 78, 32, locked_reason)) {
         if (self.pickExecutable(host.allocator, false, &self.launcher_path)) |picked| {
             if (picked) self.refreshDraftClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
         } else |err| self.setMessage(.{ "选择启动器失败（{t}）。", "Cannot select launcher ({t})." }, .{err});
     }
-    if (setup_clicked) gui.pyrois_gui_open_popup(setup_title);
-    gui.pyrois_gui_end_disabled();
-    if (self.launcher_path[0] != 0) {
-        const current_path = std.mem.sliceTo(&self.launcher_path, 0);
-        if (std.hash.Wyhash.hash(0, current_path) == self.checked_path_hash) {
-            if (self.client_check.ready()) {
-                const ok_text = tr("已检测到 Eous.exe 与 Corona.dll（运行参数已内置）。", "Detected Eous.exe and Corona.dll (runtime parameters built in).");
-                gui.pyrois_gui_status_text(ok_text.ptr, ok_text.len, .active);
-            } else {
-                var issue_buf: [256]u8 = undefined;
-                var line_buf: [320]u8 = undefined;
-                const issue = self.client_check.formatIssue(&issue_buf, i18n.current == .en);
-                const line = std.fmt.bufPrint(&line_buf, "{s}{s}", .{ tr("目录检查：", "Folder check: "), issue }) catch issue;
-                gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
+    gui.pyrois_gui_v9_same_line_gap(8);
+    if (gui.pyrois_gui_v9_button("settings_setup", setup_label, if (locked) .disabled else .secondary, 98, 32, locked_reason)) {
+        self.setup_popup_requested = true;
+    }
+
+    if (locked) {
+        gui.pyrois_gui_v9_muted_text(tr("游戏或启动器运行中，退出后可更换路径或更新补丁。", "Exit the game and launcher to change the path or update the patch."));
+    }
+
+    if (self.launcher_path[0] != 0 and std.hash.Wyhash.hash(0, current_path) == self.checked_path_hash) {
+        if (self.client_check.ready()) {
+            gui.pyrois_gui_v9_status_dot_text(tr("已检测到 Eous.exe 与 Corona.dll（运行参数已内置）。", "Detected Eous.exe and Corona.dll (runtime parameters built in)."), .active, true);
+        } else {
+            var issue_buf: [256]u8 = undefined;
+            var line_buf: [320]u8 = undefined;
+            const issue = self.client_check.formatIssue(&issue_buf, i18n.current == .en);
+            const line = i18n.bufPrintTruncateZ(&line_buf, "{s}{s}", .{ tr("目录检查：", "Folder check: "), issue });
+            const severity: gui.V9BadgeKind = if (self.client_check.patch_mismatch or !self.client_check.dir_exists) .err else .warn;
+            const open_alert = gui.pyrois_gui_v9_begin_alert_well("settings_client_alert", severity);
+            defer gui.pyrois_gui_v9_end_alert_well();
+            if (open_alert) {
+                gui.pyrois_gui_text_wrapped(line.ptr, line.len);
                 if (self.client_check.canInstallPatch()) {
-                    if (locked) gui.pyrois_gui_begin_disabled(true);
-                    defer if (locked) gui.pyrois_gui_end_disabled();
+                    gui.pyrois_gui_v9_vgap(8);
                     const patch_btn_label = if (self.client_check.patch_outdated and self.client_check.eous_exe and self.client_check.corona_dll and !self.client_check.patch_mismatch)
                         tr("更新补丁到游戏目录", "Update patch in game folder")
                     else
                         tr("安装补丁到游戏目录", "Install patch to game folder");
-                    if (gui.pyrois_gui_form_button(patch_btn_label, 148, .primary, false)) {
+                    if (gui.pyrois_gui_v9_button("settings_install_patch", patch_btn_label, if (locked) .disabled else .primary, 156, 32, locked_reason)) {
                         self.installPatchToDraft(host, current_path);
                     }
                 }
             }
         }
     }
-    if (locked) gui.pyrois_gui_text(tr("请先退出游戏与启动器，再更换路径。", "Exit the game and launcher before changing the path."));
-    if (gui.pyrois_gui_begin_popup(setup_title)) {
-        defer gui.pyrois_gui_end_popup();
-        gui.pyrois_gui_text(tr("选择 ZenlessZoneZeroBeta.exe 以定位游戏目录。", "Select ZenlessZoneZeroBeta.exe to locate the game folder."));
-        gui.pyrois_gui_begin_disabled(locked);
-        if (gui.pyrois_gui_form_button(tr("选择游戏程序…", "Choose game..."), 110, .primary, false)) {
-            if (self.pickExecutable(host.allocator, true, &self.launcher_path)) |picked| {
-                if (picked) {
-                    self.refreshDraftClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
-                    gui.pyrois_gui_close_popup();
-                }
-            } else |err| self.setMessage(.{ "选择游戏程序失败（{t}）。", "Cannot select game executable ({t})." }, .{err});
-        }
-        gui.pyrois_gui_end_disabled();
-        if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, true)) gui.pyrois_gui_close_popup();
+}
+
+fn drawSetupPopupModal(self: *Settings, host: *core.Host, launcher: *Launcher) void {
+    const setup_title = tr("首次配置###settings_game_setup", "First-time Setup###settings_game_setup");
+    if (self.setup_popup_requested) {
+        self.setup_popup_requested = false;
+        gui.pyrois_gui_open_popup(setup_title);
+    }
+    if (!gui.pyrois_gui_begin_popup(setup_title)) return;
+    defer gui.pyrois_gui_end_popup();
+    const locked = launcher.path != null and launcher.modificationBlocked();
+    const locked_reason: ?[*:0]const u8 = if (locked) tr("请先退出游戏与启动器，再更换路径", "Exit the game and launcher before changing the path") else null;
+    gui.pyrois_gui_text(tr("选择 ZenlessZoneZeroBeta.exe 以定位游戏目录。", "Select ZenlessZoneZeroBeta.exe to locate the game folder."));
+    gui.pyrois_gui_v9_vgap(8);
+    if (gui.pyrois_gui_v9_button("setup_modal_pick", tr("选择游戏程序…", "Choose game..."), if (locked) .disabled else .primary, 126, 32, locked_reason)) {
+        if (self.pickExecutable(host.allocator, true, &self.launcher_path)) |picked| {
+            if (picked) {
+                self.refreshDraftClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
+                gui.pyrois_gui_close_popup();
+            }
+        } else |err| self.setMessage(.{ "选择游戏程序失败（{t}）。", "Cannot select game executable ({t})." }, .{err});
+    }
+    gui.pyrois_gui_v9_same_line_gap(8);
+    if (gui.pyrois_gui_v9_button("setup_modal_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+        gui.pyrois_gui_close_popup();
     }
 }
 
@@ -519,17 +570,34 @@ fn installPatchToDraft(self: *Settings, host: *core.Host, current_path: []const 
     self.setResult(true, .{ "已将 Eous.exe 和 Corona.dll 安装到游戏目录。", "Installed Eous.exe and Corona.dll to the game folder." }, .{});
 }
 
-fn drawBackupCard(self: *Settings) void {
-    const visible = gui.pyrois_gui_begin_settings_card("preferences-backup", tr("备份", "Backups"), 0, true);
-    defer gui.pyrois_gui_end_card();
-    if (!visible) return;
-    gui.pyrois_gui_checkbox(tr("开启自动账号备份", "Enable automatic account backups"), &self.draft.auto_backup);
-    gui.pyrois_gui_muted(tr("正常停服后自动更新当前备份。", "Updates each account's current backup after a normal stop."));
-}
-
 fn syncServerState(self: *Settings, host: *core.Host, snapshot: core.Snapshot) void {
     self.pollTrainingOverride(snapshot);
     self.ensureServerLoaded(host);
+}
+
+pub fn ensureServerConfigLoaded(self: *Settings, host: *core.Host) void {
+    self.ensureServerLoaded(host);
+}
+
+pub fn applyTrainingOverride(self: *Settings, host: *core.Host, snapshot: core.Snapshot) void {
+    const stopped = host.done.load(.acquire);
+    const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
+    const can_apply = !unchanged and self.server_pending_training_token == null and
+        ((snapshot.state == .running and !snapshot.admin_pending) or (snapshot.state != .running and stopped));
+    if (!can_apply) return;
+    if (snapshot.state == .running) {
+        const token = host.submitTrainingOverride(self.server_training_draft) catch |err| {
+            self.setMessage(.{ "提交训练覆写失败（{t}）。", "Could not submit training override ({t})." }, .{err});
+            return;
+        };
+        self.server_pending_training_token = token;
+    } else {
+        self.saveServerConfig(host, .{ .training_override = self.server_training_draft }) catch |err| {
+            self.setMessage(.{ "保存训练覆写失败（{t}）。请检查 phaethon.zon。", "Could not save training override ({t}). Check phaethon.zon." }, .{err});
+            return;
+        };
+        self.setResult(true, .{ "VR 训练覆写已保存，下次启动服务后生效。", "VR training override saved; applies on next server start." }, .{});
+    }
 }
 
 fn ensureServerLoaded(self: *Settings, host: *core.Host) void {
@@ -964,323 +1032,387 @@ fn audioOverlayModeHint(mode: core.Profile.AudioOverlayMode) [:0]const u8 {
     };
 }
 
-fn drawServerCard(self: *Settings, host: *core.Host, snapshot: core.Snapshot) void {
-    const visible = gui.pyrois_gui_begin_settings_card("preferences-server", tr("服务端与资源配置", "Server & Resources"), 0, true);
-    defer gui.pyrois_gui_end_card();
-    if (!visible) return;
-
+fn drawAssetsSections(self: *Settings, host: *core.Host, snapshot: core.Snapshot, max_w: f32) void {
     const stopped = host.done.load(.acquire);
     const fetching = self.hotfix_fetch_task != null;
-
-    // 1. Voice pack setting (3 version-agnostic choices with active status + local cache mismatch guard)
-    gui.pyrois_gui_begin_disabled(!stopped or fetching);
-    var selected_mode = self.server_audio_overlay_mode;
-    const mode_longest_overlay = tr("保持获取最新语音包", "Always get latest voice pack");
-    if (gui.pyrois_gui_begin_stacked_combo(tr("语音包设置", "Voice Pack"), audioOverlayModeLabel(selected_mode), mode_longest_overlay, 260, false)) {
-        defer gui.pyrois_gui_end_stacked_combo();
-        inline for (.{
-            core.Profile.AudioOverlayMode.keep_current,
-            core.Profile.AudioOverlayMode.latest,
-            core.Profile.AudioOverlayMode.off,
-        }) |candidate| {
-            if (gui.pyrois_gui_selectable(audioOverlayModeLabel(candidate), selected_mode == candidate)) {
-                selected_mode = candidate;
-            }
-        }
-    }
-    gui.pyrois_gui_end_disabled();
-    if (stopped and !fetching and selected_mode != self.server_audio_overlay_mode) {
-        self.switchAudioOverlayMode(host, selected_mode);
-    }
-    gui.pyrois_gui_muted(audioOverlayModeHint(self.server_audio_overlay_mode));
-
-    {
-        const effective_summary = if (snapshot.state == .running) snapshot.hotfix else self.hotfix_summary;
-        const active_size = effective_summary.overlay_audio_version_size;
-        const active_name: []const u8 = if (active_size == 0)
-            tr("已关闭（原生音频）", "Disabled (native audio)")
-        else
-            std.mem.sliceTo(&effective_summary.overlay_label, 0);
-        const cached_size = if (self.activeSavedClientCheck()) |saved_check|
-            saved_check.cached_audio_version_size
-        else
-            null;
-        const cached_kind = core.Profile.classifyCachedAudioVersionSize(cached_size);
-        const destructive = core.Profile.isAudioCacheDestructiveMismatch(cached_size, active_size);
-        var voice_buf: [320]u8 = undefined;
-        if (destructive) {
-            const cached_name: []const u8 = switch (cached_kind) {
-                .overlay_3_4 => "3.4_live",
-                .overlay_3_3 => "3.3_live",
-                else => tr("其他版本语音包", "another voice pack"),
-            };
-            const warn_line = i18n.format(
-                &voice_buf,
-                "警告：当前生效语音包为 {s}，但游戏目录已缓存 {s}；直接启动将清除现有缓存并重新下载约 7 GB！",
-                "Warning: active voice pack is {s}, but the game folder already caches {s}; launching will wipe it and redownload ~7 GB!",
-                .{ active_name, cached_name },
-            ) catch active_name;
-            gui.pyrois_gui_status_text(warn_line.ptr, warn_line.len, .failure);
-            if (cached_kind == .overlay_3_4 or cached_kind == .overlay_3_3) {
-                gui.pyrois_gui_begin_disabled(!stopped or fetching);
-                const align_label = if (cached_kind == .overlay_3_4)
-                    tr("一键对齐为本地 3.4_live###settings-align-audio", "Align to local 3.4_live###settings-align-audio")
-                else
-                    tr("一键对齐为本地 3.3_live###settings-align-audio", "Align to local 3.3_live###settings-align-audio");
-                const do_align = gui.pyrois_gui_form_button(align_label, 168, .primary, false);
-                gui.pyrois_gui_end_disabled();
-                if (do_align) self.alignAudioOverlayToCached(host, cached_kind);
-            }
-        } else if (cached_kind == .native_beta and active_size != 0) {
-            const info_line = i18n.format(
-                &voice_buf,
-                "当前生效语音包：{s}（游戏当前为原生音频，首次进入将从海外 CDN 下载约 7 GB 语音）",
-                "Active voice pack: {s} (game currently uses native audio; first launch downloads ~7 GB from overseas CDN)",
-                .{active_name},
-            ) catch active_name;
-            gui.pyrois_gui_status_text(info_line.ptr, info_line.len, .pending);
-        } else if (cached_size != null and ((active_size == 0 and cached_kind == .native_beta) or (active_size != 0 and cached_size.? == active_size))) {
-            const ok_line = i18n.format(
-                &voice_buf,
-                "当前生效语音包：{s}（与游戏本地缓存一致）",
-                "Active voice pack: {s} (matches local game cache)",
-                .{active_name},
-            ) catch active_name;
-            gui.pyrois_gui_status_text(ok_line.ptr, ok_line.len, .active);
-        } else {
-            const neutral_line = i18n.format(
-                &voice_buf,
-                "当前生效语音包：{s}",
-                "Active voice pack: {s}",
-                .{active_name},
-            ) catch active_name;
-            gui.pyrois_gui_status_text(neutral_line.ptr, neutral_line.len, .neutral);
-        }
-    }
-
-    // 2. One-click Resource Hotfix section
-    gui.pyrois_gui_control_gap(6);
-    gui.pyrois_gui_separator();
-    gui.pyrois_gui_control_gap(4);
-    const active_summary = if (snapshot.state == .running) snapshot.hotfix else self.hotfix_summary;
-    var status_buf: [256]u8 = undefined;
-    const source_tag = switch (active_summary.source) {
-        .builtin => tr("内置默认", "Built-in"),
-        .external => tr("已更新", "Updated"),
-        .fallback_version_mismatch => tr("旧配置已自动忽略", "Outdated file ignored"),
-    };
-    const status_line = std.fmt.bufPrint(&status_buf, "{s}：{s}（{s}）", .{
-        tr("当前资源版本", "Resource version"),
-        std.mem.sliceTo(&active_summary.res_revision, 0),
-        source_tag,
-    }) catch source_tag;
-    const status_tone: gui.StatusTone = if (self.hotfix_load_error != null)
-        .failure
-    else if (active_summary.source == .external)
-        .active
-    else if (active_summary.source == .fallback_version_mismatch)
-        .pending
+    const voice_disabled_reason: ?[*:0]const u8 = if (fetching)
+        tr("热更检查进行中，请稍候", "Hotfix check in progress")
+    else if (!stopped)
+        tr("请先停止服务器再切换语音包", "Stop the server before switching voice pack")
     else
-        .neutral;
-    gui.pyrois_gui_status_text(status_line.ptr, status_line.len, status_tone);
+        null;
 
-    if (self.hotfix_available_doc) |avail| {
-        var avail_buf: [256]u8 = undefined;
-        const avail_line = std.fmt.bufPrint(&avail_buf, "{s}：{s}  ->  {s}", .{
-            tr("发现可用热更", "Update available"),
-            std.mem.sliceTo(&active_summary.res_revision, 0),
-            avail.data.game_res.res_revision,
-        }) catch "";
-        if (avail_line.len != 0) gui.pyrois_gui_status_text(avail_line.ptr, avail_line.len, .active);
-        if (!stopped) {
-            const stop_hint = tr("请先停止服务，再点击「一键更新」。", "Stop the server before clicking Update now.");
-            gui.pyrois_gui_status_text(stop_hint.ptr, stop_hint.len, .pending);
-        }
-    }
-    if (self.hotfix_load_error) |_| {
-        const err_line = tr("热更配置异常，请点击「恢复默认」或重新检查热更。", "Hotfix config is invalid; click Restore default or check again.");
-        gui.pyrois_gui_status_text(err_line.ptr, err_line.len, .failure);
-    }
-
-    const has_available = self.hotfix_available_doc != null;
-    if (has_available) {
-        gui.pyrois_gui_begin_disabled(fetching or !stopped);
-        if (gui.pyrois_gui_form_button(tr("一键更新###hotfix-apply-oneclick", "Update now###hotfix-apply-oneclick"), 116, .primary, false)) {
-            self.applyAvailableHotfix(host);
-        }
-        gui.pyrois_gui_end_disabled();
-
-        gui.pyrois_gui_begin_disabled(fetching);
-        if (gui.pyrois_gui_form_button(tr("重新检查###hotfix-recheck", "Check again###hotfix-recheck"), 104, .ghost, true)) {
-            self.beginHotfixCheck(host);
-        }
-        gui.pyrois_gui_end_disabled();
-    } else {
-        gui.pyrois_gui_begin_disabled(fetching);
-        if (gui.pyrois_gui_form_button(tr("检查热更###hotfix-check", "Check for hotfix###hotfix-check"), 116, .primary, false)) {
-            self.beginHotfixCheck(host);
-        }
-        gui.pyrois_gui_end_disabled();
-    }
-
-    const has_external_file = self.hotfix_summary.source != .builtin or self.hotfix_load_error != null;
-    if (has_external_file) {
-        gui.pyrois_gui_begin_disabled(fetching or !stopped);
-        if (gui.pyrois_gui_form_button(tr("恢复默认###hotfix-reset", "Restore default###hotfix-reset"), 104, .danger_ghost, true)) {
-            if (self.server_hotfix_path) |hp| {
-                if (core.Hotfix.removeFile(host.io, hp)) |_| {
-                    self.clearAvailableHotfix();
-                    self.refreshHotfixSummary(host);
-                    self.client_check_seq +%= 1;
-                    self.setResult(true, .{ "已恢复默认资源配置，重启服务后生效。", "Restored default resource config; restart the server to apply." }, .{});
-                } else |err| {
-                    self.setMessage(.{ "恢复默认配置失败（{t}）。", "Could not restore default config ({t})." }, .{err});
+    // 1. Voice pack card
+    {
+        const vc_open = gui.pyrois_gui_v9_begin_hairline_card("settings_voice_card", false, 18, 12, max_w, 0);
+        defer gui.pyrois_gui_v9_end_hairline_card();
+        if (vc_open) {
+            gui.pyrois_gui_v9_section_label(tr("语音包与本地缓存", "Voice pack & local cache"));
+            const voice_labels = [_][*:0]const u8{
+                tr("保持当前", "Keep current"),
+                tr("获取最新", "Latest"),
+                tr("不启用", "Disabled"),
+            };
+            var voice_idx: c_int = switch (self.server_audio_overlay_mode) {
+                .keep_current => 0,
+                .latest => 1,
+                .off => 2,
+            };
+            if (gui.pyrois_gui_v9_segmented("settings_voice_mode", &voice_labels, 3, &voice_idx, 32, 0, !stopped or fetching, voice_disabled_reason)) {
+                const next_mode: core.Profile.AudioOverlayMode = switch (voice_idx) {
+                    0 => .keep_current,
+                    1 => .latest,
+                    else => .off,
+                };
+                if (stopped and !fetching and next_mode != self.server_audio_overlay_mode) {
+                    self.switchAudioOverlayMode(host, next_mode);
                 }
             }
-        }
-        gui.pyrois_gui_end_disabled();
-    }
+            gui.pyrois_gui_v9_muted_text(audioOverlayModeHint(self.server_audio_overlay_mode));
 
-    if (fetching) {
-        const busy_msg = tr("正在检查最新资源，请稍候…", "Checking for latest resources...");
-        gui.pyrois_gui_status_text(busy_msg.ptr, busy_msg.len, .pending);
-    }
-    gui.pyrois_gui_muted(tr("仅手动点击时联网查询，更新自动遵循上方语音包设置。", "Connects only when clicked; updates follow your Voice Pack setting."));
-
-    // 3. VR Training Override
-    gui.pyrois_gui_control_gap(6);
-    gui.pyrois_gui_separator();
-    gui.pyrois_gui_control_gap(4);
-    const mode_preview = switch (self.server_training_draft) {
-        .none => tr("默认 VR 训练（120 关原样映射）", "Default VR Training (120 quests)"),
-        .combat_pause => tr("拍照作战模式（v2.3 / v3.1）", "Combat Pause (v2.3 / v3.1)"),
-    };
-    const mode_longest = tr("默认 VR 训练（120 关原样映射）", "Default VR Training (120 quests)");
-    if (gui.pyrois_gui_begin_stacked_combo(tr("VR 训练模式覆写", "VR Training Override"), mode_preview, mode_longest, 260, false)) {
-        defer gui.pyrois_gui_end_stacked_combo();
-        if (gui.pyrois_gui_selectable(tr("默认 VR 训练（120 关原样映射）", "Default VR Training (120 quests)"), self.server_training_draft == .none)) {
-            self.server_training_draft = .none;
-        }
-        if (gui.pyrois_gui_selectable(tr("拍照作战模式（v2.3 / v3.1）", "Combat Pause (v2.3 / v3.1)"), self.server_training_draft == .combat_pause)) {
-            if (self.server_training_draft != .combat_pause) {
-                self.server_training_draft = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 1 } };
+            const effective_summary = if (snapshot.state == .running) snapshot.hotfix else self.hotfix_summary;
+            const active_size = effective_summary.overlay_audio_version_size;
+            const active_name: []const u8 = if (active_size == 0)
+                tr("已关闭（原生音频）", "Disabled (native audio)")
+            else
+                std.mem.sliceTo(&effective_summary.overlay_label, 0);
+            const cached_size = if (self.activeSavedClientCheck()) |saved_check|
+                saved_check.cached_audio_version_size
+            else
+                null;
+            const cached_kind = core.Profile.classifyCachedAudioVersionSize(cached_size);
+            const destructive = core.Profile.isAudioCacheDestructiveMismatch(cached_size, active_size);
+            var voice_buf: [320]u8 = undefined;
+            if (destructive) {
+                const cached_name: []const u8 = switch (cached_kind) {
+                    .overlay_3_4 => "3.4_live",
+                    .overlay_3_3 => "3.3_live",
+                    else => tr("其他版本语音包", "another voice pack"),
+                };
+                const warn_text = i18n.formatTruncate(
+                    &voice_buf,
+                    "当前生效语音包为 {s}，但游戏目录已缓存 {s}；直接启动将清除现有缓存并重新下载约 7 GB。",
+                    "Active voice pack is {s}, but the game folder already caches {s}; launching will wipe it and redownload ~7 GB.",
+                    .{ active_name, cached_name },
+                );
+                const open_alert = gui.pyrois_gui_v9_begin_alert_well("settings_voice_mismatch", .err);
+                defer gui.pyrois_gui_v9_end_alert_well();
+                if (open_alert) {
+                    gui.pyrois_gui_text_wrapped(warn_text.ptr, warn_text.len);
+                    if (cached_kind == .overlay_3_4 or cached_kind == .overlay_3_3) {
+                        gui.pyrois_gui_v9_vgap(8);
+                        const align_label = if (cached_kind == .overlay_3_4)
+                            tr("一键对齐为本地 3.4_live###settings-align-audio", "Align to local 3.4_live###settings-align-audio")
+                        else
+                            tr("一键对齐为本地 3.3_live###settings-align-audio", "Align to local 3.3_live###settings-align-audio");
+                        if (gui.pyrois_gui_v9_button("settings_align_audio", align_label, if (!stopped or fetching) .disabled else .primary, 176, 32, voice_disabled_reason)) {
+                            self.alignAudioOverlayToCached(host, cached_kind);
+                        }
+                    }
+                }
+            } else if (cached_kind == .native_beta and active_size != 0) {
+                const info_line = if (i18n.current == .en)
+                    i18n.bufPrintTruncateZ(&voice_buf, "Active voice pack: {s} (game currently uses native audio; first launch downloads ~7 GB from overseas CDN)", .{active_name})
+                else
+                    i18n.bufPrintTruncateZ(&voice_buf, "当前生效语音包：{s}（游戏当前为原生音频，首次进入将从海外 CDN 下载约 7 GB 语音）", .{active_name});
+                gui.pyrois_gui_v9_status_dot_text(info_line, .pending, true);
+            } else if (cached_size != null and ((active_size == 0 and cached_kind == .native_beta) or (active_size != 0 and cached_size.? == active_size))) {
+                const ok_line = if (i18n.current == .en)
+                    i18n.bufPrintTruncateZ(&voice_buf, "Active voice pack: {s} (matches local game cache)", .{active_name})
+                else
+                    i18n.bufPrintTruncateZ(&voice_buf, "当前生效语音包：{s}（与游戏本地缓存一致）", .{active_name});
+                gui.pyrois_gui_v9_status_dot_text(ok_line, .active, true);
+            } else {
+                const neutral_line = if (i18n.current == .en)
+                    i18n.bufPrintTruncateZ(&voice_buf, "Active voice pack: {s}", .{active_name})
+                else
+                    i18n.bufPrintTruncateZ(&voice_buf, "当前生效语音包：{s}", .{active_name});
+                gui.pyrois_gui_v9_muted_text(neutral_line);
             }
         }
     }
 
-    var stage_buf: [192]u8 = undefined;
-    switch (self.server_training_draft) {
-        .none => {},
-        .combat_pause => |*cp| {
-            if (gui.pyrois_gui_begin_stacked_combo(tr("拍照活动版本", "Combat Pause Version"), cp.revision.label(), "v3.1", 120, false)) {
-                defer gui.pyrois_gui_end_stacked_combo();
-                if (gui.pyrois_gui_selectable("v2.3", cp.revision == .v2_3)) cp.revision = .v2_3;
-                if (gui.pyrois_gui_selectable("v3.1", cp.revision == .v3_1)) cp.revision = .v3_1;
+    gui.pyrois_gui_v9_vgap(2);
+
+    // 2. Resource Hotfix card
+    {
+        const hf_open = gui.pyrois_gui_v9_begin_hairline_card("settings_hotfix_card", false, 18, 12, max_w, 0);
+        defer gui.pyrois_gui_v9_end_hairline_card();
+        if (hf_open) {
+            gui.pyrois_gui_v9_section_label(tr("资源热更", "Resource hotfix"));
+            const active_summary = if (snapshot.state == .running) snapshot.hotfix else self.hotfix_summary;
+            var status_buf: [256]u8 = undefined;
+            const source_tag = switch (active_summary.source) {
+                .builtin => tr("内置默认", "Built-in"),
+                .external => tr("已更新", "Updated"),
+                .fallback_version_mismatch => tr("旧配置已自动忽略", "Outdated file ignored"),
+            };
+            const status_line = i18n.bufPrintTruncateZ(&status_buf, "{s}：{s}（{s}）", .{
+                tr("当前资源版本", "Resource version"),
+                std.mem.sliceTo(&active_summary.res_revision, 0),
+                source_tag,
+            });
+            const status_tone: gui.StatusTone = if (self.hotfix_load_error != null)
+                .failure
+            else if (active_summary.source == .fallback_version_mismatch)
+                .pending
+            else
+                .neutral;
+            gui.pyrois_gui_v9_status_dot_text(status_line, status_tone, false);
+
+            if (self.hotfix_available_doc) |avail| {
+                var avail_buf: [256]u8 = undefined;
+                const avail_line = i18n.bufPrintTruncateZ(&avail_buf, "{s}：{s} → {s}", .{
+                    tr("发现可用热更", "Update available"),
+                    std.mem.sliceTo(&active_summary.res_revision, 0),
+                    avail.data.game_res.res_revision,
+                });
+                gui.pyrois_gui_v9_same_line_gap(10);
+                _ = gui.pyrois_gui_v9_badge(avail_line, .focus);
             }
-            const cur_stage = game_mod.Training.combatPauseStage(cp.revision, cp.stage_index);
-            const cur_name = if (cur_stage) |s| (if (i18n.current == .en) s.name_en else s.name_zh) else "Unknown";
-            const stage_preview = std.fmt.bufPrintSentinel(&stage_buf, "{d} · {s}", .{ cp.stage_index, cur_name }, 0) catch cur_name;
-            if (gui.pyrois_gui_begin_stacked_combo(tr("关卡序号（1–6）", "Stage (1–6)"), stage_preview, "6 · Miasma Doppelganger - Rebel", 280, true)) {
-                defer gui.pyrois_gui_end_stacked_combo();
-                for (1..7) |idx| {
-                    const stage_idx: u8 = @intCast(idx);
-                    const s = game_mod.Training.combatPauseStage(cp.revision, stage_idx);
-                    const name = if (s) |item| (if (i18n.current == .en) item.name_en else item.name_zh) else "Unknown";
-                    var item_buf: [192]u8 = undefined;
-                    const item_label = std.fmt.bufPrintSentinel(&item_buf, "{d} · {s}###cp-stage-{d}", .{ stage_idx, name, stage_idx }, 0) catch continue;
-                    if (gui.pyrois_gui_selectable(item_label, cp.stage_index == stage_idx)) cp.stage_index = stage_idx;
+            if (self.hotfix_load_error != null) {
+                const open_err = gui.pyrois_gui_v9_begin_alert_well("settings_hotfix_err", .err);
+                defer gui.pyrois_gui_v9_end_alert_well();
+                if (open_err) {
+                    gui.pyrois_gui_text(tr("热更配置异常，请点击「恢复默认」或重新检查热更。", "Hotfix config is invalid; click Restore default or check again."));
                 }
             }
-        },
-    }
 
-    const unchanged = std.meta.eql(self.server_training_draft, self.server_training_saved);
-    const can_apply = !unchanged and self.server_pending_training_token == null and
-        ((snapshot.state == .running and !snapshot.admin_pending) or (snapshot.state != .running and stopped));
-    gui.pyrois_gui_control_gap(2);
-    gui.pyrois_gui_begin_disabled(!can_apply);
-    const apply = gui.pyrois_gui_form_button(tr("应用训练覆写###apply-training-override", "Apply training override###apply-training-override"), 132, .primary, false);
-    gui.pyrois_gui_end_disabled();
-    if (apply) {
-        if (snapshot.state == .running) {
-            const token = host.submitTrainingOverride(self.server_training_draft) catch |err| {
-                self.setMessage(.{ "提交训练覆写失败（{t}）。", "Could not submit training override ({t})." }, .{err});
-                return;
-            };
-            self.server_pending_training_token = token;
-        } else {
-            self.saveServerConfig(host, .{ .training_override = self.server_training_draft }) catch |err| {
-                self.setMessage(.{ "保存训练覆写失败（{t}）。请检查 phaethon.zon。", "Could not save training override ({t}). Check phaethon.zon." }, .{err});
-                return;
-            };
-            self.setResult(true, .{ "VR 训练覆写已保存，下次启动服务后生效。", "VR training override saved; applies on next server start." }, .{});
+            const has_available = self.hotfix_available_doc != null;
+            if (has_available) {
+                const apply_reason: ?[*:0]const u8 = if (fetching)
+                    tr("热更检查进行中", "Hotfix check in progress")
+                else if (!stopped)
+                    tr("请先停止服务器再应用热更", "Stop the server before applying the hotfix")
+                else
+                    null;
+                if (gui.pyrois_gui_v9_button("hotfix_apply", tr("一键更新###hotfix-apply-oneclick", "Update now###hotfix-apply-oneclick"), if (fetching or !stopped) .disabled else .primary, 114, 32, apply_reason)) {
+                    self.applyAvailableHotfix(host);
+                }
+                gui.pyrois_gui_v9_same_line_gap(8);
+                if (gui.pyrois_gui_v9_button("hotfix_recheck", tr("重新检查###hotfix-recheck", "Check again###hotfix-recheck"), if (fetching) .disabled else .secondary, 104, 32, if (fetching) tr("正在检查热更", "Checking for hotfix") else null)) {
+                    self.beginHotfixCheck(host);
+                }
+            } else {
+                if (gui.pyrois_gui_v9_button("hotfix_check", tr("检查热更###hotfix-check", "Check for hotfix###hotfix-check"), if (fetching) .disabled else .secondary, 114, 32, if (fetching) tr("正在检查热更", "Checking for hotfix") else null)) {
+                    self.beginHotfixCheck(host);
+                }
+            }
+            const has_external_file = self.hotfix_summary.source != .builtin or self.hotfix_load_error != null;
+            if (has_external_file) {
+                gui.pyrois_gui_v9_same_line_gap(8);
+                const reset_reason: ?[*:0]const u8 = if (fetching)
+                    tr("热更检查进行中", "Hotfix check in progress")
+                else if (!stopped)
+                    tr("请先停止服务器再恢复默认配置", "Stop the server before restoring defaults")
+                else
+                    null;
+                if (gui.pyrois_gui_v9_button("hotfix_reset", tr("恢复默认###hotfix-reset", "Restore default###hotfix-reset"), if (fetching or !stopped) .disabled else .danger_ghost, 104, 32, reset_reason)) {
+                    if (self.server_hotfix_path) |hp| {
+                        if (core.Hotfix.removeFile(host.io, hp)) |_| {
+                            self.clearAvailableHotfix();
+                            self.refreshHotfixSummary(host);
+                            self.client_check_seq +%= 1;
+                            self.setResult(true, .{ "已恢复默认资源配置，重启服务后生效。", "Restored default resource config; restart the server to apply." }, .{});
+                        } else |err| {
+                            self.setMessage(.{ "恢复默认配置失败（{t}）。", "Could not restore default config ({t})." }, .{err});
+                        }
+                    }
+                }
+            }
+            if (fetching) {
+                gui.pyrois_gui_v9_same_line_gap(10);
+                gui.pyrois_gui_v9_status_dot_text(tr("正在检查最新资源，请稍候…", "Checking for latest resources..."), .pending, false);
+            } else {
+                gui.pyrois_gui_v9_same_line_gap(12);
+                gui.pyrois_gui_v9_muted_text_vc(tr("仅手动点击时联网查询，自动遵循上方语音包设置。", "Connects only when clicked; follows Voice Pack mode."), 32);
+            }
         }
     }
-    gui.pyrois_gui_muted(tr("覆写生效时，在游戏内进入任意 VR 训练关即进入对应拍照作战模式（运行中支持热切换，无需重启）。", "When active, entering any VR training quest launches the selected Combat Pause stage (hot-swappable while running)."));
 }
 
-fn drawAppearanceCard(self: *Settings, host: *core.Host) void {
-    const visible = gui.pyrois_gui_begin_settings_card("preferences-appearance", tr("外观与窗口", "Appearance & Window"), 0, true);
-    defer gui.pyrois_gui_end_card();
-    if (!visible) return;
+fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Snapshot, launcher: *Launcher, blocked: bool, client_busy: bool, max_w: f32) void {
     var theme = self.saved.theme;
     var language = self.saved.language;
-    if (gui.pyrois_gui_begin_stacked_combo(tr("主题", "Theme"), if (theme == .dark) tr("深色", "Dark") else tr("浅色", "Light"), tr("浅色", "Light"), 180, false)) {
-        defer gui.pyrois_gui_end_stacked_combo();
-        if (gui.pyrois_gui_selectable(tr("浅色", "Light"), theme == .light)) theme = .light;
-        if (gui.pyrois_gui_selectable(tr("深色", "Dark"), theme == .dark)) theme = .dark;
+    var reduced_motion = self.saved.reduced_motion;
+
+    {
+        const ap_open = gui.pyrois_gui_v9_begin_hairline_card("settings_appearance_card", false, 18, 12, max_w, 0);
+        defer gui.pyrois_gui_v9_end_hairline_card();
+        if (ap_open) {
+            const inner_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
+            const side_by_side = inner_w >= gui.pyrois_gui_v9_px(460);
+            const col2_x = @max(gui.pyrois_gui_v9_px(220), inner_w * 0.44);
+
+            gui.pyrois_gui_v9_section_label(tr("外观与交互", "Appearance & interaction"));
+            gui.pyrois_gui_v9_vgap(2);
+
+            gui.pyrois_gui_v9_heading_label(tr("主题", "Theme"));
+            if (side_by_side) {
+                gui.pyrois_gui_same_line();
+                gui.pyrois_gui_v9_set_cursor_x_rel(col2_x);
+                gui.pyrois_gui_v9_heading_label(tr("界面语言", "Language"));
+            }
+
+            const theme_labels = [_][*:0]const u8{ tr("浅色", "Light"), tr("深色", "Dark") };
+            var theme_idx: c_int = if (theme == .light) 0 else 1;
+            if (gui.pyrois_gui_v9_segmented("settings_theme", &theme_labels, 2, &theme_idx, 32, 0, false, null)) {
+                theme = if (theme_idx == 0) .light else .dark;
+            }
+
+            if (side_by_side) {
+                gui.pyrois_gui_same_line();
+                gui.pyrois_gui_v9_set_cursor_x_rel(col2_x);
+            } else {
+                gui.pyrois_gui_v9_heading_label(tr("界面语言", "Language"));
+            }
+            const lang_labels = [_][*:0]const u8{ tr("自动", "Auto"), "中文", "English" };
+            var lang_idx: c_int = switch (language) {
+                .auto => 0,
+                .zh_cn => 1,
+                .en => 2,
+            };
+            if (gui.pyrois_gui_v9_segmented("settings_language", &lang_labels, 3, &lang_idx, 32, 0, false, null)) {
+                language = switch (lang_idx) {
+                    0 => .auto,
+                    1 => .zh_cn,
+                    else => .en,
+                };
+            }
+
+            gui.pyrois_gui_v9_hairline(true);
+            _ = gui.pyrois_gui_v9_toggle("settings_reduced_motion", tr("减弱界面动态效果", "Reduce interface motion"), &reduced_motion, false, null);
+            gui.pyrois_gui_v9_muted_text(tr("开启后跳过过渡动画并立即切换状态；同时自动尊重 Windows 系统的动画偏好。", "Skips transition animations for instant updates; also respects Windows system animation preferences."));
+        }
     }
-    const automatic = tr("自动（跟随系统语言）", "Auto (system language)");
-    const preview = switch (language) {
-        .auto => automatic,
-        .zh_cn => "中文",
-        .en => "English",
-    };
-    if (gui.pyrois_gui_begin_stacked_combo(tr("语言", "Language"), preview, automatic, 180, true)) {
-        defer gui.pyrois_gui_end_stacked_combo();
-        if (gui.pyrois_gui_selectable(automatic, language == .auto)) language = .auto;
-        if (gui.pyrois_gui_selectable("English", language == .en)) language = .en;
-        if (gui.pyrois_gui_selectable("中文", language == .zh_cn)) language = .zh_cn;
+
+    self.saveAppearance(host, theme, language, reduced_motion) catch |err|
+        self.setMessage(.{ "保存外观设置失败（{t}）。请检查桌面设置文件。", "Could not save appearance ({t}). Check the preferences file." }, .{err});
+
+    gui.pyrois_gui_v9_vgap(2);
+
+    {
+        const lc_open = gui.pyrois_gui_v9_begin_hairline_card("settings_lifecycle_card", false, 18, 12, max_w, 0);
+        defer gui.pyrois_gui_v9_end_hairline_card();
+        if (lc_open) {
+            gui.pyrois_gui_v9_section_label(tr("启停与自动备份", "Lifecycle & automatic backups"));
+            gui.pyrois_gui_v9_vgap(2);
+
+            const stopped = host.done.load(.acquire);
+            const launching = launcher.client_state != .running and (launcher.process != null or launcher.launcher_state == .running);
+            const link_disabled = !stopped or blocked or client_busy or launching or launcher.stop != .idle or launcher.client_state == .running or snapshot.state == .running;
+            const link_reason: ?[*:0]const u8 = if (link_disabled)
+                tr("请先停止服务器并退出游戏后再修改启停联动", "Stop the server and exit the game before changing lifecycle linking")
+            else
+                null;
+            var with_game = self.saved.launch_with_service;
+            if (gui.pyrois_gui_v9_toggle("settings_launch_with_service", tr("随服务启停客户端", "Start and stop client with server"), &with_game, link_disabled, link_reason)) {
+                self.setLaunchWithService(host, with_game) catch |err|
+                    self.setMessage(.{ "未能保存启动选项（{t}）。", "Could not save the launch option ({t})." }, .{err});
+            }
+            gui.pyrois_gui_v9_muted_text(tr("启动服务器时自动拉起游戏客户端，停服时尝试联动关闭客户端。", "Automatically starts the game client with the server and attempts to close it on stop."));
+
+            gui.pyrois_gui_v9_hairline(true);
+
+            _ = gui.pyrois_gui_v9_toggle("settings_auto_backup", tr("开启自动账号备份", "Enable automatic account backups"), &self.draft.auto_backup, false, null);
+            gui.pyrois_gui_v9_muted_text(tr("正常停服后自动更新当前备份。", "Updates each account's current backup after a normal stop."));
+        }
     }
-    self.saveAppearance(host, theme, language) catch |err| self.setMessage(.{ "保存外观设置失败（{t}）。请检查桌面设置文件。", "Could not save appearance ({t}). Check the preferences file." }, .{err});
+
+    if (self.load_error != null) {
+        gui.pyrois_gui_v9_vgap(12);
+        const open_well = gui.pyrois_gui_v9_begin_soft_well("settings_load_err_path", 14, 12, 0);
+        defer gui.pyrois_gui_v9_end_soft_well();
+        if (open_well) {
+            gui.pyrois_gui_v9_muted_text(tr("桌面设置文件", "Desktop preferences file"));
+            gui.pyrois_gui_v9_vgap(4);
+            var path_buf: [1024:0]u8 = @splat(0);
+            const path_z = i18n.bufPrintTruncateZ(&path_buf, "{s}", .{self.path});
+            _ = gui.pyrois_gui_v9_elided_text(path_z, @max(gui.pyrois_gui_v9_px(120), max_w - gui.pyrois_gui_v9_px(28)), .middle_path, null, null);
+        }
+    }
 }
 
 fn resetDefaults(self: *Settings) void {
     const defaults: prefs.Values = .{};
     self.launcher_path[0] = 0;
     self.draft.auto_backup = defaults.auto_backup;
+    self.draft.reduced_motion = defaults.reduced_motion;
     self.client_check = .{};
     self.checked_path_hash = std.hash.Wyhash.hash(0, "");
 }
 
 pub fn draw(self: *Settings, host: *core.Host, snapshot: core.Snapshot, launcher: *Launcher, blocked: bool, client_busy: bool) void {
     self.syncServerState(host, snapshot);
-    const scroll = gui.pyrois_gui_begin_settings_scroll();
-    defer gui.pyrois_gui_end_child();
-    if (!scroll) return;
-    gui.pyrois_gui_begin_disabled(blocked or client_busy);
-    defer gui.pyrois_gui_end_disabled();
-    self.drawGameCard(host, launcher);
-    self.drawServerCard(host, snapshot);
-    self.drawBackupCard();
-    self.drawAppearanceCard(host);
-    if (gui.pyrois_gui_reset_defaults_button(tr("恢复默认", "Reset to Defaults"))) {
-        self.resetDefaults();
-        const defaults: prefs.Values = .{};
-        self.saveAppearance(host, defaults.theme, defaults.language) catch |err| self.setMessage(.{ "恢复默认外观失败（{t}）。请检查桌面设置文件。", "Could not restore the default appearance ({t}). Check the preferences file." }, .{err});
+
+    const is_dirty = self.dirty();
+    const can_save = is_dirty or self.load_error != null;
+
+    if (gui.pyrois_gui_v9_begin_topbar("settings_topbar", self.subpage.label())) {
+        if (is_dirty) {
+            const badge_lbl = tr("有未保存更改", "Unsaved changes");
+            const est_w = gui.pyrois_gui_v9_measure_badge_w(badge_lbl);
+            gui.pyrois_gui_v9_align_right_px(est_w, 24);
+            _ = gui.pyrois_gui_v9_badge(badge_lbl, .focus);
+        }
     }
-    if (self.dirty() or self.load_error != null) {
-        const cancel_label = tr("取消", "Cancel");
-        const save_label = tr("保存", "Save");
-        gui.pyrois_gui_align_button_pair_inline(cancel_label, save_label, 80);
-        if (gui.pyrois_gui_form_button(cancel_label, 80, .ghost, false)) self.cancel();
-        if (gui.pyrois_gui_form_button(save_label, 80, .primary, true)) self.save(host, launcher, client_busy) catch |err| self.setMessage(.{ "保存设置失败（{t}）。请检查设置文件和游戏路径。", "Could not save preferences ({t}). Check the preferences file and game path." }, .{err});
+    gui.pyrois_gui_v9_end_topbar();
+
+    {
+        const body_visible = gui.pyrois_gui_v9_begin_body("settings_body", 56.0, true);
+        defer gui.pyrois_gui_v9_end_body();
+        if (body_visible) {
+            const max_w = gui.pyrois_gui_v9_readable_width(gui.pyrois_gui_v9_avail_width(), 880.0);
+            gui.pyrois_gui_begin_disabled(blocked or client_busy);
+            switch (self.subpage) {
+                .game_assets => {
+                    self.drawGameSection(host, launcher, max_w);
+                    gui.pyrois_gui_v9_vgap(2);
+                    self.drawAssetsSections(host, snapshot, max_w);
+                },
+                .preferences_backup => {
+                    self.drawPreferencesSections(host, snapshot, launcher, blocked, client_busy, max_w);
+                },
+            }
+            gui.pyrois_gui_end_disabled();
+        }
     }
-    if (self.load_error != null) {
-        gui.pyrois_gui_muted(tr("桌面设置文件", "Desktop preferences file"));
-        gui.pyrois_gui_text_wrapped(self.path.ptr, self.path.len);
+
+    {
+        const footer_visible = gui.pyrois_gui_v9_begin_sticky_footer("settings_footer", 56.0);
+        defer gui.pyrois_gui_v9_end_sticky_footer();
+        if (footer_visible) {
+            const busy_reason: ?[*:0]const u8 = if (blocked or client_busy) tr("后台操作进行中，请稍候", "Background operation in progress") else null;
+            if (gui.pyrois_gui_v9_button("settings_reset_defaults", tr("恢复默认", "Reset defaults"), if (blocked or client_busy) .disabled else .danger_ghost, 92, 34, busy_reason)) {
+                self.resetDefaults();
+                const defaults: prefs.Values = .{};
+                self.saveAppearance(host, defaults.theme, defaults.language, defaults.reduced_motion) catch |err|
+                    self.setMessage(.{ "恢复默认外观失败（{t}）。请检查桌面设置文件。", "Could not restore the default appearance ({t}). Check the preferences file." }, .{err});
+            }
+            if (!self.result_ok and self.message[0] != 0) {
+                gui.pyrois_gui_v9_same_line_gap(10);
+                gui.pyrois_gui_v9_status_dot_text(self.messageText(), .failure, false);
+            }
+            const revert_label = tr("还原", "Revert");
+            const save_label = tr("保存更改", "Save changes");
+            const revert_w = gui.pyrois_gui_v9_measure_button_w(revert_label, 78, 34);
+            const save_w = gui.pyrois_gui_v9_measure_button_w(save_label, 102, 34);
+            const gap_px = gui.pyrois_gui_v9_px(8);
+            const no_changes_reason = tr("暂无未保存更改", "No unsaved changes");
+            gui.pyrois_gui_v9_align_right_px(revert_w + gap_px + save_w, 34);
+            if (gui.pyrois_gui_v9_button("settings_revert", revert_label, if (!is_dirty or blocked or client_busy) .disabled else .secondary, 78, 34, if (blocked or client_busy) busy_reason else if (!is_dirty) no_changes_reason else null)) {
+                self.cancel();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("settings_save", save_label, if (!can_save or blocked or client_busy) .disabled else .primary, 102, 34, if (blocked or client_busy) busy_reason else if (!can_save) no_changes_reason else null)) {
+                self.save(host, launcher, client_busy) catch |err|
+                    self.setMessage(.{ "保存设置失败（{t}）。请检查设置文件和游戏路径。", "Could not save preferences ({t}). Check the preferences file and game path." }, .{err});
+            }
+        }
     }
-    if (!self.result_ok and self.message[0] != 0) gui.pyrois_gui_text(self.messageText());
+
+    // Open & render first-time setup modal in v9_content scope (matching popup ID stack).
+    self.drawSetupPopupModal(host, launcher);
 }
 
 pub fn finishFirstRun(self: *Settings, host: *core.Host, launcher: *Launcher, choose_game: bool) !void {
@@ -1406,6 +1538,10 @@ const TestNative = struct {
     }
     fn theme(_: bool) callconv(.c) void {}
     fn language(_: bool) callconv(.c) void {}
+    var reduced_motion: bool = false;
+    fn reducedMotion(value: bool) callconv(.c) void {
+        reduced_motion = value;
+    }
     fn systemChinese() callconv(.c) bool {
         return true;
     }
@@ -1428,6 +1564,7 @@ comptime {
         @export(&TestNative.geometry, .{ .name = "pyrois_gui_get_geometry" });
         @export(&TestNative.theme, .{ .name = "pyrois_gui_set_theme" });
         @export(&TestNative.language, .{ .name = "pyrois_gui_set_language" });
+        @export(&TestNative.reducedMotion, .{ .name = "pyrois_gui_set_reduced_motion" });
         @export(&TestNative.systemChinese, .{ .name = "pyrois_gui_system_chinese" });
         @export(&TestNative.choose, .{ .name = "pyrois_gui_choose_game" });
         @export(&TestNative.choose, .{ .name = "pyrois_gui_choose_eous" });
@@ -1581,7 +1718,7 @@ test "appearance immediately persists independently of path and backup drafts" {
     defer settings.document.?.deinit();
     settings.draft.auto_backup = false;
     try selectGameExecutable(&settings.launcher_path, a, "C:\\pending\\ZenlessZoneZeroBeta.exe");
-    try settings.saveAppearance(&host, .dark, .en);
+    try settings.saveAppearance(&host, .dark, .en, false);
     try std.testing.expectEqual(i18n.Language.en, i18n.current);
     var disk = try prefs.load(a, io, path);
     defer disk.deinit();
@@ -1591,7 +1728,7 @@ test "appearance immediately persists independently of path and backup drafts" {
     try std.testing.expect(settings.dirty() and !settings.draft.auto_backup);
     try std.testing.expectEqualStrings("C:\\pending\\Eous.exe", std.mem.sliceTo(&settings.launcher_path, 0));
     try tmp.dir.writeFile(io, .{ .sub_path = "ui.zon", .data = "broken" });
-    try std.testing.expectError(error.ParseZon, settings.saveAppearance(&host, .light, .zh_cn));
+    try std.testing.expectError(error.ParseZon, settings.saveAppearance(&host, .light, .zh_cn, false));
     try std.testing.expectEqualDeep(disk.value, settings.saved);
     try std.testing.expectEqual(i18n.Language.en, i18n.current);
     settings.cancel();
@@ -2107,4 +2244,43 @@ test "HotfixSnapshot.capture accepts exact max_source_bytes and rejects max_sour
     defer a.free(over_path);
 
     try std.testing.expectError(error.StreamTooLong, HotfixSnapshot.capture(a, io, over_path));
+}
+
+test "reduced_motion preference tracks dirty state, persists via saveAppearance and resets to default" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(root);
+    const prefs_path = try std.fs.path.join(a, &.{ root, "pyrois-ui.zon" });
+    defer a.free(prefs_path);
+
+    var host: core.Host = .{ .allocator = a, .io = io, .config_path = "unused" };
+    var s: Settings = .{ .path = try a.dupe(u8, prefs_path) };
+    defer s.deinit(a);
+
+    try std.testing.expect(!s.dirty());
+    s.draft.reduced_motion = true;
+    try std.testing.expect(s.dirty());
+    s.cancel();
+    try std.testing.expect(!s.dirty());
+    try std.testing.expect(!s.draft.reduced_motion);
+
+    try s.saveAppearance(&host, .dark, .en, true);
+    try std.testing.expect(s.saved.reduced_motion);
+    try std.testing.expect(s.draft.reduced_motion);
+    try std.testing.expect(TestNative.reduced_motion);
+
+    var reloaded = try prefs.load(a, io, prefs_path);
+    defer reloaded.deinit();
+    try std.testing.expect(reloaded.value.reduced_motion);
+    try std.testing.expectEqual(prefs.Theme.dark, reloaded.value.theme);
+
+    s.resetDefaults();
+    try std.testing.expect(!s.draft.reduced_motion);
+    try std.testing.expect(s.dirty());
+    try s.saveAppearance(&host, .light, .auto, false);
+    try std.testing.expect(!s.saved.reduced_motion);
+    try std.testing.expect(!TestNative.reduced_motion);
 }

@@ -9,6 +9,9 @@ const logging = @import("logging");
 const Disc = @import("disc.zig");
 const Names = @import("names.zig");
 const PlayerState = @import("management_state.zig");
+const ControlAgent = @import("control_agent.zig");
+const DiscState = @import("disc_state.zig");
+const ScheduleState = @import("schedule_state.zig");
 const Panel = @This();
 
 const AvatarField = PlayerState.AvatarField;
@@ -16,6 +19,7 @@ const Weapon = std.meta.Child(@FieldType(game.Admin.Operation, "weapons"));
 const max_weapon_batch = 40;
 const Property = game.Player.Equipment.Property;
 const nodes = core.schedule_nodes;
+const shiyu_nodes = core.shiyu_schedule_nodes;
 const Action = enum { avatar, weapons, discs, random_discs };
 pub const Page = enum {
     avatar,
@@ -24,9 +28,9 @@ pub const Page = enum {
 
     pub fn label(page: Page) [:0]const u8 {
         return switch (page) {
-            .avatar => tr("角色与音擎", "Agents & W-Engines"),
+            .avatar => tr("角色＆音擎", "Agents & W-Engines"),
             .discs => tr("驱动盘", "Drive Discs"),
-            .schedule => tr("危局", "Deadly Assault"),
+            .schedule => tr("危局＆防卫战", "Assault & Shiyu"),
         };
     }
 };
@@ -35,6 +39,7 @@ const Kind = enum {
     weapons,
     discs,
     random_discs,
+    cleanup_discs,
     save,
     disconnect,
     schedule,
@@ -51,9 +56,10 @@ const Kind = enum {
             .weapons => "创建音擎",
             .discs => "创建定制盘",
             .random_discs => "创建随机盘",
+            .cleanup_discs => "清理闲置驱动盘",
             .save => "保存玩家",
             .disconnect => "断开玩家",
-            .schedule => "修改危局期号",
+            .schedule => "修改日程期号",
             .operation_file => "应用操作文件",
             .backup => "备份账号",
         };
@@ -65,9 +71,10 @@ const Kind = enum {
             .weapons => "Create W-Engines",
             .discs => "Create custom discs",
             .random_discs => "Create random discs",
+            .cleanup_discs => "Clean up idle discs",
             .save => "Save player",
             .disconnect => "Disconnect player",
-            .schedule => "Change Deadly Assault rotation",
+            .schedule => "Change schedule rotation",
             .operation_file => "Apply operation file",
             .backup => "Back up account",
         };
@@ -145,9 +152,27 @@ history_page_only: bool = true,
 history_uid_only: bool = false,
 notification: ?Entry = null,
 page: Page = .avatar,
+avatar_tab: enum { agents, weapons } = .agents,
+weapon_rank_filter: enum { all, s_only, a_only } = .all,
+agent_draft: ControlAgent.Draft = .{},
+agent_queue: [ControlAgent.max_changes]AvatarField = undefined,
+agent_queue_len: u8 = 0,
+agent_queue_pos: u8 = 0,
+agent_queue_avatar_id: u32 = 0,
+cleanup: DiscState.CleanupState = .{},
+cleanup_modal_requested: bool = false,
+slot5_grouping: ?DiscState.Slot5Grouping = null,
+slot5_selector: DiscState.Slot5Selector = .{},
+disc_search: [96:0]u8 = @splat(0),
 rotation_ids: [nodes.len][32:0]u8 = @splat(@splat(0)),
 rotations: []game.Assets.Rotation = &.{},
 rotations_loaded: bool = false,
+shiyu_rotations: []game.Assets.Rotation = &.{},
+shiyu_rotations_loaded: bool = false,
+schedule: ScheduleState = ScheduleState.init(),
+schedule_inputs: [ScheduleState.total_rows][32:0]u8 = @splat(@splat(0)),
+schedule_syntax_err: [ScheduleState.total_rows]bool = @splat(false),
+schedule_inputs_synced: bool = false,
 local_error: [256:0]u8 = @splat(0),
 local_error_en: [256:0]u8 = @splat(0),
 
@@ -157,6 +182,9 @@ pub fn deinit(panel: *Panel, allocator: std.mem.Allocator) void {
     if (panel.rotations_loaded) allocator.free(panel.rotations);
     panel.rotations = &.{};
     panel.rotations_loaded = false;
+    if (panel.shiyu_rotations_loaded) allocator.free(panel.shiyu_rotations);
+    panel.shiyu_rotations = &.{};
+    panel.shiyu_rotations_loaded = false;
 }
 
 const format = i18n.formatTruncate;
@@ -184,6 +212,12 @@ fn selectUid(panel: *Panel, host: *core.Host, uid: u32) void {
     panel.data.selectUid(host.allocator, uid);
     if (previous != 0 or uid == 0) panel.player = .{};
     panel.player.avatar_input = null;
+    panel.agent_draft.reset();
+    panel.agent_queue_len = 0;
+    panel.agent_queue_pos = 0;
+    panel.agent_queue_avatar_id = 0;
+    panel.cleanup.syncFromView(null);
+    panel.disc_search = @splat(0);
     panel.local_error[0] = 0;
     if (uid != 0) panel.inspect(host);
 }
@@ -204,17 +238,28 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
     if (context) |target| {
         const original = std.mem.sliceTo(&snapshot.admin_result, 0);
         panel.record(std.Io.Clock.real.now(host.io).toMilliseconds(), target, snapshot.admin_ok, original, original, true);
-        if (target.kind == .schedule and snapshot.admin_ok) panel.rotation_ids = @splat(@splat(0));
+        if (target.kind == .schedule and snapshot.admin_ok) {
+            panel.rotation_ids = @splat(@splat(0));
+            panel.schedule.syncFromSnapshot(snapshot, panel.rotations, panel.shiyu_rotations);
+            panel.schedule.resetDraft(panel.rotations, panel.shiyu_rotations);
+            panel.schedule_syntax_err = @splat(false);
+            panel.schedule_inputs_synced = false;
+        }
     }
     switch (pending) {
         .inspect => {
             if (host.takePlayerView()) |view| {
                 panel.data.accept(host.allocator, view) catch |err| {
                     panel.data.failRead(host.allocator);
+                    panel.cleanup.syncFromView(null);
                     panel.reportError(host, null, "载入玩家数据", "Load player data", err);
+                    return;
                 };
+                panel.cleanup.syncFromView(if (panel.data.view) |*v| v else null);
+                if (panel.data.avatar()) |item| panel.agent_draft.syncFromAvatar(item);
             } else {
                 panel.data.failRead(host.allocator);
+                panel.cleanup.syncFromView(null);
                 if (!snapshot.admin_ok) {
                     panel.local_error = snapshot.admin_result;
                     panel.local_error_en = snapshot.admin_result;
@@ -222,8 +267,30 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
             }
         },
         .edit, .save => {
+            const is_cleanup = if (context) |target| target.kind == .cleanup_discs else false;
+            if (is_cleanup) {
+                panel.cleanup.markCompleted(if (panel.data.view) |*v| v else null);
+            }
+            if (pending == .edit and snapshot.admin_ok and panel.agent_queue_pos < panel.agent_queue_len and !closing and snapshot.state == .running) {
+                panel.notification = null;
+                const next_field = panel.agent_queue[panel.agent_queue_pos];
+                panel.agent_queue_pos += 1;
+                if (panel.sendEdit(host, .{ .avatar = .{ .id = panel.agent_queue_avatar_id, .field = next_field } })) |_| {
+                    return;
+                } else |err| {
+                    panel.agent_queue_len = 0;
+                    panel.agent_queue_pos = 0;
+                    panel.reportError(host, .avatar, "编辑角色", "Edit agent", err);
+                }
+            } else {
+                panel.agent_queue_len = 0;
+                panel.agent_queue_pos = 0;
+            }
             const same_player = if (context) |target| target.uid == panel.data.uid else false;
-            if (same_player and pending == .edit and snapshot.admin_ok and panel.submitted_avatar) panel.data.editor.dirty = false;
+            if (same_player and pending == .edit and snapshot.admin_ok and panel.submitted_avatar) {
+                panel.data.editor.dirty = false;
+                panel.agent_draft.initialized = false;
+            }
             // A failed save or notification can follow an actual memory change.
             if (!closing and snapshot.state == .running and panel.data.uid != 0) panel.inspect(host);
         },
@@ -237,10 +304,11 @@ pub fn update(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing:
     panel.finishRequest(host, snapshot, closing);
     if (snapshot.state != .running) {
         if (panel.pending != null) return;
-        if (panel.listed_player != null or panel.hasScheduleDraft() or panel.data.uid != 0 or panel.rotations_loaded) {
+        if (panel.listed_player != null or panel.hasScheduleDraft() or panel.schedule.hasDirty() or panel.data.uid != 0 or panel.rotations_loaded or panel.shiyu_rotations_loaded) {
             panel.deinit(host.allocator);
             panel.* = .{
                 .page = panel.page,
+                .avatar_tab = panel.avatar_tab,
                 .history = panel.history,
                 .history_open = panel.history_open,
                 .history_page_only = panel.history_page_only,
@@ -280,7 +348,8 @@ pub fn flushNotification(panel: *Panel, notifications: *Notifications, now_ms: i
             .avatar => .{ "角色已修改", "Agent updated" },
             .weapons => .{ "音擎已创建", "W-Engines created" },
             .discs, .random_discs => .{ "驱动盘已创建", "Drive Discs created" },
-            .schedule => .{ "危局期号已保存，重登生效", "Rotation saved. Sign in again to apply." },
+            .cleanup_discs => .{ "闲置驱动盘已清理", "Idle Drive Discs cleaned up" },
+            .schedule => .{ "日程期号已保存，重登生效", "Schedule saved. Sign in again to apply." },
             .save => .{ "账号已保存", "Account saved" },
             .disconnect => .{ "玩家已断开", "Player disconnected" },
             .backup => .{ "账号已备份", "Account backed up" },
@@ -307,14 +376,17 @@ fn drawEntry(entry: *const Entry) void {
     var time: [40]u8 = undefined;
     const status = if (entry.ok) tr("已完成", "Completed") else tr("失败", "Failed");
     const title = if (entry.context.uid) |uid|
-        i18n.bufPrintTruncateZ(&buffer, "{s} / UID {d} / {s} / {s}", .{ logging.formatTime(&time, entry.when_ms), uid, entry.context.kind.label(), status })
+        i18n.bufPrintTruncateZ(&buffer, "{s} · UID {d} · {s} · {s}", .{ logging.formatTime(&time, entry.when_ms), uid, entry.context.kind.label(), status })
     else
-        i18n.bufPrintTruncateZ(&buffer, "{s} / {s} / {s} / {s}", .{ logging.formatTime(&time, entry.when_ms), tr("全局", "Global"), entry.context.kind.label(), status });
+        i18n.bufPrintTruncateZ(&buffer, "{s} · {s} · {s} · {s}", .{ logging.formatTime(&time, entry.when_ms), tr("全局", "Global"), entry.context.kind.label(), status });
     gui.pyrois_gui_text_wrapped(title.ptr, title.len);
-    if (entry.original) gui.pyrois_gui_text(tr("详情：", "Details:"));
     const message = std.mem.sliceTo(if (i18n.current == .en) &entry.english else &entry.chinese, 0);
-    if (message.len == 0) gui.pyrois_gui_text(tr("无额外说明。", "No additional details.")) else gui.pyrois_gui_text_wrapped(message.ptr, message.len);
-    if (entry.truncated) gui.pyrois_gui_text(tr("（内容过长已截断）", "(Truncated)"));
+    if (message.len == 0) {
+        gui.pyrois_gui_v9_muted_text(tr("无额外说明。", "No additional details."));
+    } else {
+        gui.pyrois_gui_text_wrapped(message.ptr, message.len);
+    }
+    if (entry.truncated) gui.pyrois_gui_v9_muted_text(tr("（内容过长已截断）", "(Truncated)"));
 }
 
 fn drawHistoryModal(panel: *Panel, trigger_open: bool) void {
@@ -324,16 +396,18 @@ fn drawHistoryModal(panel: *Panel, trigger_open: bool) void {
     if (!gui.pyrois_gui_begin_sized_popup(popup_id, 640, 440, &panel.history_open)) return;
     defer gui.pyrois_gui_end_popup();
     if (panel.history.len == 0) {
-        gui.pyrois_gui_muted(tr("本次会话暂无修改记录。", "No operations recorded in this session yet."));
+        gui.pyrois_gui_v9_muted_text(tr("本次会话暂无修改记录。", "No operations recorded in this session yet."));
     } else {
         var buffer: [160]u8 = undefined;
-        gui.pyrois_gui_checkbox(tr("仅当前子页###history_page", "Current subpage only###history_page"), &panel.history_page_only);
-        gui.pyrois_gui_same_line();
-        gui.pyrois_gui_checkbox(tr("仅当前 UID###history_uid", "Current UID only###history_uid"), &panel.history_uid_only);
+        _ = gui.pyrois_gui_v9_toggle("history_page_toggle", tr("仅当前子页", "Current subpage only"), &panel.history_page_only, false, null);
+        gui.pyrois_gui_v9_same_line_gap(16);
+        _ = gui.pyrois_gui_v9_toggle("history_uid_toggle", tr("仅当前 UID", "Current UID only"), &panel.history_uid_only, false, null);
+        gui.pyrois_gui_v9_vgap(4);
         const summary = format(&buffer, "保留最近 {d} 条（已淘汰 {d} 条）", "Showing {d} recent entries ({d} older dropped)", .{ panel.history.len, panel.history.dropped });
-        gui.pyrois_gui_muted(summary);
-        const visible = gui.pyrois_gui_begin_details_body();
-        defer gui.pyrois_gui_end_child();
+        gui.pyrois_gui_v9_muted_text(summary);
+        gui.pyrois_gui_v9_vgap(6);
+        const visible = gui.pyrois_gui_v9_begin_soft_well("history_scroll", 12, 10, gui.pyrois_gui_v9_px(290));
+        defer gui.pyrois_gui_v9_end_soft_well();
         if (visible) {
             var count: usize = 0;
             var index = panel.history.len;
@@ -341,14 +415,19 @@ fn drawHistoryModal(panel: *Panel, trigger_open: bool) void {
                 index -= 1;
                 const entry = &panel.history.entries[index];
                 if (!entry.matches(if (panel.history_page_only) panel.page else null, if (panel.history_uid_only) panel.data.uid else null)) continue;
-                if (count != 0) gui.pyrois_gui_separator();
+                if (count != 0) {
+                    gui.pyrois_gui_v9_vgap(6);
+                    gui.pyrois_gui_v9_hairline(true);
+                    gui.pyrois_gui_v9_vgap(6);
+                }
                 drawEntry(entry);
                 count += 1;
             }
-            if (count == 0) gui.pyrois_gui_muted(tr("没有符合筛选条件的记录。", "No records match the current filters."));
+            if (count == 0) gui.pyrois_gui_v9_muted_text(tr("没有符合筛选条件的记录。", "No records match the current filters."));
         }
     }
-    if (gui.pyrois_gui_form_button(tr("关闭", "Close"), 84, .primary, false)) {
+    gui.pyrois_gui_v9_vgap(8);
+    if (gui.pyrois_gui_v9_button("history_close", tr("关闭", "Close"), .primary, 88, 32, null)) {
         panel.history_open = false;
         gui.pyrois_gui_close_popup();
     }
@@ -363,129 +442,1636 @@ pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing: b
         panel.refreshAccounts(host, snapshot.player_uid);
     }
 
-    gui.pyrois_gui_heading(panel.page.label());
     var header_buf: [224]u8 = undefined;
-    if (!global_scope) {
-        const uid = panel.data.uid;
-        const selectable = running and panel.list_error == null and panel.ids.len != 0 and !busy and panel.pending == null;
-        const selected = if (!running)
-            tr("服务器未运行", "Server offline")
-        else if (panel.list_error != null)
-            tr("读取失败", "Read failed")
-        else if (panel.ids.len == 0)
-            tr("暂无玩家", "No players")
-        else if (uid == 0)
-            tr("请选择玩家", "Select a player")
-        else
-            uidLabel(&header_buf, uid, snapshot);
-        gui.pyrois_gui_begin_disabled(!selectable);
-        if (gui.pyrois_gui_control_toolbar_combo(tr("目标玩家###target-player", "Player###target-player"), selected, 210)) {
-            defer gui.pyrois_gui_end_control_toolbar_combo();
-            for (panel.ids) |id| {
-                if (gui.pyrois_gui_selectable(uidLabel(&header_buf, id, snapshot), id == uid) and id != uid) panel.selectUid(host, id);
-            }
-        }
-        gui.pyrois_gui_end_disabled();
-        gui.pyrois_gui_begin_disabled(!running or busy or panel.pending != null);
-        if (gui.pyrois_gui_control_fits_beside(72)) gui.pyrois_gui_control_inline(8);
-        if (gui.pyrois_gui_action_button(tr("刷新", "Refresh"), .ghost, 72, 0)) panel.refreshTarget(host, snapshot.player_uid);
-        gui.pyrois_gui_end_disabled();
-    } else {
-        gui.pyrois_gui_control_inline(14);
-        gui.pyrois_gui_inline_muted(tr("全局生效（当前数据目录）", "Global scope (active data folder)"));
-    }
     var open_history = false;
-    if (gui.pyrois_gui_control_fits_beside(78)) gui.pyrois_gui_control_inline(8);
-    if (gui.pyrois_gui_action_button(tr("操作历史###management_history_toggle", "History###management_history_toggle"), .ghost, 78, 0)) {
-        panel.history_open = true;
-        open_history = true;
-    }
-    panel.drawHistoryModal(open_history);
-    if (panel.list_error) |err| {
-        gui.pyrois_gui_muted(format(&header_buf, "玩家名单读取失败（{t}），请点「刷新」重试。", "Could not read player list ({t}). Click Refresh.", .{err}));
-    } else if (panel.local_error[0] != 0) {
-        const err_text = std.mem.sliceTo(if (i18n.current == .en) &panel.local_error_en else &panel.local_error, 0);
-        gui.pyrois_gui_status_text(err_text.ptr, err_text.len, .failure);
-    }
-    gui.pyrois_gui_control_gap(6);
 
-    const scroll = gui.pyrois_gui_begin_control_scroll();
-    defer gui.pyrois_gui_end_child();
-    if (!scroll) return;
-    const ready = running and !closing and !snapshot.admin_pending and panel.pending == null and (global_scope or (panel.list_error == null and panel.data.view != null));
-    if (panel.page == .avatar) {
-        {
-            const visible = gui.pyrois_gui_begin_control_card("agent-editor", 0, 18, 14);
-            defer gui.pyrois_gui_end_control_card();
-            if (visible) {
-                gui.pyrois_gui_section_title(tr("角色属性修改", "Edit Agent Attributes"));
-                gui.pyrois_gui_control_gap(4);
-                gui.pyrois_gui_begin_disabled(busy);
-                defer gui.pyrois_gui_end_disabled();
-                panel.drawAction(host, .avatar, ready, running) catch |err| panel.reportError(host, .avatar, "编辑角色", "Edit agent", err);
-            }
-        }
-        gui.pyrois_gui_control_gap(10);
-        {
-            const visible = gui.pyrois_gui_begin_control_card("weapon-editor", 0, 18, 14);
-            defer gui.pyrois_gui_end_control_card();
-            if (visible) {
-                gui.pyrois_gui_section_title(tr("批量创建音擎", "Create W-Engines"));
-                gui.pyrois_gui_control_gap(4);
-                gui.pyrois_gui_begin_disabled(busy);
-                defer gui.pyrois_gui_end_disabled();
-                panel.drawAction(host, .weapons, ready, running) catch |err| panel.reportError(host, .weapons, "创建音擎", "Create W-Engines", err);
-            }
-        }
-        if (host.admin_path) |file| {
-            gui.pyrois_gui_control_gap(10);
-            const visible = gui.pyrois_gui_begin_control_card("admin-file-editor", 0, 18, 14);
-            defer gui.pyrois_gui_end_control_card();
-            if (visible) {
-                gui.pyrois_gui_begin_disabled(busy or !ready);
-                defer gui.pyrois_gui_end_disabled();
-                gui.pyrois_gui_text_wrapped(file.ptr, file.len);
-                if (gui.pyrois_gui_form_button(tr("应用操作文件", "Apply operation file"), 120, .ghost, false)) panel.applyFile(host, file) catch |err| panel.reportError(host, .operation_file, "应用操作文件", "Apply operation file", err);
-            }
-        }
-    } else {
-        {
-            const visible = gui.pyrois_gui_begin_control_card("editor", 0, 18, 14);
-            defer gui.pyrois_gui_end_control_card();
-            if (visible) {
-                gui.pyrois_gui_section_title(if (panel.page == .discs) tr("创建驱动盘", "Create Drive Disc") else tr("修改期号", "Edit rotation"));
-                gui.pyrois_gui_begin_disabled(busy);
-                defer gui.pyrois_gui_end_disabled();
-                if (panel.page == .schedule) {
-                    gui.pyrois_gui_control_gap(2);
-                    panel.drawSchedule(host, snapshot, ready) catch |err| panel.reportError(host, .schedule, "全局日程", "Edit schedule", err);
-                } else {
-                    if (!panel.player.random_discs) {
-                        gui.pyrois_gui_control_inline(20);
-                        const was_free = panel.player.free_disc;
-                        gui.pyrois_gui_checkbox(tr("自由模式", "Free mode"), &panel.player.free_disc);
-                        if (!was_free and panel.player.free_disc) seedFreeDraft(&panel.player);
-                        if (was_free and !panel.player.free_disc and panel.player.normal_disc.suit == 0) {
-                            panel.player.normal_disc.suit = panel.player.custom_disc.suit;
-                            panel.player.normal_disc.slot = panel.player.custom_disc.slot;
-                            updateMain(&panel.player.normal_disc);
-                        }
-                    }
-                    gui.pyrois_gui_control_gap(2);
-                    const disc_action: Action = if (panel.player.random_discs) .random_discs else .discs;
-                    const disc_kind: Kind = if (panel.player.random_discs) .random_discs else .discs;
-                    panel.drawAction(host, disc_action, ready, running) catch |err| panel.reportError(host, disc_kind, "创建驱动盘", "Create Drive Discs", err);
-                    if (panel.player.free_disc and !panel.player.random_discs) {
-                        if (gui.pyrois_gui_form_button(tr("高级数值###free_disc_advanced", "Advanced values###free_disc_advanced"), 96, .ghost, true)) panel.player.disc_advanced = !panel.player.disc_advanced;
-                    }
-                    if (gui.pyrois_gui_form_button(if (panel.player.random_discs) tr("返回定制驱动盘", "Back to custom discs") else tr("批量随机盘…", "Random disc batch…"), 120, .ghost, true)) panel.player.random_discs = !panel.player.random_discs;
-                    if (host.admin_path) |file| {
-                        gui.pyrois_gui_begin_disabled(!ready);
-                        defer gui.pyrois_gui_end_disabled();
-                        gui.pyrois_gui_text_wrapped(file.ptr, file.len);
-                        if (gui.pyrois_gui_form_button(tr("应用操作文件", "Apply operation file"), 120, .ghost, false)) panel.applyFile(host, file) catch |err| panel.reportError(host, .operation_file, "应用操作文件", "Apply operation file", err);
+    if (gui.pyrois_gui_v9_begin_topbar("control_topbar", panel.page.label())) {
+        // Inline sub-mode segmented control
+        switch (panel.page) {
+            .avatar => {
+                const seg_labels = [_][*:0]const u8{
+                    tr("角色", "Agents"),
+                    tr("音擎", "W-Engines"),
+                };
+                var seg_idx: c_int = @backingInt(panel.avatar_tab);
+                if (gui.pyrois_gui_v9_segmented("ctrl_avatar_seg", &seg_labels, 2, &seg_idx, 30, 0, false, null)) {
+                    panel.avatar_tab = if (seg_idx == 1) .weapons else .agents;
+                }
+            },
+            .discs => {
+                const seg_labels = [_][*:0]const u8{
+                    tr("常规精调", "Standard"),
+                    tr("自由定制", "Custom"),
+                    tr("批量随机", "Random"),
+                };
+                var mode_idx: c_int = if (panel.player.random_discs) 2 else if (panel.player.free_disc) 1 else 0;
+                const prev_mode = mode_idx;
+                if (gui.pyrois_gui_v9_segmented("ctrl_disc_seg", &seg_labels, 3, &mode_idx, 30, 0, false, null) and mode_idx != prev_mode) {
+                    const was_free = panel.player.free_disc;
+                    switch (mode_idx) {
+                        0 => {
+                            panel.player.random_discs = false;
+                            panel.player.free_disc = false;
+                            if (was_free and panel.player.normal_disc.suit == 0) {
+                                panel.player.normal_disc.suit = panel.player.custom_disc.suit;
+                                panel.player.normal_disc.slot = panel.player.custom_disc.slot;
+                                updateMain(&panel.player.normal_disc);
+                            }
+                        },
+                        1 => {
+                            panel.player.random_discs = false;
+                            panel.player.free_disc = true;
+                            if (!was_free) seedFreeDraft(&panel.player);
+                        },
+                        2 => {
+                            panel.player.random_discs = true;
+                        },
+                        else => {},
                     }
                 }
+            },
+            .schedule => {
+                gui.pyrois_gui_v9_muted_text_vc(tr("全局生效", "Global scope"), 30);
+            },
+        }
+
+        // Right-aligned toolbar cluster
+        const hist_lbl = tr("操作历史", "History");
+        const refresh_lbl = tr("刷新", "Refresh");
+        const cleanup_lbl = tr("清理闲置盘", "Clean up discs");
+        const gap_px = gui.pyrois_gui_v9_px(8);
+        const hist_w = gui.pyrois_gui_v9_measure_button_w(hist_lbl, 82, 30);
+
+        if (!global_scope) {
+            const combo_w = gui.pyrois_gui_v9_px(164);
+            const ref_w = gui.pyrois_gui_v9_measure_button_w(refresh_lbl, 62, 30);
+            const show_cleanup = panel.page == .discs;
+            const cl_w = if (show_cleanup) gui.pyrois_gui_v9_measure_button_w(cleanup_lbl, 98, 30) + gap_px else 0;
+            const total_w = combo_w + gap_px + ref_w + gap_px + cl_w + hist_w;
+            gui.pyrois_gui_same_line();
+            gui.pyrois_gui_v9_align_right_px(total_w, 30);
+
+            const uid = panel.data.uid;
+            const selectable = running and panel.list_error == null and panel.ids.len != 0 and !busy and panel.pending == null;
+            const uid_preview: [:0]const u8 = if (!running)
+                tr("服务器未运行", "Server offline")
+            else if (panel.list_error != null)
+                tr("读取失败", "Read failed")
+            else if (panel.ids.len == 0)
+                tr("暂无玩家", "No players")
+            else if (uid == 0)
+                tr("请选择玩家", "Select a player")
+            else
+                uidLabel(&header_buf, uid, snapshot);
+            const uid_reason: ?[*:0]const u8 = if (!running)
+                tr("请先启动服务器", "Start the server first")
+            else if (busy)
+                tr("后台操作进行中", "Operation in progress")
+            else
+                null;
+            if (gui.pyrois_gui_v9_combo_trigger("ctrl_uid_combo", uid_preview, combo_w, 30, !selectable, uid_reason)) {
+                gui.pyrois_gui_open_popup("ctrl_uid_popup");
+            }
+            if (gui.pyrois_gui_v9_begin_combo_popup("ctrl_uid_popup", combo_w, 240)) {
+                defer gui.pyrois_gui_v9_end_combo_popup();
+                for (panel.ids) |id| {
+                    var ub: [64]u8 = undefined;
+                    if (gui.pyrois_gui_selectable(uidLabel(&ub, id, snapshot), id == uid) and id != uid) {
+                        panel.selectUid(host, id);
+                    }
+                }
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("ctrl_refresh", refresh_lbl, if (!running or busy) .disabled else .subtle, 62, 30, if (!running) tr("请先启动服务器", "Start the server first") else if (busy) tr("后台操作进行中", "Operation in progress") else null)) {
+                panel.refreshTarget(host, snapshot.player_uid);
+            }
+            if (show_cleanup) {
+                gui.pyrois_gui_v9_same_line_gap(8);
+                const can_open_cleanup = running and !busy and panel.data.view != null;
+                if (gui.pyrois_gui_v9_button("ctrl_cleanup_discs", cleanup_lbl, if (can_open_cleanup) .danger_ghost else .disabled, 98, 30, if (!running) tr("请先启动服务器", "Start the server first") else if (panel.data.view == null) tr("请先读取账号数据", "Load account data first") else if (busy) tr("后台操作进行中", "Operation in progress") else null)) {
+                    panel.cleanup.syncFromView(if (panel.data.view) |*v| v else null);
+                    panel.cleanup_modal_requested = true;
+                }
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+        } else {
+            gui.pyrois_gui_same_line();
+            gui.pyrois_gui_v9_align_right_px(hist_w, 30);
+        }
+
+        if (gui.pyrois_gui_v9_button("ctrl_history", hist_lbl, .subtle, 82, 30, null)) {
+            panel.history_open = true;
+            open_history = true;
+        }
+    }
+    gui.pyrois_gui_v9_end_topbar();
+
+    panel.drawHistoryModal(open_history);
+    if (panel.page == .discs) {
+        panel.drawCleanupDiscsModal(host, running and !busy);
+    }
+
+    // Inline error alert strip (if any)
+    if (panel.list_error) |err| {
+        const open_err = gui.pyrois_gui_v9_begin_alert_well("ctrl_list_err", .err);
+        defer gui.pyrois_gui_v9_end_alert_well();
+        if (open_err) {
+            gui.pyrois_gui_text(format(&header_buf, "玩家名单读取失败（{t}），请点「刷新」重试。", "Could not read player list ({t}). Click Refresh.", .{err}));
+        }
+    } else if (panel.local_error[0] != 0) {
+        const open_err = gui.pyrois_gui_v9_begin_alert_well("ctrl_local_err", .err);
+        defer gui.pyrois_gui_v9_end_alert_well();
+        if (open_err) {
+            const err_text = std.mem.sliceTo(if (i18n.current == .en) &panel.local_error_en else &panel.local_error, 0);
+            gui.pyrois_gui_v9_status_dot_text(err_text, .failure, true);
+        }
+    }
+
+    const ready = running and !closing and !snapshot.admin_pending and panel.pending == null and (global_scope or (panel.list_error == null and panel.data.view != null));
+
+    switch (panel.page) {
+        .avatar => switch (panel.avatar_tab) {
+            .agents => panel.drawAgentsTab(host, ready, running),
+            .weapons => panel.drawWeaponsTab(host, ready, running),
+        },
+        .discs => panel.drawDiscsPage(host, ready, running),
+        .schedule => panel.drawSchedulePage(host, snapshot, ready) catch |err|
+            panel.reportError(host, .schedule, "全局日程", "Edit schedule", err),
+    }
+}
+
+fn drawAgentsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) void {
+    const act = ControlAgent.draw(&panel.agent_draft, &panel.data, ready, running, host.admin_path != null);
+    switch (act) {
+        .none => {},
+        .reset_draft => if (panel.data.avatar()) |item| panel.agent_draft.loadFromAvatar(item),
+        .apply_admin_file => if (host.admin_path) |file| {
+            panel.applyFile(host, file) catch |err| panel.reportError(host, .operation_file, "应用操作文件", "Apply operation file", err);
+        },
+        .apply_changes => if (panel.data.avatar()) |item| {
+            const changes = panel.agent_draft.collectChanges(item, &panel.agent_queue);
+            if (changes.len == 0) return;
+            panel.agent_queue_avatar_id = @backingInt(item.id);
+            panel.agent_queue_len = @intCast(changes.len);
+            panel.agent_queue_pos = 1;
+            panel.sendEdit(host, .{ .avatar = .{ .id = panel.agent_queue_avatar_id, .field = changes[0] } }) catch |err| {
+                panel.agent_queue_len = 0;
+                panel.agent_queue_pos = 0;
+                panel.reportError(host, .avatar, "编辑角色", "Edit agent", err);
+            };
+        },
+    }
+}
+
+fn drawWeaponsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) void {
+    const p = &panel.player;
+    const locale = Names.currentLocale();
+    // Promotion tier always follows level automatically (1..20 -> 1, 21..30 -> 2, ..., 51..60 -> 5).
+    p.weapon.star = Disc.weaponStarForLevel(p.weapon.level);
+
+    const side_by_side = gui.pyrois_gui_v9_avail_width() >= gui.pyrois_gui_v9_px(680);
+    if (side_by_side) {
+        const host_open = gui.pyrois_gui_v9_begin_split_host("control_weapons_host", 56.0);
+        defer gui.pyrois_gui_v9_end_split_host();
+        if (host_open) {
+            const avail = gui.pyrois_gui_v9_avail_width();
+            const right_pane_w = gui.pyrois_gui_v9_px(336);
+            const left_w = @max(gui.pyrois_gui_v9_px(360), avail - right_pane_w);
+
+            const left_open = gui.pyrois_gui_v9_begin_split_pane("weapon_config_pane", left_w, false, false);
+            if (left_open) {
+                drawWeaponConfigFields(panel, host, ready, locale);
+            }
+            gui.pyrois_gui_v9_end_split_pane();
+
+            gui.pyrois_gui_v9_same_line_gap(0);
+
+            const right_open = gui.pyrois_gui_v9_begin_split_pane("weapon_preview_pane", 0, false, false);
+            if (right_open) {
+                drawWeaponPreviewCard(panel, false, 0);
+            }
+            gui.pyrois_gui_v9_end_split_pane();
+        }
+    } else {
+        const body_open = gui.pyrois_gui_v9_begin_body("control_weapons_body", 56.0, true);
+        defer gui.pyrois_gui_v9_end_body();
+        if (body_open) {
+            drawWeaponConfigFields(panel, host, ready, locale);
+            gui.pyrois_gui_v9_vgap(16);
+            drawWeaponPreviewCard(panel, false, 0);
+        }
+    }
+
+    {
+        const footer_open = gui.pyrois_gui_v9_begin_sticky_footer("control_weapons_footer", 56.0);
+        defer gui.pyrois_gui_v9_end_sticky_footer();
+        if (footer_open) {
+            var sum_buf: [128]u8 = undefined;
+            gui.pyrois_gui_v9_muted_text_vc(i18n.formatTruncate(&sum_buf, "Lv.{d} · 精炼 {d} · 共 {d} 件", "Lv.{d} · R{d} · x{d}", .{
+                p.weapon.level,
+                p.weapon.refine,
+                p.weapon_count,
+            }), 34);
+
+            const count = weaponBatchCount(p);
+            const can_create = ready and count != null;
+            var cta_buf: [160]u8 = undefined;
+            const cta_lbl: [:0]const u8 = if (p.weapon.id != 0 and !Names.isBRankWeapon(p.weapon.id)) blk: {
+                var wname_cta_buf: [64]u8 = undefined;
+                const nm = weaponDisplayName(p.weapon.id, locale, &wname_cta_buf);
+                break :blk i18n.formatTruncate(&cta_buf, "发放 {d} 件「{s}」", "Create {d} x \"{s}\"", .{ p.weapon_count, nm });
+            } else tr("发放音擎", "Create W-Engines");
+            const cta_w = gui.pyrois_gui_v9_measure_button_w(cta_lbl, 128, 34);
+            gui.pyrois_gui_same_line();
+            gui.pyrois_gui_v9_align_right_px(cta_w, 34);
+            const reason: ?[*:0]const u8 = if (!running)
+                tr("请先启动服务器", "Start the server first")
+            else if (p.weapon.id == 0 or Names.isBRankWeapon(p.weapon.id))
+                tr("请先选择 A 级或 S 级音擎", "Select an A- or S-Rank W-Engine first")
+            else if (!ready)
+                tr("请先读取账号或等待当前操作完成", "Load an account or wait for current operation")
+            else
+                null;
+            if (gui.pyrois_gui_v9_button("weapon_create_cta", cta_lbl, if (can_create) .primary else .disabled, 128, 34, reason)) {
+                var item = p.weapon;
+                item.star = Disc.weaponStarForLevel(item.level);
+                const items: [max_weapon_batch]Weapon = @splat(item);
+                panel.sendEdit(host, .{ .weapons = items[0..count.?] }) catch |err|
+                    panel.reportError(host, .weapons, "创建音擎", "Create W-Engines", err);
+            }
+        }
+    }
+}
+
+fn drawWeaponConfigFields(panel: *Panel, host: *core.Host, ready: bool, locale: game.Assets.Locale) void {
+    const p = &panel.player;
+    const inner_w = @max(gui.pyrois_gui_v9_px(220), gui.pyrois_gui_v9_avail_width());
+
+    gui.pyrois_gui_v9_section_label(tr("选择音擎", "Select W-Engine"));
+    gui.pyrois_gui_v9_vgap(8);
+
+    const rank_labels = [_][*:0]const u8{
+        tr("全部", "All"),
+        "S",
+        "A",
+    };
+    var rank_idx: c_int = @backingInt(panel.weapon_rank_filter);
+    if (gui.pyrois_gui_v9_segmented("weapon_rank_seg", &rank_labels, 3, &rank_idx, 34, 0, false, null)) {
+        panel.weapon_rank_filter = switch (rank_idx) {
+            1 => .s_only,
+            2 => .a_only,
+            else => .all,
+        };
+    }
+
+    gui.pyrois_gui_v9_vgap(8);
+    var preview_buf: [200]u8 = undefined;
+    var wname_buf: [64]u8 = undefined;
+    const w_preview: [:0]const u8 = if (p.weapon.id == 0 or Names.isBRankWeapon(p.weapon.id))
+        tr("请选择 A 级或 S 级音擎…", "Select an A- or S-Rank W-Engine...")
+    else blk: {
+        const nm = weaponDisplayName(p.weapon.id, locale, &wname_buf);
+        break :blk i18n.bufPrintTruncateZ(&preview_buf, "[{c}] {s} · ID {d}", .{ Names.weaponRank(p.weapon.id), nm, p.weapon.id });
+    };
+    if (gui.pyrois_gui_v9_combo_trigger("weapon_select_combo", w_preview, inner_w, 34, false, null)) {
+        gui.pyrois_gui_open_popup("weapon_select_popup");
+    }
+    if (gui.pyrois_gui_v9_begin_combo_popup("weapon_select_popup", inner_w, 320)) {
+        defer gui.pyrois_gui_v9_end_combo_popup();
+        gui.pyrois_gui_picker_search(tr("搜索音擎名称或 ID…", "Search name or ID..."), &p.weapon_search, p.weapon_search.len + 1);
+        gui.pyrois_gui_v9_vgap(4);
+        const search = std.mem.sliceTo(&p.weapon_search, 0);
+        var found: usize = 0;
+        var choices = Names.byDescendingId(.weapon);
+        var item_buf: [256]u8 = undefined;
+        while (choices.next()) |entry| {
+            if (Names.isBRankWeapon(entry.id)) continue;
+            const rk = Names.weaponRank(entry.id);
+            if (panel.weapon_rank_filter == .s_only and rk != 'S') continue;
+            if (panel.weapon_rank_filter == .a_only and rk != 'A') continue;
+            if (!matchesEntry(search, entry.chs, entry.en, entry.id)) continue;
+            found += 1;
+            const raw_lbl = entry.label(locale);
+            var wn_buf: [64]u8 = undefined;
+            const disp_lbl: [:0]const u8 = if (Names.isPlaceholderText(raw_lbl))
+                i18n.bufPrintTruncateZ(&wn_buf, "ID {d}", .{entry.id})
+            else
+                raw_lbl;
+            const lbl = i18n.bufPrintTruncateZ(&item_buf, "[{c}] {s} · ID {d}###wp_{d}", .{ rk, disp_lbl, entry.id, entry.id });
+            if (gui.pyrois_gui_selectable(lbl, p.weapon.id == entry.id)) {
+                p.weapon.id = entry.id;
+                gui.pyrois_gui_close_popup();
+            }
+        }
+        if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的音擎。", "No matching W-Engines."));
+    }
+
+    gui.pyrois_gui_v9_vgap(14);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(14);
+
+    // Level (promotion tier automatically follows level)
+    gui.pyrois_gui_v9_section_label(tr("等级", "Level"));
+    gui.pyrois_gui_v9_same_line_gap(10);
+    gui.pyrois_gui_v9_muted_text_vc(tr("突破随等级自动匹配", "Promotion matches level"), 22);
+    gui.pyrois_gui_v9_vgap(8);
+    var lv_i: c_int = @intCast(std.math.clamp(p.weapon.level, 1, 60));
+    if (gui.pyrois_gui_v9_stepper("weapon_lv", &lv_i, 1, 60, 60, 10, gui.pyrois_gui_v9_px(142), false, null)) {
+        p.weapon.level = @intCast(std.math.clamp(lv_i, 1, 60));
+        p.weapon.star = Disc.weaponStarForLevel(p.weapon.level);
+    }
+    gui.pyrois_gui_v9_same_line_gap(10);
+    if (gui.pyrois_gui_v9_button("weapon_preset_base", tr("白板 (1)", "Base (1)"), if (p.weapon.level == 1 and p.weapon.refine == 1) .selected else .subtle, 84, 32, null)) {
+        p.weapon.level = 1;
+        p.weapon.star = Disc.weaponStarForLevel(1);
+        p.weapon.refine = 1;
+    }
+    gui.pyrois_gui_v9_same_line_gap(8);
+    if (gui.pyrois_gui_v9_button("weapon_preset_max", tr("满配 (60)", "Max (60)"), if (p.weapon.level == 60 and p.weapon.refine == 5) .selected else .subtle, 88, 32, null)) {
+        p.weapon.level = 60;
+        p.weapon.star = Disc.weaponStarForLevel(60);
+        p.weapon.refine = 5;
+    }
+
+    gui.pyrois_gui_v9_vgap(18);
+
+    // Refinement (1-5)
+    const digits5 = [_][*:0]const u8{ "1", "2", "3", "4", "5" };
+    gui.pyrois_gui_v9_section_label(tr("精炼等级", "Refinement"));
+    gui.pyrois_gui_v9_vgap(8);
+    var ref_idx: c_int = @intCast(std.math.clamp(p.weapon.refine, 1, 5) - 1);
+    if (gui.pyrois_gui_v9_direct_select("weapon_refine", &digits5, 5, &ref_idx, false, 36)) {
+        p.weapon.refine = @intCast(std.math.clamp(ref_idx, 0, 4) + 1);
+    }
+
+    gui.pyrois_gui_v9_vgap(18);
+
+    // Batch count
+    gui.pyrois_gui_v9_section_label(tr("发放件数", "Count"));
+    gui.pyrois_gui_v9_same_line_gap(10);
+    _ = gui.pyrois_gui_v9_badge_vc(tr("单次最多 40 件", "Max 40"), .muted, 24);
+    gui.pyrois_gui_v9_vgap(8);
+    var cnt_i: c_int = @intCast(std.math.clamp(p.weapon_count, 1, max_weapon_batch));
+    if (gui.pyrois_gui_v9_stepper("weapon_cnt", &cnt_i, 1, max_weapon_batch, 1, 5, gui.pyrois_gui_v9_px(142), false, null)) {
+        p.weapon_count = @intCast(std.math.clamp(cnt_i, 1, max_weapon_batch));
+    }
+    const quick_counts = [_]u8{ 1, 5, 10 };
+    for (quick_counts) |q| {
+        gui.pyrois_gui_v9_same_line_gap(8);
+        var qid_buf: [24]u8 = undefined;
+        var qlbl_buf: [16]u8 = undefined;
+        const qid = i18n.bufPrintTruncateZ(&qid_buf, "weapon_cnt_q_{d}", .{q});
+        const qlbl = i18n.bufPrintTruncateZ(&qlbl_buf, "{d}", .{q});
+        if (gui.pyrois_gui_v9_button(qid, qlbl, if (p.weapon_count == q) .selected else .subtle, 42, 32, null)) {
+            p.weapon_count = q;
+        }
+    }
+
+    if (host.admin_path) |file| {
+        gui.pyrois_gui_v9_vgap(16);
+        gui.pyrois_gui_v9_hairline(true);
+        gui.pyrois_gui_v9_vgap(10);
+        if (gui.pyrois_gui_v9_button("weapon_admin_file", tr("应用操作文件", "Apply operation file"), if (ready) .secondary else .disabled, 132, 32, if (!ready) tr("请先启动服务器并读取账号", "Start the server and load an account first") else null)) {
+            panel.applyFile(host, file) catch |err| panel.reportError(host, .operation_file, "应用操作文件", "Apply operation file", err);
+        }
+    }
+}
+
+fn drawWeaponPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32) void {
+    const p = &panel.player;
+    const locale = Names.currentLocale();
+    const card_w: f32 = if (side_by_side) width_px else 0;
+    const open = gui.pyrois_gui_v9_begin_hairline_card("weapon_preview_card", false, 18, 16, card_w, 0);
+    defer gui.pyrois_gui_v9_end_hairline_card();
+    if (!open) return;
+
+    const inner_w = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
+    if (p.weapon.id == 0 or Names.isBRankWeapon(p.weapon.id)) {
+        gui.pyrois_gui_v9_section_label(tr("音擎属性预览", "W-Engine Preview"));
+        gui.pyrois_gui_v9_vgap(8);
+        const well = gui.pyrois_gui_v9_begin_soft_well("weapon_prev_empty", 14, 14, 0);
+        defer gui.pyrois_gui_v9_end_soft_well();
+        if (well) {
+            gui.pyrois_gui_v9_muted_text(tr("在左侧选择 A 级或 S 级音擎后，此处将实时展示对应等级的基础攻击力、高级属性与精炼状态。", "Choose an A- or S-Rank W-Engine on the left to preview its live base ATK, advanced stat, and refinement."));
+        }
+        return;
+    }
+
+    var wname_buf: [64]u8 = undefined;
+    const nm = weaponDisplayName(p.weapon.id, locale, &wname_buf);
+    gui.pyrois_gui_v9_rank_badge(Names.weaponRank(p.weapon.id), 26);
+    gui.pyrois_gui_v9_same_line_gap(10);
+    gui.pyrois_gui_v9_section_label(nm);
+    gui.pyrois_gui_v9_vgap(4);
+    var meta_buf: [96]u8 = undefined;
+    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&meta_buf, "等级 {d} / 60  ·  精炼 {d}  ·  ID {d}", "Lv.{d} / 60  ·  R{d}  ·  ID {d}", .{
+        p.weapon.level,
+        p.weapon.refine,
+        p.weapon.id,
+    }));
+
+    gui.pyrois_gui_v9_vgap(12);
+    gui.pyrois_gui_v9_muted_text(tr("属性面板", "Stats"));
+    gui.pyrois_gui_v9_vgap(6);
+
+    const eff_star = Disc.weaponStarForLevel(p.weapon.level);
+    if (Names.activeCatalog()) |cat| {
+        if (Disc.calcWeaponStats(cat, p.weapon.id, p.weapon.level, eff_star)) |st| {
+            var base_v_buf: [32]u8 = undefined;
+            var rand_v_buf: [32]u8 = undefined;
+            const base_v = Disc.formatPropertyValue(&base_v_buf, st.base_key, st.base_value);
+            const rand_v = Disc.formatPropertyValue(&rand_v_buf, st.rand_key, st.rand_value);
+            gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(st.base_key), null, base_v, true, inner_w, 36);
+            gui.pyrois_gui_v9_vgap(6);
+            gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(st.rand_key), null, rand_v, false, inner_w, 36);
+        } else {
+            gui.pyrois_gui_v9_muted_text(tr("当前模板暂无属性明细。", "No stat preview available for this template."));
+        }
+    } else {
+        gui.pyrois_gui_v9_muted_text(tr("资源目录加载后将显示实时属性。", "Stats preview available once catalog loads."));
+    }
+
+    gui.pyrois_gui_v9_vgap(14);
+    var ref_buf: [64]u8 = undefined;
+    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&ref_buf, "精炼阶段 {d} / 5", "Refinement {d} / 5", .{p.weapon.refine}));
+    gui.pyrois_gui_v9_vgap(6);
+    gui.pyrois_gui_v9_disc_pip_bar("weapon_refine_pips", p.weapon.refine, 5, inner_w);
+
+    gui.pyrois_gui_v9_vgap(14);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(10);
+    var foot_buf: [128]u8 = undefined;
+    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&foot_buf, "批量发放 {d} 件，已按 Lv.{d} 自动匹配突破阶段 {d}。", "Batch x{d}; promotion tier {d} auto-matched for Lv.{d}.", .{
+        p.weapon_count,
+        p.weapon.level,
+        eff_star,
+    }));
+}
+
+fn ensureSlot5Grouping(panel: *Panel) *const DiscState.Slot5Grouping {
+    if (panel.slot5_grouping == null) {
+        if (Names.activeCatalog()) |cat| {
+            panel.slot5_grouping = DiscState.Slot5Grouping.fromCatalog(cat) catch DiscState.Slot5Grouping.fromActiveDiscRules();
+        } else {
+            panel.slot5_grouping = DiscState.Slot5Grouping.fromActiveDiscRules();
+        }
+        panel.slot5_selector = DiscState.Slot5Selector.init(&panel.slot5_grouping.?, panel.player.normal_disc.main);
+    }
+    return &panel.slot5_grouping.?;
+}
+
+fn drawDiscSetCombo(panel: *Panel, suit: *u32, width_px: f32) void {
+    const locale = Names.currentLocale();
+    var preview_buf: [200]u8 = undefined;
+    const preview: [:0]const u8 = if (suit.* == 0)
+        tr("请选择驱动盘套装…", "Choose a Drive Disc set...")
+    else blk: {
+        const nm = Names.lookupLocale(.disc, suit.*, locale) orelse i18n.bufPrintTruncateZ(&preview_buf, "ID {d}", .{suit.*});
+        break :blk i18n.bufPrintTruncateZ(&preview_buf, "{s} · ID {d}", .{ nm, suit.* });
+    };
+    if (gui.pyrois_gui_v9_combo_trigger("disc_set_combo", preview, width_px, 34, false, null)) {
+        gui.pyrois_gui_open_popup("disc_set_popup");
+    }
+    if (gui.pyrois_gui_v9_begin_combo_popup("disc_set_popup", width_px, 320)) {
+        defer gui.pyrois_gui_v9_end_combo_popup();
+        gui.pyrois_gui_picker_search(tr("搜索套装名称或 ID…", "Search set name or ID..."), &panel.disc_search, panel.disc_search.len + 1);
+        gui.pyrois_gui_v9_vgap(4);
+        const search = std.mem.sliceTo(&panel.disc_search, 0);
+        var choices = Names.byDescendingId(.disc);
+        var item_buf: [256]u8 = undefined;
+        var found: usize = 0;
+        while (choices.next()) |entry| {
+            if (!matchesEntry(search, entry.chs, entry.en, entry.id)) continue;
+            found += 1;
+            if (gui.pyrois_gui_selectable(entryLabel(&item_buf, entry.label(locale), entry.id), suit.* == entry.id)) {
+                suit.* = entry.id;
+                gui.pyrois_gui_close_popup();
+            }
+        }
+        if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的套装。", "No matching sets."));
+    }
+}
+
+fn drawDiscConfigFields(
+    panel: *Panel,
+    host: *core.Host,
+    ready: bool,
+    properties: *[5]Property,
+    count: ?usize,
+) ?game.Admin.DiscSpec {
+    const p = &panel.player;
+    var built_spec: ?game.Admin.DiscSpec = null;
+    const inner_w = @max(gui.pyrois_gui_v9_px(220), gui.pyrois_gui_v9_avail_width());
+    const suit_ptr = if (p.random_discs) &p.suit else if (p.free_disc) &p.custom_disc.suit else &p.normal_disc.suit;
+
+    // 1. Set
+    gui.pyrois_gui_v9_section_label(tr("套装", "Set"));
+    drawDiscSetCombo(panel, suit_ptr, inner_w);
+
+    gui.pyrois_gui_v9_vgap(2);
+
+    // 2. Slot
+    gui.pyrois_gui_v9_section_label(tr("盘位", "Slot"));
+    if (p.random_discs) {
+        const rlabels = [_][*:0]const u8{ tr("随机", "Random"), "1", "2", "3", "4", "5", "6" };
+        var ridx: c_int = if (p.random_slot) |s| @intCast(s) else 0;
+        if (gui.pyrois_gui_v9_direct_select("disc_rand_slot", &rlabels, 7, &ridx, false, 34)) {
+            p.random_slot = if (ridx == 0) null else @intCast(ridx);
+        }
+        gui.pyrois_gui_v9_vgap(6);
+        const well = gui.pyrois_gui_v9_begin_soft_well("disc_rand_left_well", 14, 12, 0);
+        defer gui.pyrois_gui_v9_end_soft_well();
+        if (well) {
+            gui.pyrois_gui_v9_heading_label(tr("随机生成策略", "Random Roll Rules"));
+            gui.pyrois_gui_v9_muted_text(tr("• 固定生成 S 级 15 级驱动盘，可直接用于实战配装测试。", "• Guaranteed S-Rank Lv.15 discs ready for combat testing."));
+            gui.pyrois_gui_v9_muted_text(tr("• 主属性按槽位合法词条池随机抽取，副属性自动生成 4 条不重复词条。", "• Valid slot main stat with 4 unique random substats."));
+            gui.pyrois_gui_v9_muted_text(tr("• 副属性合计额外强化 4–5 次，模拟真实成品强化波动。", "• 4–5 total extra substat rolls mirroring real upgrades."));
+        }
+    } else {
+        const slot_ptr = if (p.free_disc) &p.custom_disc.slot else &p.normal_disc.slot;
+        const prev_slot = slot_ptr.*;
+        const slabels = [_][*:0]const u8{ "1", "2", "3", "4", "5", "6" };
+        var sidx: c_int = @intCast(std.math.clamp(slot_ptr.*, 1, 6) - 1);
+        if (gui.pyrois_gui_v9_direct_select("disc_slot_bar", &slabels, 6, &sidx, false, 32)) {
+            slot_ptr.* = @intCast(std.math.clamp(sidx, 0, 5) + 1);
+        }
+        if (!p.free_disc and prev_slot != slot_ptr.*) {
+            updateMain(&p.normal_disc);
+            if (slot_ptr.* == 5) {
+                const grp = ensureSlot5Grouping(panel);
+                _ = panel.slot5_selector.syncFromMainKey(grp, p.normal_disc.main);
+            }
+        }
+
+        gui.pyrois_gui_v9_vgap(2);
+        if (!p.free_disc) {
+            built_spec = drawNormalDiscV9(panel, &p.normal_disc, properties, inner_w);
+        } else {
+            built_spec = drawFreeDiscV9(p, properties, inner_w);
+        }
+    }
+
+    // 3. Batch count + quick presets
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_text_vc(tr("发放件数", "Count"), 32, true);
+    gui.pyrois_gui_v9_same_line_gap(10);
+    var dc_i: c_int = @intCast(count orelse 1);
+    if (gui.pyrois_gui_v9_stepper("disc_cnt_step", &dc_i, 1, 40, 1, 5, gui.pyrois_gui_v9_px(124), false, null)) {
+        const clamped: usize = @intCast(std.math.clamp(dc_i, 1, 40));
+        _ = std.fmt.bufPrintSentinel(&p.disc_count_text, "{d}", .{clamped}, 0) catch {};
+    }
+    const quick_list: []const usize = if (p.random_discs) &.{ 1, 5, 10, 20, 40 } else &.{ 1, 5, 10 };
+    for (quick_list) |q| {
+        gui.pyrois_gui_v9_same_line_gap(6);
+        var qid_buf: [24]u8 = undefined;
+        var qlbl_buf: [16]u8 = undefined;
+        const qid = i18n.bufPrintTruncateZ(&qid_buf, "disc_cnt_q_{d}", .{q});
+        const qlbl = i18n.bufPrintTruncateZ(&qlbl_buf, "{d}", .{q});
+        if (gui.pyrois_gui_v9_button(qid, qlbl, if (count == q) .selected else .subtle, 38, 32, null)) {
+            _ = std.fmt.bufPrintSentinel(&p.disc_count_text, "{d}", .{q}, 0) catch {};
+        }
+    }
+    if (!p.random_discs) {
+        gui.pyrois_gui_v9_same_line_gap(8);
+        gui.pyrois_gui_v9_muted_text_vc(tr("上限 40", "Max 40"), 32);
+    }
+
+    if (host.admin_path) |file| {
+        gui.pyrois_gui_v9_vgap(14);
+        gui.pyrois_gui_v9_hairline(true);
+        gui.pyrois_gui_v9_vgap(10);
+        if (gui.pyrois_gui_v9_button("disc_admin_file", tr("应用操作文件", "Apply operation file"), if (ready) .secondary else .disabled, 132, 32, if (!ready) tr("请先启动服务器并读取账号", "Start the server and load an account first") else null)) {
+            panel.applyFile(host, file) catch |err| panel.reportError(host, .operation_file, "应用操作文件", "Apply operation file", err);
+        }
+    }
+    return built_spec;
+}
+
+fn drawDiscsPage(panel: *Panel, host: *core.Host, ready: bool, running: bool) void {
+    const p = &panel.player;
+    var properties: [5]Property = undefined;
+    var built_spec: ?game.Admin.DiscSpec = null;
+    const count = batchCount(std.mem.sliceTo(&p.disc_count_text, 0));
+
+    const side_by_side = gui.pyrois_gui_v9_avail_width() >= gui.pyrois_gui_v9_px(680);
+    if (side_by_side) {
+        const host_open = gui.pyrois_gui_v9_begin_split_host("control_discs_host", 56.0);
+        defer gui.pyrois_gui_v9_end_split_host();
+        if (host_open) {
+            const avail = gui.pyrois_gui_v9_avail_width();
+            const right_pane_w = gui.pyrois_gui_v9_px(344);
+            const left_w = @max(gui.pyrois_gui_v9_px(360), avail - right_pane_w);
+
+            const left_open = gui.pyrois_gui_v9_begin_split_pane("disc_config_pane", left_w, false, false);
+            if (left_open) {
+                built_spec = drawDiscConfigFields(panel, host, ready, &properties, count);
+            }
+            gui.pyrois_gui_v9_end_split_pane();
+
+            gui.pyrois_gui_v9_same_line_gap(0);
+
+            const right_open = gui.pyrois_gui_v9_begin_split_pane("disc_preview_pane", 0, false, false);
+            if (right_open) {
+                drawDiscPreviewCard(panel, false, 0, count orelse 1);
+            }
+            gui.pyrois_gui_v9_end_split_pane();
+        }
+    } else {
+        const body_open = gui.pyrois_gui_v9_begin_body("control_discs_body", 56.0, true);
+        defer gui.pyrois_gui_v9_end_body();
+        if (body_open) {
+            built_spec = drawDiscConfigFields(panel, host, ready, &properties, count);
+            gui.pyrois_gui_v9_vgap(16);
+            drawDiscPreviewCard(panel, false, 0, count orelse 1);
+        }
+    }
+
+    {
+        const footer_open = gui.pyrois_gui_v9_begin_sticky_footer("control_discs_footer", 56.0);
+        defer gui.pyrois_gui_v9_end_sticky_footer();
+        if (footer_open) {
+            if (p.random_discs) {
+                var sbuf: [128]u8 = undefined;
+                gui.pyrois_gui_v9_muted_text_vc(if (p.random_slot) |s|
+                    i18n.formatTruncate(&sbuf, "S 级 15 级 · {d} 号位 · 随机词条", "S-Rank Lv.15 · Slot {d} · Random stats", .{s})
+                else
+                    tr("S 级 15 级 · 随机槽位与词条", "S-Rank Lv.15 · Random slot & stats"), 34);
+            } else if (!p.free_disc) {
+                var used: u32 = 0;
+                for (p.normal_disc.subs) |s| used += s.rolls;
+                var sbuf: [96]u8 = undefined;
+                gui.pyrois_gui_v9_muted_text_vc(i18n.formatTruncate(&sbuf, "S 级 15 级 · 强化分配 {d} / 5", "S-Rank Lv.15 · Rolls {d} / 5", .{used}), 34);
+            } else {
+                const q: []const u8 = switch (p.custom_disc.quality) {
+                    .s => "S",
+                    .a => "A",
+                    .b => "B",
+                };
+                var sbuf: [96]u8 = undefined;
+                gui.pyrois_gui_v9_muted_text_vc(i18n.formatTruncate(&sbuf, "自由定制 · {s} 级 Lv.{d}", "Custom · {s}-Rank Lv.{d}", .{ q, p.custom_disc.level }), 34);
+            }
+
+            const valid_rand = p.suit != 0 and p.suit % 100 == 0;
+            const can_create = ready and count != null and (if (p.random_discs) valid_rand else built_spec != null);
+            var cta_buf: [96]u8 = undefined;
+            const cta_lbl: [:0]const u8 = if (p.random_discs)
+                i18n.formatTruncate(&cta_buf, "生成 {d} 件随机盘", "Roll {d} random discs", .{count orelse 1})
+            else
+                i18n.formatTruncate(&cta_buf, "发放 {d} 件驱动盘", "Create {d} discs", .{count orelse 1});
+            const cta_w = gui.pyrois_gui_v9_measure_button_w(cta_lbl, 132, 34);
+            gui.pyrois_gui_same_line();
+            gui.pyrois_gui_v9_align_right_px(cta_w, 34);
+            const reason: ?[*:0]const u8 = if (!running)
+                tr("请先启动服务器", "Start the server first")
+            else if (!ready)
+                tr("请先读取账号或等待当前操作完成", "Load an account or wait for current operation")
+            else if (p.random_discs and !valid_rand)
+                tr("请先选择有效套装", "Select a valid set first")
+            else if (!p.random_discs and built_spec == null)
+                tr("请先选择有效套装和主属性", "Select a valid set and main stat first")
+            else
+                null;
+            if (gui.pyrois_gui_v9_button("disc_create_cta", cta_lbl, if (can_create) .primary else .disabled, 132, 34, reason)) {
+                if (p.random_discs) {
+                    var seed: u64 = undefined;
+                    host.io.random(std.mem.asBytes(&seed));
+                    var prng = std.Random.DefaultPrng.init(seed);
+                    var items: [40]game.Admin.DiscSpec = undefined;
+                    var props_arr: [40][5]Property = undefined;
+                    var ok_build = true;
+                    for (items[0..count.?], props_arr[0..count.?]) |*item, *dst| {
+                        item.* = Disc.random(prng.random(), p.suit, p.random_slot, dst) catch |err| {
+                            panel.reportError(host, .random_discs, "创建随机盘", "Create random discs", err);
+                            ok_build = false;
+                            break;
+                        };
+                    }
+                    if (ok_build) {
+                        panel.sendEdit(host, .{ .discs = items[0..count.?] }) catch |err|
+                            panel.reportError(host, .random_discs, "创建随机盘", "Create random discs", err);
+                    }
+                } else {
+                    const items: [40]game.Admin.DiscSpec = @splat(built_spec.?);
+                    panel.sendEdit(host, .{ .discs = items[0..count.?] }) catch |err|
+                        panel.reportError(host, .discs, "创建驱动盘", "Create Drive Discs", err);
+                }
+            }
+        }
+    }
+}
+
+fn drawNormalDiscV9(panel: *Panel, draft: *Disc.Normal, properties: *[5]Property, inner_w: f32) ?game.Admin.DiscSpec {
+    const english = i18n.current == .en;
+    const prev_main = draft.main;
+
+    gui.pyrois_gui_v9_section_label(tr("主属性", "Main Stat"));
+
+    if (draft.slot <= 3) {
+        if (Disc.statByKey(draft.main)) |s| {
+            var vbuf: [32]u8 = undefined;
+            const lv15_v = Disc.calcDiscMainValue(Names.activeCatalog(), .s, 15, s.main_base);
+            const vstr = Disc.formatPropertyValue(&vbuf, s.key, lv15_v);
+            gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(s.key), null, vstr, false, @min(inner_w, gui.pyrois_gui_v9_px(260)), 32);
+            gui.pyrois_gui_v9_same_line_gap(10);
+            gui.pyrois_gui_v9_muted_text_vc(tr("固定主属性", "Fixed slot stat"), 32);
+        } else {
+            _ = gui.pyrois_gui_v9_badge(tr("固定主属性", "Fixed main stat"), .muted);
+        }
+    } else if (draft.slot == 5) {
+        const grp = ensureSlot5Grouping(panel);
+        _ = panel.slot5_selector.syncFromMainKey(grp, draft.main);
+
+        var cat_labels: [DiscState.Slot5Grouping.max_direct + 1][*:0]const u8 = undefined;
+        var cat_count: usize = 0;
+        var active_idx: c_int = 0;
+        for (grp.directEntries()) |entry| {
+            cat_labels[cat_count] = entry.label().ptr;
+            if (panel.slot5_selector.category == .direct and panel.slot5_selector.category.direct == entry.key) {
+                active_idx = @intCast(cat_count);
+            }
+            cat_count += 1;
+        }
+        const elem_idx = cat_count;
+        if (grp.hasElementalGroup()) {
+            cat_labels[cat_count] = DiscState.Slot5Grouping.elementalCategoryLabel(english).ptr;
+            if (panel.slot5_selector.category == .elemental_dmg) {
+                active_idx = @intCast(cat_count);
+            }
+            cat_count += 1;
+        }
+        if (cat_count > 0) {
+            if (gui.pyrois_gui_v9_direct_select("disc_s5_cat", &cat_labels, @intCast(cat_count), &active_idx, false, 32)) {
+                const chosen: usize = @intCast(std.math.clamp(active_idx, 0, @as(c_int, @intCast(cat_count - 1))));
+                if (grp.hasElementalGroup() and chosen == elem_idx) {
+                    if (panel.slot5_selector.selectCategory(grp, .elemental_dmg)) |k| draft.main = k else |_| {}
+                } else {
+                    const entry = grp.directEntries()[chosen];
+                    if (panel.slot5_selector.selectCategory(grp, .{ .direct = entry.key })) |k| draft.main = k else |_| {}
+                }
+            }
+        }
+        if (panel.slot5_selector.category == .elemental_dmg and grp.hasElementalGroup()) {
+            var el_bufs: [DiscState.Slot5Grouping.max_elements][32]u8 = undefined;
+            var el_labels: [DiscState.Slot5Grouping.max_elements][*:0]const u8 = undefined;
+            var el_active: c_int = 0;
+            const elems = grp.elementEntries();
+            for (elems, 0..) |el, idx| {
+                el_labels[idx] = el.formatShortLabel(&el_bufs[idx], english).ptr;
+                if (panel.slot5_selector.selected_element_key == el.key) el_active = @intCast(idx);
+            }
+            if (gui.pyrois_gui_v9_direct_select("disc_s5_elem", &el_labels, @intCast(elems.len), &el_active, false, 30)) {
+                const eidx: usize = @intCast(std.math.clamp(el_active, 0, @as(c_int, @intCast(elems.len - 1))));
+                if (panel.slot5_selector.selectElement(grp, elems[eidx].key)) |k| draft.main = k else |_| {}
+            }
+        }
+    } else {
+        // Slots 4 & 6: direct select if <= 5 stats, else combo
+        var m_keys: [12]u32 = undefined;
+        var m_labels: [12][*:0]const u8 = undefined;
+        var m_len: usize = 0;
+        var m_active: c_int = -1;
+        for (Disc.activeStats()) |s| {
+            if (!s.acceptsMain(draft.slot) or m_len >= m_keys.len) continue;
+            m_keys[m_len] = s.key;
+            m_labels[m_len] = s.label().ptr;
+            if (draft.main == s.key) m_active = @intCast(m_len);
+            m_len += 1;
+        }
+        if (m_len > 0 and m_len <= 5) {
+            if (gui.pyrois_gui_v9_direct_select("disc_main_bar", &m_labels, @intCast(m_len), &m_active, false, 32)) {
+                const midx: usize = @intCast(std.math.clamp(m_active, 0, @as(c_int, @intCast(m_len - 1))));
+                draft.main = m_keys[midx];
+            }
+        } else {
+            const cur_lbl = if (Disc.statByKey(draft.main)) |s| s.label() else tr("请选择主属性", "Choose a main stat");
+            const mw = @min(inner_w, gui.pyrois_gui_v9_px(320));
+            if (gui.pyrois_gui_v9_combo_trigger("disc_main_combo", cur_lbl, mw, 32, draft.suit == 0, null)) {
+                gui.pyrois_gui_open_popup("disc_main_popup");
+            }
+            if (gui.pyrois_gui_v9_begin_combo_popup("disc_main_popup", mw, 280)) {
+                defer gui.pyrois_gui_v9_end_combo_popup();
+                for (Disc.activeStats()) |s| if (s.acceptsMain(draft.slot) and gui.pyrois_gui_selectable(s.label(), draft.main == s.key)) {
+                    draft.main = s.key;
+                    gui.pyrois_gui_close_popup();
+                };
+            }
+        }
+    }
+    if (prev_main != draft.main) clearMatchingSub(draft);
+
+    // Substats x4
+    var total_used: u32 = 0;
+    for (draft.subs) |s| total_used += s.rolls;
+    const max_up = Disc.maxSubUpgrades(.s);
+
+    gui.pyrois_gui_v9_vgap(2);
+    gui.pyrois_gui_v9_section_label(tr("副属性", "Substats"));
+    gui.pyrois_gui_v9_same_line_gap(10);
+    var up_buf: [64]u8 = undefined;
+    _ = gui.pyrois_gui_v9_badge_vc(i18n.formatTruncate(&up_buf, "额外强化 {d} / {d}", "Extra rolls {d} / {d}", .{ total_used, max_up }), if (total_used == max_up) .focus else .muted, 24);
+
+    const sub_step_w = gui.pyrois_gui_v9_px(110);
+    const sub_combo_w = @max(gui.pyrois_gui_v9_px(140), inner_w - sub_step_w - gui.pyrois_gui_v9_px(10));
+    for (&draft.subs, 0..) |*sub, i| {
+        var cid_buf: [24]u8 = undefined;
+        var pid_buf: [24]u8 = undefined;
+        var sid_buf: [24]u8 = undefined;
+        const cid = i18n.bufPrintTruncateZ(&cid_buf, "nsub_c_{d}", .{i});
+        const pid = i18n.bufPrintTruncateZ(&pid_buf, "nsub_p_{d}", .{i});
+        const sid = i18n.bufPrintTruncateZ(&sid_buf, "nsub_s_{d}", .{i});
+        const s_lbl = if (Disc.statByKey(sub.key)) |s| s.label() else tr("不添加", "None");
+        const dis = draft.suit == 0 or draft.main == 0;
+        if (gui.pyrois_gui_v9_combo_trigger(cid, s_lbl, sub_combo_w, 32, dis, if (draft.suit == 0) tr("请先选择套装", "Choose a set first") else tr("请先选择主属性", "Choose a main stat first"))) {
+            gui.pyrois_gui_open_popup(pid);
+        }
+        if (gui.pyrois_gui_v9_begin_combo_popup(pid, sub_combo_w, 280)) {
+            defer gui.pyrois_gui_v9_end_combo_popup();
+            if (gui.pyrois_gui_selectable(tr("不添加", "None"), sub.key == 0)) {
+                sub.* = .{};
+                gui.pyrois_gui_close_popup();
+            }
+            for (Disc.activeStats()) |s| {
+                if (s.sub_base == 0 or s.key == draft.main) continue;
+                const other_row = for (draft.subs, 0..) |other, j| {
+                    if (j != i and other.key == s.key) break true;
+                } else false;
+                if (!other_row and gui.pyrois_gui_selectable(s.label(), sub.key == s.key)) {
+                    sub.key = s.key;
+                    gui.pyrois_gui_close_popup();
+                }
+            }
+        }
+        gui.pyrois_gui_v9_same_line_gap(10);
+        const remaining = max_up -| (total_used -| sub.rolls);
+        var rolls_i: c_int = @intCast(sub.rolls);
+        if (gui.pyrois_gui_v9_stepper(sid, &rolls_i, 0, @intCast(remaining), 0, 1, sub_step_w, dis or sub.key == 0, if (sub.key == 0) tr("请先选择副属性", "Choose a substat first") else null)) {
+            const next_r: u8 = @intCast(std.math.clamp(rolls_i, 0, @as(c_int, @intCast(remaining))));
+            total_used = total_used -| sub.rolls + next_r;
+            sub.rolls = next_r;
+        }
+    }
+
+    return draft.build(properties) catch |err| {
+        if (err == error.InvalidSuitId and draft.suit != 0) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_muted_text(tr("请从列表中选择有效套装。", "Choose a valid set from the list."));
+        }
+        return null;
+    };
+}
+
+fn drawFreeDiscV9(p: *PlayerDraft, properties: *[5]Property, inner_w: f32) ?game.Admin.DiscSpec {
+    const draft = &p.custom_disc;
+    const sub_step_w = gui.pyrois_gui_v9_px(110);
+    const sub_combo_w = @max(gui.pyrois_gui_v9_px(140), inner_w - sub_step_w - gui.pyrois_gui_v9_px(10));
+
+    gui.pyrois_gui_v9_section_label(tr("主属性", "Main Stat"));
+    {
+        const key = draft.properties[0].key;
+        var kbuf: [64]u8 = undefined;
+        const preview = if (Disc.statByKey(key)) |s| s.label() else if (key == 0) tr("请选择主属性", "Choose main stat") else format(&kbuf, "属性 ID {d}", "Stat ID {d}", .{key});
+        if (gui.pyrois_gui_v9_combo_trigger("fmain_c", preview, inner_w, 32, draft.suit == 0, tr("请先选择套装", "Choose a set first"))) {
+            gui.pyrois_gui_open_popup("fmain_p");
+        }
+        if (gui.pyrois_gui_v9_begin_combo_popup("fmain_p", inner_w, 280)) {
+            defer gui.pyrois_gui_v9_end_combo_popup();
+            for (Disc.activeStats()) |stat| {
+                if (gui.pyrois_gui_selectable(stat.label(), key == stat.key) and key != stat.key) {
+                    selectFreeRow(p, 0, stat);
+                    gui.pyrois_gui_close_popup();
+                }
+            }
+        }
+    }
+
+    gui.pyrois_gui_v9_vgap(2);
+    gui.pyrois_gui_v9_section_label(tr("副属性", "Substats"));
+    gui.pyrois_gui_v9_same_line_gap(10);
+    _ = gui.pyrois_gui_v9_badge_vc(tr("可重复 · 单项 ≤ 14", "Duplicates ok · ≤ 14"), .muted, 24);
+    for (0..4) |index| {
+        const row = index + 1;
+        const key = if (row <= draft.sub_count and !p.free_omitted[index]) draft.properties[row].key else 0;
+        var kbuf: [64]u8 = undefined;
+        var cid_buf: [24]u8 = undefined;
+        var pid_buf: [24]u8 = undefined;
+        var sid_buf: [24]u8 = undefined;
+        const cid = i18n.bufPrintTruncateZ(&cid_buf, "fsub_c_{d}", .{index});
+        const pid = i18n.bufPrintTruncateZ(&pid_buf, "fsub_p_{d}", .{index});
+        const sid = i18n.bufPrintTruncateZ(&sid_buf, "fsub_s_{d}", .{index});
+        const preview = if (Disc.statByKey(key)) |s| s.label() else if (key == 0) tr("不添加", "None") else format(&kbuf, "属性 ID {d}", "Stat ID {d}", .{key});
+        if (gui.pyrois_gui_v9_combo_trigger(cid, preview, sub_combo_w, 32, draft.suit == 0, tr("请先选择套装", "Choose a set first"))) {
+            gui.pyrois_gui_open_popup(pid);
+        }
+        if (gui.pyrois_gui_v9_begin_combo_popup(pid, sub_combo_w, 280)) {
+            defer gui.pyrois_gui_v9_end_combo_popup();
+            if (gui.pyrois_gui_selectable(tr("不添加", "None"), key == 0)) {
+                selectFreeRow(p, row, null);
+                gui.pyrois_gui_close_popup();
+            }
+            for (Disc.activeStats()) |stat| {
+                if (gui.pyrois_gui_selectable(stat.label(), key == stat.key) and key != stat.key) {
+                    selectFreeRow(p, row, stat);
+                    gui.pyrois_gui_close_popup();
+                }
+            }
+        }
+        gui.pyrois_gui_v9_same_line_gap(10);
+        const prop = &draft.properties[row];
+        const present = row <= draft.sub_count and !p.free_omitted[index] and prop.key != 0;
+        var rolls_i: c_int = @intCast(if (present) prop.add_value -| 1 else 0);
+        if (gui.pyrois_gui_v9_stepper(sid, &rolls_i, 0, 14, 0, 1, sub_step_w, draft.suit == 0 or !present, null)) {
+            prop.add_value = @intCast(std.math.clamp(rolls_i, 0, 14) + 1);
+        }
+    }
+
+    gui.pyrois_gui_v9_vgap(2);
+    _ = gui.pyrois_gui_v9_toggle("disc_free_adv", tr("高级数值", "Advanced values"), &p.disc_advanced, false, null);
+    if (p.disc_advanced) {
+        gui.pyrois_gui_v9_vgap(8);
+        const open_adv = gui.pyrois_gui_v9_begin_soft_well("disc_adv_well", 14, 12, 0);
+        defer gui.pyrois_gui_v9_end_soft_well();
+        if (open_adv) {
+            const qlabels = [_][*:0]const u8{ "B", "A", "S" };
+            var qidx: c_int = @backingInt(draft.quality);
+            if (gui.pyrois_gui_v9_direct_select("disc_adv_q", &qlabels, 3, &qidx, false, 30)) {
+                draft.quality = switch (qidx) {
+                    0 => .b,
+                    1 => .a,
+                    else => .s,
+                };
+            }
+            gui.pyrois_gui_v9_vgap(10);
+            var lv_i: c_int = draft.level;
+            var star_i: c_int = draft.star;
+            var sc_i: c_int = draft.sub_count;
+            gui.pyrois_gui_v9_muted_text(tr("等级 (0–15) · star (0–5) · 副词条数 (0–4)", "Level (0–15) · star (0–5) · Substats (0–4)"));
+            gui.pyrois_gui_v9_vgap(6);
+            if (gui.pyrois_gui_v9_stepper("disc_adv_lv", &lv_i, 0, 15, 15, 1, gui.pyrois_gui_v9_px(104), false, null)) draft.level = @intCast(std.math.clamp(lv_i, 0, 15));
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_stepper("disc_adv_star", &star_i, 0, 5, 5, 1, gui.pyrois_gui_v9_px(104), false, null)) draft.star = @intCast(std.math.clamp(star_i, 0, 5));
+            gui.pyrois_gui_v9_same_line_gap(8);
+            const old_sc = draft.sub_count;
+            if (gui.pyrois_gui_v9_stepper("disc_adv_sc", &sc_i, 0, 4, 4, 1, gui.pyrois_gui_v9_px(104), false, null)) {
+                draft.sub_count = @intCast(std.math.clamp(sc_i, 0, 4));
+                if (draft.sub_count > old_sc) @memset(p.free_omitted[old_sc..draft.sub_count], false);
+            }
+            gui.pyrois_gui_v9_vgap(10);
+            gui.pyrois_gui_v9_muted_text(tr("副属性 = 基础值 × 倍率", "Substat = base * multiplier"));
+            var buf: [96]u8 = undefined;
+            for (draft.properties[0 .. 1 + draft.sub_count], 0..) |*prop, r_idx| {
+                gui.pyrois_gui_v9_vgap(6);
+                gui.pyrois_gui_text(if (r_idx == 0) tr("主属性", "Main stat") else subLabel(@intCast(r_idx - 1)));
+                var key_i: c_int = @intCast(@min(prop.key, 65535));
+                var base_i: c_int = @intCast(@min(prop.base_value, 65535));
+                var add_i: c_int = @intCast(@min(prop.add_value, 65535));
+                if (gui.pyrois_gui_v9_stepper(i18n.bufPrintTruncateZ(&buf, "adv_k_{d}", .{r_idx}), &key_i, 0, 65535, 0, 100, gui.pyrois_gui_v9_px(112), false, null)) {
+                    prop.key = @intCast(std.math.clamp(key_i, 0, 65535));
+                    if (r_idx > 0) p.free_omitted[r_idx - 1] = false;
+                }
+                gui.pyrois_gui_v9_same_line_gap(6);
+                if (gui.pyrois_gui_v9_stepper(i18n.bufPrintTruncateZ(&buf, "adv_b_{d}", .{r_idx}), &base_i, 0, 65535, 0, 10, gui.pyrois_gui_v9_px(112), false, null)) {
+                    prop.base_value = @intCast(std.math.clamp(base_i, 0, 65535));
+                }
+                gui.pyrois_gui_v9_same_line_gap(6);
+                if (gui.pyrois_gui_v9_stepper(i18n.bufPrintTruncateZ(&buf, "adv_a_{d}", .{r_idx}), &add_i, 0, 65535, 1, 1, gui.pyrois_gui_v9_px(98), false, null)) {
+                    prop.add_value = @intCast(std.math.clamp(add_i, 0, 65535));
+                }
+            }
+        }
+    }
+
+    if (draft.suit == 0) return null;
+    return buildFreeRows(p, properties) catch |err| {
+        gui.pyrois_gui_v9_vgap(6);
+        const detail = switch (err) {
+            error.InvalidSuitId => tr("请选择有效套装。", "Choose a valid set."),
+            error.InvalidSlot => tr("请选择 1 至 6 号盘位。", "Choose a slot from 1 to 6."),
+            error.InvalidMetadata => tr("等级须为 0–15、star 为 0–5、副词条最多 4 条。", "Level 0-15, star 0-5, max 4 substats."),
+            error.InvalidProperty => tr("属性 ID、基础值和倍率须为 0–65535。", "Stat values must be within 0-65535."),
+        };
+        gui.pyrois_gui_v9_muted_text(detail);
+        return null;
+    };
+}
+
+fn drawDiscSetBonusSection(suit_id: u32, inner_w: f32) void {
+    const cat = Names.activeCatalog() orelse return;
+    const suit_tpl = cat.findSuit(suit_id) orelse return;
+    if (suit_tpl.primary_suit_propertys.len == 0) return;
+
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_muted_text(tr("套装效果", "Set Bonus"));
+    for (suit_tpl.primary_suit_propertys) |st| {
+        var lbl_buf: [64]u8 = undefined;
+        var val_buf: [32]u8 = undefined;
+        var raw_val_buf: [32]u8 = undefined;
+        const lbl = i18n.formatTruncate(&lbl_buf, "{d}件套 · {s}", "{d}-Pc · {s}", .{
+            suit_tpl.primary_condition,
+            Disc.propertyShortLabel(st.property),
+        });
+        const v_only = Disc.formatPropertyValue(&raw_val_buf, st.property, st.value);
+        const val = i18n.bufPrintTruncateZ(&val_buf, "+{s}", .{v_only});
+        gui.pyrois_gui_v9_stat_pill(lbl, null, val, false, inner_w, 30);
+    }
+}
+
+fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, batch_n: usize) void {
+    const p = &panel.player;
+    const locale = Names.currentLocale();
+    const card_w: f32 = if (side_by_side) width_px else 0;
+    const open = gui.pyrois_gui_v9_begin_hairline_card("disc_preview_card", false, 16, 12, card_w, 0);
+    defer gui.pyrois_gui_v9_end_hairline_card();
+    if (!open) return;
+
+    const inner_w = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
+    if (p.random_discs) {
+        var set_buf: [64]u8 = undefined;
+        var title_buf: [96]u8 = undefined;
+        const set_nm = if (p.suit == 0) tr("未选择套装", "No set selected") else Names.lookupLocale(.disc, p.suit, locale) orelse i18n.bufPrintTruncateZ(&set_buf, "ID {d}", .{p.suit});
+        const title: [:0]const u8 = if (p.random_slot) |s|
+            i18n.bufPrintTruncateZ(&title_buf, "{s} [{d}]", .{ set_nm, s })
+        else
+            set_nm;
+        gui.pyrois_gui_v9_rank_badge('S', 26);
+        gui.pyrois_gui_v9_same_line_gap(10);
+        gui.pyrois_gui_v9_section_label(title);
+        var meta_buf: [96]u8 = undefined;
+        gui.pyrois_gui_v9_muted_text(if (p.random_slot) |s|
+            i18n.formatTruncate(&meta_buf, "等级 15 / 15  ·  {d} 号位  ·  批量 {d} 件", "Lv.15 / 15  ·  Slot {d}  ·  x{d}", .{ s, batch_n })
+        else
+            i18n.formatTruncate(&meta_buf, "等级 15 / 15  ·  随机槽位  ·  批量 {d} 件", "Lv.15 / 15  ·  Random slot  ·  x{d}", .{batch_n}));
+        gui.pyrois_gui_v9_muted_text(tr("主属性", "Main Stat"));
+        if (p.random_slot) |s| {
+            if (s <= 3) {
+                const fixed_key: u32 = switch (s) {
+                    1 => 11103,
+                    2 => 12103,
+                    else => 13103,
+                };
+                const base_v: u32 = if (Disc.statByKey(fixed_key)) |st| st.main_base else 0;
+                var vbuf: [32]u8 = undefined;
+                const val = Disc.formatPropertyValue(&vbuf, fixed_key, Disc.calcDiscMainValue(Names.activeCatalog(), .s, 15, base_v));
+                gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(fixed_key), null, val, true, inner_w, 34);
+            } else {
+                gui.pyrois_gui_v9_stat_pill(tr("槽位合法池随机", "Random slot pool"), null, "Lv.15", true, inner_w, 34);
+            }
+        } else {
+            gui.pyrois_gui_v9_stat_pill(tr("按随机盘位生成", "Matches rolled slot"), null, "Lv.15", true, inner_w, 34);
+        }
+        gui.pyrois_gui_v9_muted_text(tr("副属性", "Substats"));
+        gui.pyrois_gui_v9_stat_pill(tr("不重复副词条", "Unique substats"), null, tr("4 条", "4 lines"), false, inner_w, 32);
+        gui.pyrois_gui_v9_stat_pill(tr("额外强化总计", "Extra upgrades"), null, "+4 ~ +5", false, inner_w, 32);
+        if (p.suit != 0) drawDiscSetBonusSection(p.suit, inner_w);
+        return;
+    }
+
+    const is_free = p.free_disc;
+    const suit = if (is_free) p.custom_disc.suit else p.normal_disc.suit;
+    const slot = if (is_free) p.custom_disc.slot else p.normal_disc.slot;
+    const lv: u8 = if (is_free) p.custom_disc.level else 15;
+    const quality: Disc.Quality = if (is_free) p.custom_disc.quality else .s;
+    const max_lv: u8 = switch (quality) {
+        .s => 15,
+        .a => 12,
+        .b => 9,
+    };
+    const rank_ch: u8 = switch (quality) {
+        .s => 'S',
+        .a => 'A',
+        .b => 'B',
+    };
+
+    var set_buf: [64]u8 = undefined;
+    var title_buf: [96]u8 = undefined;
+    const set_nm = if (suit == 0) tr("未选择套装", "No set selected") else Names.lookupLocale(.disc, suit, locale) orelse i18n.bufPrintTruncateZ(&set_buf, "ID {d}", .{suit});
+    const title = i18n.bufPrintTruncateZ(&title_buf, "{s} [{d}]", .{ set_nm, slot });
+
+    gui.pyrois_gui_v9_rank_badge(rank_ch, 26);
+    gui.pyrois_gui_v9_same_line_gap(10);
+    gui.pyrois_gui_v9_section_label(title);
+    var meta_buf: [96]u8 = undefined;
+    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&meta_buf, "等级 {d} / {d}  ·  批量 {d} 件", "Lv.{d} / {d}  ·  Batch x{d}", .{ lv, max_lv, batch_n }));
+
+    gui.pyrois_gui_v9_muted_text(tr("主属性", "Main Stat"));
+    {
+        const main_key: u32 = if (is_free) p.custom_disc.properties[0].key else p.normal_disc.main;
+        const main_base: u32 = if (is_free)
+            p.custom_disc.properties[0].base_value
+        else if (Disc.statByKey(main_key)) |s|
+            s.main_base
+        else
+            0;
+        var mbuf: [64]u8 = undefined;
+        var vbuf: [32]u8 = undefined;
+        const main_lbl: [:0]const u8 = if (main_key == 0)
+            tr("未选择", "Unselected")
+        else if (Disc.statByKey(main_key) != null)
+            Disc.propertyShortLabel(main_key)
+        else
+            i18n.formatTruncate(&mbuf, "ID {d}", "ID {d}", .{main_key});
+        const val_str: [:0]const u8 = if (main_key == 0 or main_base == 0)
+            "—"
+        else
+            Disc.formatPropertyValue(&vbuf, main_key, Disc.calcDiscMainValue(Names.activeCatalog(), quality, lv, main_base));
+        gui.pyrois_gui_v9_stat_pill(main_lbl, null, val_str, true, inner_w, 34);
+    }
+
+    gui.pyrois_gui_v9_muted_text(tr("副属性", "Substats"));
+    if (!is_free) {
+        var used: u32 = 0;
+        var any = false;
+        for (p.normal_disc.subs) |sub| {
+            used += sub.rolls;
+            if (sub.key == 0) continue;
+            any = true;
+            const st = Disc.statByKey(sub.key);
+            const sl = if (st != null) Disc.propertyShortLabel(sub.key) else "?";
+            var rb: [16]u8 = undefined;
+            var vb: [32]u8 = undefined;
+            const roll_tag: ?[*:0]const u8 = if (sub.rolls > 0) i18n.bufPrintTruncateZ(&rb, "+{d}", .{sub.rolls}).ptr else null;
+            const v_str: [:0]const u8 = if (st) |info|
+                Disc.formatPropertyValue(&vb, sub.key, Disc.calcDiscSubValue(info.sub_base, 1 + sub.rolls))
+            else
+                "—";
+            gui.pyrois_gui_v9_stat_pill(sl, roll_tag, v_str, false, inner_w, 32);
+        }
+        if (!any) gui.pyrois_gui_v9_muted_text(tr("未添加副属性", "No substats"));
+        var pb: [64]u8 = undefined;
+        gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&pb, "强化分配 {d} / 5", "Upgrades {d} / 5", .{used}));
+        gui.pyrois_gui_v9_disc_pip_bar("disc_preview_pips", @intCast(used), 5, inner_w);
+    } else {
+        var any = false;
+        for (0..4) |idx| {
+            const row = idx + 1;
+            if (row > p.custom_disc.sub_count or p.free_omitted[idx]) continue;
+            const prop = p.custom_disc.properties[row];
+            if (prop.key == 0) continue;
+            any = true;
+            var kb: [32]u8 = undefined;
+            var rb: [16]u8 = undefined;
+            var vb: [32]u8 = undefined;
+            const sl: [:0]const u8 = if (Disc.statByKey(prop.key) != null)
+                Disc.propertyShortLabel(prop.key)
+            else
+                i18n.bufPrintTruncateZ(&kb, "ID {d}", .{prop.key});
+            const rolls = prop.add_value -| 1;
+            const roll_tag: ?[*:0]const u8 = if (rolls > 0) i18n.bufPrintTruncateZ(&rb, "+{d}", .{rolls}).ptr else null;
+            const v_str = Disc.formatPropertyValue(&vb, prop.key, Disc.calcDiscSubValue(prop.base_value, prop.add_value));
+            gui.pyrois_gui_v9_stat_pill(sl, roll_tag, v_str, false, inner_w, 32);
+        }
+        if (!any) gui.pyrois_gui_v9_muted_text(tr("未添加副属性", "No substats"));
+    }
+
+    if (suit != 0) drawDiscSetBonusSection(suit, inner_w);
+}
+
+fn drawCleanupDiscsModal(panel: *Panel, host: *core.Host, can_submit: bool) void {
+    const popup_id = tr("清理闲置驱动盘###cleanup_discs_modal", "Clean up idle Drive Discs###cleanup_discs_modal");
+    if (panel.cleanup_modal_requested) {
+        panel.cleanup_modal_requested = false;
+        panel.cleanup.syncFromView(if (panel.data.view) |*v| v else null);
+        gui.pyrois_gui_open_popup(popup_id);
+    }
+    var open = true;
+    if (!gui.pyrois_gui_begin_sized_popup(popup_id, 460, 0, &open)) return;
+    defer gui.pyrois_gui_end_popup();
+
+    const mode_labels = [_][*:0]const u8{
+        tr("仅已弃置", "Trashed only"),
+        tr("未装备且未锁定", "Unequipped & unlocked"),
+    };
+    var mode_idx: c_int = if (panel.cleanup.mode == .unequipped_unlocked) 1 else 0;
+    const prev_idx = mode_idx;
+    if (gui.pyrois_gui_v9_segmented("cleanup_mode_seg", &mode_labels, 2, &mode_idx, 28, 0, false, null) and mode_idx != prev_idx) {
+        const next_mode: game.DiscCleanup.Mode = if (mode_idx == 1) .unequipped_unlocked else .trashed;
+        panel.cleanup.setMode(next_mode, if (panel.data.view) |*v| v else null);
+    }
+    gui.pyrois_gui_v9_vgap(8);
+    gui.pyrois_gui_v9_muted_text(tr("已装备与已锁定的驱动盘始终受到保护，不会被删除。", "Equipped and locked discs are always protected and never deleted."));
+    gui.pyrois_gui_v9_vgap(8);
+
+    {
+        const well = gui.pyrois_gui_v9_begin_soft_well("cleanup_preview_well", 12, 10, 0);
+        defer gui.pyrois_gui_v9_end_soft_well();
+        if (well) {
+            const pv = panel.cleanup.preview;
+            var b1: [96]u8 = undefined;
+            var b2: [96]u8 = undefined;
+            var b3: [96]u8 = undefined;
+            gui.pyrois_gui_text(i18n.formatTruncate(&b1, "总计 {d} 件 · 将清理 {d} 件", "Total {d} · To delete {d}", .{ pv.total, pv.delete_count }));
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&b2, "保留已装备 {d} 件 · 已锁定 {d} 件", "Keeping {d} equipped · {d} locked", .{ pv.equipped_kept, pv.locked_kept }));
+            gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&b3, "其他保留 {d} 件", "Other kept {d}", .{pv.other_kept}));
+        }
+    }
+
+    gui.pyrois_gui_v9_vgap(10);
+    if (gui.pyrois_gui_v9_button("cleanup_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+        panel.cleanup.cancelConfirm();
+        gui.pyrois_gui_close_popup();
+    }
+    gui.pyrois_gui_v9_same_line_gap(8);
+    var cta_buf: [64]u8 = undefined;
+    const cta_lbl = i18n.formatTruncate(&cta_buf, "清理 {d} 件驱动盘", "Delete {d} discs", .{panel.cleanup.preview.delete_count});
+    const enabled = can_submit and panel.cleanup.canCleanup();
+    const reason: ?[*:0]const u8 = if (!can_submit)
+        tr("请先等待当前操作完成", "Wait for the current operation to finish")
+    else if (panel.cleanup.preview.delete_count == 0)
+        tr("当前模式下没有可清理的驱动盘", "No discs match the selected cleanup mode")
+    else
+        null;
+    if (gui.pyrois_gui_v9_button("cleanup_confirm", cta_lbl, if (enabled) .danger else .disabled, 136, 32, reason)) {
+        if (panel.cleanup.buildSubmitPayload()) |payload| {
+            panel.submit(host, .{ .cleanup_discs = .{ .uid = payload.uid, .mode = payload.mode } }, null) catch |err| {
+                panel.reportError(host, .cleanup_discs, "清理闲置驱动盘", "Clean up idle discs", err);
+                return;
+            };
+            panel.cleanup.markSubmitted();
+            gui.pyrois_gui_close_popup();
+        } else |_| {}
+    }
+}
+
+fn scheduleRowLabel(kind: ScheduleState.RowKind) [:0]const u8 {
+    return switch (kind) {
+        .assault_trial => tr("危局试炼 1", "Deadly Assault Trial 1"),
+        .assault_extreme => tr("危局绝境 1", "Deadly Assault Extreme 1"),
+        .shiyu_critical => tr("式舆剧变节点", "Shiyu Critical Node"),
+    };
+}
+
+fn scheduleRowDefaultZone(row: *const ScheduleState.RowState) u32 {
+    for (nodes) |n| {
+        if (n.entrance.id == row.entrance_id) return game.Hadal.displayZoneId(n.entrance.zone);
+    }
+    for (shiyu_nodes) |n| {
+        if (n.entrance.id == row.entrance_id) return n.entrance.zone;
+    }
+    return 0;
+}
+
+fn syncScheduleInputText(panel: *Panel, index: usize) void {
+    const val = panel.schedule.rows[index].draft_input;
+    if (val != 0) {
+        _ = std.fmt.bufPrintSentinel(&panel.schedule_inputs[index], "{d}", .{val}, 0) catch {};
+    } else {
+        panel.schedule_inputs[index][0] = 0;
+    }
+    panel.schedule_syntax_err[index] = false;
+}
+
+fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready: bool) !void {
+    const running = snapshot.state == .running;
+    if (!running) {
+        if (panel.rotations_loaded) {
+            host.allocator.free(panel.rotations);
+            panel.rotations = &.{};
+            panel.rotations_loaded = false;
+        }
+        if (panel.shiyu_rotations_loaded) {
+            host.allocator.free(panel.shiyu_rotations);
+            panel.shiyu_rotations = &.{};
+            panel.shiyu_rotations_loaded = false;
+        }
+        panel.schedule_inputs_synced = false;
+    } else {
+        if (!panel.rotations_loaded) {
+            panel.rotations = try host.rotationOptions(host.allocator);
+            panel.rotations_loaded = true;
+        }
+        if (!panel.shiyu_rotations_loaded) {
+            panel.shiyu_rotations = try host.shiyuRotationOptions(host.allocator);
+            panel.shiyu_rotations_loaded = true;
+        }
+    }
+
+    panel.schedule.syncFromSnapshot(snapshot, panel.rotations, panel.shiyu_rotations);
+    for (panel.schedule.rows, 0..) |row, i| {
+        if (!panel.schedule_inputs_synced or (!row.dirty and !panel.schedule_syntax_err[i])) {
+            syncScheduleInputText(panel, i);
+        }
+    }
+    panel.schedule_inputs_synced = true;
+
+    const locale = Names.currentLocale();
+    const any_syntax_err = blk: {
+        for (panel.schedule_syntax_err) |e| if (e) break :blk true;
+        break :blk false;
+    };
+
+    {
+        const body_open = gui.pyrois_gui_v9_begin_body("control_schedule_body", 56.0, true);
+        defer gui.pyrois_gui_v9_end_body();
+        if (body_open) {
+            const avail = gui.pyrois_gui_v9_avail_width();
+            const content_w = gui.pyrois_gui_v9_readable_width(avail, 880);
+            const cat = Names.activeCatalog();
+
+            const def_btn_lbl = tr("恢复默认", "Default");
+            const def_w = gui.pyrois_gui_v9_measure_button_w(def_btn_lbl, 86, 34);
+            const inp_w = gui.pyrois_gui_v9_px(116);
+            const gap_px = gui.pyrois_gui_v9_px(8);
+
+            for (&panel.schedule.rows, 0..) |*row, i| {
+                if (i != 0) gui.pyrois_gui_v9_vgap(2);
+                var card_id_buf: [24]u8 = undefined;
+                const card_open = gui.pyrois_gui_v9_begin_hairline_card(i18n.bufPrintTruncateZ(&card_id_buf, "sch_card_{d}", .{i}), false, 18, 12, content_w, 0);
+                defer gui.pyrois_gui_v9_end_hairline_card();
+                if (!card_open) continue;
+
+                const inner_w = @max(gui.pyrois_gui_v9_px(260), gui.pyrois_gui_v9_avail_width());
+                const combo_w = @max(gui.pyrois_gui_v9_px(180), inner_w - inp_w - def_w - gap_px * 2);
+
+                // Row 1: Title + active ID subtitle + right status badge
+                gui.pyrois_gui_v9_section_label(scheduleRowLabel(row.kind));
+                gui.pyrois_gui_v9_same_line_gap(12);
+                var cur_buf: [64]u8 = undefined;
+                const cur_str: [:0]const u8 = if (snapshot.state != .running or row.saved_zone_id == 0)
+                    tr("服务器未运行", "Server offline")
+                else switch (row.kind) {
+                    .assault_trial, .assault_extreme => i18n.formatTruncate(&cur_buf, "当前生效：{d}", "Active: {d}", .{game.Hadal.displayZoneId(row.saved_zone_id)}),
+                    .shiyu_critical => i18n.formatTruncate(&cur_buf, "当前生效：{d}", "Active: {d}", .{row.saved_zone_id}),
+                };
+                gui.pyrois_gui_v9_muted_text_vc(cur_str, 24);
+
+                const b_info: struct { lbl: [:0]const u8, kind: gui.V9BadgeKind } = if (panel.schedule_syntax_err[i] or row.issue != .none)
+                    .{ .lbl = tr("无效", "Invalid"), .kind = .err }
+                else if (row.dirty)
+                    .{ .lbl = tr("已修改", "Modified"), .kind = .focus }
+                else
+                    .{ .lbl = tr("当前生效", "Active"), .kind = .muted };
+                const bw = gui.pyrois_gui_v9_measure_badge_w(b_info.lbl);
+                gui.pyrois_gui_same_line();
+                gui.pyrois_gui_v9_align_right_in_px(inner_w, bw);
+                _ = gui.pyrois_gui_v9_badge_vc(b_info.lbl, b_info.kind, 24);
+
+                // Row 2: Wide searchable rotation combo + manual ID input + restore default button
+                var cid_buf: [24]u8 = undefined;
+                var pid_buf: [24]u8 = undefined;
+                var inp_buf: [24]u8 = undefined;
+                var def_id_buf: [24]u8 = undefined;
+                var prev_buf: [256]u8 = undefined;
+                const cid = i18n.bufPrintTruncateZ(&cid_buf, "sch_c_{d}", .{i});
+                const pid = i18n.bufPrintTruncateZ(&pid_buf, "sch_p_{d}", .{i});
+
+                const target_zone: u32 = row.resolved_zone_id orelse row.saved_zone_id;
+                var prev_detail_buf: [192]u8 = undefined;
+                const preview: [:0]const u8 = if (row.draft_input == 0)
+                    tr("选择期号…", "Select rotation...")
+                else switch (row.kind) {
+                    .assault_trial, .assault_extreme => blk: {
+                        if (cat) |c| {
+                            if (target_zone != 0) {
+                                const bp = ScheduleState.formatZoneBossPreview(c, target_zone, locale, &prev_detail_buf);
+                                if (bp.len > 0) break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, bp });
+                            }
+                        }
+                        break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}", .{row.draft_input});
+                    },
+                    .shiyu_critical => blk: {
+                        for (panel.shiyu_rotations) |sr| {
+                            if (sr.zone_id == target_zone) {
+                                break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, ScheduleState.formatShiyuLayerTag(sr, locale) });
+                            }
+                        }
+                        break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}", .{row.draft_input});
+                    },
+                };
+
+                if (gui.pyrois_gui_v9_combo_trigger(cid, preview, combo_w, 34, !ready, if (!ready) tr("请先启动服务器", "Start the server first") else null)) {
+                    gui.pyrois_gui_open_popup(pid);
+                }
+                if (gui.pyrois_gui_v9_begin_combo_popup(pid, @max(combo_w, gui.pyrois_gui_v9_px(340)), 320)) {
+                    defer gui.pyrois_gui_v9_end_combo_popup();
+                    gui.pyrois_gui_picker_search(tr("搜索期号或首领名称…", "Search ID or Boss..."), &row.search, row.search.len + 1);
+                    gui.pyrois_gui_v9_vgap(4);
+                    const q = std.mem.sliceTo(&row.search, 0);
+                    switch (row.kind) {
+                        .assault_trial, .assault_extreme => {
+                            const want_group = game.Hadal.entranceGroup(row.entrance_id);
+                            const ZonePair = struct { disp: u32, raw: u32 };
+                            var shown_zones: [128]ZonePair = undefined;
+                            var shown_len: usize = 0;
+                            for (panel.rotations) |r| {
+                                if (game.Hadal.entranceGroup(r.entrance_id) != want_group) continue;
+                                const disp = game.Hadal.displayZoneId(r.zone_id);
+                                const dup = for (shown_zones[0..shown_len]) |ex| {
+                                    if (ex.disp == disp) break true;
+                                } else false;
+                                if (dup) continue;
+                                if (shown_len < shown_zones.len) {
+                                    shown_zones[shown_len] = .{ .disp = disp, .raw = r.zone_id };
+                                    shown_len += 1;
+                                }
+                            }
+                            const SortZP = struct {
+                                fn desc(_: void, a: ZonePair, b: ZonePair) bool {
+                                    return a.disp > b.disp;
+                                }
+                            };
+                            std.mem.sort(ZonePair, shown_zones[0..shown_len], {}, SortZP.desc);
+                            var found: usize = 0;
+                            for (shown_zones[0..shown_len]) |zp| {
+                                var boss_b: [192]u8 = undefined;
+                                var sb: [256]u8 = undefined;
+                                const boss_txt: [:0]const u8 = if (cat) |c| ScheduleState.formatZoneBossPreview(c, zp.raw, locale, &boss_b) else "";
+                                const lbl = if (boss_txt.len > 0)
+                                    i18n.bufPrintTruncateZ(&sb, "{d}  ·  {s}###sopt_{d}_{d}", .{ zp.disp, boss_txt, i, zp.disp })
+                                else
+                                    i18n.bufPrintTruncateZ(&sb, "{d}###sopt_{d}_{d}", .{ zp.disp, i, zp.disp });
+                                if (q.len != 0 and std.ascii.findIgnoreCase(lbl, q) == null) continue;
+                                found += 1;
+                                if (gui.pyrois_gui_selectable(lbl, row.draft_input == zp.disp)) {
+                                    panel.schedule.setDraft(i, zp.disp, panel.rotations, panel.shiyu_rotations);
+                                    syncScheduleInputText(panel, i);
+                                    gui.pyrois_gui_close_popup();
+                                }
+                            }
+                            if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的期号。", "No matching rotations."));
+                        },
+                        .shiyu_critical => {
+                            var sh_idx: [128]usize = undefined;
+                            var sh_len: usize = 0;
+                            for (panel.shiyu_rotations, 0..) |_, ri| {
+                                if (sh_len < sh_idx.len) {
+                                    sh_idx[sh_len] = ri;
+                                    sh_len += 1;
+                                }
+                            }
+                            const SortCtx = struct {
+                                list: []const game.Assets.Rotation,
+                                fn desc(ctx: @This(), a: usize, b: usize) bool {
+                                    return ctx.list[a].zone_id > ctx.list[b].zone_id;
+                                }
+                            };
+                            std.mem.sort(usize, sh_idx[0..sh_len], SortCtx{ .list = panel.shiyu_rotations }, SortCtx.desc);
+                            var found: usize = 0;
+                            for (sh_idx[0..sh_len]) |ri| {
+                                const r = panel.shiyu_rotations[ri];
+                                var ob: [96]u8 = undefined;
+                                const tag = ScheduleState.formatShiyuLayerTag(r, locale);
+                                const lbl = i18n.bufPrintTruncateZ(&ob, "{d}  ·  {s}###shopt_{d}", .{ r.zone_id, tag, r.zone_id });
+                                if (q.len != 0 and std.ascii.findIgnoreCase(lbl, q) == null) continue;
+                                found += 1;
+                                if (gui.pyrois_gui_selectable(lbl, row.draft_input == r.zone_id)) {
+                                    panel.schedule.setDraft(i, r.zone_id, panel.rotations, panel.shiyu_rotations);
+                                    syncScheduleInputText(panel, i);
+                                    gui.pyrois_gui_close_popup();
+                                }
+                            }
+                            if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的期号。", "No matching rotations."));
+                        },
+                    }
+                }
+
+                gui.pyrois_gui_v9_same_line_gap(8);
+                const inp_lbl = i18n.bufPrintTruncateZ(&inp_buf, "###sch_in_{d}", .{i});
+                const changed = gui.pyrois_gui_v9_inline_input_text(inp_lbl, tr("手动 ID", "ID"), &panel.schedule_inputs[i], panel.schedule_inputs[i].len + 1, inp_w, 34, !ready);
+                if (changed) {
+                    const txt = std.mem.trim(u8, std.mem.sliceTo(&panel.schedule_inputs[i], 0), " \t");
+                    if (txt.len == 0) {
+                        panel.schedule_syntax_err[i] = true;
+                    } else if (std.fmt.parseInt(u32, txt, 10)) |parsed| {
+                        if (parsed == 0) {
+                            panel.schedule_syntax_err[i] = true;
+                        } else {
+                            panel.schedule_syntax_err[i] = false;
+                            panel.schedule.setDraft(i, parsed, panel.rotations, panel.shiyu_rotations);
+                        }
+                    } else |_| {
+                        panel.schedule_syntax_err[i] = true;
+                    }
+                }
+
+                const def_val = scheduleRowDefaultZone(row);
+                const can_default = ready and def_val != 0 and row.draft_input != def_val;
+                gui.pyrois_gui_v9_same_line_gap(8);
+                if (gui.pyrois_gui_v9_button(
+                    i18n.bufPrintTruncateZ(&def_id_buf, "sch_def_{d}", .{i}),
+                    def_btn_lbl,
+                    if (can_default) .subtle else .disabled,
+                    86,
+                    34,
+                    if (!ready) tr("请先启动服务器", "Start the server first") else if (row.draft_input == def_val) tr("已是当前默认期号", "Already using default rotation") else null,
+                )) {
+                    panel.schedule.setDraft(i, def_val, panel.rotations, panel.shiyu_rotations);
+                    syncScheduleInputText(panel, i);
+                }
+
+                // Row 3: Live Boss lineup / Shiyu rotation summary well + validation or mapping feedback
+                var well_id_buf: [24]u8 = undefined;
+                const well_open = gui.pyrois_gui_v9_begin_soft_well(i18n.bufPrintTruncateZ(&well_id_buf, "sch_well_{d}", .{i}), 14, 8, 0);
+                if (well_open) {
+                    if (panel.schedule_syntax_err[i]) {
+                        gui.pyrois_gui_v9_status_dot_text(tr("请输入正整数期号 ID。", "Enter a positive integer rotation ID."), .failure, true);
+                    } else if (row.issue != .none) {
+                        const imsg: [:0]const u8 = switch (row.issue) {
+                            .none => "",
+                            .empty => tr("期号不能为空。", "Rotation ID cannot be empty."),
+                            .unknown_zone => tr("当前版本不存在该期号，请核对 ID。", "Rotation ID not found in current templates."),
+                            .wrong_group => tr("该期号属于其他玩法入口，不能用于此项。", "This rotation ID belongs to a different mode."),
+                            .no_extreme_for_period => tr("该期号仅有危局试炼，没有对应的危局绝境。", "This Trial period has no matching Extreme rotation."),
+                        };
+                        gui.pyrois_gui_v9_status_dot_text(imsg, .failure, true);
+                    } else switch (row.kind) {
+                        .assault_trial, .assault_extreme => {
+                            var boss_buf: [256]u8 = undefined;
+                            const bosses: [:0]const u8 = if (cat) |c|
+                                (if (target_zone != 0) ScheduleState.formatZoneBossPreview(c, target_zone, locale, &boss_buf) else "")
+                            else
+                                "";
+                            if (bosses.len > 0) {
+                                gui.pyrois_gui_v9_muted_text_vc(tr("本期首领", "Boss lineup"), 22);
+                                gui.pyrois_gui_v9_same_line_gap(12);
+                                gui.pyrois_gui_v9_text_vc(bosses, 22, false);
+                            } else {
+                                gui.pyrois_gui_v9_muted_text(if (running)
+                                    tr("选择期号以预览对应首领阵容。", "Choose a rotation to preview its Boss lineup.")
+                                else
+                                    tr("启动服务器后自动加载全部可选期号与首领阵容。", "Start the server to load available rotations and Boss lineups."));
+                            }
+                            if (row.resolved_zone_id) |rz| {
+                                if (rz != row.draft_input and (row.kind == .assault_extreme or game.Hadal.displayZoneId(rz) != row.draft_input)) {
+                                    var hbuf: [96]u8 = undefined;
+                                    gui.pyrois_gui_v9_vgap(4);
+                                    gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&hbuf, "将自动映射提交为期号 {d}", "Auto-maps to rotation {d} on save", .{rz}));
+                                }
+                            }
+                        },
+                        .shiyu_critical => {
+                            var sinfo_buf: [160]u8 = undefined;
+                            var layer_tag: ?[:0]const u8 = null;
+                            for (panel.shiyu_rotations) |sr| {
+                                if (sr.zone_id == target_zone) {
+                                    layer_tag = ScheduleState.formatShiyuLayerTag(sr, locale);
+                                    break;
+                                }
+                            }
+                            if (layer_tag) |lt| {
+                                gui.pyrois_gui_v9_muted_text_vc(tr("节点结构", "Stage layout"), 22);
+                                gui.pyrois_gui_v9_same_line_gap(12);
+                                gui.pyrois_gui_v9_text_vc(i18n.formatTruncate(&sinfo_buf, "{s}  ·  当前版本共 {d} 期可选", "{s}  ·  {d} rotations available", .{ lt, panel.shiyu_rotations.len }), 22, false);
+                            } else {
+                                gui.pyrois_gui_v9_muted_text(if (running)
+                                    tr("支持 5 位简写自动补全（如 62066 → 620661）。", "Supports 5-digit shorthand completion (e.g. 62066 -> 620661).")
+                                else
+                                    tr("启动服务器后自动加载全部式舆防卫战期号。", "Start the server to load Shiyu Defense rotations."));
+                            }
+                        },
+                    }
+                }
+                gui.pyrois_gui_v9_end_soft_well();
+            }
+        }
+    }
+
+    {
+        const footer_open = gui.pyrois_gui_v9_begin_sticky_footer("control_schedule_footer", 56.0);
+        defer gui.pyrois_gui_v9_end_sticky_footer();
+        if (footer_open) {
+            const dis_reason = panel.schedule.disabledReason(running, panel.pending != null);
+            var dirty_count: usize = 0;
+            for (panel.schedule.rows) |r| if (r.dirty) {
+                dirty_count += 1;
+            };
+            if (any_syntax_err or dis_reason == .validation_error) {
+                gui.pyrois_gui_v9_status_dot_text(tr("请先修正无效的期号输入", "Fix invalid rotation IDs before saving"), .failure, true);
+            } else if (!running) {
+                gui.pyrois_gui_v9_muted_text_vc(tr("请先启动服务器后再保存日程", "Start the server before saving schedule changes"), 34);
+            } else if (dirty_count > 0) {
+                var dbuf: [64]u8 = undefined;
+                _ = gui.pyrois_gui_v9_badge_vc(i18n.formatTruncate(&dbuf, "{d} 项待保存 · 重登生效", "{d} pending · sign in to apply", .{dirty_count}), .focus, 34);
+            } else {
+                gui.pyrois_gui_v9_muted_text_vc(tr("保存后重新登录游戏生效", "Sign back in after saving"), 34);
+            }
+
+            const reset_lbl = tr("撤销更改", "Discard");
+            const save_lbl = tr("保存日程", "Save schedule");
+            const gap_px = gui.pyrois_gui_v9_px(8);
+            const reset_w = gui.pyrois_gui_v9_measure_button_w(reset_lbl, 86, 34);
+            const save_w = gui.pyrois_gui_v9_measure_button_w(save_lbl, 104, 34);
+            gui.pyrois_gui_same_line();
+            gui.pyrois_gui_v9_align_right_px(reset_w + gap_px + save_w, 34);
+
+            const has_edits = panel.schedule.hasDirty() or any_syntax_err;
+            if (gui.pyrois_gui_v9_button("sch_discard", reset_lbl, if (has_edits) .secondary else .disabled, 86, 34, if (!has_edits) tr("当前没有未保存更改", "No changes to discard") else null)) {
+                panel.schedule.resetDraft(panel.rotations, panel.shiyu_rotations);
+                panel.schedule_syntax_err = @splat(false);
+                for (0..ScheduleState.total_rows) |idx| syncScheduleInputText(panel, idx);
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            const can_save = ready and !any_syntax_err and panel.schedule.canSubmit(running, panel.pending != null);
+            const save_reason: ?[*:0]const u8 = if (any_syntax_err)
+                tr("请先修正无效的期号输入", "Fix invalid rotation IDs before saving")
+            else if (dis_reason) |r|
+                r.message()
+            else
+                null;
+            if (gui.pyrois_gui_v9_button("sch_save", save_lbl, if (can_save) .primary else .disabled, 104, 34, save_reason)) {
+                var chg_buf: [ScheduleState.total_rows]game.Hadal.Change = undefined;
+                if (panel.schedule.buildSubmitChanges(&chg_buf)) |changes| {
+                    try panel.submitSchedule(host, changes);
+                } else |_| {}
             }
         }
     }
@@ -529,19 +2115,20 @@ fn submit(panel: *Panel, host: *core.Host, cmd: core.ManagementCommand, override
     try host.submit(cmd);
     panel.pending = switch (cmd) {
         .inspect => .inspect,
-        .edit => .edit,
+        .edit, .cleanup_discs => .edit,
         .save => .save,
         .kick, .schedule, .backup => .other,
-        .delete_account, .training_override, .practice_override, .apply_loadout, .cleanup_discs => unreachable,
+        .delete_account, .training_override, .practice_override, .apply_loadout => unreachable,
     };
     panel.pending_context = switch (cmd) {
         .inspect => null,
         .edit => |edit| .{ .page = panel.page, .uid = edit.uid, .kind = override_kind.? },
+        .cleanup_discs => |req| .{ .page = .discs, .uid = req.uid, .kind = .cleanup_discs },
         .save => |uid| .{ .page = panel.page, .uid = uid, .kind = .save },
         .kick => |uid| .{ .page = panel.page, .uid = uid, .kind = .disconnect },
         .schedule => .{ .page = .schedule, .uid = null, .kind = .schedule },
         .backup => |req| .{ .page = panel.page, .uid = req.uid, .kind = .backup },
-        .delete_account, .training_override, .practice_override, .apply_loadout, .cleanup_discs => unreachable,
+        .delete_account, .training_override, .practice_override, .apply_loadout => unreachable,
     };
     panel.local_error[0] = 0;
 }
@@ -562,180 +2149,6 @@ fn sendEdit(panel: *Panel, host: *core.Host, operation: game.Admin.Operation) !v
     panel.submitted_avatar = operation == .avatar;
 }
 
-fn drawAction(panel: *Panel, host: *core.Host, action: Action, ready: bool, running: bool) !void {
-    const p = &panel.player;
-    switch (action) {
-        .avatar => {
-            panel.chooseAvatar();
-            const avatar = if (p.avatar_input == null) panel.data.avatar() else null;
-            const editor = &panel.data.editor;
-            const previous_field = editor.field;
-            const previous_skill = editor.skill;
-            chooseField(tr("修改项目", "Attribute"), &editor.field, .{
-                .level = tr("角色等级", "Agent level"),
-                .talents = tr("影画解锁数", "Unlocked Mindscapes"),
-                .skill = tr("技能等级", "Skill level"),
-                .skin = tr("角色时装", "Agent outfit"),
-                .awakening = tr("特殊觉醒", "Special awakening"),
-                .favorite = tr("收藏角色", "Favorite agent"),
-            }, 175, true);
-            if (editor.field == .skill) chooseField(tr("技能", "Skill"), &editor.skill, .{
-                .common = tr("普通攻击", "Basic Attack"),
-                .special = tr("特殊技", "Special Attack"),
-                .evade = tr("闪避", "Dodge"),
-                .cooperate = tr("连携技", "Chain Attack"),
-                .unique = tr("终结技", "Ultimate"),
-                .core = tr("核心技", "Core Skill"),
-                .assist = tr("支援技", "Assist"),
-            }, 135, true);
-            if (avatar) |item| if (editor.field != previous_field or editor.skill != previous_skill) editor.fill(item);
-            if (editor.field == .favorite) {
-                gui.pyrois_gui_begin_disabled(avatar == null);
-                defer gui.pyrois_gui_end_disabled();
-                const before = editor.favorite;
-                _ = gui.pyrois_gui_control_checkbox(tr("已收藏", "Favorite"), &editor.favorite, true);
-                if (avatar) |item| if (before != editor.favorite) {
-                    editor.dirty = editor.favorite != item.favorite;
-                };
-            } else {
-                if (gui.pyrois_gui_control_number(tr("数值", "Value"), if (avatar != null) &editor.value else null, 125, true, avatar == null)) {
-                    if (avatar) |item| editor.dirty = editor.value != editor.current(item);
-                }
-            }
-            var buffer: [180]u8 = undefined;
-            if (p.avatar_input != null) {
-                gui.pyrois_gui_muted(tr("所选账号中未找到这个角色 ID。", "This account does not own the selected agent ID."));
-            } else if (avatar) |item| {
-                const name = Names.lookup(.avatar, @backingInt(item.id)) orelse tr("未知角色", "Unknown agent");
-                const range: [:0]const u8 = switch (editor.field) {
-                    .level => tr("范围 1–60", "Range 1–60"),
-                    .talents => tr("范围 0–6", "Range 0–6"),
-                    .skill => if (editor.skill == .core) tr("范围 1–7", "Range 1–7") else tr("范围 1–12", "Range 1–12"),
-                    else => "",
-                };
-                if (editor.field == .favorite) {
-                    const fav_state = if (item.favorite) tr("当前已收藏", "Currently favorite") else tr("当前未收藏", "Not favorite");
-                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  {s}", "{s}  ·  {s}", .{ name, fav_state }));
-                } else if (range.len != 0) {
-                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  {s}  ·  当前值：{d}", "{s}  ·  {s}  ·  Current: {d}", .{ name, range, editor.current(item) }));
-                } else {
-                    gui.pyrois_gui_muted(format(&buffer, "{s}  ·  当前值：{d}", "{s}  ·  Current: {d}", .{ name, editor.current(item) }));
-                }
-            } else {
-                gui.pyrois_gui_muted(tr("范围：等级 1–60 · 影画 0–6 · 技能 1–12（核心技 1–7）。", "Ranges: Level 1–60 · Mindscapes 0–6 · Skills 1–12 (Core 1–7)."));
-            }
-            gui.pyrois_gui_control_gap(2);
-            const in_range = switch (editor.field) {
-                .level => editor.value >= 1 and editor.value <= 60,
-                .talents => editor.value <= 6,
-                .skill => editor.value >= 1 and editor.value <= @as(u32, if (editor.skill == .core) 7 else 12),
-                else => true,
-            };
-            gui.pyrois_gui_begin_disabled(!ready or avatar == null or !editor.dirty or !in_range);
-            const apply = gui.pyrois_gui_action_button(tr("修改###apply_agent", "Modify###apply_agent"), .primary, 100, 32);
-            gui.pyrois_gui_end_disabled();
-            if (avatar) |item| if (editor.dirty) {
-                gui.pyrois_gui_same_line();
-                if (gui.pyrois_gui_form_button(tr("恢复当前值###reset_agent", "Reset###reset_agent"), 84, .ghost, false)) editor.fill(item);
-            };
-            if (!running) {
-                gui.pyrois_gui_same_line();
-                gui.pyrois_gui_inline_muted(tr("服务器未运行", "Server stopped"));
-            }
-            if (apply and avatar != null) {
-                const field: AvatarField = switch (editor.field) {
-                    .skill => .{ .skill = .{ .kind = editor.skill, .level = editor.value } },
-                    .favorite => .{ .favorite = editor.favorite },
-                    inline else => |tag| @unionInit(AvatarField, @tagName(tag), editor.value),
-                };
-                try panel.sendEdit(host, .{ .avatar = .{ .id = editor.avatar_id, .field = field } });
-            }
-        },
-        .weapons => {
-            panel.pickWeapon();
-            gui.pyrois_gui_weapon_count(tr("件数", "Count"), &p.weapon_count, max_weapon_batch);
-            gui.pyrois_gui_control_byte(tr("等级（1–60）", "Level (1–60)"), &p.weapon.level, 140, false);
-            gui.pyrois_gui_control_byte(tr("突破阶段（1–5）", "Promotion (1–5)"), &p.weapon.star, 140, true);
-            gui.pyrois_gui_control_byte(tr("叠影（1–5）", "Refinement (1–5)"), &p.weapon.refine, 140, true);
-            var wbuf: [160]u8 = undefined;
-            if (p.weapon.id == 0 or Names.isBRankWeapon(p.weapon.id)) {
-                gui.pyrois_gui_muted(tr("请选择 A 级或 S 级音擎模板。", "Choose an A-Rank or S-Rank W-Engine template."));
-            } else {
-                const wname = Names.lookup(.weapon, p.weapon.id) orelse tr("未知音擎", "Unknown W-Engine");
-                gui.pyrois_gui_muted(format(&wbuf, "{s}  (模板 ID {d})", "{s}  (Template ID {d})", .{ wname, p.weapon.id }));
-            }
-            gui.pyrois_gui_control_gap(2);
-            const count = weaponBatchCount(p);
-            gui.pyrois_gui_begin_disabled(!ready or count == null);
-            const create = gui.pyrois_gui_action_button(tr("创建###create_weapons", "Create###create_weapons"), .primary, 100, 32);
-            gui.pyrois_gui_end_disabled();
-            if (!running) {
-                gui.pyrois_gui_same_line();
-                gui.pyrois_gui_inline_muted(tr("服务器未运行", "Server stopped"));
-            }
-            if (create) {
-                const items: [max_weapon_batch]Weapon = @splat(p.weapon);
-                try panel.sendEdit(host, .{ .weapons = items[0..count.?] });
-            }
-        },
-        .discs => {
-            var properties: [5]Property = undefined;
-            const free = &p.custom_disc;
-            const normal = &p.normal_disc;
-            chooseSet(if (p.free_disc) &free.suit else &normal.suit);
-            const slot = if (p.free_disc) &free.slot else &normal.slot;
-            const previous_slot = slot.*;
-            gui.pyrois_gui_begin_disabled((if (p.free_disc) free.suit else normal.suit) == 0);
-            chooseSlot(slot);
-            gui.pyrois_gui_end_disabled();
-            if (!p.free_disc and previous_slot != slot.*) updateMain(normal);
-            const count = drawDiscCount(p);
-            const spec = if (p.free_disc) drawFreeDisc(p, &properties) else drawNormalDisc(normal, &properties);
-            gui.pyrois_gui_control_gap(0);
-            gui.pyrois_gui_begin_disabled(!ready or count == null or spec == null);
-            const create = gui.pyrois_gui_action_button(tr("创建###create_custom_discs", "Create###create_custom_discs"), .primary, 100, 32);
-            gui.pyrois_gui_end_disabled();
-            if (!running) {
-                gui.pyrois_gui_same_line();
-                gui.pyrois_gui_inline_muted(tr("服务器未运行", "Server stopped"));
-            }
-            if (create) {
-                const items: [40]game.Admin.DiscSpec = @splat(spec.?);
-                try panel.sendEdit(host, .{ .discs = items[0..count.?] });
-            }
-        },
-        .random_discs => {
-            chooseSet(&p.suit);
-            const count = drawDiscCount(p);
-            gui.pyrois_gui_control_gap(2);
-            drawRandomSlotButtons(&p.random_slot);
-            gui.pyrois_gui_control_gap(2);
-            var desc_buf: [256]u8 = undefined;
-            if (p.random_slot) |slot| {
-                gui.pyrois_gui_text(format(&desc_buf, "每张为所选套装的 {d} 号位 15 级 S 级盘，主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank slot {d} disc from this set, with random stats and 4–5 total substat upgrades.", .{slot}));
-            } else {
-                gui.pyrois_gui_text(tr("每张为所选套装的 15 级 S 级盘，槽位、主副词条随机分配，副词条合计强化 4–5 次。", "Each disc is a level 15 S-Rank disc from this set, with random slot, stats, and 4–5 total substat upgrades."));
-            }
-            gui.pyrois_gui_begin_disabled(!ready or count == null or p.suit == 0 or p.suit % 100 != 0);
-            const create = gui.pyrois_gui_action_button(tr("提交创建随机盘###create_random_discs", "Create random discs###create_random_discs"), .primary, 130, 32);
-            gui.pyrois_gui_end_disabled();
-            if (!running) {
-                gui.pyrois_gui_same_line();
-                gui.pyrois_gui_inline_muted(tr("服务器未运行", "Server stopped"));
-            }
-            if (create) {
-                var seed: u64 = undefined;
-                host.io.random(std.mem.asBytes(&seed));
-                var prng = std.Random.DefaultPrng.init(seed);
-                var items: [40]game.Admin.DiscSpec = undefined;
-                var props: [40][5]Property = undefined;
-                for (items[0..count.?], props[0..count.?]) |*item, *dst| item.* = try Disc.random(prng.random(), p.suit, p.random_slot, dst);
-                try panel.sendEdit(host, .{ .discs = items[0..count.?] });
-            }
-        },
-    }
-}
-
 fn matchesEntry(search: []const u8, chs: ?[:0]const u8, en: ?[:0]const u8, id: u32) bool {
     if (search.len == 0) return true;
     if (chs) |n| if (std.ascii.findIgnoreCase(n, search) != null) return true;
@@ -745,18 +2158,15 @@ fn matchesEntry(search: []const u8, chs: ?[:0]const u8, en: ?[:0]const u8, id: u
     return std.mem.find(u8, digits, search) != null;
 }
 
-fn entryLabel(buffer: []u8, name: ?[:0]const u8, id: u32) [:0]const u8 {
-    return i18n.bufPrintTruncateZ(buffer, "{s} · ID {d}###template{d}", .{ name orelse tr("未知名称", "Unknown name"), id, id });
+fn weaponDisplayName(id: u32, locale: game.Assets.Locale, buf: *[64]u8) [:0]const u8 {
+    if (Names.lookupLocale(.weapon, id, locale)) |nm| {
+        if (!Names.isPlaceholderText(nm)) return nm;
+    }
+    return i18n.bufPrintTruncateZ(buf, "ID {d}", .{id});
 }
 
-fn chooseField(label: [:0]const u8, selected: anytype, names: std.enums.EnumFieldStruct(@TypeOf(selected.*), [:0]const u8, null), width: f32, beside: bool) void {
-    const E = @TypeOf(selected.*);
-    const labels = std.enums.EnumArray(E, [:0]const u8).init(names);
-    if (!gui.pyrois_gui_control_combo(label, labels.get(selected.*), width, beside)) return;
-    defer gui.pyrois_gui_end_control_combo();
-    inline for (std.meta.tags(E)) |tag| {
-        if (gui.pyrois_gui_selectable(labels.get(tag), selected.* == tag)) selected.* = tag;
-    }
+fn entryLabel(buffer: []u8, name: ?[:0]const u8, id: u32) [:0]const u8 {
+    return i18n.bufPrintTruncateZ(buffer, "{s} · ID {d}###template{d}", .{ name orelse tr("未知名称", "Unknown name"), id, id });
 }
 
 fn toggleRandomSlot(selected: *?u8, slot: ?u8) void {
@@ -767,27 +2177,6 @@ fn toggleRandomSlot(selected: *?u8, slot: ?u8) void {
     }
 }
 
-fn drawRandomSlotButtons(selected: *?u8) void {
-    gui.pyrois_gui_muted(tr("固定位置（可选，不选则随机 1–6 号位）", "Fixed slot (optional; unselected rolls slots 1–6)"));
-    if (gui.pyrois_gui_form_button(tr("随机###random-slot-any", "Random###random-slot-any"), 64, if (selected.* == null) .primary else .ghost, false)) {
-        toggleRandomSlot(selected, null);
-    }
-    const labels = [_][:0]const u8{
-        "1###random-slot-1",
-        "2###random-slot-2",
-        "3###random-slot-3",
-        "4###random-slot-4",
-        "5###random-slot-5",
-        "6###random-slot-6",
-    };
-    for (labels, 1..) |label, idx| {
-        const slot: u8 = @intCast(idx);
-        if (gui.pyrois_gui_form_button(label, 40, if (selected.* == slot) .primary else .ghost, true)) {
-            toggleRandomSlot(selected, slot);
-        }
-    }
-}
-
 fn batchCount(text: []const u8) ?usize {
     const input = std.mem.trim(u8, text, " \t");
     if (input.len == 0) return 1;
@@ -795,113 +2184,10 @@ fn batchCount(text: []const u8) ?usize {
     return if (count > 0 and count <= 40) count else null;
 }
 
-fn drawDiscCount(p: *PlayerDraft) ?usize {
-    gui.pyrois_gui_control_decimal_text(tr("件数", "Count"), &p.disc_count_text, p.disc_count_text.len + 1, 80, true);
-    const count = batchCount(std.mem.sliceTo(&p.disc_count_text, 0));
-    if (count == null) gui.pyrois_gui_muted(tr("件数须为 1–40，留空为 1。", "Enter 1–40 items, or leave blank for one."));
-    return count;
-}
-
 fn weaponBatchCount(p: *const PlayerDraft) ?usize {
     if (p.weapon.id == 0 or Names.isBRankWeapon(p.weapon.id) or p.weapon_count == 0 or p.weapon_count > max_weapon_batch) return null;
     if (p.weapon.level == 0 or p.weapon.level > 60 or p.weapon.star == 0 or p.weapon.star > 5 or p.weapon.refine == 0 or p.weapon.refine > 5) return null;
     return p.weapon_count;
-}
-
-fn pickWeapon(panel: *Panel) void {
-    const draft = &panel.player;
-    var changed = false;
-    const popup = tr("选择音擎###weapon-picker", "Choose W-Engine###weapon-picker");
-    if (gui.pyrois_gui_control_pick_id(tr("音擎模板 ID", "W-Engine template ID"), tr("选择…", "Choose…"), &draft.weapon.id, 200, &changed)) {
-        draft.weapon_search[0] = 0;
-        gui.pyrois_gui_open_popup(popup);
-    }
-    var open = true;
-    if (!gui.pyrois_gui_begin_sized_popup(popup, 460, 386, &open)) return;
-    defer gui.pyrois_gui_end_popup();
-    gui.pyrois_gui_picker_search(tr("搜索名称或 ID", "Search name or ID"), &draft.weapon_search, draft.weapon_search.len + 1);
-    var buffer: [256]u8 = undefined;
-    const visible = gui.pyrois_gui_begin_details_body();
-    var choices = Names.byDescendingId(.weapon);
-    var found = false;
-    const search = std.mem.sliceTo(&draft.weapon_search, 0);
-    if (visible) while (choices.next()) |entry| {
-        if (Names.isBRankWeapon(entry.id) or !matchesEntry(search, entry.chs, entry.en, entry.id)) continue;
-        found = true;
-        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.label(Names.currentLocale()), entry.id), draft.weapon.id == entry.id)) {
-            draft.weapon.id = entry.id;
-            gui.pyrois_gui_close_popup();
-        }
-    };
-    if (visible and !found) gui.pyrois_gui_muted(tr("没有匹配的音擎。试试其他名称或 ID。", "No matching W-Engines. Try another name or ID."));
-    gui.pyrois_gui_end_child();
-    if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, false)) gui.pyrois_gui_close_popup();
-}
-
-fn chooseAvatar(panel: *Panel) void {
-    const editor = &panel.data.editor;
-    const draft = &panel.player;
-    const popup = tr("选择角色###agent-picker", "Choose agent###agent-picker");
-    var id = draft.avatar_input orelse if (panel.data.view != null) editor.avatar_id else 0;
-    var changed = false;
-    if (gui.pyrois_gui_control_pick_id(tr("角色 ID", "Agent ID"), tr("选择…", "Choose…"), &id, 160, &changed)) {
-        draft.search[0] = 0;
-        gui.pyrois_gui_open_popup(popup);
-    }
-    if (changed) {
-        draft.avatar_input = id;
-        if (panel.data.view) |view| for (view.avatars) |item| {
-            if (@backingInt(item.id) != id) continue;
-            editor.fill(item);
-            draft.avatar_input = null;
-            break;
-        };
-    }
-    var open = true;
-    if (!gui.pyrois_gui_begin_sized_popup(popup, 460, 386, &open)) return;
-    defer gui.pyrois_gui_end_popup();
-    gui.pyrois_gui_picker_search(tr("搜索名称或 ID", "Search name or ID"), &draft.search, draft.search.len + 1);
-    var buffer: [256]u8 = undefined;
-    const visible = gui.pyrois_gui_begin_details_body();
-    if (visible) {
-        var found = false;
-        const search = std.mem.sliceTo(&draft.search, 0);
-        for (panel.data.avatar_choices) |item| {
-            const owned_id = @backingInt(item.id);
-            const entry = Names.lookupEntry(.avatar, owned_id);
-            if (!matchesEntry(search, if (entry) |e| e.chs else null, if (entry) |e| e.en else null, owned_id)) continue;
-            found = true;
-            const label = format(&buffer, "{s} · ID {d} · 等级 {d}###agent-{d}", "{s} · ID {d} · Level {d}###agent-{d}", .{ if (entry) |e| e.label(Names.currentLocale()) else tr("未知名称", "Unknown name"), owned_id, item.level, owned_id });
-            if (gui.pyrois_gui_selectable(label, id == owned_id)) {
-                editor.fill(item.*);
-                draft.avatar_input = null;
-                gui.pyrois_gui_close_popup();
-            }
-        }
-        if (!found) gui.pyrois_gui_muted(if (panel.data.view == null) tr("请先启动服务器并读取玩家数据。", "Start the server and load a player first.") else tr("没有匹配的角色。试试其他名称或 ID。", "No matching agents. Try another name or ID."));
-    }
-    gui.pyrois_gui_end_child();
-    if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, false)) gui.pyrois_gui_close_popup();
-}
-
-fn chooseSet(suit: *u32) void {
-    var buffer: [256]u8 = undefined;
-    const preview = if (suit.* == 0) tr("请选择套装", "Choose a set") else Names.lookup(.disc, suit.*) orelse i18n.bufPrintTruncateZ(&buffer, "ID {d}", .{suit.*});
-    if (!gui.pyrois_gui_control_combo(tr("驱动盘套装", "Drive Disc set"), preview, 300, false)) return;
-    defer gui.pyrois_gui_end_control_combo();
-    var choices = Names.byDescendingId(.disc);
-    while (choices.next()) |entry| {
-        if (gui.pyrois_gui_selectable(entryLabel(&buffer, entry.label(Names.currentLocale()), entry.id), suit.* == entry.id)) suit.* = entry.id;
-    }
-}
-
-fn chooseSlot(slot: *u8) void {
-    const slots = [_][:0]const u8{ "1", "2", "3", "4", "5", "6" };
-    if (!gui.pyrois_gui_control_combo(tr("位置", "Slot"), slots[slot.* - 1], 80, true)) return;
-    defer gui.pyrois_gui_end_control_combo();
-    for (slots, 1..) |text, index| if (gui.pyrois_gui_selectable(text, slot.* == index)) {
-        slot.* = @intCast(index);
-    };
 }
 
 fn updateMain(draft: *Disc.Normal) void {
@@ -928,62 +2214,6 @@ fn subLabel(i: u2) [:0]const u8 {
         1 => tr("副属性 2", "Substat 2"),
         2 => tr("副属性 3", "Substat 3"),
         3 => tr("副属性 4", "Substat 4"),
-    };
-}
-
-fn stepRoll(i: usize, current: u32, free: bool, can_add: bool) c_int {
-    var buf: [96]u8 = undefined;
-    const label = i18n.bufPrintTruncateZ(&buf, "{s}###roll-{d}", .{ if (free) tr("额外强化次数 (0–14)", "Extra rolls (0–14)") else tr("额外强化次数 (0–5)", "Extra rolls (0–5)"), i });
-    return gui.pyrois_gui_control_roll(label, current, if (free) 14 else 5, can_add);
-}
-
-fn drawNormalDisc(draft: *Disc.Normal, properties: *[5]Property) ?game.Admin.DiscSpec {
-    const previous = draft.main;
-    {
-        gui.pyrois_gui_begin_disabled(draft.suit == 0 or draft.slot <= 3);
-        defer gui.pyrois_gui_end_disabled();
-        const label = if (Disc.statByKey(draft.main)) |s| s.label() else tr("请选择主属性", "Choose a main stat");
-        if (gui.pyrois_gui_control_combo(tr("主属性", "Main stat"), label, 300, false)) {
-            defer gui.pyrois_gui_end_control_combo();
-            for (Disc.activeStats()) |s| if (s.acceptsMain(draft.slot) and gui.pyrois_gui_selectable(s.label(), draft.main == s.key)) {
-                draft.main = s.key;
-            };
-        }
-    }
-    if (previous != draft.main) clearMatchingSub(draft);
-    if (draft.slot <= 3) {
-        gui.pyrois_gui_control_field_hint(tr("此位置的主属性固定。", "This slot has a fixed main stat."));
-    }
-    for (&draft.subs, 0..) |*sub, i| {
-        gui.pyrois_gui_begin_disabled(draft.suit == 0 or draft.main == 0);
-        const name = if (Disc.statByKey(sub.key)) |s| s.label() else tr("不添加", "None");
-        if (gui.pyrois_gui_control_combo(subLabel(@intCast(i)), name, 300, false)) {
-            defer gui.pyrois_gui_end_control_combo();
-            if (gui.pyrois_gui_selectable(tr("不添加", "None"), sub.key == 0)) sub.* = .{};
-            for (Disc.activeStats()) |s| {
-                if (s.sub_base == 0 or s.key == draft.main) continue;
-                const other_row = for (draft.subs, 0..) |other, j| {
-                    if (j != i and other.key == s.key) break true;
-                } else false;
-                if (!other_row and gui.pyrois_gui_selectable(s.label(), sub.key == s.key)) sub.key = s.key;
-            }
-        }
-        gui.pyrois_gui_begin_disabled(sub.key == 0);
-        var total: u32 = 0;
-        for (draft.subs) |item| total += item.rolls;
-        switch (stepRoll(i, sub.rolls, false, total < Disc.maxSubUpgrades(.s))) {
-            -1 => sub.rolls -= 1,
-            1 => sub.rolls += 1,
-            else => {},
-        }
-        gui.pyrois_gui_end_disabled();
-        gui.pyrois_gui_end_disabled();
-    }
-    gui.pyrois_gui_muted(tr("S 级 15 级 · 最多 4 条副属性，额外强化合计 ≤ 5。", "S-Rank Lv.15 · Up to 4 substats, max 5 extra rolls total."));
-    return draft.build(properties) catch |err| {
-        if (err == error.InvalidSuitId and draft.suit != 0)
-            gui.pyrois_gui_muted(tr("请从列表中选择有效套装。", "Choose a valid set from the list."));
-        return null;
     };
 }
 
@@ -1022,22 +2252,6 @@ fn selectFreeRow(p: *PlayerDraft, row: usize, stat: ?Disc.Stat) void {
     }
 }
 
-fn chooseFreeStat(label: [*:0]const u8, p: *PlayerDraft, row: usize) void {
-    const draft = &p.custom_disc;
-    const key = if (row <= draft.sub_count and (row == 0 or !p.free_omitted[row - 1])) draft.properties[row].key else 0;
-    var buffer: [128]u8 = undefined;
-    const preview = if (Disc.statByKey(key)) |stat| stat.label() else if (key == 0)
-        tr("不添加", "None")
-    else
-        format(&buffer, "高级属性 ID {d}", "Advanced stat ID {d}", .{key});
-    if (!gui.pyrois_gui_control_combo(label, preview, 300, false)) return;
-    defer gui.pyrois_gui_end_control_combo();
-    if (row != 0 and gui.pyrois_gui_selectable(tr("不添加", "None"), key == 0)) selectFreeRow(p, row, null);
-    for (Disc.activeStats()) |stat| {
-        if (gui.pyrois_gui_selectable(stat.label(), key == stat.key) and key != stat.key) selectFreeRow(p, row, stat);
-    }
-}
-
 fn buildFreeRows(p: *const PlayerDraft, output: *[5]Property) !game.Admin.DiscSpec {
     var spec = try p.custom_disc.build();
     output[0] = spec.properties[0];
@@ -1049,77 +2263,6 @@ fn buildFreeRows(p: *const PlayerDraft, output: *[5]Property) !game.Admin.DiscSp
     }
     spec.properties = output[0..count];
     return spec;
-}
-
-fn drawFreeDisc(p: *PlayerDraft, properties: *[5]Property) ?game.Admin.DiscSpec {
-    const draft = &p.custom_disc;
-    var buffer: [256]u8 = undefined;
-    gui.pyrois_gui_begin_disabled(draft.suit == 0);
-    chooseFreeStat(tr("主属性", "Main stat"), p, 0);
-    for (0..4) |index| {
-        const row = index + 1;
-        chooseFreeStat(subLabel(@intCast(index)), p, row);
-        const property = &draft.properties[row];
-        const present = row <= draft.sub_count and !p.free_omitted[index] and property.key != 0;
-        const rolls = if (present) property.add_value -| 1 else 0;
-        gui.pyrois_gui_begin_disabled(!present);
-        switch (stepRoll(index, rolls, true, true)) {
-            -1 => property.add_value -= 1,
-            1 => property.add_value = rolls + 2,
-            else => {},
-        }
-        gui.pyrois_gui_end_disabled();
-    }
-    gui.pyrois_gui_end_disabled();
-    const quality: []const u8 = switch (draft.quality) {
-        .s => "S",
-        .a => "A",
-        .b => "B",
-    };
-    gui.pyrois_gui_muted(format(&buffer, "{s} 级 {d} 级 · 属性可重复，单项额外强化 ≤ 14。", "{s}-Rank Lv.{d} · Stats may repeat (<= 14 extra rolls each).", .{ quality, draft.level }));
-    if (p.disc_advanced) {
-        chooseField(tr("品质", "Quality"), &draft.quality, .{ .b = "B", .a = "A", .s = "S" }, 80, false);
-        gui.pyrois_gui_slider_u8(tr("驱动盘等级", "Drive Disc level"), &draft.level, 0, 15);
-        gui.pyrois_gui_slider_u8(tr("元数据 star", "Metadata star"), &draft.star, 0, 5);
-        const old_count = draft.sub_count;
-        gui.pyrois_gui_slider_u8(tr("副词条数", "Substat count"), &draft.sub_count, 0, 4);
-        if (draft.sub_count > old_count) @memset(p.free_omitted[old_count..draft.sub_count], false);
-        gui.pyrois_gui_muted(tr("副属性 = 基础值 × 倍率。", "Substat = base * multiplier."));
-        for (draft.properties[0 .. 1 + draft.sub_count], 0..) |*prop, row| {
-            const name = if (row == 0) tr("主属性", "Main stat") else subLabel(@intCast(row - 1));
-            gui.pyrois_gui_text(name);
-            const key = i18n.bufPrintTruncateZ(&buffer, "{s}###free-key-{d}", .{ tr("属性 ID", "Stat ID"), row });
-            if (gui.pyrois_gui_control_number(key, &prop.key, 120, false, false) and row > 0) p.free_omitted[row - 1] = false;
-            const base = i18n.bufPrintTruncateZ(&buffer, "{s}###free-base-{d}", .{ tr("基础值", "Base value"), row });
-            _ = gui.pyrois_gui_control_number(base, &prop.base_value, 120, true, false);
-            const add = i18n.bufPrintTruncateZ(&buffer, "{s}###free-mult-{d}", .{ if (row == 0) tr("主属性 add_value", "Main add_value") else tr("倍率", "Multiplier"), row });
-            _ = gui.pyrois_gui_control_number(add, &prop.add_value, 140, true, false);
-            if (row != 0) gui.pyrois_gui_muted(format(&buffer, "合计 {d} × {d} = {d}", "Total {d} × {d} = {d}", .{ prop.base_value, prop.add_value, @as(u64, prop.base_value) * prop.add_value }));
-            if (Disc.statByKey(prop.key)) |stat| {
-                const reset = format(&buffer, "填入参考基础值 {d}###free-reference-{d}", "Use reference base {d}###free-reference-{d}", .{ stat.referenceBase(row == 0), row });
-                if (gui.pyrois_gui_form_button(reset, 140, .ghost, false)) prop.base_value = stat.referenceBase(row == 0);
-            }
-        }
-    }
-    if (draft.suit == 0) return null;
-    return buildFreeRows(p, properties) catch |err| {
-        const detail = switch (err) {
-            error.InvalidSuitId => tr("请选择有效套装。", "Choose a valid set."),
-            error.InvalidSlot => tr("请选择 1 至 6 号盘位。", "Choose a slot from 1 to 6."),
-            error.InvalidMetadata => tr("等级须为 0–15、star 为 0–5、副词条最多 4 条。", "Level must be 0-15, star 0-5, with at most 4 substats."),
-            error.InvalidProperty => tr("属性 ID、基础值和倍率须为 0–65535。", "Stat IDs, base values and multipliers must be within 0-65535."),
-        };
-        gui.pyrois_gui_text(detail);
-        return null;
-    };
-}
-
-fn nodeName(id: u32) [:0]const u8 {
-    return switch (id) {
-        9 => tr("危局试炼 1", "Deadly Assault Trial 1"),
-        16 => tr("危局绝境 1", "Deadly Assault Extreme 1"),
-        else => tr("未知入口", "Unknown entrance"),
-    };
 }
 
 fn hasScheduleDraft(panel: *const Panel) bool {
@@ -1138,13 +2281,6 @@ const ScheduleSlot = union(enum) {
     exact: u32,
     completed_seven_digit: u32,
     mapped_extreme: u32,
-
-    fn resolvedZone(slot: ScheduleSlot) ?u32 {
-        return switch (slot) {
-            .exact, .completed_seven_digit, .mapped_extreme => |z| z,
-            .empty, .invalid => null,
-        };
-    }
 };
 const ScheduleChanges = union(enum) { invalid: ScheduleIssue, valid: []const game.Hadal.Change };
 
@@ -1187,113 +2323,6 @@ fn submitSchedule(panel: *Panel, host: *core.Host, changes: []const game.Hadal.C
     defer bytes.deinit();
     try std.zon.stringify.serialize(changes, .{ .whitespace = false }, &bytes.writer);
     try panel.submit(host, .{ .schedule = bytes.written() }, null);
-}
-
-fn drawSchedule(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, ready: bool) !void {
-    if (snapshot.state != .running) {
-        if (panel.rotations_loaded) {
-            host.allocator.free(panel.rotations);
-            panel.rotations = &.{};
-            panel.rotations_loaded = false;
-        }
-    } else if (!panel.rotations_loaded) {
-        panel.rotations = try host.rotationOptions(host.allocator);
-        panel.rotations_loaded = true;
-    }
-
-    gui.pyrois_gui_muted(tr(
-        "直接输入想挑战的危局期号（如 690571、690541）；修改危局绝境 1 时也可直接填对应试炼期号。",
-        "Enter the Deadly Assault rotation ID you want to play (e.g. 690571 or 690541). Extreme 1 also accepts the matching Trial ID.",
-    ));
-    gui.pyrois_gui_control_gap(4);
-
-    var buf: [256]u8 = undefined;
-    var label_buf: [128]u8 = undefined;
-    var val_buf: [64]u8 = undefined;
-    for (nodes, 0..) |node, i| {
-        if (i != 0) {
-            gui.pyrois_gui_control_gap(4);
-            gui.pyrois_gui_separator();
-            gui.pyrois_gui_control_gap(4);
-        }
-        const entrance = node.entrance;
-        const input_label = format(&label_buf, "{s} · 新期号 ID###rotation{d}", "{s} · New rotation ID###rotation{d}", .{ nodeName(entrance.id), entrance.id });
-        gui.pyrois_gui_begin_disabled(!ready);
-        gui.pyrois_gui_control_decimal_text(input_label, &panel.rotation_ids[i], panel.rotation_ids[i].len + 1, 182, false);
-        gui.pyrois_gui_end_disabled();
-
-        const current = if (snapshot.state == .running and snapshot.schedule_zones[i] != 0)
-            i18n.bufPrintTruncateZ(&val_buf, "{d}", .{game.Hadal.displayZoneId(snapshot.schedule_zones[i])})
-        else
-            "—";
-        const same_row = gui.pyrois_gui_control_fits_beside(110 + 12 + 110);
-        const cur_label = format(&label_buf, "当前期号###cur{d}", "Current###cur{d}", .{entrance.id});
-        gui.pyrois_gui_control_value(cur_label, current, 110, same_row, .neutral);
-        const def_label = format(&label_buf, "默认期号###def{d}", "Default###def{d}", .{entrance.id});
-        const default_display = game.Hadal.displayZoneId(entrance.zone);
-        const default_text = i18n.bufPrintTruncateZ(&val_buf, "{d}", .{default_display});
-        gui.pyrois_gui_control_value(def_label, default_text, 110, true, .neutral);
-
-        const slot_state = panel.evaluateScheduleSlot(i);
-        const active = if (snapshot.state == .running) snapshot.schedule_zones[i] else 0;
-        switch (slot_state) {
-            .empty => {},
-            .invalid => |issue| {
-                const msg = switch (issue.kind) {
-                    .syntax => tr("期号须为 1–10 位数字，范围 1–4294967295。", "Enter 1–10 digits, from 1 to 4294967295."),
-                    .wrong_group => blk: {
-                        const is_trial = game.Hadal.entranceGroup(entrance.id) == 1001;
-                        const other = if (is_trial) tr("危局绝境", "Deadly Assault Extreme") else tr("危局试炼", "Deadly Assault Trial");
-                        break :blk format(&buf, "期号 {d} 属于{s}，不能填到当前入口。", "Rotation {d} belongs to {s} and cannot be used here.", .{ issue.zone_id, other });
-                    },
-                    .no_extreme_for_period => format(&buf, "期号 {d} 仅有危局试炼，没有对应的危局绝境。", "Rotation {d} has only a Trial stage and no matching Extreme stage.", .{issue.zone_id}),
-                    .unknown_zone => format(&buf, "当前版本不存在期号 {d}，请核对期号 ID。", "Rotation {d} does not exist in the current templates.", .{issue.zone_id}),
-                };
-                gui.pyrois_gui_status_text(msg.ptr, msg.len, .failure);
-            },
-            .exact, .completed_seven_digit => |z| {
-                if (active != 0 and z == active)
-                    gui.pyrois_gui_muted(tr("所填期号已是当前期号。", "The entered rotation is already active."));
-            },
-            .mapped_extreme => |z| {
-                const shown = game.Hadal.displayZoneId(z);
-                if (active != 0 and z == active)
-                    gui.pyrois_gui_muted(format(&buf, "同期绝境 {d} 已是当前期号。", "Matching Extreme rotation {d} is already active.", .{shown}))
-                else
-                    gui.pyrois_gui_muted(format(&buf, "将按同期绝境 {d} 提交。", "Will apply matching Extreme rotation {d}.", .{shown}));
-            },
-        }
-
-        if (ready and snapshot.schedule_zones[i] != entrance.zone and slot_state.resolvedZone() != entrance.zone) {
-            const btn_label = format(&label_buf, "填入默认期号###default_rotation{d}", "Use default ID###default_rotation{d}", .{entrance.id});
-            if (gui.pyrois_gui_form_button(btn_label, 100, .ghost, false)) {
-                _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[i], "{d}", .{default_display}, 0);
-            }
-        }
-    }
-
-    gui.pyrois_gui_control_gap(4);
-    gui.pyrois_gui_separator();
-    gui.pyrois_gui_control_gap(4);
-    gui.pyrois_gui_muted(if (snapshot.state == .running)
-        tr("修改后重新登录游戏生效。", "Sign back into the game after saving.")
-    else
-        tr("启动服务后可查看和修改当前期号。", "Start the service to view and change the current rotation."));
-    gui.pyrois_gui_control_gap(0);
-
-    var buffer: [nodes.len]game.Hadal.Change = undefined;
-    const changes = panel.scheduleChanges(snapshot.schedule_zones, &buffer);
-    gui.pyrois_gui_begin_disabled(!ready or changes == .invalid or changes.valid.len == 0);
-    const submit_changes = gui.pyrois_gui_action_button(tr("提交修改###apply_rotation", "Apply changes###apply_rotation"), .primary, 100, 32);
-    gui.pyrois_gui_end_disabled();
-    if (snapshot.state != .running) {
-        gui.pyrois_gui_same_line();
-        gui.pyrois_gui_inline_muted(tr("服务器未运行", "Server stopped"));
-    }
-    if (submit_changes) try panel.submitSchedule(host, changes.valid);
-    if (panel.hasScheduleDraft()) {
-        if (gui.pyrois_gui_form_button(tr("撤销草稿###discard_schedule", "Discard draft###discard_schedule"), 96, .ghost, true)) panel.rotation_ids = @splat(@splat(0));
-    }
 }
 
 test "manual rotation IDs keep entrance drafts independent and reject an invalid batch" {
@@ -1812,4 +2841,65 @@ test "applyFile accepts exact 128 KiB input and rejects 128 KiB + 1 byte" {
     host.view.admin_pending = false;
 
     try std.testing.expectError(error.StreamTooLong, panel.applyFile(&host, over_path));
+}
+
+test "cleanup_discs submission routes through edit pending state and settles cleanly" {
+    const allocator = std.testing.allocator;
+    var host: core.Host = .{ .io = std.testing.io, .allocator = allocator, .config_path = "unused", .view = .{ .state = .running } };
+    defer if (host.player_view) |*view| view.deinit(allocator);
+    var panel: Panel = .{ .page = .discs };
+    defer panel.deinit(allocator);
+    panel.data.uid = 7;
+
+    try panel.submit(&host, .{ .cleanup_discs = .{ .uid = 7, .mode = .trashed } }, null);
+    panel.cleanup.markSubmitted();
+    try std.testing.expect(panel.pending == .edit);
+    try std.testing.expect(panel.pending_context != null and panel.pending_context.?.kind == .cleanup_discs);
+    try std.testing.expect(panel.cleanup.in_flight);
+
+    host.pending_command = null;
+    host.view.admin_pending = false;
+    host.view.admin_ok = true;
+    panel.update(&host, host.snapshot(), true);
+    try std.testing.expect(!panel.cleanup.in_flight);
+    try std.testing.expectEqual(@as(usize, 1), panel.history.len);
+    try std.testing.expect(panel.history.entries[0].context.kind == .cleanup_discs);
+}
+
+test "agent edit queue drains sequentially and emits only one final toast" {
+    const allocator = std.testing.allocator;
+    var host: core.Host = .{ .io = std.testing.io, .allocator = allocator, .config_path = "unused", .view = .{ .state = .running } };
+    defer if (host.player_view) |*view| view.deinit(allocator);
+    var panel: Panel = .{ .page = .avatar };
+    defer panel.deinit(allocator);
+    panel.data.uid = 9;
+
+    panel.agent_queue_avatar_id = 1091;
+    panel.agent_queue[0] = .{ .talents = 6 };
+    panel.agent_queue[1] = .{ .favorite = true };
+    panel.agent_queue_len = 2;
+    panel.agent_queue_pos = 1;
+    try panel.sendEdit(&host, .{ .avatar = .{ .id = 1091, .field = panel.agent_queue[0] } });
+    allocator.free(host.pending_command.?.edit.source);
+    host.pending_command = null;
+    host.view.admin_pending = false;
+    host.view.admin_ok = true;
+
+    // First completion drains second item and suppresses intermediate toast.
+    panel.update(&host, host.snapshot(), false);
+    try std.testing.expect(panel.notification == null);
+    try std.testing.expect(panel.pending == .edit);
+    try std.testing.expect(host.pending_command != null and host.pending_command.? == .edit);
+    allocator.free(host.pending_command.?.edit.source);
+    host.pending_command = null;
+    host.view.admin_pending = false;
+    host.view.admin_ok = true;
+
+    // Second completion emits the final toast and queues inspect refresh.
+    panel.update(&host, host.snapshot(), false);
+    try std.testing.expect(panel.notification != null and panel.notification.?.ok);
+    try std.testing.expect(panel.pending == .inspect);
+    try std.testing.expectEqual(@as(u8, 0), panel.agent_queue_len);
+    try std.testing.expectEqual(@as(u8, 0), panel.agent_queue_pos);
+    try std.testing.expect(host.pending_command != null and host.pending_command.? == .inspect);
 }

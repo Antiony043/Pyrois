@@ -10,6 +10,7 @@ io: std.Io,
 journal: *logging.Journal,
 on_update: ?*const fn () void = null,
 mode: enum { live, history } = .live,
+filter_mode: c_int = 0,
 info: bool = true,
 warnings: bool = true,
 errors: bool = true,
@@ -140,34 +141,86 @@ pub fn poll(self: *Self) void {
 }
 
 pub fn draw(self: *Self, state: logging.Diagnostics) void {
-    const panel = gui.pyrois_gui_begin_console_panel();
-    defer gui.pyrois_gui_end_console_panel();
-    if (!panel) return;
     if (self.mode == .history) {
         self.drawHistory();
         return;
     }
-    gui.pyrois_gui_begin_console_toolbar();
     const previous_filters = .{ self.info, self.warnings, self.errors, self.debug_logs };
-    gui.pyrois_gui_checkbox(tr("信息", "Info"), &self.info);
+    const filter_labels = [_][*:0]const u8{
+        tr("全部", "All"),
+        tr("警告", "Warn"),
+        tr("错误", "Errors"),
+    };
+    if (gui.pyrois_gui_v9_segmented("log_filter", &filter_labels, 3, &self.filter_mode, 30, 0, false, null)) {
+        switch (self.filter_mode) {
+            0 => {
+                self.info = true;
+                self.warnings = true;
+                self.errors = true;
+            },
+            1 => {
+                self.info = false;
+                self.warnings = true;
+                self.errors = false;
+            },
+            else => {
+                self.info = false;
+                self.warnings = false;
+                self.errors = true;
+            },
+        }
+    }
+    gui.pyrois_gui_v9_same_line_gap(6);
+    if (gui.pyrois_gui_v9_button("log_toggle_debug", tr("调试", "Debug"), if (self.debug_logs) .selected else .subtle, 54, 30, null)) {
+        self.debug_logs = !self.debug_logs;
+    }
+    if (!self.errors and self.live_has_error) {
+        gui.pyrois_gui_v9_same_line_gap(8);
+        _ = gui.pyrois_gui_v9_badge_vc(tr("有错误被隐藏", "Errors hidden"), .err, 30);
+    }
+
+    const clear_lbl = tr("清空", "Clear");
+    const copy_lbl = tr("复制", "Copy");
+    const export_lbl = tr("导出诊断", "Export");
+    const hist_lbl = tr("历史日志", "History");
+    const bottom_lbl = tr("回到底部", "Bottom");
+    const gap_px = gui.pyrois_gui_v9_px(6);
+    const total_w =
+        gui.pyrois_gui_v9_measure_button_w(clear_lbl, 54, 30) + gap_px +
+        gui.pyrois_gui_v9_measure_button_w(copy_lbl, 54, 30) + gap_px +
+        gui.pyrois_gui_v9_measure_button_w(export_lbl, 76, 30) + gap_px +
+        gui.pyrois_gui_v9_measure_button_w(hist_lbl, 76, 30) + gap_px +
+        gui.pyrois_gui_v9_measure_button_w(bottom_lbl, 76, 30);
     gui.pyrois_gui_same_line();
-    gui.pyrois_gui_checkbox(tr("警告", "Warn"), &self.warnings);
-    gui.pyrois_gui_same_line();
-    gui.pyrois_gui_checkbox(tr("错误", "Errors"), &self.errors);
-    gui.pyrois_gui_same_line();
-    gui.pyrois_gui_checkbox(tr("调试", "Debug"), &self.debug_logs);
-    gui.pyrois_gui_control_inline(12);
-    if (gui.pyrois_gui_action_button(tr("清空视图", "Clear view"), .ghost, 0, 26)) {
+    gui.pyrois_gui_v9_align_right_px(total_btns_clamp(total_w), 0);
+
+    if (gui.pyrois_gui_v9_button("log_clear", clear_lbl, .subtle, 54, 30, null)) {
         self.clearLiveView();
     }
     gui.pyrois_gui_item_hint(tr("隐藏此刻以前的记录。仍可在历史日志中查看已保存的会话。", "Hide entries shown so far. Saved sessions remain available in log history."));
-    gui.pyrois_gui_same_line();
-    if (gui.pyrois_gui_action_button(tr("复制日志", "Copy logs"), .ghost, 0, 26)) {
+    gui.pyrois_gui_v9_same_line_gap(6);
+    if (gui.pyrois_gui_v9_button("log_copy", copy_lbl, .subtle, 54, 30, null)) {
         self.copyLiveLogs();
     }
-    gui.pyrois_gui_same_line();
-    self.drawExport(state, false);
-    gui.pyrois_gui_end_console_toolbar();
+    gui.pyrois_gui_v9_same_line_gap(6);
+    const task_busy = self.task != null;
+    const task_reason: ?[*:0]const u8 = if (task_busy) tr("日志任务进行中", "Log task in progress") else null;
+    if (gui.pyrois_gui_v9_button("log_export", export_lbl, if (task_busy) .disabled else .subtle, 76, 30, task_reason)) {
+        self.triggerExport(state);
+    }
+    gui.pyrois_gui_v9_same_line_gap(6);
+    if (gui.pyrois_gui_v9_button("log_history", hist_lbl, if (task_busy) .disabled else .subtle, 76, 30, task_reason)) {
+        self.mode = .history;
+        self.loaded_name[0] = 0;
+        self.request = .list;
+        self.begin();
+    }
+    gui.pyrois_gui_v9_same_line_gap(6);
+    if (gui.pyrois_gui_v9_button("log_bottom", bottom_lbl, if (self.follow) .disabled else .secondary, 76, 30, if (self.follow) tr("已跟随最新日志", "Already at latest entry") else null)) {
+        self.follow = true;
+        self.jump = true;
+    }
+
     const filters_changed = !std.meta.eql(previous_filters, .{ self.info, self.warnings, self.errors, self.debug_logs });
     if (filters_changed) self.rebuildFilteredAssumeCapacity();
     // Keep the visible entries stable while reading, even if the journal wraps.
@@ -176,28 +229,27 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
         gui.pyrois_gui_text(&self.feedback);
         return;
     };
-    if (!self.errors and self.live_has_error) {
-        gui.pyrois_gui_muted(tr("错误日志已隐藏，请勾选“错误”查看。", "Error entries are hidden. Enable Error to view them."));
-    }
     const health = self.journal.status();
     if (health.failure) |err| {
         var buffer: [256]u8 = undefined;
-        gui.pyrois_gui_muted(i18n.bufPrintTruncateZ(&buffer, "{s}: {t}", .{ tr("日志写入已停止，仍可查看当前会话", "Disk logging stopped. Current logs remain available"), err }));
+        gui.pyrois_gui_v9_muted_text(i18n.bufPrintTruncateZ(&buffer, "{s}: {t}", .{ tr("日志写入已停止，仍可查看当前会话", "Disk logging stopped. Current logs remain available"), err }));
     }
     if (health.dropped != 0) {
         var buffer: [160]u8 = undefined;
-        gui.pyrois_gui_muted(i18n.bufPrintTruncateZ(&buffer, "{s}: {d}", .{ tr("写入前被淘汰的记录", "Entries lost before persistence"), health.dropped }));
+        gui.pyrois_gui_v9_muted_text(i18n.bufPrintTruncateZ(&buffer, "{s}: {d}", .{ tr("写入前被淘汰的记录", "Entries lost before persistence"), health.dropped }));
     }
     if (self.feedback[0] != 0) gui.pyrois_gui_text(&self.feedback);
-    gui.pyrois_gui_separator();
-    {
-        const visible = gui.pyrois_gui_begin_console("live-log", true);
+    gui.pyrois_gui_v9_vgap(10);
+    const well_open = gui.pyrois_gui_v9_begin_framed_well("live_log_well", 14, 10, -1.0);
+    defer gui.pyrois_gui_v9_end_framed_well();
+    if (well_open) {
+        const visible = gui.pyrois_gui_begin_console("live-log", false);
         defer gui.pyrois_gui_end_console();
         if (visible) {
             const bottom = gui.pyrois_gui_at_bottom();
             self.observeScroll(gui.pyrois_gui_console_scroll_y(), bottom);
             if (self.filtered.items.len == 0) {
-                gui.pyrois_gui_muted(if (self.entries.items.len == 0) tr("暂无日志。", "No logs yet.") else tr("当前筛选下无日志。", "No logs match current filters."));
+                gui.pyrois_gui_v9_muted_text(if (self.entries.items.len == 0) tr("暂无日志。", "No logs yet.") else tr("当前筛选下无日志。", "No logs match current filters."));
             } else {
                 gui.pyrois_gui_begin_console_lines();
                 defer gui.pyrois_gui_end_console_lines();
@@ -212,23 +264,10 @@ pub fn draw(self: *Self, state: logging.Diagnostics) void {
             self.jump = false;
         }
     }
-    gui.pyrois_gui_control_gap(2);
-    gui.pyrois_gui_begin_disabled(self.task != null);
-    if (gui.pyrois_gui_action_button(tr("历史日志", "Log history"), .ghost, 0, 28)) {
-        self.mode = .history;
-        self.loaded_name[0] = 0;
-        self.request = .list;
-        self.begin();
-    }
-    gui.pyrois_gui_end_disabled();
-    gui.pyrois_gui_item_hint(tr("查看已保存的会话和分段。", "View saved sessions and log segments."));
-    gui.pyrois_gui_same_line();
-    gui.pyrois_gui_begin_disabled(self.follow);
-    if (gui.pyrois_gui_action_button(tr("回到底部", "Scroll to bottom"), .ghost, 0, 28)) {
-        self.follow = true;
-        self.jump = true;
-    }
-    gui.pyrois_gui_end_disabled();
+}
+
+fn total_btns_clamp(w: f32) f32 {
+    return @max(0, w);
 }
 
 fn clearLiveView(self: *Self) void {
@@ -428,56 +467,55 @@ fn logTone(level: std.log.Level) gui.StatusTone {
 }
 
 fn drawHistory(self: *Self) void {
-    gui.pyrois_gui_muted(tr("历史日志", "Log history"));
-    if (gui.pyrois_gui_action_button(tr("返回当前日志", "Back to current logs"), .ghost, 0, 28)) {
+    const task_busy = self.task != null;
+    const task_reason: ?[*:0]const u8 = if (task_busy) tr("正在读取日志", "Loading logs") else null;
+    if (gui.pyrois_gui_v9_button("hist_back", tr("返回实时日志", "Back to live logs"), .secondary, 108, 30, null)) {
         self.mode = .live;
         self.jump = self.follow;
         return;
     }
-    gui.pyrois_gui_same_line();
-    gui.pyrois_gui_begin_disabled(self.task != null);
-    if (gui.pyrois_gui_action_button(tr("刷新", "Refresh"), .ghost, 0, 28)) {
+    gui.pyrois_gui_v9_same_line_gap(6);
+    if (gui.pyrois_gui_v9_button("hist_refresh", tr("刷新", "Refresh"), if (task_busy) .disabled else .subtle, 60, 30, task_reason)) {
         self.request = if (self.loaded_name[0] == 0) .list else .load;
         if (self.request == .load) self.request_name = self.loaded_name;
         self.begin();
     }
-    gui.pyrois_gui_end_disabled();
     if (self.loaded_name[0] != 0) {
-        gui.pyrois_gui_same_line();
-        gui.pyrois_gui_begin_disabled(self.task != null);
-        if (gui.pyrois_gui_action_button(tr("选择启动记录", "Choose a session"), .ghost, 0, 28)) {
+        gui.pyrois_gui_v9_same_line_gap(6);
+        if (gui.pyrois_gui_v9_button("hist_sessions", tr("选择会话", "Sessions"), if (task_busy) .disabled else .subtle, 80, 30, task_reason)) {
             self.loaded_name[0] = 0;
             self.jump = true;
         }
-        gui.pyrois_gui_end_disabled();
-    }
-    if (self.feedback[0] != 0) gui.pyrois_gui_muted(&self.feedback);
-    if (self.task != null) gui.pyrois_gui_muted(tr("正在读取…", "Loading…"));
-    if (self.loaded_name[0] != 0) {
-        gui.pyrois_gui_begin_disabled(self.page == 0);
-        if (gui.pyrois_gui_action_button(tr("上一段", "Previous section"), .ghost, 0, 28)) {
+        gui.pyrois_gui_v9_same_line_gap(10);
+        if (gui.pyrois_gui_v9_button("hist_prev", tr("上一段", "Prev"), if (self.page == 0) .disabled else .subtle, 66, 30, null)) {
             self.page -= 1;
             self.jump = true;
         }
-        gui.pyrois_gui_end_disabled();
-        gui.pyrois_gui_same_line();
-        gui.pyrois_gui_begin_disabled(self.page + 1 >= self.pages.len);
-        if (gui.pyrois_gui_action_button(tr("下一段", "Next section"), .ghost, 0, 28)) {
+        gui.pyrois_gui_v9_same_line_gap(6);
+        if (gui.pyrois_gui_v9_button("hist_next", tr("下一段", "Next"), if (self.page + 1 >= self.pages.len) .disabled else .subtle, 66, 30, null)) {
             self.page += 1;
             self.jump = true;
         }
-        gui.pyrois_gui_end_disabled();
-        var buffer: [160]u8 = undefined;
         if (self.pages.len == 0) {
-            gui.pyrois_gui_muted(tr("这份日志没有内容。", "This log is empty."));
+            gui.pyrois_gui_v9_same_line_gap(10);
+            gui.pyrois_gui_v9_muted_text_vc(tr("这份日志没有内容。", "This log is empty."), 30);
         } else {
-            gui.pyrois_gui_same_line();
-            gui.pyrois_gui_muted(i18n.bufPrintTruncateZ(&buffer, "{s} {d} / {d}", .{ tr("页", "Page"), self.page + 1, self.pages.len }));
-            gui.pyrois_gui_same_line();
-            if (gui.pyrois_gui_action_button(tr("复制本页", "Copy page"), .ghost, 0, 28)) self.copyHistoryPage();
+            var buffer: [160]u8 = undefined;
+            gui.pyrois_gui_v9_same_line_gap(10);
+            gui.pyrois_gui_v9_muted_text_vc(i18n.bufPrintTruncateZ(&buffer, "{s} {d} / {d}", .{ tr("页", "Page"), self.page + 1, self.pages.len }), 30);
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("hist_copy", tr("复制本页", "Copy page"), .subtle, 76, 30, null)) self.copyHistoryPage();
         }
-    } else gui.pyrois_gui_muted(tr("按会话分段", "Saved per session"));
-    gui.pyrois_gui_separator();
+    } else {
+        gui.pyrois_gui_v9_same_line_gap(10);
+        gui.pyrois_gui_v9_muted_text_vc(tr("按会话分段", "Saved per session"), 30);
+    }
+    if (self.feedback[0] != 0) gui.pyrois_gui_v9_muted_text(&self.feedback);
+    if (task_busy) gui.pyrois_gui_v9_muted_text(tr("正在读取…", "Loading…"));
+    gui.pyrois_gui_v9_vgap(10);
+    const well_open = gui.pyrois_gui_v9_begin_framed_well("hist_log_well", 14, 10, -1.0);
+    defer gui.pyrois_gui_v9_end_framed_well();
+    if (!well_open) return;
     const visible = gui.pyrois_gui_begin_console("history-log", false);
     defer gui.pyrois_gui_end_console();
     if (!visible) return;
@@ -486,17 +524,18 @@ fn drawHistory(self: *Self) void {
         self.jump = false;
     }
     if (self.loaded_name[0] == 0) {
-        if (self.segments.len == 0 and self.task == null) gui.pyrois_gui_muted(tr("还没有已保存的启动记录", "No saved sessions yet"));
-        gui.pyrois_gui_begin_disabled(self.task != null);
-        defer gui.pyrois_gui_end_disabled();
-        for (self.segments) |*segment| {
+        if (self.segments.len == 0 and !task_busy) gui.pyrois_gui_v9_muted_text(tr("还没有已保存的启动记录", "No saved sessions yet"));
+        for (self.segments, 0..) |*segment, idx| {
+            var id_buf: [32]u8 = undefined;
+            const id_z = i18n.bufPrintTruncateZ(&id_buf, "seg_{d}", .{idx});
             var label: [192]u8 = undefined;
-            if (gui.pyrois_gui_action_button(segmentLabel(&label, segment.name()), .ghost, -1, 36)) {
+            if (gui.pyrois_gui_v9_button(id_z, segmentLabel(&label, segment.name()), if (task_busy) .disabled else .secondary, 260, 30, task_reason)) {
                 self.request = .load;
                 self.request_name = segment.buffer;
                 self.begin();
                 break;
             }
+            gui.pyrois_gui_v9_vgap(4);
         }
     } else if (self.pages.len != 0) {
         gui.pyrois_gui_begin_console_lines();
@@ -526,37 +565,33 @@ fn segmentLabel(buffer: *[192]u8, name: [:0]const u8) [:0]const u8 {
     return i18n.bufPrintTruncateZ(buffer, "{s}  ({s})###{s}", .{ logging.formatTime(&time, milliseconds), part, name });
 }
 
-pub fn drawExport(self: *Self, state: logging.Diagnostics, updates_page: bool) void {
-    gui.pyrois_gui_begin_disabled(self.task != null);
-    defer gui.pyrois_gui_end_disabled();
-    if (gui.pyrois_gui_action_button(tr("导出诊断", "Export diagnostics"), .ghost, if (updates_page) 84 else 0, if (updates_page) 32 else 26)) {
-        const path = self.allocator.alloc(u16, 32768) catch |err| {
-            self.fail(err);
-            return;
-        };
-        defer self.allocator.free(path);
-        @memset(path, 0);
-        const default_name = std.unicode.utf8ToUtf16LeStringLiteral("pyrois-diagnostics.txt");
-        @memcpy(path[0..default_name.len], default_name);
-        const status = gui.pyrois_gui_choose_diagnostics(path.ptr, @intCast(path.len));
-        if (status != 1223) {
-            if (status != 0) self.fail(error.FileDialogFailed) else {
-                self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(path, 0)) catch |err| {
-                    self.fail(err);
-                    return;
-                };
-                self.request_state = .{
-                    .version = copySlice(&self.request_version, state.version),
-                    .service_state = copySlice(&self.request_service_state, state.service_state),
-                    .client_running = state.client_running,
-                    .unsaved = state.unsaved,
-                };
-                self.request = .export_report;
-                self.begin();
-            }
+pub fn triggerExport(self: *Self, state: logging.Diagnostics) void {
+    if (self.task != null) return;
+    const path = self.allocator.alloc(u16, 32768) catch |err| {
+        self.fail(err);
+        return;
+    };
+    defer self.allocator.free(path);
+    @memset(path, 0);
+    const default_name = std.unicode.utf8ToUtf16LeStringLiteral("pyrois-diagnostics.txt");
+    @memcpy(path[0..default_name.len], default_name);
+    const status = gui.pyrois_gui_choose_diagnostics(path.ptr, @intCast(path.len));
+    if (status != 1223) {
+        if (status != 0) self.fail(error.FileDialogFailed) else {
+            self.request_path = std.unicode.utf16LeToUtf8Alloc(self.allocator, std.mem.sliceTo(path, 0)) catch |err| {
+                self.fail(err);
+                return;
+            };
+            self.request_state = .{
+                .version = copySlice(&self.request_version, state.version),
+                .service_state = copySlice(&self.request_service_state, state.service_state),
+                .client_running = state.client_running,
+                .unsaved = state.unsaved,
+            };
+            self.request = .export_report;
+            self.begin();
         }
     }
-    gui.pyrois_gui_item_hint(tr("报告保存在所选位置。分享前请核对内容。", "The report is saved locally. Review it before sharing."));
 }
 
 fn historyLevel(line: []const u8) std.log.Level {

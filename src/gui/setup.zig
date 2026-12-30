@@ -559,9 +559,13 @@ pub fn runtimeFailureHint(self: *const Setup, detail: []const u8, english: bool)
 
 pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Launcher, files_busy: bool) void {
     const title = if (settings.wizard) tr("首次配置", "Initial setup") else tr("启动前检查", "Pre-start check");
-    const visible = gui.pyrois_gui_begin_card("run-setup", title, "");
-    defer gui.pyrois_gui_end_card();
+    const is_err = self.hasAudioCacheMismatch() or self.config == .missing or self.config == .invalid or (self.config == .ready and self.assets != .ready);
+    const visible = gui.pyrois_gui_v9_begin_alert_well("run-setup", if (is_err) .err else .warn);
+    defer gui.pyrois_gui_v9_end_alert_well();
     if (!visible) return;
+
+    gui.pyrois_gui_v9_section_label(title);
+    gui.pyrois_gui_v9_vgap(2);
 
     var buf: [1152]u8 = undefined;
     const english = i18n.current == .en;
@@ -575,19 +579,19 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
             switch (self.keys) {
                 .missing => drawStatus(tr("缺少服务器密钥：private/keys.bin（可下方本地生成）", "Missing server keys: private/keys.bin (generate locally below)"), .pending),
                 .invalid => {
-                    const line = std.fmt.bufPrint(&buf, "{s}{s}", .{
+                    const line = i18n.bufPrintTruncate(&buf, "{s}{s}", .{
                         tr("服务器密钥无效（需 512 字节）：", "Invalid server keys (512 bytes required): "),
                         std.mem.sliceTo(&self.keys_path, 0),
-                    }) catch "Invalid keys";
+                    });
                     gui.pyrois_gui_status_text(line.ptr, line.len, .failure);
                 },
                 .ready, .unchecked => {},
             }
             if (self.secret != .ready) {
-                const line = std.fmt.bufPrint(&buf, "{s}{s}", .{
+                const line = i18n.bufPrintTruncate(&buf, "{s}{s}", .{
                     tr("缺少客户端密钥参数：", "Missing client secret: "),
                     std.mem.sliceTo(&self.secret_path, 0),
-                }) catch "Missing client-secret.txt";
+                });
                 gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
             }
             if (self.assets != .ready) {
@@ -603,7 +607,7 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
     } else if (!self.client.ready()) {
         var issue_buf: [256]u8 = undefined;
         const issue = self.client.formatIssue(&issue_buf, english);
-        const line = std.fmt.bufPrint(&buf, "{s}{s}", .{ tr("游戏目录：", "Game folder: "), issue }) catch issue;
+        const line = i18n.bufPrintTruncate(&buf, "{s}{s}", .{ tr("游戏目录：", "Game folder: "), issue });
         gui.pyrois_gui_status_text(line.ptr, line.len, .pending);
     }
     if (self.hasAudioCacheMismatch()) {
@@ -626,13 +630,13 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
         gui.pyrois_gui_status_text(warn.ptr, warn.len, .failure);
     }
 
-    gui.pyrois_gui_control_gap(4);
-    gui.pyrois_gui_begin_disabled(files_busy);
-    defer gui.pyrois_gui_end_disabled();
+    gui.pyrois_gui_v9_vgap(8);
+    const busy_reason: ?[*:0]const u8 = if (files_busy) tr("后台文件操作进行中，请稍候", "File operation in progress") else null;
 
-    var inline_btn = false;
+    var has_btn = false;
+    var used_primary = false;
     if (self.config == .ready and self.keys == .missing) {
-        if (gui.pyrois_gui_form_button(tr("生成本地密钥", "Generate local keys"), 116, .primary, inline_btn)) {
+        if (gui.pyrois_gui_v9_button("setup_gen_keys", tr("生成本地密钥", "Generate local keys"), if (files_busy) .disabled else .primary, 118, 30, busy_reason)) {
             self.generateKeys(host, launcher.path) catch |err| self.setFeedback(
                 false,
                 "生成密钥失败（{t}）。请检查输出目录是否已存在文件或可写。",
@@ -640,17 +644,19 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
                 .{err},
             );
         }
-        inline_btn = true;
+        has_btn = true;
+        used_primary = true;
     }
     if (launcher.path) |lp| if (self.client.canInstallPatch()) {
-        const install_blocked = !files_busy and launcher.modificationBlocked();
-        if (install_blocked) gui.pyrois_gui_begin_disabled(true);
-        defer if (install_blocked) gui.pyrois_gui_end_disabled();
+        const install_blocked = files_busy or launcher.modificationBlocked();
+        const install_reason: ?[*:0]const u8 = if (files_busy) busy_reason else if (launcher.modificationBlocked()) tr("请先退出游戏与启动器再安装补丁", "Exit the game and launcher first") else null;
         const patch_btn_label = if (self.client.patch_outdated and self.client.eous_exe and self.client.corona_dll and !self.client.patch_mismatch)
             tr("更新补丁到游戏目录", "Update patch in game folder")
         else
             tr("安装补丁到游戏目录", "Install patch to game folder");
-        if (gui.pyrois_gui_form_button(patch_btn_label, 148, .primary, inline_btn)) {
+        if (has_btn) gui.pyrois_gui_v9_same_line_gap(8);
+        const kind: gui.V9ButtonKind = if (install_blocked) .disabled else if (!used_primary) .primary else .secondary;
+        if (gui.pyrois_gui_v9_button("setup_install_patch", patch_btn_label, kind, 154, 30, install_reason)) {
             self.installPatch(host, settings, lp) catch |err| {
                 if (patchInstallErrorText(err)) |pair| {
                     self.feedback_ok = false;
@@ -667,50 +673,56 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
                 }
             };
         }
-        inline_btn = true;
+        has_btn = true;
+        if (!install_blocked and !used_primary) used_primary = true;
     };
     if (settings.wizard or launcher.path == null) {
-        const kind: gui.FormButton = if ((self.config == .ready and self.keys == .missing) or (launcher.path != null and self.client.canInstallPatch())) .ghost else .primary;
-        if (gui.pyrois_gui_form_button(tr("选择游戏程序…", "Choose game..."), 110, kind, inline_btn)) {
+        if (has_btn) gui.pyrois_gui_v9_same_line_gap(8);
+        const kind: gui.V9ButtonKind = if (files_busy) .disabled else if (!used_primary) .primary else .secondary;
+        if (gui.pyrois_gui_v9_button("setup_choose_game", tr("选择游戏程序…", "Choose game..."), kind, 116, 30, busy_reason)) {
             settings.finishFirstRun(host, launcher, true) catch |err|
                 settings.setMessage(.{ "未能设置游戏路径（{t}）。", "Could not set the game path ({t})." }, .{err});
             self.refresh(host, launcher.path);
         }
-        inline_btn = true;
+        has_btn = true;
+        if (!files_busy and !used_primary) used_primary = true;
     }
     if (settings.wizard) {
-        if (gui.pyrois_gui_form_button(tr("稍后设置", "Set up later"), 88, .ghost, inline_btn)) {
+        if (has_btn) gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button("setup_later", tr("稍后设置", "Set up later"), if (files_busy) .disabled else .secondary, 88, 30, busy_reason)) {
             settings.finishFirstRun(host, launcher, false) catch |err|
                 settings.setMessage(.{ "无法保存设置（{t}）。", "Could not save preferences ({t})." }, .{err});
             self.refresh(host, launcher.path);
         }
-        inline_btn = true;
+        has_btn = true;
     }
     if (self.hasAudioCacheMismatch()) {
         const cached_kind = core.Profile.classifyCachedAudioVersionSize(self.client.cached_audio_version_size);
         if (cached_kind == .overlay_3_4 or cached_kind == .overlay_3_3) {
-            const align_blocked = !files_busy and (!host.done.load(.acquire) or settings.busy());
-            if (align_blocked) gui.pyrois_gui_begin_disabled(true);
-            defer if (align_blocked) gui.pyrois_gui_end_disabled();
+            const align_blocked = files_busy or !host.done.load(.acquire) or settings.busy();
+            const align_reason: ?[*:0]const u8 = if (files_busy) busy_reason else if (!host.done.load(.acquire)) tr("请先停止服务器再对齐语音包", "Stop the server first") else if (settings.busy()) tr("设置任务进行中", "Settings operation pending") else null;
             const align_label = if (cached_kind == .overlay_3_4)
                 tr("一键对齐为本地 3.4_live###setup-align-audio", "Align to local 3.4_live###setup-align-audio")
             else
                 tr("一键对齐为本地 3.3_live###setup-align-audio", "Align to local 3.3_live###setup-align-audio");
-            if (gui.pyrois_gui_form_button(align_label, 168, .primary, inline_btn)) {
+            if (has_btn) gui.pyrois_gui_v9_same_line_gap(8);
+            const kind: gui.V9ButtonKind = if (align_blocked) .disabled else if (!used_primary) .primary else .secondary;
+            if (gui.pyrois_gui_v9_button("setup_align_audio", align_label, kind, 168, 30, align_reason)) {
                 settings.alignAudioOverlayToCached(host, cached_kind);
                 self.refresh(host, launcher.path);
             }
-            inline_btn = true;
+            has_btn = true;
         }
     }
     if (!self.serverReady() or (launcher.path != null and (!self.client.ready() or self.hasAudioCacheMismatch()))) {
-        if (gui.pyrois_gui_form_button(tr("重新检查", "Recheck"), 84, .ghost, inline_btn)) {
+        if (has_btn) gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button("setup_recheck", tr("重新检查", "Recheck"), if (files_busy) .disabled else .secondary, 84, 30, busy_reason)) {
             self.refresh(host, launcher.path);
         }
     }
 
     if (self.feedback[0] != 0) {
-        gui.pyrois_gui_control_gap(2);
+        gui.pyrois_gui_v9_vgap(4);
         const msg = std.mem.sliceTo(if (english) &self.feedback_en else &self.feedback, 0);
         gui.pyrois_gui_status_text(msg.ptr, msg.len, if (self.feedback_ok) .active else .failure);
     }

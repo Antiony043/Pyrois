@@ -1,15 +1,18 @@
 const std = @import("std");
 const gui = @import("gui/native.zig");
 const Management = @import("gui/management.zig");
-const Names = @import("gui/names.zig");
+pub const Names = @import("gui/names.zig");
 const ClientLauncher = @import("gui/client_launcher.zig");
 const ClientPanel = @import("gui/client_manager.zig");
 const Navigation = @import("gui/navigation.zig");
 const Settings = @import("gui/settings.zig");
 const Setup = @import("gui/setup.zig");
 const Backups = @import("gui/backups.zig");
-const i18n = @import("gui/i18n.zig");
+pub const i18n = @import("gui/i18n.zig");
 const tr = i18n.tr;
+const ScheduleState = @import("gui/schedule_state.zig");
+const Combat = @import("gui/combat.zig");
+const DiscState = @import("gui/disc_state.zig");
 const logging = @import("logging");
 const Logs = @import("gui/logs.zig");
 const Notifications = @import("gui/notifications.zig");
@@ -227,53 +230,78 @@ fn runSmoke() !void {
     std.log.info("Native GUI smoke completed: {d} frames, ImGui {s}", .{ frames, std.mem.span(gui.pyrois_gui_version()) });
 }
 
+const AppState = struct {
+    navigation: Navigation = .{},
+    management: Management = .{},
+    launcher: ClientLauncher = .{},
+    settings: Settings,
+    setup: Setup = .{},
+    backups: Backups = .{},
+    clients: ClientPanel = .{},
+    logs: Logs,
+    notifications: Notifications = .{},
+    pending: LeavePrompt = .{},
+    service_request: ?ServiceRequest = null,
+    audio_guard: AudioGuardPrompt = .{},
+    schedule_state: ScheduleState = ScheduleState.init(),
+    combat: Combat,
+    disc_cleanup: DiscState.CleanupState = .{},
+
+    fn deinit(self: *AppState, host: *phaethon.Host) void {
+        self.combat.deinit(host.allocator);
+        self.logs.deinit();
+        self.clients.deinit(host);
+        self.backups.deinit(host);
+        self.settings.deinit(host.allocator);
+        self.launcher.deinit(host.allocator);
+        self.management.deinit(host.allocator);
+    }
+};
+
 fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
     var closing = false;
-    var navigation: Navigation = .{};
-    var management: Management = .{};
-    defer management.deinit(host.allocator);
-    var launcher: ClientLauncher = .{};
-    defer launcher.deinit(host.allocator);
     var settings = try Settings.init(host.allocator, host.io);
-    defer settings.deinit(host.allocator);
-    try launcher.setPath(host.allocator, settings.saved.launcher_path);
-    host.auto_backup.store(settings.saved.auto_backup, .release);
-    var setup: Setup = .{};
-    setup.refresh(host, launcher.path);
+    const app = host.allocator.create(AppState) catch |err| {
+        settings.deinit(host.allocator);
+        return err;
+    };
+    app.* = .{
+        .settings = settings,
+        .logs = .{ .allocator = host.allocator, .io = host.io, .journal = journal, .on_update = wakeGui },
+        .combat = Combat.init(host.allocator),
+    };
+    defer {
+        app.deinit(host);
+        host.allocator.destroy(app);
+    }
+    try app.launcher.setPath(host.allocator, app.settings.saved.launcher_path);
+    host.auto_backup.store(app.settings.saved.auto_backup, .release);
+    app.setup.refresh(host, app.launcher.path);
     Names.reloadForHost(host);
     defer Names.deinit();
-    if (!setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
-        if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
-            setup.refresh(host, launcher.path);
+    if (!app.setup.audio_overlay_explicit and app.setup.hasAudioCacheMismatch()) {
+        if (app.settings.autoAlignAudioOverlayIfUnset(host, app.setup.client.cached_audio_version_size)) {
+            app.setup.refresh(host, app.launcher.path);
         }
     }
-    var previous_launcher_hash = std.hash.Wyhash.hash(0, launcher.path orelse "");
-    var previous_client_check_seq = settings.client_check_seq;
-    var previous_client_state = launcher.client_state;
-    var backups: Backups = .{};
-    defer backups.deinit(host);
-    var clients: ClientPanel = .{};
-    defer clients.deinit(host);
-    var logs: Logs = .{ .allocator = host.allocator, .io = host.io, .journal = journal, .on_update = wakeGui };
-    defer logs.deinit();
-    var notifications: Notifications = .{};
-    var pending: LeavePrompt = .{};
-    var service_request: ?ServiceRequest = null;
-    var audio_guard: AudioGuardPrompt = .{};
+    var previous_launcher_hash = std.hash.Wyhash.hash(0, app.launcher.path orelse "");
+    var previous_client_check_seq = app.settings.client_check_seq;
+    var previous_client_state = app.launcher.client_state;
     var workspace: Workspace = .{
         .host = host,
-        .navigation = &navigation,
-        .management = &management,
-        .launcher = &launcher,
-        .settings = &settings,
-        .setup = &setup,
-        .backups = &backups,
-        .clients = &clients,
-        .logs = &logs,
-        .notifications = &notifications,
-        .pending = &pending,
-        .service_request = &service_request,
-        .audio_guard = &audio_guard,
+        .navigation = &app.navigation,
+        .management = &app.management,
+        .combat = &app.combat,
+        .launcher = &app.launcher,
+        .settings = &app.settings,
+        .setup = &app.setup,
+        .backups = &app.backups,
+        .clients = &app.clients,
+        .logs = &app.logs,
+        .notifications = &app.notifications,
+        .pending = &app.pending,
+        .service_request = &app.service_request,
+        .audio_guard = &app.audio_guard,
     };
     var exit_prompt = false;
     var previous_state: phaethon.State = .stopped;
@@ -297,20 +325,20 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
         const close_requested = gui.pyrois_gui_take_close_request();
         const exit_requested = gui.pyrois_gui_take_exit_request();
         if ((close_requested or exit_requested) and !closing) {
-            backups.dismissDialog();
-            clients.dismissConfirmation();
-            audio_guard.dismiss();
-            pending.request(.close);
+            app.backups.dismissDialog();
+            app.clients.dismissConfirmation();
+            app.audio_guard.dismiss();
+            app.pending.request(.close);
         }
         const snapshot = host.snapshot();
         const now_ms = std.Io.Clock.awake.now(host.io).toMilliseconds();
-        notifications.poll(now_ms);
+        app.notifications.poll(now_ms);
         const done = host.done.load(.acquire);
         if (done) host.join();
         // Requests and child processes continue to settle while another page
         // is visible or the window is minimized.
         if (snapshot.state == .running and !snapshot.admin_pending) {
-            if (management.pending) |operation| if (operation != .inspect) {
+            if (app.management.pending) |operation| if (operation != .inspect) {
                 if (snapshot.admin_ok) {
                     std.log.info("Management operation {t} completed", .{operation});
                 } else {
@@ -318,49 +346,51 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
                 }
             };
         }
-        management.update(host, snapshot, closing);
-        management.flushNotification(&notifications, now_ms);
-        launcher.poll(host.io);
-        if (closing and (launcher.stop == .manual or launcher.stop == .elevation)) {
-            navigation.page = .run;
+        app.management.update(host, snapshot, closing);
+        app.management.flushNotification(&app.notifications, now_ms);
+        app.combat.poll(host, snapshot);
+        app.combat.flushNotification(&app.notifications, now_ms);
+        app.launcher.poll(host.io);
+        if (closing and (app.launcher.stop == .manual or app.launcher.stop == .elevation)) {
+            app.navigation.page = .run;
         }
-        launcher.flushNotification(&notifications, now_ms);
-        const client_was_busy = clients.busy();
-        clients.poll(host);
-        if (client_was_busy and !clients.busy()) {
-            launcher.refreshState(host.allocator);
-            publishClientResult(&notifications, &clients, now_ms);
+        app.launcher.flushNotification(&app.notifications, now_ms);
+        const client_was_busy = app.clients.busy();
+        app.clients.poll(host);
+        if (client_was_busy and !app.clients.busy()) {
+            app.launcher.refreshState(host.allocator);
+            publishClientResult(&app.notifications, &app.clients, now_ms);
         }
-        if (pollBackupFeedback(&backups, host, snapshot, &notifications, now_ms)) management.listed_player = null;
-        const logs_was_busy = logs.task != null;
-        logs.poll();
-        if (logs_was_busy and logs.task == null) publishLogResult(&notifications, logs.request, logs.result_error, now_ms);
-        settings.poll(host, snapshot);
-        settings.flushNotification(&notifications, now_ms);
-        setup.flushNotification(&notifications, now_ms);
-        pollServiceFeedback(&notifications, &service_request, previous_state, previous_save_pending, snapshot, now_ms);
+        if (pollBackupFeedback(&app.backups, host, snapshot, &app.notifications, now_ms)) app.management.listed_player = null;
+        const logs_was_busy = app.logs.task != null;
+        app.logs.poll();
+        if (logs_was_busy and app.logs.task == null) publishLogResult(&app.notifications, app.logs.request, app.logs.result_error, now_ms);
+        app.settings.poll(host, snapshot);
+        app.settings.flushNotification(&app.notifications, now_ms);
+        app.setup.flushNotification(&app.notifications, now_ms);
+        pollServiceFeedback(&app.notifications, &app.service_request, previous_state, previous_save_pending, snapshot, now_ms);
         if (snapshot.state != previous_state) std.log.info("Service state: {t}", .{snapshot.state});
-        if (launcher.client_state == .stopped and previous_client_state == .running) {
-            if (launcher.path) |p| settings.refreshClientCheck(host.allocator, host.io, p);
-            settings.client_check_seq +%= 1;
+        if (app.launcher.client_state == .stopped and previous_client_state == .running) {
+            if (app.launcher.path) |p| app.settings.refreshClientCheck(host.allocator, host.io, p);
+            app.settings.client_check_seq +%= 1;
         }
-        previous_client_state = launcher.client_state;
-        const launcher_hash = std.hash.Wyhash.hash(0, launcher.path orelse "");
-        if (launcher_hash != previous_launcher_hash or settings.client_check_seq != previous_client_check_seq or (snapshot.state == .failed and previous_state != .failed)) {
-            setup.refresh(host, launcher.path);
-            if (!Names.isLoaded() and setup.assets == .ready) {
+        previous_client_state = app.launcher.client_state;
+        const launcher_hash = std.hash.Wyhash.hash(0, app.launcher.path orelse "");
+        if (launcher_hash != previous_launcher_hash or app.settings.client_check_seq != previous_client_check_seq or (snapshot.state == .failed and previous_state != .failed)) {
+            app.setup.refresh(host, app.launcher.path);
+            if (!Names.isLoaded() and app.setup.assets == .ready) {
                 Names.reloadForHost(host);
             }
-            if (done and !setup.audio_overlay_explicit and setup.hasAudioCacheMismatch()) {
-                if (settings.autoAlignAudioOverlayIfUnset(host, setup.client.cached_audio_version_size)) {
-                    setup.refresh(host, launcher.path);
+            if (done and !app.setup.audio_overlay_explicit and app.setup.hasAudioCacheMismatch()) {
+                if (app.settings.autoAlignAudioOverlayIfUnset(host, app.setup.client.cached_audio_version_size)) {
+                    app.setup.refresh(host, app.launcher.path);
                 }
             }
             previous_launcher_hash = launcher_hash;
-            previous_client_check_seq = settings.client_check_seq;
+            previous_client_check_seq = app.settings.client_check_seq;
         }
-        if (!closing and !host.stop_requested.load(.acquire) and !clients.busy() and snapshot.state == .running and previous_state != .running and settings.saved.launch_with_service) {
-            startClient(host, &launcher, &clients) catch |err| launcher.reportStartError(err);
+        if (!closing and !host.stop_requested.load(.acquire) and !app.clients.busy() and snapshot.state == .running and previous_state != .running and app.settings.saved.launch_with_service) {
+            startClient(host, &app.launcher, &app.clients) catch |err| app.launcher.reportStartError(err);
         }
         previous_state = snapshot.state;
         previous_save_pending = snapshot.save_pending;
@@ -369,27 +399,28 @@ fn runServiceGui(host: *phaethon.Host, journal: *logging.Journal) !void {
             if (visible) {
                 workspace.drawService(snapshot, done, closing, now_ms);
                 workspace.drawLeaveDialogs(&exit_prompt, &closing);
-                management.flushNotification(&notifications, now_ms);
-                settings.flushNotification(&notifications, now_ms);
-                setup.flushNotification(&notifications, now_ms);
+                app.management.flushNotification(&app.notifications, now_ms);
+                app.combat.flushNotification(&app.notifications, now_ms);
+                app.settings.flushNotification(&app.notifications, now_ms);
+                app.setup.flushNotification(&app.notifications, now_ms);
             }
             gui.pyrois_gui_end_workspace();
-            if (visible) notifications.draw();
+            if (visible) app.notifications.draw();
             if (!gui.pyrois_gui_render()) {
                 const failure = guiFailure(false);
                 stopAfterGuiFailure(host);
                 return failure;
             }
         }
-        if (canExit(closing, done, backups.busy(), clients.busy() or launcher.stop != .idle, logs.task != null or settings.busy())) {
-            settings.saveWindow(host) catch |err| std.log.warn("窗口位置未能保存（{t}）；已有桌面设置保留。", .{err});
+        if (canExit(closing, done, app.backups.busy(), app.clients.busy() or app.launcher.stop != .idle, app.logs.task != null or app.settings.busy() or app.combat.busy())) {
+            app.settings.saveWindow(host) catch |err| std.log.warn("窗口位置未能保存（{t}）；已有桌面设置保留。", .{err});
             gui.pyrois_gui_confirm_close();
             return;
         }
     }
 }
 
-pub const LeaveAction = union(enum) { page: Navigation.Page, child: Management.Page, close };
+pub const LeaveAction = union(enum) { page: Navigation.Page, child: Management.Page, combat_child: Combat.Subpage, settings_child: Settings.Subpage, close };
 pub const LeavePrompt = struct {
     action: ?LeaveAction = null,
     open_requested: bool = false,
@@ -438,6 +469,7 @@ pub const Workspace = struct {
     host: *phaethon.Host,
     navigation: *Navigation,
     management: *Management,
+    combat: *Combat,
     launcher: *ClientLauncher,
     settings: *Settings,
     setup: *Setup,
@@ -457,21 +489,24 @@ pub const Workspace = struct {
         }
         if (gui.pyrois_gui_begin_popup(about_id)) {
             defer gui.pyrois_gui_end_popup();
-            gui.pyrois_gui_heading("Pyrois");
+            gui.pyrois_gui_v9_section_label("Pyrois");
             gui.pyrois_gui_text("v" ++ release.version ++ " · " ++ phaethon.client_version);
             gui.pyrois_gui_muted("Phaethon · Eous / Corona");
             gui.pyrois_gui_text("Copyright (C) 2026 Antiony043");
             gui.pyrois_gui_text(tr("AGPL-3.0-only · 按现状提供，无任何担保", "AGPL-3.0-only · Provided WITHOUT ANY WARRANTY"));
             gui.pyrois_gui_muted(tr("许可与第三方来源见程序目录 LICENSE 与 THIRD_PARTY.md", "See LICENSE and THIRD_PARTY.md for license terms and notices."));
-            if (gui.pyrois_gui_form_button(tr("关闭", "Close"), 84, .primary, false)) gui.pyrois_gui_close_popup();
+            gui.pyrois_gui_v9_vgap(8);
+            if (gui.pyrois_gui_v9_button("about_close", tr("关闭", "Close"), .primary, 84, 30, null)) gui.pyrois_gui_close_popup();
         }
         {
             const visible = gui.pyrois_gui_begin_sidebar(@intCast(w.navigation.rowCount()));
             defer gui.pyrois_gui_end_child();
             if (visible) {
-                if (w.navigation.draw(w.management)) |request| w.pending.request(switch (request) {
+                if (w.navigation.draw(w.management, w.combat, w.settings, snapshot.state == .running)) |request| w.pending.request(switch (request) {
                     .page => |page| .{ .page = page },
                     .child => |child| .{ .child = child },
+                    .combat_child => |sub| .{ .combat_child = sub },
+                    .settings_child => |sub| .{ .settings_child = sub },
                 });
                 gui.pyrois_gui_sidebar_footer(std.fmt.comptimePrint("v{s}", .{release.version}));
             }
@@ -479,41 +514,40 @@ pub const Workspace = struct {
         var content_id: [80]u8 = undefined;
         const subpage: [:0]const u8 = switch (w.navigation.page) {
             .control => @tagName(w.management.page),
+            .combat => @tagName(w.combat.subpage),
+            .settings => @tagName(w.settings.subpage),
             else => "main",
         };
         const id = i18n.bufPrintTruncateZ(&content_id, "page_{s}_{s}", .{ @tagName(w.navigation.page), subpage });
-        const visible = gui.pyrois_gui_begin_content(id);
+        const visible = gui.pyrois_gui_begin_v9_content(id);
         defer gui.pyrois_gui_end_child();
         if (!visible) return;
-        if (w.settings.load_error != null) {
-            gui.pyrois_gui_text(tr("桌面设置读取失败，当前使用临时默认值；原文件保留。请在「设置」查看原因和文件位置。", "Preferences could not be loaded. Temporary defaults are active and the original file is preserved. See Settings for details and the file location."));
-            gui.pyrois_gui_separator();
+        const has_banner = w.settings.load_error != null or closing or (snapshot.state == .save_failed and w.navigation.page != .run);
+        if (has_banner) {
+            const open_alert = gui.pyrois_gui_v9_begin_alert_well("global_top_banner", if (snapshot.state == .save_failed) .err else .warn);
+            defer gui.pyrois_gui_v9_end_alert_well();
+            if (open_alert) w.drawGlobalBanners(snapshot, closing);
         }
-        if (w.navigation.page != .run and w.navigation.page != .updates and w.navigation.page != .control)
-            gui.pyrois_gui_heading(w.navigation.page.label());
-        if (closing) gui.pyrois_gui_text(tr("正在关闭：服务停止并完成保存后，窗口会自动退出。", "Closing: the window will exit after the service stops and saving completes."));
-        if (closing and (w.backups.busy() or w.clients.busy() or w.logs.task != null)) gui.pyrois_gui_text(tr("后台文件操作尚未完成；完成后会继续退出。", "A background file operation is still active; exit will continue when it finishes."));
-        if (closing and w.clients.busy()) gui.pyrois_gui_text(tr("请到「更新」查看进度，操作完成后将继续退出。", "View progress on Updates. Exit will continue when the operation finishes."));
-        if (snapshot.state == .save_failed and w.navigation.page != .run)
-            gui.pyrois_gui_text(tr("保存失败，退出尚未完成。请前往「运行」查看原因并重试保存。", "Saving failed. Go to Run to review the error and retry before exiting."));
         switch (w.navigation.page) {
             .run => {
                 const files_busy = w.clients.busy() or w.backups.busy();
-                w.drawRunControls(snapshot, done, closing, files_busy);
-                if (!closing and (w.settings.wizard or w.setup.needsAttention(w.launcher.path != null))) {
-                    w.setup.draw(w.host, w.settings, w.launcher, files_busy);
-                    gui.pyrois_gui_control_gap(6);
-                }
-                gui.pyrois_gui_begin_disabled(closing);
-                defer gui.pyrois_gui_end_disabled();
-                const seq = w.logs.feedback_seq;
-                w.logs.draw(.{ .version = release.version, .service_state = @tagName(snapshot.state), .client_running = w.launcher.client_state == .running, .unsaved = snapshot.dirty });
-                if (w.logs.task == null and w.logs.feedback_seq != seq) publishOriginal(w.notifications, .logs, false, "日志操作失败，请查看运行日志。", "Log operation failed. See Run for details.", std.mem.sliceTo(&w.logs.feedback, 0), now_ms);
+                w.drawRunPage(snapshot, done, closing, files_busy, now_ms);
+            },
+            .combat => {
+                const combat_blocked = combatPageBlocked(w.management, w.backups, w.settings.trainingPending(), closing);
+                w.combat.draw(w.host, snapshot, w.settings, combat_blocked);
             },
             .backup => {
-                if (backupPageBlocked(w.management, w.settings.trainingPending(), closing, w.clients.busy())) {
-                    if (w.management.pending != null) gui.pyrois_gui_text(tr("控制页的操作结果尚未处理，处理完成后可使用备份。", "A control result is still pending. Backups become available after it is consumed."));
-                    if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("设置页的训练覆写正在提交，完成后可使用备份。", "A training override update from Settings is pending. Backups become available once it finishes."));
+                if (backupPageBlocked(w.management, w.combat.busy() or w.settings.trainingPending(), closing, w.clients.busy())) {
+                    if (gui.pyrois_gui_v9_begin_topbar("accounts_topbar_blocked", w.navigation.page.label())) {}
+                    gui.pyrois_gui_v9_end_topbar();
+                    const open_body = gui.pyrois_gui_v9_begin_body("accounts_body_blocked", 0, true);
+                    defer gui.pyrois_gui_v9_end_body();
+                    if (open_body) {
+                        if (w.management.pending != null) gui.pyrois_gui_text(tr("控制页的操作结果尚未处理，处理完成后可使用备份。", "A control result is still pending. Backups become available after it is consumed."));
+                        if (w.combat.busy()) gui.pyrois_gui_text(tr("实战页的操作正在提交，完成后可使用备份。", "A combat operation is pending. Backups become available once it finishes."));
+                        if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("训练覆写正在提交，完成后可使用备份。", "A training override update is pending. Backups become available once it finishes."));
+                    }
                     return;
                 }
                 // BeginDisabled alone cannot stop draw's first-visit refresh.
@@ -522,9 +556,16 @@ pub const Workspace = struct {
                 if (seq) |prev| if (!w.backups.busy() and !w.backups.ok and w.backups.message_seq != prev) publishBackupResult(w.notifications, w.backups, false, now_ms);
             },
             .control => {
-                if (controlPageBlocked(w.backups, w.settings.trainingPending(), closing)) {
-                    if (w.backups.busy()) gui.pyrois_gui_text(tr("备份操作或结果仍在处理中，完成后可使用控制页。", "A backup operation or result is pending. Control becomes available when it finishes."));
-                    if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("设置页的训练覆写正在提交，完成后可使用控制页。", "A training override update from Settings is pending. Control becomes available once it finishes."));
+                if (controlPageBlocked(w.backups, w.combat.busy() or w.settings.trainingPending(), closing)) {
+                    if (gui.pyrois_gui_v9_begin_topbar("control_topbar_blocked", w.management.page.label())) {}
+                    gui.pyrois_gui_v9_end_topbar();
+                    const open_body = gui.pyrois_gui_v9_begin_body("control_body_blocked", 0, true);
+                    defer gui.pyrois_gui_v9_end_body();
+                    if (open_body) {
+                        if (w.backups.busy()) gui.pyrois_gui_text(tr("备份操作或结果仍在处理中，完成后可使用控制页。", "A backup operation or result is pending. Control becomes available when it finishes."));
+                        if (w.combat.busy()) gui.pyrois_gui_text(tr("实战页的操作正在提交，完成后可使用控制页。", "A combat operation is pending. Control becomes available once it finishes."));
+                        if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("训练覆写正在提交，完成后可使用控制页。", "A training override update is pending. Control becomes available once it finishes."));
+                    }
                     return;
                 }
                 // Control drawing may automatically request the selected player.
@@ -534,34 +575,79 @@ pub const Workspace = struct {
                 const msg_seq: ?u32 = if (w.clients.busy()) null else w.clients.message_seq;
                 const log_seq = w.logs.feedback_seq;
                 if (w.clients.draw(w.host, w.launcher, closing or w.backups.busy(), w.logs, .{ .version = release.version, .service_state = @tagName(snapshot.state), .client_running = w.launcher.client_state == .running, .unsaved = snapshot.dirty })) {
-                    w.pending.request(.{ .page = .settings });
+                    w.pending.request(.{ .settings_child = .game_assets });
                 }
                 if (msg_seq) |prev| if (!w.clients.busy() and !w.clients.ok and w.clients.message[0] != 0 and w.clients.message_seq != prev) publishClientResult(w.notifications, w.clients, now_ms);
                 if (w.logs.task == null and w.logs.feedback_seq != log_seq) publishOriginal(w.notifications, .logs, false, "未能导出诊断。", "Cannot export diagnostics.", std.mem.sliceTo(&w.logs.feedback, 0), now_ms);
             },
             .settings => {
-                if (w.backups.busy()) gui.pyrois_gui_text(tr("账号文件操作进行中，完成后可修改设置。", "Account file operation in progress. Settings can be changed when it finishes."));
-                if (w.clients.busy()) gui.pyrois_gui_text(tr("客户端操作进行中，完成后可修改设置和配置路径。", "A client operation is active. Wait before changing preferences or configuration paths."));
-                w.settings.draw(w.host, snapshot, w.launcher, closing or w.backups.busy() or w.management.pending != null, w.clients.busy());
+                w.settings.draw(w.host, snapshot, w.launcher, closing or w.backups.busy() or w.management.pending != null or w.combat.busy(), w.clients.busy());
             },
+        }
+    }
+
+    fn drawGlobalBanners(w: *Workspace, snapshot: phaethon.Snapshot, closing: bool) void {
+        if (w.settings.load_error != null) {
+            gui.pyrois_gui_v9_status_dot_text(tr("桌面设置读取失败，当前使用临时默认值；原文件保留。请在「设置 → 偏好与备份」查看原因。", "Preferences could not be loaded. Temporary defaults are active and the original file is preserved. See Settings for details."), .pending, true);
+            gui.pyrois_gui_v9_vgap(4);
+        }
+        if (closing) {
+            gui.pyrois_gui_v9_status_dot_text(tr("正在关闭：服务停止并完成保存后，窗口会自动退出。", "Closing: the window will exit after the service stops and saving completes."), .pending, true);
+            gui.pyrois_gui_v9_vgap(3);
+        }
+        if (closing and (w.backups.busy() or w.clients.busy() or w.logs.task != null)) {
+            gui.pyrois_gui_muted(tr("后台文件操作尚未完成；完成后会继续退出。", "A background file operation is still active; exit will continue when it finishes."));
+        }
+        if (closing and w.clients.busy()) {
+            gui.pyrois_gui_muted(tr("请到「更新」查看进度，操作完成后将继续退出。", "View progress on Updates. Exit will continue when the operation finishes."));
+        }
+        if (snapshot.state == .save_failed and w.navigation.page != .run) {
+            gui.pyrois_gui_v9_status_dot_text(tr("保存失败，退出尚未完成。请前往「运行」查看原因并重试保存。", "Saving failed. Go to Run to review the error and retry before exiting."), .failure, true);
+            gui.pyrois_gui_v9_vgap(4);
         }
     }
 
     fn drawLeaveDialogs(w: *Workspace, exit_prompt: *bool, closing: *bool) void {
         if (w.pending.action) |action| {
-            if (w.settings.dirty()) {
+            // Switching between Settings subpages shares the same draft; apply immediately.
+            const is_settings_intra = switch (action) {
+                .settings_child => w.navigation.page == .settings,
+                else => false,
+            };
+            if (is_settings_intra) {
+                w.settings.subpage = action.settings_child;
+                w.navigation.settings_expanded = true;
+                w.pending.dismiss();
+            } else if (w.settings.dirty()) {
                 if (w.pending.takeOpenRequest()) {
                     gui.pyrois_gui_open_popup(tr("未保存的设置###UnsavedPreferences", "Unsaved preferences###UnsavedPreferences"));
                 }
             } else {
                 switch (action) {
                     .page => |page| {
+                        if (page == .settings and w.navigation.page != .settings) {
+                            w.settings.subpage = .game_assets;
+                            w.navigation.settings_expanded = true;
+                        }
+                        if (page == .combat and w.navigation.page != .combat) {
+                            w.navigation.combat_expanded = true;
+                        }
                         w.navigation.page = page;
                         if (page == .backup) w.backups.more_files = false;
                     },
                     .child => |child| {
                         w.navigation.page = .control;
                         w.management.selectPage(child);
+                    },
+                    .combat_child => |sub| {
+                        w.navigation.page = .combat;
+                        w.navigation.combat_expanded = true;
+                        w.combat.subpage = sub;
+                    },
+                    .settings_child => |sub| {
+                        w.navigation.page = .settings;
+                        w.navigation.settings_expanded = true;
+                        w.settings.subpage = sub;
                     },
                     .close => {
                         if (w.host.done.load(.acquire) and !w.clients.busy() and !w.backups.busy() and !w.settings.busy() and !(w.settings.saved.launch_with_service and w.launcher.hasRun())) {
@@ -576,22 +662,23 @@ pub const Workspace = struct {
         if (gui.pyrois_gui_begin_popup(tr("未保存的设置###UnsavedPreferences", "Unsaved preferences###UnsavedPreferences"))) {
             defer gui.pyrois_gui_end_popup();
             gui.pyrois_gui_text(tr("保存这些修改后继续，或放弃修改。", "Save these changes before continuing, or discard them."));
+            gui.pyrois_gui_v9_vgap(8);
             const file_busy = w.clients.busy() or w.backups.busy();
-            gui.pyrois_gui_begin_disabled(file_busy);
-            if (gui.pyrois_gui_form_button(tr("保存并继续", "Save and continue"), 100, .primary, false)) save: {
+            const file_busy_reason: ?[*:0]const u8 = if (file_busy) tr("后台文件操作仍在进行；完成后才能保存设置", "A background file operation is active") else null;
+            if (gui.pyrois_gui_v9_button("unsaved_save", tr("保存并继续", "Save and continue"), if (file_busy) .disabled else .primary, 100, 30, file_busy_reason)) save: {
                 w.settings.save(w.host, w.launcher, w.clients.busy()) catch |err| {
                     w.settings.setMessage(.{ "保存设置失败：{t}", "Cannot save preferences: {t}" }, .{err});
                     break :save;
                 };
                 gui.pyrois_gui_close_popup();
             }
-            gui.pyrois_gui_end_disabled();
-            if (file_busy) gui.pyrois_gui_text(tr("后台文件操作仍在进行；完成后才能保存设置。", "A background file operation is active. Wait before saving settings."));
-            if (gui.pyrois_gui_form_button(tr("放弃修改", "Discard changes"), 92, .danger_ghost, true)) {
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("unsaved_discard", tr("放弃修改", "Discard changes"), .danger_ghost, 92, 30, null)) {
                 w.settings.cancel();
                 gui.pyrois_gui_close_popup();
             }
-            if (gui.pyrois_gui_form_button(tr("继续编辑", "Keep editing"), 92, .ghost, true)) {
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("unsaved_keep", tr("继续编辑", "Keep editing"), .secondary, 92, 30, null)) {
                 w.pending.dismiss();
                 gui.pyrois_gui_close_popup();
             }
@@ -608,14 +695,16 @@ pub const Workspace = struct {
             if (w.clients.busy()) gui.pyrois_gui_text(tr("客户端检查、更新或配套操作仍在进行；退出会等待它完成。", "A client review, update or patch operation is active; exit will wait for it to finish."));
             if (w.settings.hotfixBusy()) gui.pyrois_gui_text(tr("远端热更查询仍在进行；退出会取消并等待它完成。", "A remote hotfix query is active; exit will cancel and wait for it to finish."));
             if (w.settings.trainingPending()) gui.pyrois_gui_text(tr("训练覆写提交仍在进行；退出会等待它完成。", "A training override update is in progress; exit will wait for it to finish."));
-            if (gui.pyrois_gui_form_button(tr("隐藏到托盘", "Hide to tray"), 104, .ghost, false)) {
+            gui.pyrois_gui_v9_vgap(8);
+            if (gui.pyrois_gui_v9_button("close_tray", tr("隐藏到托盘", "Hide to tray"), .secondary, 104, 30, null)) {
                 if (gui.pyrois_gui_hide_to_tray()) {
                     gui.pyrois_gui_close_popup();
                 } else {
                     w.settings.setMessage(.{ "无法创建托盘图标，请重试或选择退出。", "Cannot create tray icon. Retry or choose Exit." }, .{});
                 }
             }
-            if (gui.pyrois_gui_form_button(tr("停服并退出", "Stop service and exit"), 104, .danger, true)) {
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("close_stop", tr("停服并退出", "Stop service and exit"), .danger, 104, 30, null)) {
                 w.settings.cancelHotfixCheck();
                 closing.* = true;
                 w.navigation.page = .run;
@@ -623,7 +712,8 @@ pub const Workspace = struct {
                 gui.pyrois_gui_close_popup();
             }
             if (w.launcher.stop == .manual or w.launcher.stop == .elevation) {
-                if (gui.pyrois_gui_form_button(tr("仅退出 Pyrois", "Exit Pyrois only"), 112, .danger_ghost, true)) {
+                gui.pyrois_gui_v9_same_line_gap(8);
+                if (gui.pyrois_gui_v9_button("close_force", tr("仅退出 Pyrois", "Exit Pyrois only"), .danger_ghost, 112, 30, null)) {
                     w.settings.cancelHotfixCheck();
                     w.launcher.stop = .idle;
                     closing.* = true;
@@ -632,7 +722,8 @@ pub const Workspace = struct {
                     gui.pyrois_gui_close_popup();
                 }
             }
-            if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, true)) gui.pyrois_gui_close_popup();
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("close_cancel", tr("取消", "Cancel"), .secondary, 84, 30, null)) gui.pyrois_gui_close_popup();
             if (!w.settings.result_ok and w.settings.message[0] != 0) gui.pyrois_gui_text(w.settings.messageText());
         }
         w.drawAudioCacheGuardPopup();
@@ -669,15 +760,16 @@ pub const Workspace = struct {
             .{ active_name, cached_name },
         ) catch tr("语音包设置与游戏本地缓存不一致，直接启动将清除本地缓存并重新下载约 7 GB。", "Voice pack config mismatches local game cache (~7 GB redownload).");
         gui.pyrois_gui_status_text(msg.ptr, msg.len, .failure);
+        gui.pyrois_gui_v9_vgap(8);
 
-        var inline_btn = false;
+        var has_prev_btn = false;
         const can_align = cached_kind == .overlay_3_4 or cached_kind == .overlay_3_3;
         if (action == .start_server and can_align and w.host.done.load(.acquire) and !w.settings.busy()) {
             const align_label = if (cached_kind == .overlay_3_4)
                 tr("一键对齐本地 3.4_live 并启动", "Align to 3.4_live and start")
             else
                 tr("一键对齐本地 3.3_live 并启动", "Align to 3.3_live and start");
-            if (gui.pyrois_gui_form_button(align_label, 196, .primary, false)) {
+            if (gui.pyrois_gui_v9_button("audio_guard_align", align_label, .primary, 196, 30, null)) {
                 w.settings.alignAudioOverlayToCached(w.host, cached_kind);
                 w.setup.refresh(w.host, w.launcher.path);
                 w.audio_guard.dismiss();
@@ -685,11 +777,12 @@ pub const Workspace = struct {
                 if (!w.setup.hasAudioCacheMismatch()) w.beginServerStart();
                 return;
             }
-            inline_btn = true;
+            has_prev_btn = true;
         } else if (action == .launch_game and can_align) {
             gui.pyrois_gui_muted(tr("建议先停止服务器，在「运行」或「设置」页一键对齐本地语音包后再启动游戏。", "Stop the server first, then align to the local voice pack in Run or Settings before launching."));
         }
-        if (gui.pyrois_gui_form_button(tr("仍然直接启动", "Launch anyway"), 112, .danger_ghost, inline_btn)) {
+        if (has_prev_btn) gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button("audio_guard_anyway", tr("仍然直接启动", "Launch anyway"), .danger_ghost, 112, 30, null)) {
             w.audio_guard.dismiss();
             gui.pyrois_gui_close_popup();
             switch (action) {
@@ -698,7 +791,8 @@ pub const Workspace = struct {
             }
             return;
         }
-        if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, true)) {
+        gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button("audio_guard_cancel", tr("取消", "Cancel"), .secondary, 84, 30, null)) {
             w.audio_guard.dismiss();
             gui.pyrois_gui_close_popup();
         }
@@ -707,7 +801,7 @@ pub const Workspace = struct {
     fn beginServerStart(w: *Workspace) void {
         if (w.settings.saved.launch_with_service and w.launcher.path == null) {
             w.settings.setMessage(.{ "请先在设置里配置游戏路径。", "Choose your game path in Settings first." }, .{});
-            w.pending.request(.{ .page = .settings });
+            w.pending.request(.{ .settings_child = .game_assets });
         } else {
             w.service_request.* = .start;
             w.host.start() catch |err| std.log.err("Could not start the Phaethon worker ({t})", .{err});
@@ -726,15 +820,32 @@ pub const Workspace = struct {
         } else |err| w.launcher.reportStartError(err);
     }
 
-    // Keeps server lifecycle and the client-start option together.
-    fn drawRunControls(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool, files_busy: bool) void {
+    // v9 Run page: 50px topbar with distinct display title, single-line status + action + linked toggle bar,
+    // conditional alert/setup fold-out, and framed full-canvas virtualized log viewport.
+    fn drawRunPage(w: *Workspace, snapshot: phaethon.Snapshot, done: bool, closing: bool, files_busy: bool, now_ms: i64) void {
+        const launching = w.launcher.client_state != .running and (w.launcher.process != null or w.launcher.launcher_state == .running);
+        const option_disabled = !done or closing or files_busy or launching or w.launcher.stop != .idle or w.launcher.client_state == .running;
+        const option_reason: ?[*:0]const u8 = if (option_disabled)
+            tr("服务或客户端运行期间无法更改联动开关", "Stop the service and client before changing this option")
+        else
+            null;
+        var with_game = w.settings.saved.launch_with_service;
+
+        if (gui.pyrois_gui_v9_begin_topbar("run_topbar", tr("运行", "Run"))) {}
+        gui.pyrois_gui_v9_end_topbar();
+
+        const body_open = gui.pyrois_gui_v9_begin_body("run_body", 0, false);
+        defer gui.pyrois_gui_v9_end_body();
+        if (!body_open) return;
+
+        // Minimalist single-line status + primary action + linked toggle strip
         const server = switch (snapshot.state) {
-            .stopped => tr("Phaethon 服务器: 已停止", "Phaethon server: Stopped"),
-            .starting => tr("Phaethon 服务器: 启动中", "Phaethon server: Starting"),
-            .running => tr("Phaethon 服务器: 运行中", "Phaethon server: Running"),
-            .stopping => tr("Phaethon 服务器: 停止中", "Phaethon server: Stopping"),
-            .save_failed => tr("Phaethon 服务器: 保存失败", "Phaethon server: Save failed"),
-            .failed => tr("Phaethon 服务器: 失败", "Phaethon server: Failed"),
+            .stopped => tr("服务已停止", "Server stopped"),
+            .starting => tr("服务启动中", "Server starting"),
+            .running => tr("服务运行中", "Server running"),
+            .stopping => tr("服务停止中", "Server stopping"),
+            .save_failed => tr("保存失败", "Save failed"),
+            .failed => tr("服务异常", "Server failed"),
         };
         const service_tone: gui.StatusTone = switch (snapshot.state) {
             .stopped => .neutral,
@@ -742,18 +853,36 @@ pub const Workspace = struct {
             .starting, .stopping => .pending,
             .save_failed, .failed => .failure,
         };
-        const launching = w.launcher.client_state != .running and (w.launcher.process != null or w.launcher.launcher_state == .running);
-        const client = if (launching) tr("客户端: 启动中", "Client: Starting") else switch (w.launcher.client_state) {
-            .running => tr("客户端: 运行中", "Client: Running"),
-            .stopped => tr("客户端: 已停止", "Client: Stopped"),
-            .unknown => tr("客户端: 状态未知", "Client: Unknown"),
-            .not_configured => tr("客户端: 未配置", "Client: Not configured"),
+        const client = if (launching) tr("客户端启动中", "Client starting") else switch (w.launcher.client_state) {
+            .running => tr("客户端运行中", "Client running"),
+            .stopped => tr("客户端未启动", "Client stopped"),
+            .unknown => tr("客户端状态未知", "Client unknown"),
+            .not_configured => tr("未配置客户端", "Client not set"),
         };
         const client_tone: gui.StatusTone = if (launching) .pending else switch (w.launcher.client_state) {
             .running => .active,
             .unknown => .pending,
             .stopped, .not_configured => .neutral,
         };
+
+        gui.pyrois_gui_v9_status_dot_text(server, service_tone, true);
+        gui.pyrois_gui_v9_same_line_gap(14);
+        gui.pyrois_gui_v9_status_dot_text(client, client_tone, true);
+        if (!done and snapshot.player_uid != 0) {
+            var uid_buf: [96]u8 = undefined;
+            const uid_text = i18n.bufPrintTruncateZ(&uid_buf, "UID {d} · {s}", .{
+                snapshot.player_uid,
+                if (snapshot.online) tr("在线", "Online") else tr("离线", "Offline"),
+            });
+            gui.pyrois_gui_v9_same_line_gap(14);
+            gui.pyrois_gui_v9_status_dot_text(uid_text, if (snapshot.online) .active else .neutral, false);
+        }
+        if (snapshot.dirty) {
+            gui.pyrois_gui_v9_same_line_gap(10);
+            _ = gui.pyrois_gui_v9_badge_vc(tr("有未保存更改", "Unsaved"), .warn, 26);
+        }
+
+        // Right-aligned cluster: primary server action(s) shifted left of the linked client toggle
         const action = switch (snapshot.state) {
             .stopped, .failed => tr("启动服务器", "Start server"),
             .starting, .running, .stopping => tr("停止服务器", "Stop server"),
@@ -765,33 +894,28 @@ pub const Workspace = struct {
             .save_failed => snapshot.save_pending,
             .stopping => true,
         };
-        var with_game = w.settings.saved.launch_with_service;
-        const stopping_action = snapshot.state == .starting or snapshot.state == .running or snapshot.state == .stopping;
-        const option_disabled = !done or closing or files_busy or launching or w.launcher.stop != .idle or w.launcher.client_state == .running;
+        const action_reason: ?[*:0]const u8 = if (disabled)
+            (if (files_busy) tr("后台文件操作进行中", "File operation in progress") else if (closing) tr("正在退出", "Closing") else if (w.launcher.stop != .idle) tr("正在等待客户端退出", "Waiting for client to exit") else tr("当前状态暂不可操作", "Action unavailable right now"))
+        else
+            null;
         const show_launch = snapshot.state == .running and !snapshot.online and !w.launcher.modificationBlocked();
+        const launch_label = tr("启动游戏", "Launch game");
         const launch_disabled = closing or files_busy;
-        var launch_clicked = false;
-        const clicked = gui.pyrois_gui_run_header(
-            tr("运行##tab_launch", "Run##tab_launch"),
-            server,
-            service_tone,
-            client,
-            client_tone,
-            action,
-            stopping_action,
-            disabled,
-            tr("启动游戏##launch_game", "Launch game##launch_game"),
-            show_launch,
-            launch_disabled,
-            &launch_clicked,
-            tr("随服务启停客户端##start_client_with_server", "Start and stop client with server##start_client_with_server"),
-            &with_game,
-            option_disabled,
-        );
-        if (with_game != w.settings.saved.launch_with_service) {
-            w.settings.setLaunchWithService(w.host, with_game) catch |err| w.settings.setMessage(.{ "未能保存启动选项（{t}）。", "Could not save the launch option ({t})." }, .{err});
-        }
-        if (clicked) switch (snapshot.state) {
+        const launch_reason: ?[*:0]const u8 = if (launch_disabled) tr("文件操作或关闭流程进行中", "File operation or shutdown in progress") else null;
+
+        const toggle_lbl = tr("随服务启停客户端", "Link client");
+        const toggle_w = gui.pyrois_gui_v9_measure_toggle_w(toggle_lbl);
+        const action_w = gui.pyrois_gui_v9_measure_button_w(action, 112, 34);
+        const launch_w = if (show_launch) gui.pyrois_gui_v9_measure_button_w(launch_label, 98, 34) else 0;
+        const btn_gap_px = gui.pyrois_gui_v9_px(8);
+        const cluster_gap_px = gui.pyrois_gui_v9_px(16);
+        const total_right_w = action_w + (if (show_launch) btn_gap_px + launch_w else 0) + cluster_gap_px + toggle_w;
+        gui.pyrois_gui_same_line();
+        gui.pyrois_gui_v9_align_right_px(total_right_w, 0);
+
+        const stopping_action = snapshot.state == .starting or snapshot.state == .running or snapshot.state == .stopping;
+        const action_kind: gui.V9ButtonKind = if (disabled) .disabled else if (stopping_action) (if (show_launch) .danger_ghost else .danger) else .primary;
+        if (gui.pyrois_gui_v9_button("run_primary_action", action, action_kind, 112, 34, action_reason)) switch (snapshot.state) {
             .stopped, .failed => {
                 if (w.setup.hasAudioCacheMismatch()) {
                     w.audio_guard.request(.start_server);
@@ -806,42 +930,72 @@ pub const Workspace = struct {
             },
             .stopping => {},
         };
-        if (launch_clicked) {
-            if (w.setup.hasAudioCacheMismatch()) {
-                w.audio_guard.request(.launch_game);
-            } else {
-                w.beginGameLaunch();
+        if (show_launch) {
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("run_launch_game", launch_label, if (launch_disabled) .disabled else .primary, 98, 34, launch_reason)) {
+                if (w.setup.hasAudioCacheMismatch()) {
+                    w.audio_guard.request(.launch_game);
+                } else {
+                    w.beginGameLaunch();
+                }
             }
         }
-        if (!done and snapshot.player_uid != 0) {
-            var info: [160]u8 = undefined;
-            const summary = i18n.bufPrintTruncateZ(&info, "UID {d} · {s} · {s}", .{
-                snapshot.player_uid,
-                if (snapshot.online) tr("在线", "Online") else tr("离线", "Offline"),
-                if (snapshot.dirty) tr("有未保存的更改", "Unsaved changes") else tr("已保存", "Saved"),
-            });
-            gui.pyrois_gui_text(summary);
-        } else if (!done and snapshot.dirty) {
-            gui.pyrois_gui_text(tr("有未保存的离线账号更改；请在「控制」页重试保存或停止服务时保存。", "Unsaved offline account changes; retry saving in Control or when stopping."));
+        gui.pyrois_gui_v9_same_line_gap(16);
+        _ = gui.pyrois_gui_v9_toggle("run_link_client", toggle_lbl, &with_game, option_disabled, option_reason);
+        if (with_game != w.settings.saved.launch_with_service) {
+            w.settings.setLaunchWithService(w.host, with_game) catch |err|
+                w.settings.setMessage(.{ "未能保存启动选项（{t}）。", "Could not save the launch option ({t})." }, .{err});
         }
-        if (snapshot.save_pending) gui.pyrois_gui_text(tr("正在保存，请稍候。", "Saving your progress…"));
+
+        // Conditional runtime/recovery notices (only actionable errors or active stop waits)
+        if (snapshot.save_pending) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_muted_text(tr("正在保存进度，请稍候…", "Saving your progress…"));
+        }
         const detail = std.mem.sliceTo(&snapshot.detail, 0);
-        if (detail.len != 0 and (snapshot.state == .failed or snapshot.state == .save_failed)) gui.pyrois_gui_text_wrapped(detail.ptr, detail.len);
+        if (detail.len != 0 and (snapshot.state == .failed or snapshot.state == .save_failed)) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_status_text(detail.ptr, detail.len, .failure);
+        }
         if (files_busy) {
-            gui.pyrois_gui_muted(tr("文件操作进行中，完成后可继续。", "Wait for the current file operation to finish."));
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_muted_text(tr("文件操作进行中，完成后可继续。", "Wait for the current file operation to finish."));
         } else if (w.launcher.client_state == .unknown or w.launcher.launcher_state == .unknown) {
-            gui.pyrois_gui_muted(tr("无法确认游戏或启动器状态，请检查所选目录与进程。", "Cannot verify the game or launcher state. Check the selected folder and processes."));
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_muted_text(tr("无法确认游戏或启动器状态，请检查所选目录与进程。", "Cannot verify the game or launcher state. Check the selected folder and processes."));
         }
-        if (w.launcher.message[0] != 0) gui.pyrois_gui_text(w.launcher.messageText());
-        if (w.launcher.stop == .elevation) {
-            if (gui.pyrois_gui_form_button(tr("以管理员权限关闭客户端", "Authorize closing the client"), 140, .ghost, false)) w.launcher.authorizeClose(w.host.allocator, w.host.io);
-        } else if (w.launcher.stop == .manual) {
-            if (gui.pyrois_gui_form_button(tr("重试关闭客户端", "Retry closing client"), 120, .ghost, false)) w.launcher.requestStop(w.host.io);
+        if (w.launcher.showInlineMessage()) {
+            gui.pyrois_gui_v9_vgap(4);
+            const lmsg = w.launcher.messageText();
+            gui.pyrois_gui_status_text(lmsg.ptr, lmsg.len, if (w.launcher.last_failed) .failure else .pending);
         }
-        if (w.launcher.stop == .manual or w.launcher.stop == .elevation) {
+        if (w.launcher.stop == .elevation or w.launcher.stop == .manual) {
+            gui.pyrois_gui_v9_vgap(4);
+            if (w.launcher.stop == .elevation) {
+                if (gui.pyrois_gui_v9_button("run_elevate_close", tr("以管理员权限关闭客户端", "Authorize closing the client"), .secondary, 168, 30, null))
+                    w.launcher.authorizeClose(w.host.allocator, w.host.io);
+            } else {
+                if (gui.pyrois_gui_v9_button("run_retry_close", tr("重试关闭客户端", "Retry closing client"), .secondary, 136, 30, null))
+                    w.launcher.requestStop(w.host.io);
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
             const leave = if (closing) tr("不再等待客户端并退出", "Stop waiting and exit Pyrois") else tr("不再等待客户端", "Stop waiting for client");
-            if (gui.pyrois_gui_form_button(leave, 120, .danger_ghost, true)) w.launcher.stop = .idle;
+            if (gui.pyrois_gui_v9_button("run_stop_waiting", leave, .danger_ghost, 136, 30, null)) w.launcher.stop = .idle;
         }
+
+        if (!closing and (w.settings.wizard or w.setup.needsAttention(w.launcher.path != null))) {
+            gui.pyrois_gui_v9_vgap(6);
+            w.setup.draw(w.host, w.settings, w.launcher, files_busy);
+        }
+
+        gui.pyrois_gui_v9_vgap(2);
+        gui.pyrois_gui_v9_hairline(false);
+        gui.pyrois_gui_v9_vgap(2);
+        gui.pyrois_gui_begin_disabled(closing);
+        defer gui.pyrois_gui_end_disabled();
+        const seq = w.logs.feedback_seq;
+        w.logs.draw(.{ .version = release.version, .service_state = @tagName(snapshot.state), .client_running = w.launcher.client_state == .running, .unsaved = snapshot.dirty });
+        if (w.logs.task == null and w.logs.feedback_seq != seq) publishOriginal(w.notifications, .logs, false, "日志操作失败，请查看运行日志。", "Log operation failed. See Run for details.", std.mem.sliceTo(&w.logs.feedback, 0), now_ms);
     }
 };
 
@@ -925,6 +1079,10 @@ fn backupPageBlocked(management: *const Management, settings_training_pending: b
 
 fn controlPageBlocked(backups: *const Backups, settings_training_pending: bool, closing: bool) bool {
     return closing or backups.busy() or settings_training_pending;
+}
+
+fn combatPageBlocked(management: *const Management, backups: *const Backups, settings_training_pending: bool, closing: bool) bool {
+    return closing or management.pending != null or backups.busy() or settings_training_pending;
 }
 
 fn canExit(closing: bool, service_done: bool, backup_busy: bool, client_busy: bool, diagnostics_busy: bool) bool {
@@ -1226,6 +1384,16 @@ test "leave prompt opens unsaved preferences popup once per session and clears o
     prompt.request(.{ .child = .discs });
     try std.testing.expect(prompt.takeOpenRequest());
     try std.testing.expectEqual(@as(?LeaveAction, .{ .child = .discs }), prompt.action);
+
+    prompt.dismiss();
+    prompt.request(.{ .combat_child = .battle_stats });
+    try std.testing.expect(prompt.takeOpenRequest());
+    try std.testing.expectEqual(@as(?LeaveAction, .{ .combat_child = .battle_stats }), prompt.action);
+
+    prompt.dismiss();
+    prompt.request(.{ .settings_child = .preferences_backup });
+    try std.testing.expect(prompt.takeOpenRequest());
+    try std.testing.expectEqual(@as(?LeaveAction, .{ .settings_child = .preferences_backup }), prompt.action);
 }
 
 test "embedded vendor/zift rejects malformed and truncated .ziff containers safely without crashing" {

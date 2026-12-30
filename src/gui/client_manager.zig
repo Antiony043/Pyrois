@@ -200,112 +200,200 @@ pub fn maintenanceBlocked(self: *const Panel, host: *core.Host, launcher: *const
 }
 
 pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, logs: *@import("logs.zig"), diagnostics: @import("logging").Diagnostics) bool {
-    if (!self.busy()) self.english = @import("i18n.zig").current == .en;
+    const i18n = @import("i18n.zig");
+    if (!self.busy()) self.english = i18n.current == .en;
     const target: ?[]const u8 = if (self.busy()) std.mem.sliceTo(&self.target, 0) else if (launcher.path) |path| std.fs.path.dirname(path) else null;
     const disabled = target == null or self.maintenanceBlocked(host, launcher, blocked);
     const package = std.mem.sliceTo(&self.package, 0);
     var open_settings = false;
 
-    gui.pyrois_gui_heading(tr("客户端更新", "Client update"));
-    gui.pyrois_gui_control_gap(4);
+    const short_client_version = comptime if (std.mem.startsWith(u8, core.client_version, "CNBetaWin"))
+        core.client_version["CNBetaWin".len..]
+    else
+        core.client_version;
 
-    {
-        const visible = gui.pyrois_gui_begin_settings_card("update-config", tr("更新配置", "Update setup"), 0, false);
-        defer gui.pyrois_gui_end_card();
-        if (visible) {
-            gui.pyrois_gui_muted(tr("游戏目录", "Game folder"));
-            if (target) |dir| {
-                gui.pyrois_gui_text_wrapped(dir.ptr, dir.len);
-            } else {
-                gui.pyrois_gui_text(tr("尚未配置游戏路径，请先前往设置中选择客户端程序。", "Game path not configured. Choose the client executable in Settings first."));
-            }
-            gui.pyrois_gui_control_gap(2);
-            gui.pyrois_gui_begin_disabled(blocked or self.busy());
-            open_settings = gui.pyrois_gui_form_button(tr("前往设置", "Open Settings"), 92, .ghost, false);
-            gui.pyrois_gui_end_disabled();
-
-            gui.pyrois_gui_control_gap(4);
-            gui.pyrois_gui_separator();
-            gui.pyrois_gui_control_gap(4);
-
-            gui.pyrois_gui_muted(tr("更新文件（.ziff）", "Update file (.ziff)"));
-            if (package.len == 0) {
-                gui.pyrois_gui_muted(tr("尚未选择 .ziff 更新包", "No .ziff package selected"));
-            } else {
-                gui.pyrois_gui_text_wrapped(package.ptr, package.len);
-            }
-            gui.pyrois_gui_control_gap(2);
-            gui.pyrois_gui_begin_disabled(blocked or self.busy());
-            if (gui.pyrois_gui_form_button(tr("选择更新包…###browse-ziff", "Choose update file…###browse-ziff"), 110, .ghost, false)) {
-                self.pick(host.allocator) catch |err| self.report(false, "选择文件失败（{t}）。", "File selection failed ({t}).", .{err});
-            }
-            gui.pyrois_gui_end_disabled();
-
-            gui.pyrois_gui_begin_disabled(disabled or package.len == 0);
-            if (gui.pyrois_gui_form_button(tr("检查并准备更新", "Check & prepare update"), 130, .primary, true)) {
-                self.start(host, launcher, .review_update);
-            }
-            gui.pyrois_gui_end_disabled();
+    if (gui.pyrois_gui_v9_begin_topbar("updates_topbar", tr("更新", "Updates"))) {
+        _ = gui.pyrois_gui_v9_badge_vc(short_client_version, .muted, 30);
+        const exp_lbl = tr("导出诊断", "Export diagnostics");
+        const exp_w = gui.pyrois_gui_v9_measure_button_w(exp_lbl, 88, 30);
+        const exp_disabled = blocked or logs.task != null;
+        gui.pyrois_gui_v9_align_right_px(exp_w, 30);
+        if (gui.pyrois_gui_v9_button("upd_export_diag", exp_lbl, if (exp_disabled) .disabled else .secondary, 88, 30, if (exp_disabled) tr("日志任务或关闭流程进行中", "Log task or shutdown in progress") else null)) {
+            logs.triggerExport(diagnostics);
         }
     }
+    gui.pyrois_gui_v9_end_topbar();
 
     {
-        const visible = gui.pyrois_gui_begin_settings_card("update-status", tr("更新状态", "Update status"), 0, true);
-        defer gui.pyrois_gui_end_card();
-        if (visible) {
-            const short_client_version = comptime if (std.mem.startsWith(u8, core.client_version, "CNBetaWin"))
-                core.client_version["CNBetaWin".len..]
+        const body_open = gui.pyrois_gui_v9_begin_body("updates_body", 0, true);
+        defer gui.pyrois_gui_v9_end_body();
+        if (body_open) {
+            const avail_w = gui.pyrois_gui_v9_avail_width();
+            const max_w = gui.pyrois_gui_v9_readable_width(avail_w, 880.0);
+            const btn_min_w: f32 = 108.0;
+            const btn_px = gui.pyrois_gui_v9_px(btn_min_w);
+            const pick_disabled = blocked or self.busy();
+            const pick_reason: ?[*:0]const u8 = if (self.busy()) tr("更新任务进行中", "Update task in progress") else if (blocked) tr("后台操作进行中", "Background task in progress") else null;
+
+            // Step 1 Card: Select game folder & .ziff package
+            const step1_done = target != null and package.len > 0;
+            {
+                const c1 = gui.pyrois_gui_v9_begin_hairline_card("upd_step_1_card", false, 18, 16, max_w, 0);
+                defer gui.pyrois_gui_v9_end_hairline_card();
+                if (c1) {
+                    const inner_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
+                    const path_w = @max(gui.pyrois_gui_v9_px(120), inner_w - btn_px - gui.pyrois_gui_v9_px(116));
+                    gui.pyrois_gui_v9_step_header(1, tr("选择游戏目录与更新包", "Select game folder & package"), !step1_done, step1_done);
+                    gui.pyrois_gui_v9_vgap(10);
+
+                    gui.pyrois_gui_v9_muted_text_vc(tr("游戏目录", "Game folder"), 32);
+                    gui.pyrois_gui_same_line();
+                    gui.pyrois_gui_v9_set_cursor_x_rel(gui.pyrois_gui_v9_px(92));
+                    if (target) |dir| {
+                        var dir_buf: [4096:0]u8 = @splat(0);
+                        const dir_z = i18n.bufPrintTruncateZ(&dir_buf, "{s}", .{dir});
+                        _ = gui.pyrois_gui_v9_elided_text_vc(dir_z, path_w, 32, .middle_path, null, null);
+                    } else {
+                        gui.pyrois_gui_v9_muted_text_vc(tr("尚未配置游戏路径", "Game path not configured"), 32);
+                    }
+                    gui.pyrois_gui_same_line();
+                    gui.pyrois_gui_v9_align_right_in_px(inner_w, btn_px);
+                    if (gui.pyrois_gui_v9_button("upd_open_settings", tr("前往设置", "Settings"), if (pick_disabled) .disabled else .secondary, btn_min_w, 32, pick_reason)) {
+                        open_settings = true;
+                    }
+
+                    gui.pyrois_gui_v9_vgap(8);
+                    gui.pyrois_gui_v9_muted_text_vc(tr("更新包", "Package"), 32);
+                    gui.pyrois_gui_same_line();
+                    gui.pyrois_gui_v9_set_cursor_x_rel(gui.pyrois_gui_v9_px(92));
+                    if (package.len == 0) {
+                        gui.pyrois_gui_v9_muted_text_vc(tr("尚未选择 .ziff 更新包", "No .ziff package selected"), 32);
+                    } else {
+                        var pkg_buf: [4096:0]u8 = @splat(0);
+                        const pkg_z = i18n.bufPrintTruncateZ(&pkg_buf, "{s}", .{package});
+                        _ = gui.pyrois_gui_v9_elided_text_vc(pkg_z, path_w, 32, .middle_path, null, null);
+                    }
+                    gui.pyrois_gui_same_line();
+                    gui.pyrois_gui_v9_align_right_in_px(inner_w, btn_px);
+                    if (gui.pyrois_gui_v9_button("upd_choose_ziff", tr("选择文件…###browse-ziff", "Choose…###browse-ziff"), if (pick_disabled) .disabled else .secondary, btn_min_w, 32, pick_reason)) {
+                        self.pick(host.allocator) catch |err| self.report(false, "选择文件失败（{t}）。", "File selection failed ({t}).", .{err});
+                    }
+                }
+            }
+
+            gui.pyrois_gui_v9_vgap(12);
+
+            const check_disabled = disabled or package.len == 0;
+            const check_reason: ?[*:0]const u8 = if (target == null)
+                tr("请先在设置中配置游戏目录", "Configure the game folder in Settings first")
+            else if (package.len == 0)
+                tr("请先选择 .ziff 更新包", "Choose a .ziff update package first")
+            else if (!host.done.load(.acquire) or launcher.modificationBlocked())
+                tr("请先关闭游戏并停止服务器再检查", "Close the game and stop the server first")
+            else if (self.busy())
+                tr("正在处理更新任务", "Update task is running")
+            else if (blocked)
+                tr("后台操作进行中", "Background task in progress")
             else
-                core.client_version;
-            gui.pyrois_gui_text(tr("支持客户端版本：" ++ short_client_version, "Supported client version: " ++ short_client_version));
-            gui.pyrois_gui_control_gap(4);
-            if (!self.busy()) {
-                if (!host.done.load(.acquire) or (target != null and launcher.modificationBlocked())) {
-                    const stop_first = tr("请先关闭游戏并停止服务器，再执行更新。", "Close the game and stop the server before updating.");
-                    gui.pyrois_gui_status_text(stop_first.ptr, stop_first.len, .pending);
-                } else if (blocked) {
-                    gui.pyrois_gui_text(tr("后台任务或关闭流程正在进行。", "A background task or shutdown is in progress."));
+                null;
+
+            // Step 2 Card: Verify version & recovery point
+            const step2_done = self.preview != null;
+            {
+                const c2 = gui.pyrois_gui_v9_begin_hairline_card("upd_step_2_card", false, 18, 16, max_w, 0);
+                defer gui.pyrois_gui_v9_end_hairline_card();
+                if (c2) {
+                    const inner_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
+                    gui.pyrois_gui_v9_step_header(2, tr("核对版本与恢复点", "Verify version & recovery point"), step1_done and !step2_done, step2_done);
+                    gui.pyrois_gui_v9_vgap(10);
+
+                    if (self.busy() and self.job == .review_update) {
+                        gui.pyrois_gui_v9_status_dot_text(tr("正在检查更新包与游戏目录版本，请稍候…", "Checking update package and client version..."), .pending, true);
+                    } else if (!host.done.load(.acquire) or (target != null and launcher.modificationBlocked())) {
+                        gui.pyrois_gui_v9_status_dot_text(tr("请先关闭游戏并停止服务器，再执行更新。", "Close the game and stop the server before updating."), .pending, true);
+                    } else if (self.message[0] != 0) {
+                        gui.pyrois_gui_status_text(&self.message, std.mem.sliceTo(&self.message, 0).len, if (self.ok) .neutral else .failure);
+                    } else if (self.preview) |pv| {
+                        var size_buf: [64]u8 = undefined;
+                        var sum_buf: [192]u8 = undefined;
+                        const size_str = i18n.formatBytesLadder(&size_buf, pv.package_size);
+                        const sum_txt = i18n.bufPrintTruncateZ(&sum_buf, "{s} → {s} · {s}", .{ pv.from(), pv.to(), size_str });
+                        gui.pyrois_gui_v9_text_vc(sum_txt, 32, false);
+                    } else {
+                        gui.pyrois_gui_v9_muted_text_vc(if (package.len == 0) tr("等待选择更新包。", "Waiting for a .ziff update package.") else tr("已就绪，点击右侧按钮核对版本与完整性。", "Ready to verify package versions and integrity."), 32);
+                    }
+                    gui.pyrois_gui_same_line();
+                    gui.pyrois_gui_v9_align_right_in_px(inner_w, btn_px);
+                    if (gui.pyrois_gui_v9_button("upd_review", tr("检查更新包", "Check"), if (check_disabled) .disabled else .primary, btn_min_w, 32, check_reason)) {
+                        self.start(host, launcher, .review_update);
+                    }
                 }
-                if (self.message[0] != 0) {
-                    gui.pyrois_gui_status_text(&self.message, std.mem.sliceTo(&self.message, 0).len, if (self.ok) .active else .failure);
-                } else if (target != null and !disabled) {
-                    gui.pyrois_gui_text(if (package.len == 0) tr("等待选择更新包。", "Waiting for a .ziff update package.") else tr("已就绪，点击「检查并准备更新」核对版本。", "Ready. Click Check & prepare update to verify versions."));
-                }
-            } else {
-                const working = if (self.job == .review_update)
-                    tr("正在检查更新包与游戏目录版本，请稍候…", "Checking update package and client version...")
-                else
-                    tr("Zift 正在应用增量更新，请勿关闭程序…", "Zift is applying the delta update. Please wait...");
-                gui.pyrois_gui_status_text(working.ptr, working.len, .pending);
             }
-            gui.pyrois_gui_control_gap(2);
-            gui.pyrois_gui_begin_disabled(blocked);
-            logs.drawExport(diagnostics, true);
-            gui.pyrois_gui_end_disabled();
-        }
-    }
 
-    var has_output = self.busy();
-    {
-        self.mutex.lockUncancelable(host.io);
-        defer self.mutex.unlock(host.io);
-        if (self.progress_len != 0) has_output = true;
-    }
+            gui.pyrois_gui_v9_vgap(12);
 
-    if (has_output) {
-        const visible = gui.pyrois_gui_begin_settings_card("update-output", tr("更新输出", "Update log"), 0, true);
-        defer gui.pyrois_gui_end_card();
-        if (visible) {
-            self.mutex.lockUncancelable(host.io);
-            defer self.mutex.unlock(host.io);
-            if (self.progress_len > 0) {
-                if (gui.pyrois_gui_begin_log("client-update-output")) {
-                    gui.pyrois_gui_text_wrapped(&self.progress, self.progress_len);
-                    if (self.busy()) gui.pyrois_gui_scroll_bottom();
+            // Step 3 Card: Apply delta update
+            const step3_active = self.confirmation_ready or (self.busy() and self.job == .update);
+            const step3_done = !self.busy() and self.ok and self.job == .update;
+            {
+                const c3 = gui.pyrois_gui_v9_begin_hairline_card("upd_step_3_card", false, 18, 16, max_w, 0);
+                defer gui.pyrois_gui_v9_end_hairline_card();
+                if (c3) {
+                    const inner_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
+                    gui.pyrois_gui_v9_step_header(3, tr("应用增量更新", "Apply delta update"), step3_active, step3_done);
+                    gui.pyrois_gui_v9_vgap(10);
+
+                    if (self.busy() and self.job == .update) {
+                        gui.pyrois_gui_v9_status_dot_text(tr("Zift 正在应用增量更新，请勿关闭程序…", "Zift is applying the delta update. Please wait..."), .pending, true);
+                    } else if (self.confirmation_ready) {
+                        if (self.preview) |pv| {
+                            var size_buf: [64]u8 = undefined;
+                            var ready_buf: [192]u8 = undefined;
+                            const size_str = i18n.formatBytesLadder(&size_buf, pv.package_size);
+                            const ready_txt = i18n.bufPrintTruncateZ(&ready_buf, "{s} → {s} ({s})", .{ pv.from(), pv.to(), size_str });
+                            gui.pyrois_gui_v9_text_vc(ready_txt, 32, false);
+                        } else {
+                            gui.pyrois_gui_v9_text_vc(tr("预检通过，请在确认弹窗中开始更新。", "Package verified. Confirm in the dialog to start."), 32, false);
+                        }
+                        gui.pyrois_gui_same_line();
+                        gui.pyrois_gui_v9_align_right_in_px(inner_w, btn_px);
+                        if (gui.pyrois_gui_v9_button("upd_open_confirm", tr("确认更新", "Confirm"), if (disabled) .disabled else .primary, btn_min_w, 32, check_reason)) {
+                            self.show_confirmation = true;
+                        }
+                    } else if (step3_done) {
+                        gui.pyrois_gui_v9_muted_text(tr("已完成更新。", "Update completed."));
+                    } else {
+                        gui.pyrois_gui_v9_muted_text(tr("完成第 2 步核对后即可开始更新；Zift 会原地打补丁并在中途断电/中断后支持断点恢复。", "Complete step 2 verification to begin. Zift patches files in place and supports resumable recovery."));
+                    }
                 }
-                gui.pyrois_gui_end_child();
-            } else {
-                gui.pyrois_gui_muted(tr("等待输出…", "Waiting for output..."));
+            }
+
+            var has_output = self.busy();
+            {
+                self.mutex.lockUncancelable(host.io);
+                defer self.mutex.unlock(host.io);
+                if (self.progress_len != 0) has_output = true;
+            }
+
+            if (has_output) {
+                gui.pyrois_gui_v9_vgap(14);
+                gui.pyrois_gui_v9_heading_label(tr("更新输出", "Update output"));
+                gui.pyrois_gui_v9_vgap(6);
+                const well_open = gui.pyrois_gui_v9_begin_framed_well("update_output_well", 14, 10, gui.pyrois_gui_v9_px(240));
+                defer gui.pyrois_gui_v9_end_framed_well();
+                if (well_open) {
+                    self.mutex.lockUncancelable(host.io);
+                    defer self.mutex.unlock(host.io);
+                    if (self.progress_len > 0) {
+                        if (gui.pyrois_gui_begin_console("client-update-output", false)) {
+                            gui.pyrois_gui_text_wrapped(&self.progress, self.progress_len);
+                            if (self.busy()) gui.pyrois_gui_scroll_bottom();
+                        }
+                        gui.pyrois_gui_end_console();
+                    } else {
+                        gui.pyrois_gui_v9_muted_text(tr("等待输出…", "Waiting for output..."));
+                    }
+                }
             }
         }
     }
@@ -323,28 +411,28 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
                 const visible = gui.pyrois_gui_begin_details_body();
                 defer gui.pyrois_gui_end_child();
                 if (visible) {
-                    gui.pyrois_gui_muted(tr("游戏目录", "Game folder"));
+                    gui.pyrois_gui_v9_muted_text(tr("游戏目录", "Game folder"));
                     gui.pyrois_gui_text_wrapped(&self.target, std.mem.sliceTo(&self.target, 0).len);
-                    gui.pyrois_gui_muted(tr("更新文件（.ziff）", "Update file (.ziff)"));
+                    gui.pyrois_gui_v9_vgap(6);
+                    gui.pyrois_gui_v9_muted_text(tr("更新文件（.ziff）", "Update file (.ziff)"));
                     gui.pyrois_gui_text_wrapped(&self.source, std.mem.sliceTo(&self.source, 0).len);
-                    gui.pyrois_gui_control_gap(2);
+                    gui.pyrois_gui_v9_vgap(8);
                     gui.pyrois_gui_text_wrapped(&self.message, std.mem.sliceTo(&self.message, 0).len);
-                    gui.pyrois_gui_control_gap(2);
-                    gui.pyrois_gui_muted(tr("Zift 将原地应用补丁并校验文件完整性。", "Zift patches files in place and verifies integrity."));
+                    gui.pyrois_gui_v9_vgap(6);
+                    gui.pyrois_gui_v9_muted_text(tr("Zift 将原地应用补丁并校验文件完整性。", "Zift patches files in place and verifies integrity."));
                 }
             }
-            if (gui.pyrois_gui_action_button(tr("取消", "Cancel"), .ghost, 84, 32)) {
+            if (gui.pyrois_gui_v9_button("upd_modal_cancel", tr("取消", "Cancel"), .secondary, 88, 32, null)) {
                 open = false;
                 gui.pyrois_gui_close_popup();
             }
-            gui.pyrois_gui_same_line();
-            gui.pyrois_gui_begin_disabled(disabled or !open);
-            if (gui.pyrois_gui_action_button(tr("开始更新", "Start update"), .primary, 96, 32)) {
+            gui.pyrois_gui_v9_same_line_gap(8);
+            const start_disabled = disabled or !open;
+            if (gui.pyrois_gui_v9_button("upd_modal_start", tr("开始更新", "Start update"), if (start_disabled) .disabled else .primary, 102, 32, if (start_disabled) tr("请确认服务与游戏均已停止", "Ensure the service and game are stopped") else null)) {
                 self.start(host, launcher, .update);
                 open = false;
                 gui.pyrois_gui_close_popup();
             }
-            gui.pyrois_gui_end_disabled();
         } else if (open) {
             self.dismissConfirmation();
         }

@@ -43,6 +43,7 @@ launcher_state: ClientState = .not_configured,
 last_scan: u64 = 0,
 message: [384:0]u8 = @splat(0),
 message_en: [384:0]u8 = @splat(0),
+last_failed: bool = false,
 pending_result: ?bool = null,
 
 pub fn setPath(self: *Launcher, allocator: std.mem.Allocator, path: []const u8) !void {
@@ -82,7 +83,21 @@ fn report(self: *Launcher, completed: ?bool, comptime chinese: []const u8, compt
     // Only static messages, error names and Win32 status codes are formatted here.
     _ = i18n.bufPrintTruncateZ(&self.message, chinese, args);
     _ = i18n.bufPrintTruncateZ(&self.message_en, english, args);
+    self.last_failed = (completed == false);
     self.pending_result = completed;
+}
+
+fn clearNotice(self: *Launcher) void {
+    self.message[0] = 0;
+    self.message_en[0] = 0;
+    self.last_failed = false;
+    self.pending_result = null;
+}
+
+/// Only errors or active stop-wait states need an inline banner on the Run page;
+/// routine launches and clean exits are already reflected by the status indicator.
+pub fn showInlineMessage(self: *const Launcher) bool {
+    return self.message[0] != 0 and (self.last_failed or self.stop != .idle);
 }
 
 pub fn messageText(self: *const Launcher) [:0]const u8 {
@@ -315,11 +330,8 @@ fn pollRun(self: *Launcher, now: u64, io: std.Io, comptime closeWindows: anytype
     if (!root_alive and !bridge_alive and !game_alive and self.process == null) {
         if (self.game != null or (self.client_state == .stopped and self.launcher_state == .stopped)) {
             if (self.stop != .idle) {
-                if (self.game != null) {
-                    self.report(true, "本次启动的客户端与启动器已退出。", "The client and launcher from this launch have exited.", .{});
-                } else {
-                    self.report(true, "启动器已退出，所选目录没有运行中的游戏。", "The launcher exited. No game is running from the selected folder.", .{});
-                }
+                // Routine client/launcher exits are reflected by the status dot; avoid noisy banners/toasts.
+                self.clearNotice();
             }
             self.releaseRun();
             return;
