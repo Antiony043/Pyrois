@@ -116,6 +116,7 @@ pub const BattleSummary = struct {
     };
 
     seq: u64 = 0,
+    started_unix_ms: i64 = 0,
     ended_unix_ms: i64 = 0,
     uid: u32 = 0,
     mode: BattleMode = .unknown,

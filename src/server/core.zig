@@ -96,6 +96,7 @@ pub const Host = struct {
     shiyu_rotations: []const game.Assets.Rotation = &.{}, // borrowed while the worker owns Assets
     assets: ?*const game.Assets = null, // borrowed while the worker owns Assets
     battle_history: BattleHistory = .{},
+    battle_monitor: std.atomic.Value(u8) = .init(@bitCast(BattleHistory.MonitorConfig{})),
     on_update: ?*const fn () void = null,
     mutex: Io.Mutex = .init,
     view: Snapshot = .{},
@@ -317,6 +318,13 @@ pub const Host = struct {
         host.running_data_dir = directory;
     }
 
+    pub fn copyRunningDataDir(host: *Host, allocator: std.mem.Allocator) !?[]u8 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const dir = host.running_data_dir orelse return null;
+        return try allocator.dupe(u8, dir);
+    }
+
     fn submitLocked(host: *Host, command: ManagementCommand) !void {
         if (host.view.state != .running or host.stop_requested.load(.acquire)) return error.ServiceNotRunning;
         if (host.view.admin_pending) return error.ManagementBusy;
@@ -478,6 +486,20 @@ pub const Host = struct {
             .avatar_name = Callbacks.avatarName,
             .skill_name = Callbacks.skillName,
         };
+    }
+
+    pub fn setBattleMonitor(host: *Host, cfg: BattleHistory.MonitorConfig) void {
+        host.battle_monitor.store(@bitCast(cfg), .release);
+    }
+
+    pub fn battleMonitor(host: *const Host) BattleHistory.MonitorConfig {
+        return @bitCast(host.battle_monitor.load(.acquire));
+    }
+
+    fn peekNextBattleSeq(host: *Host) u64 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.next_seq;
     }
 
     pub fn recordBattleSummary(host: *Host, summary: BattleSummary) u64 {
@@ -992,9 +1014,31 @@ const Runtime = struct {
             runtime.game_save_due = now +% 1000;
         try runtime.queueMessages(connection, result);
         if (result.battle_summary) |summary| {
-            var published = summary;
-            published.uid = if (account.data.player) |p| @backingInt(p.uid) else account.data.id;
-            _ = runtime.host.recordBattleRecord(published, result.battle_loadout orelse .{});
+            const mon = runtime.host.battleMonitor();
+            if (mon.enabled and (!mon.filter_test_stages or BattleHistory.matchesMonitorScope(summary, runtime.assets, mon.include_vr))) {
+                var published = summary;
+                published.uid = if (account.data.player) |p| @backingInt(p.uid) else account.data.id;
+                const ended_ms = Io.Clock.real.now(runtime.host.io).toMilliseconds();
+                published.ended_unix_ms = ended_ms;
+                published.started_unix_ms = ended_ms -| @as(i64, @intCast(@min(published.duration_ms, @as(u64, @intCast(std.math.maxInt(i64))))));
+                const loadout: BattleHistory.BattleLoadoutSnapshot = result.battle_loadout orelse .{};
+                published.seq = runtime.host.peekNextBattleSeq();
+                if (mon.auto_save_reports) {
+                    if (runtime.host.copyRunningDataDir(runtime.host.allocator) catch null) |data_dir| {
+                        defer runtime.host.allocator.free(data_dir);
+                        if (std.fs.path.join(runtime.host.allocator, &.{ data_dir, "battle-reports" }) catch null) |reports_dir| {
+                            defer runtime.host.allocator.free(reports_dir);
+                            _ = BattleHistory.saveStoredReport(runtime.host.allocator, runtime.host.io, reports_dir, .{
+                                .summary = published,
+                                .loadout = loadout,
+                            }, "") catch |err| {
+                                std.log.warn("Auto-save battle report failed ({t})", .{err});
+                            };
+                        }
+                    }
+                }
+                _ = runtime.host.recordBattleRecord(published, loadout);
+            }
         }
         return if (result.logout_requested) .logout else .handled;
     }

@@ -12,6 +12,90 @@ const BattleHistory = @This();
 pub const BattleSummary = game.Session.BattleSummary;
 pub const BattleLoadoutSnapshot = game.Loadout.BattleLoadoutSnapshot;
 pub const capacity: usize = 16;
+pub const max_title_bytes: usize = 64;
+pub const max_filename_bytes: usize = 96;
+pub const max_report_bytes: usize = 256 * 1024;
+pub const max_stored_reports: usize = 64;
+
+/// Lock-free runtime configuration for battle statistics monitoring.
+/// Headless CLI / tests keep `enabled = true, filter_test_stages = false, auto_save_reports = false`;
+/// desktop UI toggles `enabled`, `include_vr`, and sets `filter_test_stages = true, auto_save_reports = enabled`.
+pub const MonitorConfig = packed struct(u8) {
+    enabled: bool = true,
+    filter_test_stages: bool = false,
+    include_vr: bool = false,
+    auto_save_reports: bool = false,
+    _pad: u4 = 0,
+};
+
+/// Returns true when `summary` falls inside the desktop DPS test monitor scope:
+/// Wood Dummy (Boss Practice), Deadly Assault Trial, Deadly Assault Extreme,
+/// and optionally VR Training (`include_vr == true`).
+pub fn matchesMonitorScope(summary: BattleSummary, assets: ?*const game.Assets, include_vr: bool) bool {
+    if (summary.from_wood_dummy) return true;
+    if (summary.mode == .training) return include_vr;
+    if (summary.mode == .hadal) {
+        if (assets) |a| {
+            return switch (game.Hadal.zoneOwner(a, summary.zone_id)) {
+                .assault_trial, .assault_extreme => true,
+                else => false,
+            };
+        }
+        return summary.zone_id >= 690_000;
+    }
+    return false;
+}
+
+pub const StoredReport = struct {
+    filename: [max_filename_bytes + 1:0]u8 = @splat(0),
+    title: [max_title_bytes + 1:0]u8 = @splat(0),
+    record: BattleRecord = .{},
+
+    pub fn filenameSlice(self: *const StoredReport) []const u8 {
+        return std.mem.sliceTo(&self.filename, 0);
+    }
+
+    pub fn titleSlice(self: *const StoredReport) []const u8 {
+        return std.mem.sliceTo(&self.title, 0);
+    }
+
+    pub fn setFilename(self: *StoredReport, name: []const u8) void {
+        const len = @min(name.len, max_filename_bytes);
+        @memcpy(self.filename[0..len], name[0..len]);
+        self.filename[len] = 0;
+    }
+
+    pub fn setTitle(self: *StoredReport, raw: []const u8) void {
+        const trimmed = copyTruncated(self.title[0..max_title_bytes], raw);
+        self.title[trimmed.len] = 0;
+    }
+};
+
+pub const TitleError = error{
+    TitleTooLong,
+    InvalidUtf8,
+    ControlCharacter,
+};
+
+pub fn validateReportTitle(raw: []const u8) TitleError!void {
+    if (raw.len > max_title_bytes) return error.TitleTooLong;
+    if (!std.unicode.utf8ValidateSlice(raw)) return error.InvalidUtf8;
+    for (raw) |b| {
+        if (b < 0x20 or b == 0x7f) return error.ControlCharacter;
+    }
+}
+
+pub fn validateReportFilename(name: []const u8) error{InvalidFilename}!void {
+    if (name.len < "battle-0-0.zon".len or name.len > max_filename_bytes) return error.InvalidFilename;
+    if (!std.mem.startsWith(u8, name, "battle-") or !std.mem.endsWith(u8, name, ".zon")) return error.InvalidFilename;
+    const mid = name["battle-".len .. name.len - ".zon".len];
+    const dash = std.mem.indexOfScalar(u8, mid, '-') orelse return error.InvalidFilename;
+    if (dash == 0 or dash + 1 >= mid.len) return error.InvalidFilename;
+    const left = mid[0..dash];
+    const right = mid[dash + 1 ..];
+    for (left) |c| if (!std.ascii.isDigit(c)) return error.InvalidFilename;
+    for (right) |c| if (!std.ascii.isDigit(c)) return error.InvalidFilename;
+}
 
 pub const BattleRecord = struct {
     summary: BattleSummary = .{},
@@ -279,6 +363,365 @@ pub fn exportRecord(
     try writeExportPair(io, report_path, report_buf.written(), loadout_path, zon_buf.written());
 }
 
+const PersistedMemberZon = struct {
+    id: u32 = 0,
+    is_buddy: bool = false,
+    damage: u64 = 0,
+    dps: u64 = 0,
+    anomaly_damage: u64 = 0,
+    stun: u32 = 0,
+    anomaly: u32 = 0,
+    recover: u32 = 0,
+    shield: u32 = 0,
+    top_skills: []const BattleSummary.SkillEntry = &.{},
+    top_anomalies: []const BattleSummary.AnomalyEntry = &.{},
+};
+
+const PersistedDiscZon = struct {
+    slot: u8 = 0,
+    id: u32 = 0,
+    level: u8 = 0,
+    star: u8 = 0,
+    properties: []const game.Loadout.FixedProp = &.{},
+};
+
+const PersistedAvatarLoadoutZon = struct {
+    avatar_id: u32 = 0,
+    weapon: ?game.Loadout.WeaponSpec = null,
+    discs: []const PersistedDiscZon = &.{},
+};
+
+const PersistedReportZon = struct {
+    version: u32 = 1,
+    title: []const u8 = "",
+    seq: u64 = 0,
+    started_unix_ms: i64 = 0,
+    ended_unix_ms: i64 = 0,
+    uid: u32 = 0,
+    mode: game.Session.BattleMode = .unknown,
+    source: game.Session.BattleDataSource = .none,
+    quest_id: u32 = 0,
+    scene_id: u32 = 0,
+    zone_id: u32 = 0,
+    layer_index: u32 = 0,
+    retry_count: u32 = 0,
+    from_wood_dummy: bool = false,
+    result: i32 = 0,
+    star: i32 = 0,
+    duration_ms: u64 = 0,
+    total_damage: u64 = 0,
+    total_dps: u64 = 0,
+    room_count: u8 = 0,
+    degraded: bool = false,
+    truncated: bool = false,
+    members: []const PersistedMemberZon = &.{},
+    loadout_avatars: []const PersistedAvatarLoadoutZon = &.{},
+};
+
+fn serializeStoredReportZon(
+    allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    record: *const BattleRecord,
+    title: []const u8,
+) !void {
+    const s = &record.summary;
+    var member_zons: [BattleSummary.max_members]PersistedMemberZon = undefined;
+    const members = s.memberSlice();
+    for (members, 0..) |*m, i| {
+        member_zons[i] = .{
+            .id = m.id,
+            .is_buddy = m.is_buddy,
+            .damage = m.damage,
+            .dps = m.dps,
+            .anomaly_damage = m.anomaly_damage,
+            .stun = m.stun,
+            .anomaly = m.anomaly,
+            .recover = m.recover,
+            .shield = m.shield,
+            .top_skills = m.topSkills(),
+            .top_anomalies = m.topAnomalies(),
+        };
+    }
+
+    var avatar_zons: [game.Loadout.max_avatars]PersistedAvatarLoadoutZon = undefined;
+    var disc_zons: [game.Loadout.max_avatars][6]PersistedDiscZon = undefined;
+    const av_count = @min(@as(usize, record.loadout.avatar_count), game.Loadout.max_avatars);
+    for (0..av_count) |ai| {
+        const av = &record.loadout.avatars[ai];
+        var d_len: usize = 0;
+        for (&av.discs) |*maybe_d| {
+            if (maybe_d.*) |*d| {
+                const pcount = @min(@as(usize, d.prop_count), d.properties.len);
+                disc_zons[ai][d_len] = .{
+                    .slot = d.slot,
+                    .id = d.id,
+                    .level = d.level,
+                    .star = d.star,
+                    .properties = d.properties[0..pcount],
+                };
+                d_len += 1;
+            }
+        }
+        avatar_zons[ai] = .{
+            .avatar_id = av.avatar_id,
+            .weapon = av.weapon,
+            .discs = disc_zons[ai][0..d_len],
+        };
+    }
+
+    const doc: PersistedReportZon = .{
+        .version = 1,
+        .title = title,
+        .seq = s.seq,
+        .started_unix_ms = s.started_unix_ms,
+        .ended_unix_ms = s.ended_unix_ms,
+        .uid = s.uid,
+        .mode = s.mode,
+        .source = s.source,
+        .quest_id = s.quest_id,
+        .scene_id = s.scene_id,
+        .zone_id = s.zone_id,
+        .layer_index = s.layer_index,
+        .retry_count = s.retry_count,
+        .from_wood_dummy = s.from_wood_dummy,
+        .result = s.result,
+        .star = s.star,
+        .duration_ms = s.duration_ms,
+        .total_damage = s.total_damage,
+        .total_dps = s.total_dps,
+        .room_count = s.room_count,
+        .degraded = s.degraded,
+        .truncated = s.truncated,
+        .members = member_zons[0..members.len],
+        .loadout_avatars = avatar_zons[0..av_count],
+    };
+    _ = allocator;
+    try std.zon.stringify.serialize(doc, .{}, writer);
+    try writer.writeByte('\n');
+}
+
+fn parseStoredReportZon(
+    allocator: std.mem.Allocator,
+    source: [:0]const u8,
+    filename: []const u8,
+) !StoredReport {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    const parsed = std.zon.parse.fromSlice(PersistedReportZon, .{
+        .gpa = allocator,
+        .arena = arena.allocator(),
+        .source = source,
+        .diagnostics = &diagnostics,
+    }) catch return error.InvalidBattleReport;
+    if (parsed.version != 1) return error.UnsupportedBattleReportVersion;
+    try validateReportTitle(parsed.title);
+
+    var out: StoredReport = .{};
+    out.setFilename(filename);
+    out.setTitle(parsed.title);
+
+    var summary: BattleSummary = .{
+        .seq = parsed.seq,
+        .started_unix_ms = parsed.started_unix_ms,
+        .ended_unix_ms = parsed.ended_unix_ms,
+        .uid = parsed.uid,
+        .mode = parsed.mode,
+        .source = parsed.source,
+        .quest_id = parsed.quest_id,
+        .scene_id = parsed.scene_id,
+        .zone_id = parsed.zone_id,
+        .layer_index = parsed.layer_index,
+        .retry_count = parsed.retry_count,
+        .from_wood_dummy = parsed.from_wood_dummy,
+        .result = parsed.result,
+        .star = parsed.star,
+        .duration_ms = parsed.duration_ms,
+        .total_damage = parsed.total_damage,
+        .total_dps = parsed.total_dps,
+        .room_count = parsed.room_count,
+        .degraded = parsed.degraded,
+        .truncated = parsed.truncated,
+    };
+    const m_len = @min(parsed.members.len, BattleSummary.max_members);
+    summary.member_count = @intCast(m_len);
+    for (parsed.members[0..m_len], 0..) |pm, i| {
+        var m: BattleSummary.Member = .{
+            .id = pm.id,
+            .is_buddy = pm.is_buddy,
+            .damage = pm.damage,
+            .dps = pm.dps,
+            .anomaly_damage = pm.anomaly_damage,
+            .stun = pm.stun,
+            .anomaly = pm.anomaly,
+            .recover = pm.recover,
+            .shield = pm.shield,
+        };
+        const sk_len = @min(pm.top_skills.len, BattleSummary.max_top_skills);
+        m.top_skill_count = @intCast(sk_len);
+        @memcpy(m.top_skills[0..sk_len], pm.top_skills[0..sk_len]);
+        const an_len = @min(pm.top_anomalies.len, BattleSummary.max_top_anomalies);
+        m.top_anomaly_count = @intCast(an_len);
+        @memcpy(m.top_anomalies[0..an_len], pm.top_anomalies[0..an_len]);
+        summary.members[i] = m;
+    }
+
+    var loadout: BattleLoadoutSnapshot = .{};
+    const av_len = @min(parsed.loadout_avatars.len, game.Loadout.max_avatars);
+    loadout.avatar_count = @intCast(av_len);
+    for (parsed.loadout_avatars[0..av_len], 0..) |pa, i| {
+        var sa: game.Loadout.SnapshotAvatar = .{
+            .avatar_id = pa.avatar_id,
+            .weapon = pa.weapon,
+        };
+        for (pa.discs) |pd| {
+            if (pd.slot < 1 or pd.slot > 6) continue;
+            var fd: game.Loadout.FixedDiscSpec = .{
+                .slot = pd.slot,
+                .id = pd.id,
+                .level = pd.level,
+                .star = pd.star,
+            };
+            const p_len = @min(pd.properties.len, fd.properties.len);
+            fd.prop_count = @intCast(p_len);
+            @memcpy(fd.properties[0..p_len], pd.properties[0..p_len]);
+            sa.discs[pd.slot - 1] = fd;
+        }
+        loadout.avatars[i] = sa;
+    }
+
+    out.record = .{ .summary = summary, .loadout = loadout };
+    return out;
+}
+
+fn writeStoredReportFile(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    filename: []const u8,
+    record: *const BattleRecord,
+    title: []const u8,
+) !void {
+    try validateReportFilename(filename);
+    try validateReportTitle(title);
+    try std.Io.Dir.cwd().createDirPath(io, dir_path);
+    const full_path = try std.fs.path.join(allocator, &.{ dir_path, filename });
+    defer allocator.free(full_path);
+
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    serializeStoredReportZon(allocator, &out.writer, record, title) catch return error.OutOfMemory;
+
+    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, full_path, .{ .replace = true });
+    defer atomic.deinit(io);
+    try atomic.file.writeStreamingAll(io, out.written());
+    try Store.commitAtomic(io, &atomic, .{ .replace = true, .sync = true });
+}
+
+/// Atomically persists a single-match `.zon` report into `dir_path` using a
+/// timestamp + sequence filename (`battle-<ended_unix_ms>-<seq>.zon`).
+pub fn saveStoredReport(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    record: BattleRecord,
+    title: []const u8,
+) ![max_filename_bytes + 1:0]u8 {
+    var name_buf: [max_filename_bytes + 1:0]u8 = @splat(0);
+    const ts: u64 = if (record.summary.ended_unix_ms > 0) @intCast(record.summary.ended_unix_ms) else 0;
+    const fname = try std.fmt.bufPrintSentinel(&name_buf, "battle-{d}-{d}.zon", .{ ts, record.summary.seq }, 0);
+    try writeStoredReportFile(allocator, io, dir_path, fname, &record, title);
+    return name_buf;
+}
+
+pub fn loadStoredReport(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    filename: []const u8,
+) !StoredReport {
+    try validateReportFilename(filename);
+    const full_path = try std.fs.path.join(allocator, &.{ dir_path, filename });
+    defer allocator.free(full_path);
+    const source = try std.Io.Dir.cwd().readFileAllocOptions(io, full_path, allocator, .limited(max_report_bytes + 1), .of(u8), 0);
+    defer allocator.free(source);
+    if (source.len > max_report_bytes) return error.StreamTooLong;
+    return parseStoredReportZon(allocator, source, filename);
+}
+
+/// Scans `dir_path` for `battle-*.zon` reports, skipping malformed files gracefully,
+/// and returns up to `max_items` newest-first by `ended_unix_ms` then `seq`.
+pub fn listStoredReports(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    max_items: usize,
+) ![]StoredReport {
+    var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return try allocator.alloc(StoredReport, 0),
+        else => return err,
+    };
+    defer dir.close(io);
+
+    var list: std.ArrayList(StoredReport) = .empty;
+    errdefer list.deinit(allocator);
+
+    var it = dir.iterate();
+    while (try it.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        validateReportFilename(entry.name) catch continue;
+        const source = dir.readFileAllocOptions(io, entry.name, allocator, .limited(max_report_bytes + 1), .of(u8), 0) catch |err| {
+            std.log.warn("Skipping unreadable battle report {s} ({t})", .{ entry.name, err });
+            continue;
+        };
+        defer allocator.free(source);
+        if (source.len > max_report_bytes) {
+            std.log.warn("Skipping oversized battle report {s} ({d} bytes)", .{ entry.name, source.len });
+            continue;
+        }
+        const parsed = parseStoredReportZon(allocator, source, entry.name) catch |err| {
+            std.log.warn("Skipping malformed battle report {s} ({t})", .{ entry.name, err });
+            continue;
+        };
+        try list.append(allocator, parsed);
+    }
+
+    std.mem.sort(StoredReport, list.items, {}, struct {
+        fn lessThan(_: void, a: StoredReport, b: StoredReport) bool {
+            if (a.record.summary.ended_unix_ms != b.record.summary.ended_unix_ms) {
+                return a.record.summary.ended_unix_ms > b.record.summary.ended_unix_ms;
+            }
+            if (a.record.summary.seq != b.record.summary.seq) {
+                return a.record.summary.seq > b.record.summary.seq;
+            }
+            return std.mem.order(u8, a.filenameSlice(), b.filenameSlice()) == .gt;
+        }
+    }.lessThan);
+
+    if (list.items.len > max_items) list.shrinkRetainingCapacity(max_items);
+    return try list.toOwnedSlice(allocator);
+}
+
+pub fn renameStoredReport(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    filename: []const u8,
+    new_title: []const u8,
+) !void {
+    try validateReportFilename(filename);
+    try validateReportTitle(new_title);
+    const loaded = try loadStoredReport(allocator, io, dir_path, filename);
+    try writeStoredReportFile(allocator, io, dir_path, filename, &loaded.record, new_title);
+}
+
+pub fn deleteStoredReport(io: std.Io, dir_path: []const u8, filename: []const u8) !void {
+    try validateReportFilename(filename);
+    var dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{});
+    defer dir.close(io);
+    try dir.deleteFile(io, filename);
+}
+
 test "ring buffer wraps at capacity, returns newest-first, and handles empty state" {
     var history: BattleHistory = .{};
     try std.testing.expectEqual(@as(?BattleSummary, null), history.latest());
@@ -400,4 +843,77 @@ test "exportRecord writes pure-LF report and loadout ZON and leaks nothing acros
     const parsed = try game.Loadout.parse(a, arena.allocator(), zon);
     try std.testing.expectEqual(@as(u32, 1011), parsed.avatars[0].id);
     try std.testing.expectEqual(@as(u32, 14001), parsed.avatars[0].weapon.?.id);
+}
+
+test "matchesMonitorScope filters wood dummy, Deadly Assault Trial/Extreme, and optional VR" {
+    try std.testing.expect(matchesMonitorScope(.{ .mode = .hadal, .from_wood_dummy = true, .zone_id = 890011 }, null, false));
+    try std.testing.expect(matchesMonitorScope(.{ .mode = .hadal, .zone_id = 6905411 }, null, false));
+    try std.testing.expect(matchesMonitorScope(.{ .mode = .hadal, .zone_id = 6905421 }, null, false));
+    try std.testing.expect(!matchesMonitorScope(.{ .mode = .hadal, .zone_id = 620661 }, null, false));
+    try std.testing.expect(!matchesMonitorScope(.{ .mode = .boss_battle }, null, true));
+    try std.testing.expect(!matchesMonitorScope(.{ .mode = .double_elite }, null, true));
+    try std.testing.expect(!matchesMonitorScope(.{ .mode = .training }, null, false));
+    try std.testing.expect(matchesMonitorScope(.{ .mode = .training }, null, true));
+}
+
+test "stored battle report store saves, lists newest-first, renames, deletes, and rejects invalid names" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realPathFileAlloc(io, ".", a);
+    defer a.free(dir_path);
+
+    var r1: BattleRecord = .{};
+    r1.summary = .{
+        .seq = 1,
+        .uid = 12,
+        .started_unix_ms = 1_760_000_000_000,
+        .ended_unix_ms = 1_760_000_090_000,
+        .mode = .hadal,
+        .from_wood_dummy = true,
+        .source = .battle_stats,
+        .zone_id = 6905411,
+        .layer_index = 1,
+        .duration_ms = 90_000,
+        .total_dps = 100_000,
+    };
+    r1.summary.appendMember(.{ .id = 1091, .damage = 9_000_000, .dps = 100_000, .anomaly_damage = 3_000_000 });
+    r1.loadout.avatar_count = 1;
+    r1.loadout.avatars[0] = .{ .avatar_id = 1091, .weapon = .{ .id = 14109, .level = 60, .star = 5, .refine = 1 } };
+
+    var r2 = r1;
+    r2.summary.seq = 2;
+    r2.summary.started_unix_ms = 1_760_000_200_000;
+    r2.summary.ended_unix_ms = 1_760_000_280_000;
+    r2.summary.duration_ms = 80_000;
+    r2.summary.total_dps = 125_000;
+
+    const f1_buf = try saveStoredReport(a, io, dir_path, r1, "");
+    const f2_buf = try saveStoredReport(a, io, dir_path, r2, "雅柳基线");
+    const f1 = std.mem.sliceTo(&f1_buf, 0);
+    const f2 = std.mem.sliceTo(&f2_buf, 0);
+    try tmp.dir.writeFile(io, .{ .sub_path = "battle-999-9.zon", .data = "not valid zon\n" });
+
+    const listed = try listStoredReports(a, io, dir_path, max_stored_reports);
+    defer a.free(listed);
+    try std.testing.expectEqual(@as(usize, 2), listed.len);
+    try std.testing.expectEqualStrings(f2, listed[0].filenameSlice());
+    try std.testing.expectEqualStrings("雅柳基线", listed[0].titleSlice());
+    try std.testing.expectEqual(@as(i64, 1_760_000_200_000), listed[0].record.summary.started_unix_ms);
+    try std.testing.expectEqual(@as(u32, 14109), listed[0].record.loadout.avatars[0].weapon.?.id);
+    try std.testing.expectEqualStrings(f1, listed[1].filenameSlice());
+
+    try renameStoredReport(a, io, dir_path, f1, "满配二测");
+    const renamed = try loadStoredReport(a, io, dir_path, f1);
+    try std.testing.expectEqualStrings("满配二测", renamed.titleSlice());
+    try std.testing.expectEqual(@as(i64, 1_760_000_090_000), renamed.record.summary.ended_unix_ms);
+
+    try std.testing.expectError(error.InvalidFilename, deleteStoredReport(io, dir_path, "../escape.zon"));
+    try std.testing.expectError(error.ControlCharacter, renameStoredReport(a, io, dir_path, f1, "bad\nname"));
+    try deleteStoredReport(io, dir_path, f2);
+    const after_del = try listStoredReports(a, io, dir_path, max_stored_reports);
+    defer a.free(after_del);
+    try std.testing.expectEqual(@as(usize, 1), after_del.len);
+    try std.testing.expectEqualStrings(f1, after_del[0].filenameSlice());
 }
