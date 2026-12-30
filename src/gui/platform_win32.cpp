@@ -42,11 +42,31 @@ struct PlatformHost {
     bool tray_visible = false;
     bool tray_hidden = false;
     bool english = false;
+    bool system_reduced_motion = false;
+    bool animating = false;
+    uint32_t idle_frames = 0;
     char error[512]{};
 };
 
 // One application host owns the Win32 and D3D11 resources; Zig closes it on every exit.
 PlatformHost platform;
+
+bool query_system_reduced_motion() {
+    BOOL enabled = TRUE;
+    if (SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0)) {
+        return enabled == FALSE;
+    }
+    return false;
+}
+
+float initial_system_dpi_scale() {
+    HDC dc = GetDC(nullptr);
+    if (!dc) return 1.0f;
+    const int dpi_x = GetDeviceCaps(dc, LOGPIXELSX);
+    ReleaseDC(nullptr, dc);
+    if (dpi_x <= 0) return 1.0f;
+    return std::max(1.0f, static_cast<float>(dpi_x) / 96.0f);
+}
 
 bool create_render_target() {
     ID3D11Texture2D* buffer = nullptr;
@@ -134,8 +154,13 @@ LRESULT WINAPI window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lpar
             rect->right - rect->left, rect->bottom - rect->top,
             SWP_NOZORDER | SWP_NOACTIVATE);
         platform.dpi_changed = true;
+        platform.idle_frames = 0;
         return 0;
     }
+    case WM_SETTINGCHANGE:
+        platform.system_reduced_motion = query_system_reduced_motion();
+        platform.idle_frames = 0;
+        break;
     case WM_SYSCOMMAND:
         if ((wparam & 0xfff0) == SC_KEYMENU) return 0;
         break;
@@ -213,8 +238,12 @@ bool pyrois_platform_open(bool hidden) {
     cls.lpszClassName = window_class;
     if (!RegisterClassExW(&cls)) return pyrois_platform_fail("RegisterClassExW", HRESULT_FROM_WIN32(GetLastError()));
     platform.class_registered = true;
+    platform.system_reduced_motion = query_system_reduced_motion();
+    const float init_scale = initial_system_dpi_scale();
+    const int init_w = std::min(1920, static_cast<int>(1040.0f * init_scale));
+    const int init_h = std::min(1080, static_cast<int>(680.0f * init_scale));
     platform.window = CreateWindowExW(hidden ? WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW : 0, window_class, L"Pyrois",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1280, 800,
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, init_w, init_h,
         nullptr, nullptr, platform.instance, nullptr);
     if (!platform.window) return pyrois_platform_fail("CreateWindowExW", HRESULT_FROM_WIN32(GetLastError()));
     platform.taskbar_created_message = hidden ? 0 : RegisterWindowMessageW(L"TaskbarCreated");
@@ -272,13 +301,16 @@ PyroisFrameResult pyrois_platform_begin_frame(bool* dpi_changed_out) {
     if (platform.hidden && !pyrois_platform_hidden_window_valid()) return PYROIS_FRAME_FAILED;
     for (;;) {
         bool awakened = false;
+        bool had_message = false;
         MSG message{};
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) return PYROIS_FRAME_CLOSED;
             if (message.message == service_update_message) awakened = true;
+            had_message = true;
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        if (had_message || platform.animating || awakened) platform.idle_frames = 0;
         if (platform.close_requested || platform.exit_requested) return PYROIS_FRAME_IDLE;
         if (IsIconic(platform.window) || platform.tray_hidden) {
             // Return to Zig after a wake so minimized stop completion is observed.
@@ -291,6 +323,7 @@ PyroisFrameResult pyrois_platform_begin_frame(bool* dpi_changed_out) {
         }
         platform.occluded = false;
         if (platform.resize_width != 0 && platform.resize_height != 0) {
+            platform.idle_frames = 0;
             platform.device_context->OMSetRenderTargets(0, nullptr, nullptr);
             if (platform.render_target) {
                 platform.render_target->Release();
@@ -307,7 +340,23 @@ PyroisFrameResult pyrois_platform_begin_frame(bool* dpi_changed_out) {
         }
         if (platform.dpi_changed) {
             platform.dpi_changed = false;
+            platform.idle_frames = 0;
             if (dpi_changed_out) *dpi_changed_out = true;
+        }
+        if (!platform.hidden && !platform.animating && !awakened && platform.idle_frames >= 12) {
+            MsgWaitForMultipleObjectsEx(0, nullptr, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            MSG woke{};
+            while (PeekMessageW(&woke, nullptr, 0, 0, PM_REMOVE)) {
+                if (woke.message == WM_QUIT) return PYROIS_FRAME_CLOSED;
+                if (woke.message == service_update_message) awakened = true;
+                had_message = true;
+                TranslateMessage(&woke);
+                DispatchMessageW(&woke);
+            }
+            if (had_message || awakened) platform.idle_frames = 0;
+            if (platform.close_requested || platform.exit_requested) return PYROIS_FRAME_IDLE;
+        } else if (!platform.animating) {
+            platform.idle_frames += 1;
         }
         return PYROIS_FRAME_READY;
     }
@@ -347,6 +396,11 @@ bool pyrois_platform_file_exists(const char* path) {
 }
 
 bool pyrois_platform_is_english() { return platform.english; }
+bool pyrois_platform_system_reduced_motion() { return platform.system_reduced_motion; }
+void pyrois_platform_set_animating(bool active) {
+    platform.animating = active;
+    if (active) platform.idle_frames = 0;
+}
 void pyrois_platform_request_close() { platform.close_requested = true; }
 void pyrois_platform_mark_dpi_dirty() { platform.dpi_changed = true; }
 void pyrois_platform_clear_dpi_dirty() { platform.dpi_changed = false; }

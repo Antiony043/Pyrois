@@ -29,8 +29,10 @@ float pyrois_platform_dpi_scale(void);
 bool pyrois_platform_resolve_windows_fonts_dir(char* buffer, size_t capacity);
 bool pyrois_platform_file_exists(const char* path);
 
-// Shared language, close-request, DPI-dirty, and last-error state.
+// Shared language, close-request, DPI-dirty, motion, idle, and last-error state.
 bool pyrois_platform_is_english(void);
+bool pyrois_platform_system_reduced_motion(void);
+void pyrois_platform_set_animating(bool active);
 void pyrois_platform_request_close(void);
 void pyrois_platform_mark_dpi_dirty(void);
 void pyrois_platform_clear_dpi_dirty(void);

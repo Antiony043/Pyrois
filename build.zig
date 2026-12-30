@@ -278,10 +278,9 @@ fn configureNativeGui(b: *std.Build, module: *std.Build.Module) void {
     module.addCSourceFiles(.{
         .files = &.{
             "src/gui/platform_win32.cpp",
+            "src/gui/ui_primitives.cpp",
             "src/gui/native.cpp",
             "src/gui/console_widgets.cpp",
-            "src/gui/form_widgets.cpp",
-            "src/gui/control_widgets.cpp",
             "vendor/imgui/imgui.cpp",
             "vendor/imgui/imgui_draw.cpp",
             "vendor/imgui/imgui_tables.cpp",
