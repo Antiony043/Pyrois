@@ -887,6 +887,10 @@ pub const GuiCatalog = struct {
         return Assets.resolveTextIn(self.text_map, key, locale);
     }
 
+    pub fn findAvatarSkillName(self: *const GuiCatalog, skill_id: u32) ?*const Assets.AvatarSkillName {
+        return Assets.findAvatarSkillNameIn(self.avatar_skill_names, skill_id);
+    }
+
     pub fn resolveSkillLabel(self: *const GuiCatalog, skill_id: u32, locale: Assets.Locale) ?[:0]const u8 {
         return Assets.resolveSkillLabelIn(self.avatar_skill_names, self.text_map, skill_id, locale);
     }

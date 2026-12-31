@@ -305,7 +305,7 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     try std.testing.expectEqual(@as(usize, 105), bin_assets.equipment_property_pools.len);
     try std.testing.expectEqual(@as(usize, 18), bin_assets.equipment_slot_rules.len);
     try std.testing.expectEqual(@as(usize, 1808), bin_assets.avatar_skill_names.len);
-    try std.testing.expectEqual(@as(usize, 1288), bin_assets.text_map.len);
+    try std.testing.expectEqual(@as(usize, 1294), bin_assets.text_map.len);
 
     // Lightweight save-validation path skips the 6 catalog/localization tables.
     var save_assets = try Assets.loadForSaveValidation(a, io, tmp.dir);
@@ -403,17 +403,24 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     try std.testing.expectEqual(@as(u32, 5), bin_assets.findEquipmentSlotRule(4, 1).?.maxSubUpgrades());
     try std.testing.expect(bin_assets.findEquipmentProperty(405, 32303) != null);
 
-    // Avatar skills: 922 non-empty title_key rows, plus WIP 1691 & internal subskills return null safely.
+    // Avatar skills: 1,480 mapped active skill IDs across all 74 agents, with unmapped internal IDs returning null safely.
     var skill_named: usize = 0;
     for (bin_assets.avatar_skill_names) |sk| {
         if (sk.title_key.len != 0) skill_named += 1;
     }
-    try std.testing.expectEqual(@as(usize, 922), skill_named);
+    try std.testing.expectEqual(@as(usize, 1480), skill_named);
+    try std.testing.expectEqualStrings("普通攻击：执旌·聚锋", bin_assets.resolveSkillLabel(1601015, .zh_cn).?);
+    try std.testing.expectEqualStrings("Basic Attack: Flagbearer - Gathering Blades", bin_assets.resolveSkillLabel(1601015, .en).?);
+    try std.testing.expectEqualStrings("强化特殊技：焚夜·长暗终焉", bin_assets.resolveSkillLabel(1601107, .zh_cn).?);
+    try std.testing.expectEqualStrings("终结技：「此愿，重塑万象」", bin_assets.resolveSkillLabel(1601011, .zh_cn).?);
+    try std.testing.expectEqualStrings("终结技：「此行，共赴前路」", bin_assets.resolveSkillLabel(1601111, .zh_cn).?);
+    try std.testing.expectEqualStrings("特殊技：打靶练习", bin_assets.resolveSkillLabel(1571013, .zh_cn).?);
+    try std.testing.expectEqualStrings("强化特殊技：震律齐鸣", bin_assets.resolveSkillLabel(1661006, .zh_cn).?);
     try std.testing.expect(bin_assets.resolveSkillLabel(1651001, .zh_cn) != null);
-    try std.testing.expect(bin_assets.resolveSkillLabel(1651019, .zh_cn) == null);
-    try std.testing.expect(bin_assets.resolveSkillLabel(1651020, .zh_cn) == null);
-    try std.testing.expect(bin_assets.findAvatarSkillName(1691001) != null);
-    try std.testing.expect(bin_assets.resolveSkillLabel(1691001, .zh_cn) == null);
+    try std.testing.expect(bin_assets.resolveSkillLabel(1651019, .zh_cn) != null);
+    try std.testing.expectEqualStrings("普通攻击：唇枪舌剑", bin_assets.resolveSkillLabel(1691001, .zh_cn).?);
+    try std.testing.expect(bin_assets.findAvatarSkillName(1601206) != null);
+    try std.testing.expect(bin_assets.resolveSkillLabel(1601206, .zh_cn) == null);
 }
 
 test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligned offset and bad bool" {
