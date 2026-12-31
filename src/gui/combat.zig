@@ -839,10 +839,10 @@ fn formatSkillFallbackLocalized(buf: []u8, skill_id: u32, skill_type: u32, engli
         2 => "闪避",
         3 => "支援技",
         4 => "特殊技",
-        5 => "强化特殊技 / 终结技",
+        5 => "连携 / 终结技",
         6 => "连携技",
         7 => "核心技",
-        else => if (skill_id == 0) "其他 / 被动" else "技能",
+        else => if (skill_id == 0) "被动 / 召唤 / 其他" else "技能",
     };
     if (skill_id == 0) return kind;
     return i18n.bufPrintTruncateZ(buf, "{s} #{d}", .{ kind, skill_id });
@@ -1305,10 +1305,14 @@ fn drawBattleStatsSingle(
                     var sname_buf: [128]u8 = undefined;
                     var sdmg_buf: [32]u8 = undefined;
                     var spct_buf: [24]u8 = undefined;
-                    const sname: [:0]const u8 = if (cat) |c|
-                        (if (c.resolveSkillLabel(sk.skill_id, locale)) |l| i18n.bufPrintTruncateZ(&sname_buf, "{s}", .{l}) else formatSkillFallbackLocalized(&sname_buf, sk.skill_id, sk.skill_type, english))
-                    else
-                        formatSkillFallbackLocalized(&sname_buf, sk.skill_id, sk.skill_type, english);
+                    const sname: [:0]const u8 = if (cat) |c| blk: {
+                        if (c.resolveSkillLabel(sk.skill_id, locale)) |l| break :blk i18n.bufPrintTruncateZ(&sname_buf, "{s}", .{l});
+                        const fallback_type: u32 = if (c.findAvatarSkillName(sk.skill_id)) |row| inner: {
+                            const mapped = core.BattleHistory.avatarSkillTypeToFallbackKind(row.skill_type);
+                            break :inner if (mapped != 0) mapped else sk.skill_type;
+                        } else sk.skill_type;
+                        break :blk formatSkillFallbackLocalized(&sname_buf, sk.skill_id, fallback_type, english);
+                    } else formatSkillFallbackLocalized(&sname_buf, sk.skill_id, sk.skill_type, english);
                     const sdmg = i18n.formatDamageCompact(&sdmg_buf, sk.damage);
                     const spct = i18n.bufPrintTruncateZ(&spct_buf, "{d}.{d}%", .{ sk.pct_of_member_x10 / 10, sk.pct_of_member_x10 % 10 });
                     const scells = [_][*:0]const u8{ sname, sdmg, spct };
@@ -1751,12 +1755,17 @@ const CatalogLookup = struct {
 
     fn skillNameCb(ctx: *anyopaque, skill_id: u32, skill_type: u32, buf: []u8) []const u8 {
         const cl: *const CatalogLookup = @ptrCast(@alignCast(ctx));
+        var resolved_type = skill_type;
         if (Names.activeCatalog()) |cat| {
             if (cat.resolveSkillLabel(skill_id, cl.locale)) |lbl| {
                 if (lbl.len != 0) return core.BattleHistory.copyTruncated(buf, lbl);
             }
+            if (cat.findAvatarSkillName(skill_id)) |row| {
+                const mapped = core.BattleHistory.avatarSkillTypeToFallbackKind(row.skill_type);
+                if (mapped != 0) resolved_type = mapped;
+            }
         }
-        return core.BattleHistory.resolveSkillName(null, cl.locale, skill_id, skill_type, buf);
+        return core.BattleHistory.resolveSkillName(null, cl.locale, skill_id, resolved_type, buf);
     }
 };
 
@@ -3014,15 +3023,10 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
             const left_open = gui.pyrois_gui_v9_begin_split_pane("ed_left_pane", gui.pyrois_gui_v9_px(460), false, true);
             if (left_open) {
                 const lw = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
-                var av_nbuf: [64]u8 = undefined;
-                var hdr_buf: [128]u8 = undefined;
-                const av_nm = Names.lookupLocale(.avatar, draft.avatar_id, locale) orelse i18n.bufPrintTruncateZ(&av_nbuf, "#{d}", .{draft.avatar_id});
-                gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&hdr_buf, "{s} · [{d} 号位] 原地修改（保留盘位与物品 UID）", "{s} · [Slot {d}] In-place surgical edit (keeps slot & UID)", .{ av_nm, draft.slot }));
                 if (draft.live_differs_from_preset) {
-                    gui.pyrois_gui_v9_vgap(4);
                     gui.pyrois_gui_v9_status_dot_text(tr("当前实装与方案不同，保存将直接修改角色身上的驱动盘。", "Live gear differs from preset; saving mutates equipped disc directly."), .pending, true);
+                    gui.pyrois_gui_v9_vgap(6);
                 }
-                gui.pyrois_gui_v9_vgap(8);
 
                 // 1. Suit dropdown
                 gui.pyrois_gui_v9_heading_label(tr("套装", "Disc Set"));

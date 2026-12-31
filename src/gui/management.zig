@@ -1057,7 +1057,7 @@ fn drawDiscSetCombo(panel: *Panel, suit: *u32, width_px: f32) void {
             const disp_name: [:0]const u8 = if (Names.isPlaceholderText(raw_lbl)) tr("未命名套装", "Unnamed set") else raw_lbl;
             if (gui.pyrois_gui_v9_weapon_picker_item(
                 i18n.bufPrintTruncateZ(&row_id_buf, "ds_{d}", .{entry.id}),
-                'S',
+                0,
                 disp_name,
                 i18n.bufPrintTruncateZ(&id_tag_buf, "#{d}", .{entry.id}),
                 suit.* == entry.id,

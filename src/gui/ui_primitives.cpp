@@ -2220,11 +2220,11 @@ void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_ta
     const char* t = title ? title : "";
 
     if (!has_rank) {
-        // Drive Disc header: omit rank emblem, anchor slot tag on the left, and right-align an enlarged
-        // Georgia Bold / serif disc title on the right.
+        // Drive Disc header: omit rank emblem, left-align enlarged Georgia Bold / serif title,
+        // and place the slot tag pill to the right.
         if (has_slot) {
             const float sh = m.px(25.0f);
-            const ImVec2 sa{a.x, std::floor(a.y + (h - sh) * 0.5f)};
+            const ImVec2 sa{std::floor(a.x + w - slot_w), std::floor(a.y + (h - sh) * 0.5f)};
             const ImVec2 sb{sa.x + slot_w, sa.y + sh};
             dl->AddRectFilled(sa, sb, pal.bg_card, m.px(6.0f));
             dl->AddRect(sa, sb, pal.border, m.px(6.0f), 0, 1.0f);
@@ -2232,12 +2232,10 @@ void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_ta
         }
         ImFont* title_font = f.serif_display ? f.serif_display : (f.display ? f.display : f.semi);
         const float title_sz = 23.0f;
-        const float left_bound = has_slot ? (a.x + slot_w + m.px(10.0f)) : a.x;
-        const float max_tw = std::max(24.0f, (a.x + w) - left_bound);
+        const float max_tw = std::max(24.0f, w - (has_slot ? (slot_w + m.px(10.0f)) : 0.0f));
         const ImVec2 ts = pyrois::ui::measure_text(title_font, title_sz, t);
-        const float tx = (ts.x <= max_tw) ? std::floor(a.x + w - ts.x) : left_bound;
         const float ty = std::floor(a.y + (h - ts.y) * 0.5f);
-        const auto er = pyrois::ui::draw_text_elided(dl, title_font, title_sz, {tx, ty}, max_tw,
+        const auto er = pyrois::ui::draw_text_elided(dl, title_font, title_sz, {a.x, ty}, max_tw,
                                                      pal.text_primary, t, pyrois::ui::ElideMode::End);
         ImGui::Dummy({w, h});
         pyrois::ui::attach_truncated_tooltip(er.truncated, t);
@@ -2287,16 +2285,20 @@ bool pyrois_gui_v9_weapon_picker_item(const char* id, char rank, const char* nam
         dl->AddRectFilled(a, b, pal.bg_hover, r);
     }
 
-    const float emblem_sz = m.px(22.0f);
-    const ImVec2 ea{a.x + m.px(10.0f), std::floor(a.y + (h - emblem_sz) * 0.5f)};
-    pyrois::ui::draw_rank_emblem(dl, ea, emblem_sz, rank);
+    const bool has_rank = (rank != '\0');
+    float tx = a.x + m.px(12.0f);
+    if (has_rank) {
+        const float emblem_sz = m.px(22.0f);
+        const ImVec2 ea{a.x + m.px(10.0f), std::floor(a.y + (h - emblem_sz) * 0.5f)};
+        pyrois::ui::draw_rank_emblem(dl, ea, emblem_sz, rank);
+        tx = ea.x + emblem_sz + m.px(10.0f);
+    }
 
     const bool has_id = (id_text && id_text[0] != '\0');
     const float id_w = has_id ? pyrois::ui::measure_text(f.mono, m.fs_micro, id_text).x : 0.0f;
     if (has_id) {
         pyrois::ui::draw_text_right_vc(dl, f.mono, m.fs_micro, b.x - m.px(10.0f), a.y, b.y, pal.text_muted, id_text);
     }
-    const float tx = ea.x + emblem_sz + m.px(10.0f);
     const float max_tw = std::max(24.0f, (b.x - m.px(14.0f) - id_w) - tx);
     ImFont* nf = selected ? f.semi : f.body;
     const char* n = name ? name : "";
