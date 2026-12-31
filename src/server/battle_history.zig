@@ -195,15 +195,28 @@ pub fn resolveAvatarName(assets: ?*const game.Assets, locale: game.Assets.Locale
     return copyTruncated(buf, label);
 }
 
+/// Maps `AvatarSkillName.skill_type` (`0=Basic, 1=Special, 2=Dodge, 3=Chain/Ult, 6=Assist`)
+/// onto `formatSkillFallback`'s wire-safe category index (`0` = unset).
+pub fn avatarSkillTypeToFallbackKind(table_skill_type: u32) u32 {
+    return switch (table_skill_type) {
+        0 => 1, // Basic / Normal
+        1 => 4, // Special / EX Special
+        2 => 2, // Dodge / Dash
+        3 => 5, // Chain / Ultimate
+        6 => 3, // Assist
+        else => 0,
+    };
+}
+
 pub fn resolveSkillName(assets: ?*const game.Assets, locale: game.Assets.Locale, skill_id: u32, skill_type: u32, buf: []u8) []const u8 {
     if (assets) |assets_ptr| {
         if (assets_ptr.resolveSkillLabel(skill_id, locale)) |label| {
             if (label.len != 0) return copyTruncated(buf, label);
         }
-        const resolved_type: u32 = if (assets_ptr.findAvatarSkillName(skill_id)) |sk|
-            (if (sk.skill_type != 0) sk.skill_type else skill_type)
-        else
-            skill_type;
+        const resolved_type: u32 = if (assets_ptr.findAvatarSkillName(skill_id)) |sk| blk: {
+            const mapped = avatarSkillTypeToFallbackKind(sk.skill_type);
+            break :blk if (mapped != 0) mapped else skill_type;
+        } else skill_type;
         return formatSkillFallback(buf, skill_id, resolved_type);
     }
     return formatSkillFallback(buf, skill_id, skill_type);
@@ -778,6 +791,12 @@ test "copyTruncated respects UTF-8 codepoint boundaries and formatSkillFallback 
 
     var tiny_skill: [4]u8 = undefined;
     try std.testing.expectEqualStrings("Special", formatSkillFallback(&tiny_skill, 123456, 4));
+    try std.testing.expectEqual(@as(u32, 1), avatarSkillTypeToFallbackKind(0));
+    try std.testing.expectEqual(@as(u32, 4), avatarSkillTypeToFallbackKind(1));
+    try std.testing.expectEqual(@as(u32, 2), avatarSkillTypeToFallbackKind(2));
+    try std.testing.expectEqual(@as(u32, 5), avatarSkillTypeToFallbackKind(3));
+    try std.testing.expectEqual(@as(u32, 3), avatarSkillTypeToFallbackKind(6));
+    try std.testing.expectEqual(@as(u32, 0), avatarSkillTypeToFallbackKind(255));
 }
 
 fn exportRecordOomCase(allocator: std.mem.Allocator, prefix: []const u8, record: BattleRecord) !void {
