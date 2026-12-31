@@ -1116,6 +1116,7 @@ pub const BigSceneDungeonHadalInfo = struct {
 pub const BigSceneDungeonSeedInfo = struct {
     pub const pb_desc_name = "BigSceneDungeonSeedInfo";
     seed: u32 = 0,
+    quest_id: u32 = 0,
 
     pub const init: @This() = .{};
 };

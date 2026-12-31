@@ -406,6 +406,7 @@ pub const BigSceneDungeonHadalInfo = struct {
 
 pub const BigSceneDungeonSeedInfo = struct {
     pub const seed_field_desc: FieldDesc = .{ .number = 5, .xor = 10357 };
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 8, .xor = 7353 };
 };
 
 pub const BigSceneDungeonInfo = struct {

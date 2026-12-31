@@ -832,7 +832,10 @@ fn buildBigSceneHadalEnters(
                 .room_index = 1,
                 .layer_item_id = options.layer_item_id,
             },
-            .seed_info = .{ .seed = bs.dungeon_uid },
+            .seed_info = .{
+                .seed = bs.dungeon_uid,
+                .quest_id = options.quest_id,
+            },
         },
     };
     const pos: pb.Vector3 = .{ .x = bs.spawn_pos[0], .y = bs.spawn_pos[1], .z = bs.spawn_pos[2] };
