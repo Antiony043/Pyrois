@@ -11,6 +11,23 @@ const World = @import("world.zig");
 
 cur_battle: ?ActiveBattle = null,
 view_objects: ?ViewObjects = null,
+next_big_scene_dungeon_uid: u32 = 1,
+
+pub fn peekBigSceneDungeonUid(session: *const @This()) u32 {
+    return if (session.next_big_scene_dungeon_uid == 0) 1 else session.next_big_scene_dungeon_uid;
+}
+
+pub fn commitBigSceneDungeonUid(session: *@This(), used: u32) void {
+    session.next_big_scene_dungeon_uid = if (used == std.math.maxInt(u32)) 1 else used + 1;
+}
+
+pub fn activeBigSceneHadal(session: *const @This()) ?HadalOptions {
+    const active = session.cur_battle orelse return null;
+    return switch (active) {
+        .hadal => |h| if (h.options.big_scene != null) h.options else null,
+        .boss, .training => null,
+    };
+}
 
 pub fn enterHall(session: *@This()) void {
     session.view_objects = null;
@@ -210,6 +227,13 @@ pub const RoomAvatars = struct {
     }
 };
 
+pub const BigSceneHadal = struct {
+    big_scene_id: u32,
+    floor_id: u32,
+    spawn_pos: [3]i32,
+    dungeon_uid: u32,
+};
+
 pub const HadalOptions = struct {
     zone_id: u32,
     layer_id: u32,
@@ -227,6 +251,7 @@ pub const HadalOptions = struct {
     enemy_scale: u32,
     from_wood_dummy: bool = false,
     wood_dummy_item_id: u32 = 0,
+    big_scene: ?BigSceneHadal = null,
 };
 
 pub const HadalBattle = struct {

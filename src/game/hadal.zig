@@ -535,6 +535,9 @@ pub const Stage = struct {
     local_play_type: u32,
     play_type_id: u32,
     enemy_scale: u32,
+    big_scene_id: u32 = 0,
+    floor_id: u32 = 0,
+    spawn_pos: [3]i32 = .{ 0, 0, 0 },
 };
 
 pub fn stage(assets: *const Assets, zone: u32, layer: u32, sub_layer: u32) !Stage {
@@ -554,6 +557,20 @@ pub fn stage(assets: *const Assets, zone: u32, layer: u32, sub_layer: u32) !Stag
     const event = assets.findBattleEvent(sid) orelse return error.UnknownScene;
     const mapping = assets.findPlayTypeByLocal(event.local_play_type) orelse return error.InvalidSceneType;
     const quest = assets.findZoneQuest(sid) orelse return error.UnknownQuest;
+    var big_scene_id: u32 = 0;
+    var floor_id: u32 = 0;
+    var spawn_pos: [3]i32 = .{ 0, 0, 0 };
+    if (assets.findLayerInfo(zone_info.layer_id)) |info| {
+        if (info.big_scene_id != 0) {
+            if (info.floor_id == 0) return error.UnknownScene;
+            if (assets.world.floors.len != 0 and assets.world.findFloor(info.floor_id) == null) {
+                return error.UnknownScene;
+            }
+            big_scene_id = info.big_scene_id;
+            floor_id = info.floor_id;
+            spawn_pos = info.spawn_pos;
+        }
+    }
     return .{
         .id = sid,
         .layer_id = zone_info.layer_id,
@@ -565,6 +582,9 @@ pub fn stage(assets: *const Assets, zone: u32, layer: u32, sub_layer: u32) !Stag
             303 => 61,
             else => mapping.id,
         },
+        .big_scene_id = big_scene_id,
+        .floor_id = floor_id,
+        .spawn_pos = spawn_pos,
     };
 }
 

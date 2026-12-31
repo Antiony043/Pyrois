@@ -50,6 +50,7 @@ const Observed = struct {
     changed: bool,
     logout_requested: bool = false,
     battle_summary: ?Session.BattleSummary = null,
+    battle_loadout: ?@import("loadout.zig").BattleLoadoutSnapshot = null,
 };
 fn handle(a: std.mem.Allocator, owner: std.mem.Allocator, assets: *const Assets, player: *Player, session: *Session, id: u16, body: []const u8, packet_id: u32, time: i64) !Observed {
     return handleWithOverrides(a, owner, assets, player, session, id, body, packet_id, time, &default_training, &default_practice);
@@ -62,6 +63,7 @@ fn handleWithOverrides(a: std.mem.Allocator, owner: std.mem.Allocator, assets: *
         .changed = dirty,
         .logout_requested = result.logout_requested,
         .battle_summary = result.battle_summary,
+        .battle_loadout = result.battle_loadout,
     };
 }
 fn decoded(comptime T: type, arena: std.mem.Allocator, message: Messages.Outgoing) !T {
@@ -2675,4 +2677,182 @@ test "EndBattle handles malformed varints, truncated anomaly stats, i64 extremes
         try std.testing.expectEqual(@as(u32, 1011002), first.topSkills()[1].skill_id);
         try std.testing.expectEqual(@as(u64, 100), first.topSkills()[1].damage);
     }
+}
+
+test "BigScene Deadly Assault (6905511 L1) handles direct entry, floor streaming, settlement, retry, and Boss Practice override" {
+    var f = try Fixture.init();
+    defer f.deinit();
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const buff_id = f.assets.findHadalRoomBuff(690551011).?.buff_ids[0];
+    try std.testing.expect(buff_id != 0);
+    const saved_bs_pos = f.player.big_scene.position;
+    try std.testing.expectEqual(@as(u32, 0), f.player.big_scene.cur_floor_id);
+
+    // 1. Direct Deadly Assault 6905511 L1 -> BigSceneDungeonEnterScNotify (976) + EnterFloorScNotify (9044) + StartHadalZoneBattleScRsp.
+    var start: pb.StartHadalZoneBattleCsReq = .{
+        .zone_id = 6905511,
+        .layer_index = 1,
+        .layer_item_id = buff_id,
+        .first_room_buddy_id = 50002,
+    };
+    try start.first_room_avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    const started = try f.request(a, start);
+    try std.testing.expectEqual(@as(usize, 3), started.outgoing.items.len);
+    try std.testing.expectEqual(@as(u16, 976), started.outgoing.items[0].command);
+    try std.testing.expectEqual(@as(u16, 9044), started.outgoing.items[1].command);
+    const enter_dg = try decoded(pb.BigSceneDungeonEnterScNotify, a, started.outgoing.items[0]);
+    const dg_info = enter_dg.dungeon_info.?;
+    try std.testing.expectEqual(@as(u32, 105002), dg_info.big_scene_id);
+    try std.testing.expectEqual(@as(u32, 1), dg_info.dungeon_uid);
+    try std.testing.expectEqual(@as(usize, 1), dg_info.floor_list.items.len);
+    try std.testing.expectEqual(@as(u32, 173703), dg_info.floor_list.items[0].floor_id);
+    try std.testing.expectEqual(@as(u32, 6905511), dg_info.hadal_info.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 1), dg_info.hadal_info.?.layer_index);
+    try std.testing.expectEqual(@as(u32, 0), dg_info.hadal_info.?.sub_layer_index);
+    try std.testing.expectEqual(@as(u32, 1), dg_info.hadal_info.?.room_index);
+    try std.testing.expectEqual(buff_id, dg_info.hadal_info.?.layer_item_id);
+    try std.testing.expectEqual(@as(u32, 1), dg_info.seed_info.?.seed);
+
+    const enter_fl = try decoded(pb.EnterFloorScNotify, a, started.outgoing.items[1]);
+    try std.testing.expectEqual(@as(u32, 173703), enter_fl.floor_id);
+    try std.testing.expectEqual(@as(u32, 1737), enter_fl.scene_id);
+    try std.testing.expectEqual(@as(i32, 4), enter_fl.pos.?.x);
+    try std.testing.expectEqual(@as(i32, 1232), enter_fl.pos.?.y);
+    try std.testing.expectEqual(@as(i32, -856), enter_fl.pos.?.z);
+    try std.testing.expectEqual(@as(i32, 1011), enter_fl.control_entity.?.entity.?.Avatar.avatar_id);
+    const team = enter_fl.big_scene_team.?;
+    try std.testing.expectEqual(@as(usize, 2), team.scene_avatar_list.items.len);
+    try std.testing.expectEqual(@as(usize, 2), team.cur_scene_avatar_list.items.len);
+    try std.testing.expect(team.cur_scene_avatar_list.items[0].unit.?.properties.items.len > 0);
+    try std.testing.expectEqual(@as(u32, 50002), team.cur_buddy.?.buddy_id);
+    try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.StartHadalZoneBattleScRsp, a, started.outgoing.items[2])).retcode);
+    try std.testing.expectEqual(@as(u32, 0), f.player.big_scene.cur_floor_id);
+    try std.testing.expect(f.session.activeBigSceneHadal() != null);
+
+    // 2. EnterFloorDone spawns lead party avatar and activates only Group 173700010 (19 gadgets; never duplicates 173700009).
+    const floor173703 = f.assets.world.findFloor(173703).?;
+    const done = try f.request(a, pb.EnterFloorDoneCsReq{ .floor_md5 = floor173703.md5, .floor_version = 1 });
+    try std.testing.expectEqual(@as(usize, 5), done.outgoing.items.len);
+    const master_appear = try decoded(pb.SceneEntityAppearScNotify, a, done.outgoing.items[0]);
+    try std.testing.expectEqual(@as(i32, 1011), master_appear.entity_list.items[0].entity.?.Avatar.avatar_id);
+    try std.testing.expectEqual(@as(i32, 4), master_appear.entity_list.items[0].position.?.x);
+    const group_create = try decoded(pb.GroupMemberCreateScNotify, a, done.outgoing.items[1]);
+    try std.testing.expectEqual(@as(usize, 19), group_create.group_member_list.items.len);
+    for (group_create.group_member_list.items) |member| {
+        try std.testing.expectEqual(@as(u32, 173700010), member.group_id);
+    }
+    const group_ready = try decoded(pb.GroupOrderReadyScNotify, a, done.outgoing.items[2]);
+    try std.testing.expectEqual(@as(u32, 173700010), group_ready.group_info.?.group_id);
+    const gadget_appear = try decoded(pb.SceneEntityAppearScNotify, a, done.outgoing.items[3]);
+    try std.testing.expectEqual(@as(usize, 19), gadget_appear.entity_list.items.len);
+    try expectReceipt(done.outgoing.items[4]);
+    try std.testing.expectEqual(@as(u32, 0), f.player.big_scene.cur_floor_id);
+
+    // 3. ActiveRollbackPoint during BigScene-Hadal succeeds without mutating saved exploration coordinates.
+    const rbp = try f.request(a, pb.ActiveRollbackPointCsReq{
+        .rollback_point = .{ .position = .{ .x = 999, .y = 888, .z = 777 }, .rotation = .{ .y = 45 } },
+    });
+    try std.testing.expect(!rbp.changed);
+    try std.testing.expectEqual(saved_bs_pos, f.player.big_scene.position);
+
+    // 4. HadalStatEndRoom + EndBigSceneDungeonCsReq (8521) -> BigSceneDungeonEndScNotify (8191) + DummyScRsp + battle_summary.
+    var room_rec: pb.BattleDataRecord = .{};
+    try room_rec.avatar_member_list.append(a, .{ .avatar_id = 1011, .damage = 8_000, .stun = 450 });
+    try room_rec.avatar_member_list.append(a, .{ .avatar_id = 1021, .damage = 2_000, .stun = 150 });
+    _ = try f.request(a, pb.HadalStatEndRoomCsReq{ .result = .{ .result = 1, .battle_data_record = room_rec } });
+
+    var bstats: pb.BattleStatistics = .{ .duration_ms = 30_000, .result = 1 };
+    try bstats.avatar_list.append(a, .{ .avatar_id = 1011, .damage = 10_000_000 });
+    try bstats.avatar_list.append(a, .{ .avatar_id = 1021, .damage = 2_345_678 });
+    const bstats_raw = try codec.encodeAlloc(.main, a, bstats);
+
+    const end_res = try f.request(a, pb.EndBigSceneDungeonCsReq{
+        .end_info = .{
+            .score = 20_000,
+            .end_type = 1,
+            .hadal_end = .{ .fight_result = .{ .result = 1, .battle_stats_raw = bstats_raw } },
+        },
+    });
+    try std.testing.expectEqual(@as(usize, 2), end_res.outgoing.items.len);
+    try std.testing.expectEqual(@as(u16, 8191), end_res.outgoing.items[0].command);
+    const end_ntf = try decoded(pb.BigSceneDungeonEndScNotify, a, end_res.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 1), end_ntf.result);
+    const qr = end_ntf.summary.?.quest_result.?;
+    try std.testing.expectEqual(f.session.cur_battle.?.hadal.options.quest_id, qr.quest_id);
+    try std.testing.expectEqual(@as(u32, 4), qr.rank);
+    try std.testing.expectEqual(@as(usize, 2), qr.avatar_contribution_list.items.len);
+    const hmap = end_ntf.summary.?.hadal_summary.?.hadal_summary.?.battle_data_record_map.items;
+    try std.testing.expectEqual(@as(usize, 1), hmap.len);
+    try std.testing.expectEqual(@as(u32, 690551011), hmap[0].key);
+    try expectReceipt(end_res.outgoing.items[1]);
+    try std.testing.expect(f.session.cur_battle.? == .hadal);
+    const bs_summary = end_res.battle_summary.?;
+    try std.testing.expectEqual(Session.BattleMode.hadal, bs_summary.mode);
+    try std.testing.expectEqual(@as(u32, 6905511), bs_summary.zone_id);
+    try std.testing.expectEqual(@as(u32, 1), bs_summary.layer_index);
+    try std.testing.expectEqual(@as(u64, 12_345_678), bs_summary.total_damage);
+    try std.testing.expectEqual(@as(u64, 30_000), bs_summary.duration_ms);
+    try std.testing.expect(end_res.battle_loadout != null);
+
+    // 5. Retry increments dungeon_uid & resets view_objects so EnterFloorDone succeeds again.
+    const retried = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(@as(usize, 3), retried.outgoing.items.len);
+    try std.testing.expectEqual(@as(u16, 976), retried.outgoing.items[0].command);
+    try std.testing.expectEqual(@as(u16, 9044), retried.outgoing.items[1].command);
+    const retry_dg = try decoded(pb.BigSceneDungeonEnterScNotify, a, retried.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 2), retry_dg.dungeon_info.?.dungeon_uid);
+    try std.testing.expectEqual(@as(u32, 2), retry_dg.dungeon_info.?.seed_info.?.seed);
+    try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.RestartHadalZoneBattleScRsp, a, retried.outgoing.items[2])).retcode);
+    try std.testing.expect(f.session.view_objects == null);
+    const done2 = try f.request(a, pb.EnterFloorDoneCsReq{ .floor_md5 = floor173703.md5, .floor_version = 1 });
+    try expectReceipt(done2.outgoing.items[done2.outgoing.items.len - 1]);
+
+    // 6. LeaveCurScene clears battle & view_objects and returns to Hall.
+    const left = try f.request(a, pb.LeaveCurSceneCsReq{});
+    const hall_enter = try decoded(pb.EnterSceneScNotify, a, left.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 1), hall_enter.scene.?.scene_type);
+    try std.testing.expect(f.session.cur_battle == null);
+    try std.testing.expect(f.session.view_objects == null);
+    try std.testing.expectEqual(@as(u32, 0), f.player.big_scene.cur_floor_id);
+
+    // 7. Boss Practice override (890011 -> 6905511 L1) uses BigScene-Hadal, falls back to fight_result record/end_type, and hot-switches back to .none.
+    f.practice_override = .{ .target = .{ .zone_id = 6905511, .layer_index = 1, .layer_item_id = buff_id } };
+    var p_start: pb.StartHadalZoneBattleCsReq = .{
+        .zone_id = Hadal.wood_dummy_zone_id,
+        .layer_index = 1,
+        .layer_item_id = 1009917,
+    };
+    try p_start.first_room_avatar_id_list.append(a, 1011);
+    const p_started = try f.request(a, p_start);
+    try std.testing.expectEqual(@as(usize, 3), p_started.outgoing.items.len);
+    const p_dg = try decoded(pb.BigSceneDungeonEnterScNotify, a, p_started.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 6905511), p_dg.dungeon_info.?.hadal_info.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 3), p_dg.dungeon_info.?.dungeon_uid);
+    try std.testing.expect(f.session.cur_battle.?.hadal.options.from_wood_dummy);
+
+    var fb_rec: pb.BattleDataRecord = .{};
+    try fb_rec.avatar_member_list.append(a, .{ .avatar_id = 1011, .damage = 55_000 });
+    const p_end = try f.request(a, pb.EndBigSceneDungeonCsReq{
+        .end_info = .{
+            .end_type = 2,
+            .hadal_end = .{ .fight_result = .{ .result = 0, .total_time = 5_000, .battle_data_record = fb_rec } },
+        },
+    });
+    const p_end_ntf = try decoded(pb.BigSceneDungeonEndScNotify, a, p_end.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, 2), p_end_ntf.result);
+    try std.testing.expectEqual(@as(u32, 0), p_end_ntf.summary.?.quest_result.?.rank);
+    try std.testing.expectEqual(@as(u32, 690551011), p_end_ntf.summary.?.hadal_summary.?.hadal_summary.?.battle_data_record_map.items[0].key);
+    try std.testing.expect(p_end.battle_summary.?.from_wood_dummy);
+    try std.testing.expectEqual(@as(u32, 6905511), p_end.battle_summary.?.zone_id);
+
+    f.practice_override = .none;
+    const p_back = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    try std.testing.expectEqual(@as(usize, 2), p_back.outgoing.items.len);
+    const back_enter = try decoded(pb.EnterSceneScNotify, a, p_back.outgoing.items[0]);
+    try std.testing.expectEqual(@as(u32, Hadal.wood_dummy_zone_id), back_enter.scene.?.hadal_zone_scene_data.?.zone_id);
+    try std.testing.expectEqual(@as(u32, 1009917), back_enter.scene.?.hadal_zone_scene_data.?.layer_item_id);
+    try std.testing.expect(f.session.activeBigSceneHadal() == null);
 }
