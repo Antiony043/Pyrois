@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Isolated Character workbench state and v9 native renderer.
-//! Exposes Mindscape (0-6), the 6 combat skills (1-12), outfit/awakening IDs,
-//! and favorite toggle. Intentionally omits Lv.60 and Core Skill editors.
+//! Isolated Character workbench state and native renderer.
+//! Exposes Mindscape (0-6), the 6 combat skills (1-12), and favorite toggle.
+//! Intentionally omits Lv.60, Core Skill, and outfit/awakening editors.
 
 const std = @import("std");
 const game = @import("game");
@@ -24,7 +24,7 @@ pub const combat_skills = [6]SkillField{
     .unique,
 };
 
-pub const max_changes: usize = 10;
+pub const max_changes: usize = 8;
 
 pub const Action = enum {
     none,
@@ -62,8 +62,6 @@ pub const Draft = struct {
     avatar_id: u32 = 0,
     talents: u32 = 0,
     skills: [6]u32 = .{ 1, 1, 1, 1, 1, 1 },
-    skin: u32 = 0,
-    awakening: u32 = 0,
     favorite: bool = false,
     initialized: bool = false,
     search: [128:0]u8 = @splat(0),
@@ -78,8 +76,6 @@ pub const Draft = struct {
         for (combat_skills, 0..) |tag, i| {
             self.skills[i] = std.math.clamp(skillValue(item.skills, tag), 1, 12);
         }
-        self.skin = @backingInt(item.skin_id);
-        self.awakening = @backingInt(item.awakening_id);
         self.favorite = item.favorite;
         self.initialized = true;
     }
@@ -109,14 +105,6 @@ pub const Draft = struct {
                 out[count] = .{ .skill = .{ .kind = tag, .level = self.skills[i] } };
                 count += 1;
             }
-        }
-        if (self.skin != @backingInt(item.skin_id)) {
-            out[count] = .{ .skin = self.skin };
-            count += 1;
-        }
-        if (self.awakening != @backingInt(item.awakening_id)) {
-            out[count] = .{ .awakening = self.awakening };
-            count += 1;
         }
         if (self.favorite != item.favorite) {
             out[count] = .{ .favorite = self.favorite };
@@ -246,7 +234,7 @@ pub fn draw(
 
                     // Mindscape card (full-width rail + quick 0 / 6 toggles)
                     {
-                        const ms_card = gui.pyrois_gui_v9_begin_hairline_card("agent_mindscape_card", false, 16, 10, content_w, 0);
+                        const ms_card = gui.pyrois_gui_v9_begin_hairline_card("agent_mindscape_card", false, 18, 14, content_w, 0);
                         defer gui.pyrois_gui_v9_end_hairline_card();
                         if (ms_card) {
                             const inner_w = @max(gui.pyrois_gui_v9_px(200), gui.pyrois_gui_v9_avail_width());
@@ -280,9 +268,9 @@ pub fn draw(
                         }
                     }
 
-                    gui.pyrois_gui_v9_vgap(2);
+                    gui.pyrois_gui_v9_vgap(6);
 
-                    // 6 combat skills grid (2x3 enlarged cards)
+                    // 6 combat skills grid (2 columns x 3 rows of enlarged cards)
                     const max_btn_lbl = tr("全部满级 (12)", "Max all (12)");
                     gui.pyrois_gui_v9_section_label(tr("技能等级", "Combat Skills"));
                     gui.pyrois_gui_same_line();
@@ -292,9 +280,9 @@ pub fn draw(
                     }
 
                     const gap_px = gui.pyrois_gui_v9_px(12);
-                    const cell_w = @max(gui.pyrois_gui_v9_px(160), (content_w - gap_px * 2) / 3.0);
+                    const cell_w = @max(gui.pyrois_gui_v9_px(180), (content_w - gap_px) / 2.0);
                     for (combat_skills, 0..) |tag, idx| {
-                        if (idx % 3 != 0) {
+                        if (idx % 2 != 0) {
                             gui.pyrois_gui_v9_same_line_gap(12);
                         }
                         var sid_buf: [32]u8 = undefined;
@@ -309,44 +297,6 @@ pub fn draw(
                             !ready,
                         )) {
                             draft.skills[idx] = @intCast(std.math.clamp(lv_i, 1, 12));
-                        }
-                    }
-
-                    gui.pyrois_gui_v9_vgap(2);
-
-                    // Outfit & Special Awakening as balanced side-by-side structured cards
-                    gui.pyrois_gui_v9_section_label(tr("外观与觉醒", "Outfit & Awakening"));
-                    const two_col = content_w >= gui.pyrois_gui_v9_px(440);
-                    const card_w = if (two_col) (content_w - gap_px) / 2.0 else content_w;
-                    var skin_i: c_int = @intCast(@min(draft.skin, 9_999_999));
-                    var awake_i: c_int = @intCast(@min(draft.awakening, 9_999_999));
-                    const dis_reason: ?[*:0]const u8 = if (!ready) tr("请先启动服务器", "Start the server first") else null;
-
-                    {
-                        const skin_card = gui.pyrois_gui_v9_begin_hairline_card("agent_skin_card", false, 14, 10, card_w, 0);
-                        defer gui.pyrois_gui_v9_end_hairline_card();
-                        if (skin_card) {
-                            const cw = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
-                            gui.pyrois_gui_v9_heading_label(tr("时装 ID", "Outfit ID"));
-                            if (gui.pyrois_gui_v9_stepper("agent_skin_step", &skin_i, 0, 9_999_999, @intCast(@min(@backingInt(item.skin_id), 9_999_999)), 10, cw, !ready, dis_reason)) {
-                                draft.skin = @intCast(std.math.clamp(skin_i, 0, 9_999_999));
-                            }
-                            gui.pyrois_gui_v9_micro_label(tr("0 表示角色默认外观", "0 = Default outfit"));
-                        }
-                    }
-                    if (two_col) {
-                        gui.pyrois_gui_v9_same_line_gap(12);
-                    }
-                    {
-                        const awake_card = gui.pyrois_gui_v9_begin_hairline_card("agent_awake_card", false, 14, 10, card_w, 0);
-                        defer gui.pyrois_gui_v9_end_hairline_card();
-                        if (awake_card) {
-                            const cw = @max(gui.pyrois_gui_v9_px(140), gui.pyrois_gui_v9_avail_width());
-                            gui.pyrois_gui_v9_heading_label(tr("特殊觉醒 ID", "Awakening ID"));
-                            if (gui.pyrois_gui_v9_stepper("agent_awake_step", &awake_i, 0, 9_999_999, @intCast(@min(@backingInt(item.awakening_id), 9_999_999)), 10, cw, !ready, dis_reason)) {
-                                draft.awakening = @intCast(std.math.clamp(awake_i, 0, 9_999_999));
-                            }
-                            gui.pyrois_gui_v9_micro_label(tr("0 表示未启用觉醒状态", "0 = Awakening disabled"));
                         }
                     }
 
@@ -422,13 +372,13 @@ pub fn draw(
     return action;
 }
 
-test "character draft loads avatar fields, computes dirty count, and never emits level or core" {
+test "character draft loads avatar fields, computes dirty count, and never emits level, core, skin, or awakening" {
     const avatar: game.Player.Avatar = .{
         .id = @fromBackingInt(1091),
         .level = 50,
         .talents = 2,
         .skin_id = @fromBackingInt(311),
-        .awakening_id = @fromBackingInt(0),
+        .awakening_id = @fromBackingInt(421),
         .favorite = false,
         .skills = .{ .common = 7, .evade = 5, .assist = 6, .special = 8, .cooperate = 9, .unique = 10, .core = 3 },
     };
@@ -438,17 +388,17 @@ test "character draft loads avatar fields, computes dirty count, and never emits
     try std.testing.expectEqual(@as(usize, 0), draft.dirtyCount(avatar));
 
     draft.talents = 6;
-    draft.skin = 312;
-    draft.awakening = 421;
     draft.favorite = true;
     draft.skills[0] = 12; // common
     draft.skills[3] = 12; // special
 
     var out: [max_changes]AvatarField = undefined;
     const changes = draft.collectChanges(avatar, &out);
-    try std.testing.expectEqual(@as(usize, 6), changes.len);
+    try std.testing.expectEqual(@as(usize, 4), changes.len);
     for (changes) |chg| {
         try std.testing.expect(chg != .level);
+        try std.testing.expect(chg != .skin);
+        try std.testing.expect(chg != .awakening);
         if (chg == .skill) {
             try std.testing.expect(chg.skill.kind != .core);
         }
@@ -457,9 +407,7 @@ test "character draft loads avatar fields, computes dirty count, and never emits
     try std.testing.expectEqual(SkillField.common, changes[1].skill.kind);
     try std.testing.expectEqual(@as(u32, 12), changes[1].skill.level);
     try std.testing.expectEqual(SkillField.special, changes[2].skill.kind);
-    try std.testing.expectEqual(@as(u32, 312), changes[3].skin);
-    try std.testing.expectEqual(@as(u32, 421), changes[4].awakening);
-    try std.testing.expect(changes[5].favorite);
+    try std.testing.expect(changes[3].favorite);
 }
 
 test "maxAllSkills only touches the 6 combat skills and preserves identity fields" {
@@ -486,7 +434,5 @@ test "maxAllSkills only touches the 6 combat skills and preserves identity field
         try std.testing.expectEqual(@as(u32, 12), chg.skill.level);
     }
     try std.testing.expectEqual(@as(u32, 1), draft.talents);
-    try std.testing.expectEqual(@as(u32, 100), draft.skin);
-    try std.testing.expectEqual(@as(u32, 200), draft.awakening);
     try std.testing.expect(draft.favorite);
 }

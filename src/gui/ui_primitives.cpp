@@ -818,7 +818,7 @@ bool direct_select_bar(const char* id, const char* const* labels, int count, int
 bool mindscape_rail(const char* id, int* value, int base_value, float width_px) noexcept {
     if (!value) return false;
     const ImVec2 a = snap(ImGui::GetCursorScreenPos());
-    const float total_h = g_ui.m.px(48.0f);
+    const float total_h = g_ui.m.px(54.0f);
     const ImGuiID gid = ImGui::GetID(id);
     const float pad_x = g_ui.m.px(13.0f);
     const float rail_x0 = a.x + pad_x;
@@ -862,7 +862,7 @@ bool mindscape_rail(const char* id, int* value, int base_value, float width_px) 
     const bool dirty = (val != base_value);
     const float anim_val = g_ui.pool.damp(g_ui.motion, gid ^ 0x44u, static_cast<float>(val), 26.0f, 0.005f);
     const float halo_t = g_ui.pool.damp(g_ui.motion, gid ^ 0x45u, active ? 1.0f : (hovered ? 0.5f : 0.0f), 28.0f);
-    const float rail_cy = a.y + g_ui.m.px(13.0f);
+    const float rail_cy = a.y + g_ui.m.px(18.0f);
     const float rail_half = g_ui.m.px(2.5f);
     const float fill_x = rail_x0 + rail_w * (anim_val / 6.0f);
 
@@ -873,7 +873,7 @@ bool mindscape_rail(const char* id, int* value, int base_value, float width_px) 
                           dirty ? g_ui.pal.ink : g_ui.pal.skill_fill, rail_half);
     }
 
-    const float label_y = a.y + g_ui.m.px(29.0f);
+    const float label_y = a.y + g_ui.m.px(35.0f);
     for (int i = 0; i <= 6; ++i) {
         const float cx = rail_x0 + rail_w * (float(i) / 6.0f);
         const bool is_curr = (i == val);
@@ -1081,20 +1081,20 @@ void skill_bar_card(const char* id, const char* skill_name, int* level, int base
     dl->AddRectFilled(a, b, disabled ? g_ui.pal.disabled_bg : (dirty ? g_ui.pal.focus_soft : g_ui.pal.bg_card), r);
     dl->AddRect(a, b, disabled ? g_ui.pal.disabled_bd : (dirty ? g_ui.pal.focus_bd : g_ui.pal.border), r, 0, 1.0f);
 
-    const float pad_x = g_ui.m.px(13.0f);
-    const float top_y0 = a.y + g_ui.m.px(9.0f);
-    const float top_y1 = a.y + g_ui.m.px(35.0f);
-    draw_text_vc(dl, g_ui.f.semi, g_ui.m.fs_body, a.x + pad_x, top_y0, top_y1,
+    const float pad_x = g_ui.m.px(15.0f);
+    const float top_y0 = a.y + g_ui.m.px(12.0f);
+    const float top_y1 = a.y + g_ui.m.px(42.0f);
+    draw_text_vc(dl, g_ui.f.semi, g_ui.m.fs_body + 0.6f, a.x + pad_x, top_y0, top_y1,
                  disabled ? g_ui.pal.disabled_fg : (dirty ? g_ui.pal.focus_text : g_ui.pal.text_primary), skill_name);
 
     char lv_buf[16]{};
     std::snprintf(lv_buf, sizeof(lv_buf), "Lv.%d", lv);
-    const float step_w = g_ui.m.px(52.0f);
+    const float step_w = g_ui.m.px(56.0f);
     const float step_x = b.x - pad_x - step_w;
-    draw_text_right_vc(dl, g_ui.f.mono, g_ui.m.fs_body, step_x - g_ui.m.px(9.0f), top_y0, top_y1,
+    draw_text_right_vc(dl, g_ui.f.mono, g_ui.m.fs_body + 0.4f, step_x - g_ui.m.px(11.0f), top_y0, top_y1,
                        disabled ? g_ui.pal.disabled_fg : (dirty ? g_ui.pal.focus_text : g_ui.pal.text_secondary), lv_buf);
 
-    const float sh = g_ui.m.px(24.0f);
+    const float sh = g_ui.m.px(26.0f);
     const ImVec2 sa{step_x, top_y0 + (top_y1 - top_y0 - sh) * 0.5f};
     const ImVec2 sb{sa.x + step_w, sa.y + sh};
     const float bar_x0 = a.x + pad_x;
@@ -1111,8 +1111,8 @@ void skill_bar_card(const char* id, const char* skill_name, int* level, int base
         if (ImGui::InvisibleButton("##inc", {step_w * 0.5f, sh}) && *level < 12) *level += 1;
         inc_hov = ImGui::IsItemHovered();
 
-        const float scrub_y0 = a.y + g_ui.m.px(39.0f);
-        const float scrub_h = std::max(g_ui.m.px(16.0f), b.y - scrub_y0);
+        const float scrub_y0 = a.y + g_ui.m.px(45.0f);
+        const float scrub_h = std::max(g_ui.m.px(18.0f), b.y - scrub_y0);
         ImGui::SetCursorScreenPos({bar_x0, scrub_y0});
         ImGui::InvisibleButton("##scrub", {bar_w, scrub_h});
         bar_hov = ImGui::IsItemHovered();
@@ -1145,8 +1145,8 @@ void skill_bar_card(const char* id, const char* skill_name, int* level, int base
     dl->AddLine({sa.x + step_w * 0.75f - arm, cy}, {sa.x + step_w * 0.75f + arm, cy}, sym, th);
     dl->AddLine({sa.x + step_w * 0.75f, cy - arm}, {sa.x + step_w * 0.75f, cy + arm}, sym, th);
 
-    const float bar_y = b.y - g_ui.m.px(15.0f);
-    const float bar_h = std::max(4.5f, g_ui.m.px((bar_hov || bar_act) ? 5.5f : 4.5f));
+    const float bar_y = b.y - g_ui.m.px(19.0f);
+    const float bar_h = std::max(5.0f, g_ui.m.px((bar_hov || bar_act) ? 6.5f : 5.5f));
     const float target_pct = std::clamp(static_cast<float>(*level) / 12.0f, 0.0f, 1.0f);
     const float pct = g_ui.pool.damp(g_ui.motion, gid ^ 0x55u, target_pct, 18.0f, 0.002f);
     dl->AddRectFilled({bar_x0, bar_y}, {bar_x1, bar_y + bar_h}, g_ui.pal.pip_off, bar_h * 0.5f);
@@ -1916,7 +1916,7 @@ bool pyrois_gui_v9_skill_bar_card(const char* id, const char* skill_name, int* l
     const auto& m = pyrois::ui::metrics();
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const float w = std::max(1.0f, width_px);
-    const float h = m.px(66.0f);
+    const float h = m.px(80.0f);
     const ImVec2 b{a.x + w, a.y + h};
     const int before = level ? *level : 0;
     pyrois::ui::skill_bar_card(id, skill_name, level, base_level, a, b, disabled);
