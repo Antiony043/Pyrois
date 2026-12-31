@@ -304,7 +304,7 @@ pub const DiscEditDraft = struct {
     ) DiscEditDraft {
         const raw_id: u32 = @backingInt(equip.id);
         const suit = (raw_id / 100) * 100;
-        const quality: Disc.Quality = switch ((raw_id / 10) % 10) {
+        const orig_quality: Disc.Quality = switch ((raw_id / 10) % 10) {
             2 => .b,
             3 => .a,
             else => .s,
@@ -321,9 +321,10 @@ pub const DiscEditDraft = struct {
             .orig_trashed = equip.trashed,
             .orig_sub_count = safe_sub,
             .suit = if (suit != 0) suit else 31000,
-            .quality = quality,
-            .level = @intCast(@min(equip.level, 15)),
-            .star = @intCast(@min(equip.star, 5)),
+            // Surgical disc editing always targets maxed S-rank pieces (S / Lv.15 / ★5).
+            .quality = .s,
+            .level = 15,
+            .star = 5,
             .locked = equip.locked,
             .trashed = equip.trashed,
             .sub_count = safe_sub,
@@ -337,6 +338,20 @@ pub const DiscEditDraft = struct {
         }
         if (props.len == 0) {
             draft.properties[0] = .{ .key = 11103, .base_value = 550, .add_value = 1 };
+        } else if (orig_quality != .s) {
+            // Promote standard B/A base values to S-rank base values when normalizing an older disc to S.
+            if (Disc.mainBaseFor(orig_quality, draft.properties[0].key)) |old_b| {
+                if (draft.properties[0].base_value == old_b) {
+                    if (Disc.mainBaseFor(.s, draft.properties[0].key)) |s_b| draft.properties[0].base_value = s_b;
+                }
+            }
+            for (1..1 + @min(draft.sub_count, 4)) |i| {
+                if (Disc.subBaseFor(orig_quality, draft.properties[i].key)) |old_b| {
+                    if (draft.properties[i].base_value == old_b) {
+                        if (Disc.subBaseFor(.s, draft.properties[i].key)) |s_b| draft.properties[i].base_value = s_b;
+                    }
+                }
+            }
         }
         // Automatically enable advanced controls if the existing piece uses non-standard free-mode values.
         const std_ok = draft.isStandardLoadoutValid(catalog);
@@ -361,22 +376,6 @@ pub const DiscEditDraft = struct {
             .a => 12,
             .s => 15,
         };
-    }
-
-    pub fn setQuality(self: *DiscEditDraft, next_q: Disc.Quality) void {
-        if (self.quality == next_q) return;
-        self.quality = next_q;
-        if (!self.advanced) {
-            self.level = @min(self.level, maxLevelForQuality(next_q));
-            if (Disc.mainBaseFor(next_q, self.properties[0].key)) |base| {
-                self.properties[0].base_value = base;
-            }
-            for (1..1 + @min(self.sub_count, 4)) |i| {
-                if (Disc.subBaseFor(next_q, self.properties[i].key)) |base| {
-                    self.properties[i].base_value = base;
-                }
-            }
-        }
     }
 
     pub fn setLocked(self: *DiscEditDraft, val: bool) void {
@@ -1445,10 +1444,26 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
     try std.testing.expectEqual(@as(u32, 5), after_w.refine);
 
     // 2. DiscEditDraft edits suit, substats, rolls, lock/trash, and round-trips through Admin.apply.
+    //    Lower-rank / under-leveled discs normalize to S / Lv.15 / ★5 automatically.
     const live_d = findViewEquip(&view, av1011.equipment.one.get().?).?;
     var dd = DiscEditDraft.initFromEquipment(1011, 1, live_d, &catalog, true, false);
+    try std.testing.expectEqual(Disc.Quality.s, dd.quality);
+    try std.testing.expectEqual(@as(u8, 15), dd.level);
+    try std.testing.expectEqual(@as(u8, 5), dd.star);
     try std.testing.expect(!dd.isDirty());
     try std.testing.expect(dd.isStandardLoadoutValid(&catalog));
+    {
+        var low_eq = live_d;
+        low_eq.id = @fromBackingInt(@as(u32, 31031)); // A-rank slot 1
+        low_eq.level = 9;
+        low_eq.star = 3;
+        const promoted = DiscEditDraft.initFromEquipment(1011, 1, low_eq, &catalog, true, false);
+        try std.testing.expectEqual(Disc.Quality.s, promoted.quality);
+        try std.testing.expectEqual(@as(u8, 15), promoted.level);
+        try std.testing.expectEqual(@as(u8, 5), promoted.star);
+        try std.testing.expectEqual(@as(u32, 31041), try promoted.templateId());
+        try std.testing.expect(promoted.isDirty());
+    }
     dd.suit = 32700;
     dd.selectStat(2, Disc.statByKey(21103).?);
     dd.properties[2].add_value = 3; // +2 rolls (total = 2+2 = 4 <= 5)

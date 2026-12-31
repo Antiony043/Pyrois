@@ -255,7 +255,7 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
 
             // Unified continuous 3-step vertical stepper card
             {
-                const card = gui.pyrois_gui_v9_begin_hairline_card("upd_stepper_card", false, 26, 24, max_w, 0);
+                const card = gui.pyrois_gui_v9_begin_hairline_card("upd_stepper_card", false, 26, 20, max_w, 0);
                 defer gui.pyrois_gui_v9_end_hairline_card();
                 if (card) {
                     const card_w = @max(gui.pyrois_gui_v9_px(280), gui.pyrois_gui_v9_avail_width());
@@ -268,47 +268,45 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
                         gui.pyrois_gui_v9_begin_step_block(1, tr("选择游戏目录与更新包", "Select game folder & package"), s1_badge, if (step1_done) .focus else .muted, !step1_done, step1_done, false, card_w);
                         defer gui.pyrois_gui_v9_end_step_block();
 
-                        gui.pyrois_gui_v9_vgap(10);
-                        const well_open = gui.pyrois_gui_v9_begin_soft_well("upd_step1_well", 16, 12, 0);
+                        gui.pyrois_gui_v9_vgap(2);
+                        const well_open = gui.pyrois_gui_v9_begin_soft_well("upd_step1_well", 16, 8, 0);
                         defer gui.pyrois_gui_v9_end_soft_well();
                         if (well_open) {
                             const well_w = @max(gui.pyrois_gui_v9_px(200), gui.pyrois_gui_v9_avail_width());
                             const lbl_col = gui.pyrois_gui_v9_px(86);
                             const path_w = @max(gui.pyrois_gui_v9_px(120), well_w - lbl_col - btn_px - gui.pyrois_gui_v9_px(20));
 
-                            _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("游戏目录", "Game folder"), lbl_col - gui.pyrois_gui_v9_px(8), 36, 16.8, true, false, .end);
+                            _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("游戏目录", "Game folder"), lbl_col - gui.pyrois_gui_v9_px(8), 30, 16.4, true, false, .end);
                             gui.pyrois_gui_same_line();
                             gui.pyrois_gui_v9_set_cursor_x_rel(lbl_col);
                             if (target) |dir| {
                                 var dir_buf: [4096:0]u8 = @splat(0);
                                 const dir_z = i18n.bufPrintTruncateZ(&dir_buf, "{s}", .{dir});
-                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(dir_z, path_w, 36, 16.6, false, false, .middle_path);
+                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(dir_z, path_w, 30, 16.2, false, false, .middle_path);
                             } else {
-                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("尚未配置游戏路径", "Game path not configured"), path_w, 36, 16.6, false, true, .end);
+                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("尚未配置游戏路径", "Game path not configured"), path_w, 30, 16.2, false, true, .end);
                             }
                             gui.pyrois_gui_same_line();
                             gui.pyrois_gui_v9_align_right_in_px(well_w, btn_px);
-                            if (gui.pyrois_gui_v9_button("upd_open_settings", tr("前往设置", "Settings"), if (pick_disabled) .disabled else .secondary, btn_min_w, 36, pick_reason)) {
+                            if (gui.pyrois_gui_v9_button("upd_open_settings", tr("前往设置", "Settings"), if (pick_disabled) .disabled else .secondary, btn_min_w, 30, pick_reason)) {
                                 open_settings = true;
                             }
 
-                            gui.pyrois_gui_v9_vgap(8);
                             gui.pyrois_gui_v9_row_rule(well_w);
-                            gui.pyrois_gui_v9_vgap(8);
 
-                            _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("更新包", "Package"), lbl_col - gui.pyrois_gui_v9_px(8), 36, 16.8, true, false, .end);
+                            _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("更新包", "Package"), lbl_col - gui.pyrois_gui_v9_px(8), 30, 16.4, true, false, .end);
                             gui.pyrois_gui_same_line();
                             gui.pyrois_gui_v9_set_cursor_x_rel(lbl_col);
                             if (package.len == 0) {
-                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("尚未选择 .ziff 更新包", "No .ziff package selected"), path_w, 36, 16.6, false, true, .end);
+                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("尚未选择 .ziff 更新包", "No .ziff package selected"), path_w, 30, 16.2, false, true, .end);
                             } else {
                                 var pkg_buf: [4096:0]u8 = @splat(0);
                                 const pkg_z = i18n.bufPrintTruncateZ(&pkg_buf, "{s}", .{package});
-                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(pkg_z, path_w, 36, 16.6, false, false, .middle_path);
+                                _ = gui.pyrois_gui_v9_elided_text_sized_vc(pkg_z, path_w, 30, 16.2, false, false, .middle_path);
                             }
                             gui.pyrois_gui_same_line();
                             gui.pyrois_gui_v9_align_right_in_px(well_w, btn_px);
-                            if (gui.pyrois_gui_v9_button("upd_choose_ziff", tr("选择文件…###browse-ziff", "Choose…###browse-ziff"), if (pick_disabled) .disabled else .secondary, btn_min_w, 36, pick_reason)) {
+                            if (gui.pyrois_gui_v9_button("upd_choose_ziff", tr("选择文件…###browse-ziff", "Choose…###browse-ziff"), if (pick_disabled) .disabled else .secondary, btn_min_w, 30, pick_reason)) {
                                 self.pick(host.allocator) catch |err| self.report(false, "选择文件失败（{t}）。", "File selection failed ({t}).", .{err});
                             }
                         }
@@ -329,7 +327,7 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
                         gui.pyrois_gui_v9_begin_step_block(2, tr("核对版本与恢复点", "Verify version & recovery point"), s2_badge, s2_bkind, step1_done and !step2_done, step2_done, false, card_w);
                         defer gui.pyrois_gui_v9_end_step_block();
 
-                        gui.pyrois_gui_v9_vgap(10);
+                        gui.pyrois_gui_v9_vgap(4);
                         const s2_text_w = @max(gui.pyrois_gui_v9_px(160), content_w - btn_px - gui.pyrois_gui_v9_px(16));
                         if (s2_checking) {
                             gui.pyrois_gui_v9_status_dot_text_sized_vc(tr("正在检查更新包与游戏目录版本，请稍候…", "Checking update package and client version..."), .pending, true, 16.4, 36);

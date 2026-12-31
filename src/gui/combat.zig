@@ -1801,14 +1801,6 @@ fn weaponRankChar(weapon_id: u32) u8 {
     };
 }
 
-fn discQualityRankChar(q: Disc.Quality) u8 {
-    return switch (q) {
-        .s => 'S',
-        .a => 'A',
-        .b => 'B',
-    };
-}
-
 fn formatBpStat(buf: []u8, raw_bp: i64) [:0]const u8 {
     const neg = raw_bp < 0;
     const abs_v: u64 = if (neg) @intCast(-raw_bp) else @intCast(raw_bp);
@@ -2537,15 +2529,10 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                 const disp_has_disc = if (show_live) (live_eq_opt != null) else (preset_by_slot[slot_idx] != null);
                                 if (disp_has_disc) {
                                     const d_raw_id: u32 = if (show_live) @backingInt(live_eq_opt.?.id) else preset_by_slot[slot_idx].?.id;
-                                    const d_lvl: u8 = if (show_live) @intCast(live_eq_opt.?.level) else preset_by_slot[slot_idx].?.level;
-                                    const d_locked: bool = if (show_live) live_eq_opt.?.locked else false;
                                     const d_props: []const game.Player.Equipment.Property = if (show_live) live_eq_opt.?.properties.constSlice() else preset_by_slot[slot_idx].?.properties;
 
                                     const dname = Names.lookupLocale(.disc, d_raw_id, locale) orelse i18n.bufPrintTruncateZ(&d_name_buf, "#{d}", .{d_raw_id});
-                                    const dtitle = if (d_locked)
-                                        i18n.formatTruncate(&d_title_buf, "{d} · {s} +{d} [锁]", "{d} · {s} +{d} [L]", .{ slot_num, dname, d_lvl })
-                                    else
-                                        i18n.bufPrintTruncateZ(&d_title_buf, "{d} · {s} +{d}", .{ slot_num, dname, d_lvl });
+                                    const dtitle = i18n.bufPrintTruncateZ(&d_title_buf, "{d} · {s}", .{ slot_num, dname });
 
                                     const main_lbl: [:0]const u8 = if (d_props.len > 0)
                                         Disc.propertyShortLabel(d_props[0].key)
@@ -3065,44 +3052,9 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
                     }
                 }
 
-                gui.pyrois_gui_v9_vgap(8);
+                gui.pyrois_gui_v9_vgap(10);
 
-                // 2. Quality + Level + Star
-                gui.pyrois_gui_v9_heading_label(tr("品质 · 等级 · 星级", "Rank · Level · Star"));
-                {
-                    const qlabels = [_][*:0]const u8{ "B", "A", "S" };
-                    var qidx: c_int = switch (draft.quality) {
-                        .b => 0,
-                        .a => 1,
-                        .s => 2,
-                    };
-                    if (gui.pyrois_gui_v9_direct_select("ed_quality_sel", &qlabels, 3, &qidx, false, 30)) {
-                        draft.setQuality(switch (qidx) {
-                            0 => .b,
-                            1 => .a,
-                            else => .s,
-                        });
-                    }
-                    gui.pyrois_gui_v9_vgap(6);
-                    const max_lv: c_int = if (draft.advanced) 15 else LoadoutState.DiscEditDraft.maxLevelForQuality(draft.quality);
-                    var lv_i: c_int = draft.level;
-                    var star_i: c_int = draft.star;
-                    gui.pyrois_gui_v9_muted_text_vc(tr("等级", "Lv."), 30);
-                    gui.pyrois_gui_v9_same_line_gap(6);
-                    if (gui.pyrois_gui_v9_stepper("ed_level_step", &lv_i, 0, max_lv, draft.orig_level, 1, gui.pyrois_gui_v9_px(108), false, null)) {
-                        draft.level = @intCast(std.math.clamp(lv_i, 0, max_lv));
-                    }
-                    gui.pyrois_gui_v9_same_line_gap(14);
-                    gui.pyrois_gui_v9_muted_text_vc(tr("星级", "Star"), 30);
-                    gui.pyrois_gui_v9_same_line_gap(6);
-                    if (gui.pyrois_gui_v9_stepper("ed_star_step", &star_i, 0, 5, draft.orig_star, 1, gui.pyrois_gui_v9_px(100), false, null)) {
-                        draft.star = @intCast(std.math.clamp(star_i, 0, 5));
-                    }
-                }
-
-                gui.pyrois_gui_v9_vgap(8);
-
-                // 3. Locked / Trashed mutually exclusive toggles
+                // 2. Locked / Trashed mutually exclusive toggles (Rank/Level/Star are fixed at S / Lv.15 / ★5)
                 {
                     var locked_v = draft.locked;
                     var trashed_v = draft.trashed;
@@ -3115,9 +3067,9 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
                     }
                 }
 
-                gui.pyrois_gui_v9_vgap(8);
+                gui.pyrois_gui_v9_vgap(10);
 
-                // 4. Main Stat
+                // 3. Main Stat
                 gui.pyrois_gui_v9_heading_label(tr("主属性", "Main Stat"));
                 {
                     const mkey = draft.properties[0].key;
@@ -3258,22 +3210,18 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
             if (right_open) {
                 const rw = @max(gui.pyrois_gui_v9_px(220), gui.pyrois_gui_v9_avail_width());
                 {
-                    const pw_open = gui.pyrois_gui_v9_begin_framed_well("ed_preview_well", 14, 12, 0);
+                    const pw_open = gui.pyrois_gui_v9_begin_framed_well("ed_preview_well", 14, 10, 0);
                     defer gui.pyrois_gui_v9_end_framed_well();
                     if (pw_open) {
                         const pw = @max(gui.pyrois_gui_v9_px(180), gui.pyrois_gui_v9_avail_width());
                         var s_name_buf: [64]u8 = undefined;
                         var slot_tag_buf: [16]u8 = undefined;
                         const sname = Names.lookupLocale(.disc, draft.suit, locale) orelse i18n.bufPrintTruncateZ(&s_name_buf, "ID {d}", .{draft.suit});
-                        gui.pyrois_gui_v9_item_header(discQualityRankChar(draft.quality), sname, i18n.bufPrintTruncateZ(&slot_tag_buf, "[{d}]", .{draft.slot}), pw);
-                        gui.pyrois_gui_v9_vgap(4);
-                        var lv_meta: [64]u8 = undefined;
-                        gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&lv_meta, "Lv.{d} · ★{d}{s}", "Lv.{d} · ★{d}{s}", .{
-                            draft.level,
-                            draft.star,
-                            if (draft.locked) tr(" · 已锁定", " · Locked") else if (draft.trashed) tr(" · 已弃置", " · Discarded") else "",
-                        }));
-                        gui.pyrois_gui_v9_vgap(6);
+                        gui.pyrois_gui_v9_item_header(0, sname, i18n.bufPrintTruncateZ(&slot_tag_buf, "[{d}]", .{draft.slot}), pw);
+                        gui.pyrois_gui_v9_hairline(true);
+                        if (draft.locked or draft.trashed) {
+                            gui.pyrois_gui_v9_muted_text(if (draft.locked) tr("已锁定", "Locked") else tr("已弃置", "Discarded"));
+                        }
 
                         // Main stat pill
                         const mp = draft.properties[0];
@@ -3284,7 +3232,6 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
                         // Substat pills
                         for (draft.properties[1 .. 1 + @min(draft.sub_count, 4)]) |sp| {
                             if (sp.key == 0) continue;
-                            gui.pyrois_gui_v9_vgap(4);
                             var sv_buf: [32]u8 = undefined;
                             var rt_buf: [16]u8 = undefined;
                             const rolls = sp.add_value -| 1;
@@ -3295,7 +3242,7 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
                     }
                 }
 
-                gui.pyrois_gui_v9_vgap(12);
+                gui.pyrois_gui_v9_vgap(8);
                 if (cat != null and view_ptr != null and live_av != null) {
                     var b_discs: [6]game.Battle.DiscInput = undefined;
                     var a_discs: [6]game.Battle.DiscInput = undefined;
@@ -3309,7 +3256,7 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
 
                 const std_valid = draft.isStandardLoadoutValid(cat);
                 if (draft.can_sync_preset) {
-                    gui.pyrois_gui_v9_vgap(10);
+                    gui.pyrois_gui_v9_vgap(6);
                     if (!std_valid) draft.sync_preset = false;
                     _ = gui.pyrois_gui_v9_toggle(
                         "ed_sync_preset",
