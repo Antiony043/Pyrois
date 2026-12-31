@@ -390,11 +390,27 @@ pub const DiscEditDraft = struct {
 
     /// Selects a named stat on row 0 (main) or 1..4 (substat). Passing `null` on a substat row
     /// removes that substat and compacts remaining substats cleanly.
+    /// In standard mode, changing the main stat also strips any conflicting substat with the same key.
     pub fn selectStat(self: *DiscEditDraft, row: usize, maybe_stat: ?Disc.Stat) void {
         if (row == 0) {
             const stat = maybe_stat orelse return;
             const base = Disc.mainBaseFor(self.quality, stat.key) orelse stat.referenceBase(true);
             self.properties[0] = .{ .key = stat.key, .base_value = base, .add_value = 1 };
+            if (!self.advanced) {
+                var i: usize = 1;
+                while (i <= @min(self.sub_count, 4)) {
+                    if (self.properties[i].key == stat.key) {
+                        var j = i;
+                        while (j < self.sub_count) : (j += 1) {
+                            self.properties[j] = self.properties[j + 1];
+                        }
+                        self.properties[self.sub_count] = .{};
+                        self.sub_count -= 1;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
             return;
         }
         if (row > 4) return;
@@ -954,26 +970,28 @@ pub fn deleteSelectedPresetWithHost(
     }
 }
 
-/// Updates an avatar's W-Engine (model ID + refine, keeping level/star) inside the currently
-/// selected `.zon` preset file and refreshes its preview and diff summary.
-pub fn updateAvatarWeaponInPresetWithHost(
+/// Updates an avatar's W-Engine (model ID + refine, keeping level/star) inside the named
+/// `.zon` preset file on disk, refreshing preview/diff only if that preset is still selected.
+pub fn updateAvatarWeaponInNamedPresetWithHost(
     self: *State,
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_path: []const u8,
     host: *core.Host,
     view: ?*const core.PlayerView,
+    target_name: []const u8,
     avatar_id: u32,
     new_weapon: Loadout.WeaponSpec,
 ) !void {
-    const name_slice = self.selectedName() orelse return error.NoPresetSelected;
-    const spec = self.selected_spec orelse return error.NoPresetSelected;
     var name_buf: [LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
-    const name_copy = i18n.bufPrintTruncate(&name_buf, "{s}", .{name_slice});
+    const name_copy = i18n.bufPrintTruncate(&name_buf, "{s}", .{target_name});
 
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
     const a = arena.allocator();
+
+    const source = try LoadoutLibrary.readSource(a, io, dir_path, name_copy);
+    const spec = try Loadout.parse(allocator, a, source);
 
     const next_avatars = try a.alloc(Loadout.AvatarSpec, spec.avatars.len);
     var found = false;
@@ -988,13 +1006,16 @@ pub fn updateAvatarWeaponInPresetWithHost(
 
     const next_spec: Loadout.Spec = .{ .version = spec.version, .avatars = next_avatars };
     try LoadoutLibrary.writeSpec(allocator, io, dir_path, name_copy, next_spec);
+    const still_selected = if (self.selectedName()) |sel| std.mem.eql(u8, sel, name_copy) else false;
     try self.refreshLibrary(allocator, io, dir_path);
-    try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
+    if (still_selected) {
+        try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
+    }
 }
 
-/// Updates or inserts a Drive Disc in `new_disc.slot` for `avatar_id` inside the currently
+/// Updates an avatar's W-Engine (model ID + refine, keeping level/star) inside the currently
 /// selected `.zon` preset file and refreshes its preview and diff summary.
-pub fn updateAvatarDiscInPresetWithHost(
+pub fn updateAvatarWeaponInPresetWithHost(
     self: *State,
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -1002,16 +1023,34 @@ pub fn updateAvatarDiscInPresetWithHost(
     host: *core.Host,
     view: ?*const core.PlayerView,
     avatar_id: u32,
-    new_disc: Loadout.DiscSpec,
+    new_weapon: Loadout.WeaponSpec,
 ) !void {
     const name_slice = self.selectedName() orelse return error.NoPresetSelected;
-    const spec = self.selected_spec orelse return error.NoPresetSelected;
+    return self.updateAvatarWeaponInNamedPresetWithHost(allocator, io, dir_path, host, view, name_slice, avatar_id, new_weapon);
+}
+
+/// Updates or inserts a Drive Disc in `new_disc.slot` for `avatar_id` inside the named
+/// `.zon` preset file on disk, refreshing preview/diff only if that preset is still selected.
+pub fn updateAvatarDiscInNamedPresetWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    host: *core.Host,
+    view: ?*const core.PlayerView,
+    target_name: []const u8,
+    avatar_id: u32,
+    new_disc: Loadout.DiscSpec,
+) !void {
     var name_buf: [LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
-    const name_copy = i18n.bufPrintTruncate(&name_buf, "{s}", .{name_slice});
+    const name_copy = i18n.bufPrintTruncate(&name_buf, "{s}", .{target_name});
 
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
     const a = arena.allocator();
+
+    const source = try LoadoutLibrary.readSource(a, io, dir_path, name_copy);
+    const spec = try Loadout.parse(allocator, a, source);
 
     const next_avatars = try a.alloc(Loadout.AvatarSpec, spec.avatars.len);
     var found = false;
@@ -1042,8 +1081,27 @@ pub fn updateAvatarDiscInPresetWithHost(
 
     const next_spec: Loadout.Spec = .{ .version = spec.version, .avatars = next_avatars };
     try LoadoutLibrary.writeSpec(allocator, io, dir_path, name_copy, next_spec);
+    const still_selected = if (self.selectedName()) |sel| std.mem.eql(u8, sel, name_copy) else false;
     try self.refreshLibrary(allocator, io, dir_path);
-    try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
+    if (still_selected) {
+        try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
+    }
+}
+
+/// Updates or inserts a Drive Disc in `new_disc.slot` for `avatar_id` inside the currently
+/// selected `.zon` preset file and refreshes its preview and diff summary.
+pub fn updateAvatarDiscInPresetWithHost(
+    self: *State,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    dir_path: []const u8,
+    host: *core.Host,
+    view: ?*const core.PlayerView,
+    avatar_id: u32,
+    new_disc: Loadout.DiscSpec,
+) !void {
+    const name_slice = self.selectedName() orelse return error.NoPresetSelected;
+    return self.updateAvatarDiscInNamedPresetWithHost(allocator, io, dir_path, host, view, name_slice, avatar_id, new_disc);
 }
 
 pub fn buildApplyPayload(self: *const State, uid: u32) error{ InvalidUid, NoPresetSelected, PresetNotApplicable }!ApplyPayload {
@@ -1437,7 +1495,10 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
     var w_diag: std.zon.parse.Diagnostics = undefined;
     const w_req = try std.zon.parse.fromSlice(game.Admin.Request, .{ .gpa = a, .arena = arena_state.allocator(), .source = w_zon_z, .diagnostics = &w_diag });
     _ = try game.Admin.apply(arena_state.allocator(), &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, w_req);
-    const after_w = player.weapon(av1011.weapon_uid.get().?).?;
+    const old_w_uid = av1011.weapon_uid.get().?;
+    const new_w_uid = player.avatar(@fromBackingInt(@as(u32, 1011))).?.weapon_uid.get().?;
+    try std.testing.expect(new_w_uid != old_w_uid);
+    const after_w = player.weapon(new_w_uid).?;
     try std.testing.expectEqual(@as(u32, 14109), @backingInt(after_w.id));
     try std.testing.expectEqual(@as(u32, 55), after_w.level);
     try std.testing.expectEqual(@as(u32, 4), after_w.star);
@@ -1464,6 +1525,21 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
         try std.testing.expectEqual(@as(u32, 31041), try promoted.templateId());
         try std.testing.expect(promoted.isDirty());
     }
+    // Selecting a main stat that collides with an existing substat strips the duplicate substat in standard mode.
+    {
+        var slot4_eq = live_d;
+        slot4_eq.id = @fromBackingInt(@as(u32, 31044));
+        slot4_eq.properties = try game.Player.Equipment.Properties.fromSlice(&.{
+            .{ .key = 21103, .base_value = 960, .add_value = 1 }, // Crit DMG main
+            .{ .key = 20103, .base_value = 240, .add_value = 3 }, // Crit Rate sub
+            .{ .key = 12102, .base_value = 300, .add_value = 2 }, // ATK% sub
+        });
+        var s4 = DiscEditDraft.initFromEquipment(1011, 4, slot4_eq, &catalog, true, false);
+        s4.selectStat(0, Disc.statByKey(20103).?); // Switch main stat to Crit Rate
+        try std.testing.expectEqual(@as(u8, 1), s4.sub_count);
+        try std.testing.expectEqual(@as(u32, 12102), s4.properties[1].key);
+        try std.testing.expect(s4.isStandardLoadoutValid(&catalog));
+    }
     dd.suit = 32700;
     dd.selectStat(2, Disc.statByKey(21103).?);
     dd.properties[2].add_value = 3; // +2 rolls (total = 2+2 = 4 <= 5)
@@ -1482,12 +1558,15 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
     var d_diag: std.zon.parse.Diagnostics = undefined;
     const d_req = try std.zon.parse.fromSlice(game.Admin.Request, .{ .gpa = a, .arena = arena_state.allocator(), .source = d_zon_z, .diagnostics = &d_diag });
     _ = try game.Admin.apply(arena_state.allocator(), &assets, .{ .player = &player, .allocator = a, .needs_save = &dirty }, d_req);
-    const after_d = player.equip(av1011.equipment.one.get().?).?;
+    const old_d_uid = av1011.equipment.one.get().?;
+    const new_d_uid = player.avatar(@fromBackingInt(@as(u32, 1011))).?.equipment.one.get().?;
+    try std.testing.expect(new_d_uid != old_d_uid);
+    const after_d = player.equip(new_d_uid).?;
     try std.testing.expectEqual(@as(u32, 32741), @backingInt(after_d.id));
     try std.testing.expect(after_d.locked and !after_d.trashed);
     try std.testing.expectEqual(@as(usize, 3), after_d.properties.constSlice().len);
 
-    // 3. Preset sync & delete lifecycle on disk.
+    // 3. Preset sync & delete lifecycle on disk (including updating a non-selected named preset without clobbering active selection).
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(io, ".", a);
@@ -1509,6 +1588,11 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
     try state.exportTeamWithHost(a, io, lib_dir, &host, &view);
     try std.testing.expectEqualStrings("team-b", state.selectedName().?);
 
+    // Patching `team-a` while `team-b` is selected must keep `team-b` selected and update `team-a` on disk.
+    try state.updateAvatarDiscInNamedPresetWithHost(a, io, lib_dir, &host, &view, "team-a", 1011, try dd.toDiscSpec());
+    try std.testing.expectEqualStrings("team-b", state.selectedName().?);
+    try std.testing.expectEqual(@as(u32, 31041), state.selected_spec.?.avatars[0].discs[0].id);
+
     try state.updateAvatarWeaponInPresetWithHost(a, io, lib_dir, &host, &view, 1011, wd.toWeaponSpec());
     try std.testing.expectEqual(@as(u32, 14109), state.selected_spec.?.avatars[0].weapon.?.id);
     try std.testing.expectEqual(@as(u8, 5), state.selected_spec.?.avatars[0].weapon.?.refine);
@@ -1519,4 +1603,5 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
     try state.deleteSelectedPresetWithHost(a, io, lib_dir, &host, &view);
     try std.testing.expectEqual(@as(usize, 1), state.library.names.len);
     try std.testing.expectEqualStrings("team-a", state.selectedName().?);
+    try std.testing.expectEqual(@as(u32, 32741), state.selected_spec.?.avatars[0].discs[0].id);
 }

@@ -35,11 +35,43 @@ pub const Subpage = enum {
     }
 };
 
+const PendingGearSyncReason = enum {
+    synced,
+    user_unchecked,
+    non_standard_custom,
+};
+
 const PendingGearSync = union(enum) {
     none,
-    weapon: struct { avatar_id: u32, spec: game.Loadout.WeaponSpec },
-    disc: struct { avatar_id: u32, spec: game.Loadout.DiscSpec, props_buf: [5]game.Player.Equipment.Property, props_len: u8 },
+    weapon: struct {
+        preset_name: [game.LoadoutLibrary.max_name_bytes]u8 = @splat(0),
+        preset_name_len: u8 = 0,
+        avatar_id: u32,
+        spec: game.Loadout.WeaponSpec,
+
+        fn nameSlice(self: *const @This()) []const u8 {
+            return self.preset_name[0..self.preset_name_len];
+        }
+    },
+    disc: struct {
+        preset_name: [game.LoadoutLibrary.max_name_bytes]u8 = @splat(0),
+        preset_name_len: u8 = 0,
+        avatar_id: u32,
+        spec: game.Loadout.DiscSpec,
+        props_buf: [5]game.Player.Equipment.Property,
+        props_len: u8,
+
+        fn nameSlice(self: *const @This()) []const u8 {
+            return self.preset_name[0..self.preset_name_len];
+        }
+    },
 };
+
+fn copyPresetName(dst: *[game.LoadoutLibrary.max_name_bytes]u8, src: []const u8) u8 {
+    const n = @min(src.len, dst.len);
+    @memcpy(dst[0..n], src[0..n]);
+    return @intCast(n);
+}
 
 subpage: Subpage = .vr_training,
 boss_practice: BossPracticeState = .{},
@@ -64,6 +96,7 @@ pending_loadout_token: ?u64 = null,
 pending_gear_edit_token: ?u64 = null,
 pending_gear_edit_is_disc: bool = false,
 pending_gear_sync: PendingGearSync = .none,
+pending_gear_sync_reason: PendingGearSyncReason = .user_unchecked,
 pending_inspect_token: ?u64 = null,
 pending_inspect_uid: u32 = 0,
 needs_reinspect_after_apply: bool = false,
@@ -137,6 +170,7 @@ fn clearRuntimeView(self: *Combat, allocator: std.mem.Allocator) void {
     self.pending_loadout_token = null;
     self.pending_gear_edit_token = null;
     self.pending_gear_sync = .none;
+    self.pending_gear_sync_reason = .user_unchecked;
     self.pending_inspect_token = null;
     self.pending_inspect_uid = 0;
     self.needs_reinspect_after_apply = false;
@@ -192,8 +226,10 @@ pub fn poll(self: *Combat, host: *core.Host, snapshot: core.Snapshot) void {
         if (!snapshot.admin_pending and snapshot.admin_token >= token) {
             const is_disc = self.pending_gear_edit_is_disc;
             const sync_action = self.pending_gear_sync;
+            const sync_reason = self.pending_gear_sync_reason;
             self.pending_gear_edit_token = null;
             self.pending_gear_sync = .none;
+            self.pending_gear_sync_reason = .user_unchecked;
             if (snapshot.admin_token == token) {
                 const raw = std.mem.sliceTo(&snapshot.admin_result, 0);
                 if (snapshot.admin_ok) {
@@ -205,19 +241,35 @@ pub fn poll(self: *Combat, host: *core.Host, snapshot: core.Snapshot) void {
                             const view_ptr: ?*const core.PlayerView = if (self.player_view) |*pv| pv else null;
                             switch (sync_action) {
                                 .none => {},
-                                .weapon => |w| {
-                                    self.loadout.updateAvatarWeaponInPresetWithHost(host.allocator, host.io, dir, host, view_ptr, w.avatar_id, w.spec) catch |err| {
-                                        sync_ok = false;
-                                        sync_err = err;
-                                    };
+                                .weapon => |*w| {
+                                    const target_name = w.nameSlice();
+                                    if (target_name.len != 0) {
+                                        self.loadout.updateAvatarWeaponInNamedPresetWithHost(host.allocator, host.io, dir, host, view_ptr, target_name, w.avatar_id, w.spec) catch |err| {
+                                            sync_ok = false;
+                                            sync_err = err;
+                                        };
+                                    } else {
+                                        self.loadout.updateAvatarWeaponInPresetWithHost(host.allocator, host.io, dir, host, view_ptr, w.avatar_id, w.spec) catch |err| {
+                                            sync_ok = false;
+                                            sync_err = err;
+                                        };
+                                    }
                                 },
-                                .disc => |d| {
+                                .disc => |*d| {
                                     var dspec = d.spec;
                                     dspec.properties = d.props_buf[0..d.props_len];
-                                    self.loadout.updateAvatarDiscInPresetWithHost(host.allocator, host.io, dir, host, view_ptr, d.avatar_id, dspec) catch |err| {
-                                        sync_ok = false;
-                                        sync_err = err;
-                                    };
+                                    const target_name = d.nameSlice();
+                                    if (target_name.len != 0) {
+                                        self.loadout.updateAvatarDiscInNamedPresetWithHost(host.allocator, host.io, dir, host, view_ptr, target_name, d.avatar_id, dspec) catch |err| {
+                                            sync_ok = false;
+                                            sync_err = err;
+                                        };
+                                    } else {
+                                        self.loadout.updateAvatarDiscInPresetWithHost(host.allocator, host.io, dir, host, view_ptr, d.avatar_id, dspec) catch |err| {
+                                            sync_ok = false;
+                                            sync_err = err;
+                                        };
+                                    }
                                 },
                             }
                         }
@@ -230,20 +282,19 @@ pub fn poll(self: *Combat, host: *core.Host, snapshot: core.Snapshot) void {
                         self.setFeedback(
                             .loadouts,
                             true,
-                            i18n.bufPrintTruncateZ(&zh_buf, "已原地修改角色身上的装备（同步方案文件失败：{t}）。", .{sync_err.?}),
+                            i18n.bufPrintTruncateZ(&zh_buf, "已修改角色身上的装备（同步方案文件失败：{t}）。", .{sync_err.?}),
                             i18n.bufPrintTruncateZ(&en_buf, "Updated live equipped gear (preset sync skipped: {t}).", .{sync_err.?}),
                         );
                     } else if (is_disc) {
-                        if (sync_action != .none) {
-                            self.setFeedback(.loadouts, true, "已直接修改角色身上的驱动盘并同步更新方案。", "Updated equipped Drive Disc in place and synced preset.");
-                        } else {
-                            self.setFeedback(.loadouts, true, "已直接修改角色身上的驱动盘（自由定制词条仅生效于角色实装）。", "Updated equipped Drive Disc in place (custom values kept on live character).");
+                        switch (sync_reason) {
+                            .synced => self.setFeedback(.loadouts, true, "已修改角色身上的驱动盘并同步更新方案。", "Updated equipped Drive Disc and synced preset."),
+                            .user_unchecked => self.setFeedback(.loadouts, true, "已修改角色身上的驱动盘。", "Updated equipped Drive Disc."),
+                            .non_standard_custom => self.setFeedback(.loadouts, true, "已修改角色身上的驱动盘（自由定制词条仅生效于角色实装）。", "Updated equipped Drive Disc (custom values kept on live character)."),
                         }
                     } else {
-                        if (sync_action != .none) {
-                            self.setFeedback(.loadouts, true, "已直接修改角色身上的音擎并同步更新方案。", "Updated equipped W-Engine in place and synced preset.");
-                        } else {
-                            self.setFeedback(.loadouts, true, "已直接修改角色身上的音擎。", "Updated equipped W-Engine in place.");
+                        switch (sync_reason) {
+                            .synced => self.setFeedback(.loadouts, true, "已修改角色身上的音擎并同步更新方案。", "Updated equipped W-Engine and synced preset."),
+                            .user_unchecked, .non_standard_custom => self.setFeedback(.loadouts, true, "已修改角色身上的音擎。", "Updated equipped W-Engine."),
                         }
                     }
                 } else {
@@ -2427,7 +2478,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                     const wuid = lav.weapon_uid.get() orelse break :blk null;
                                     break :blk LoadoutState.findViewWeapon(view_ptr.?, wuid);
                                 } else null;
-                                const can_edit_w = !using_sample and running and live_w_opt != null and !blocked and !snapshot.admin_pending and !self.busy();
+                                const can_edit_w = !using_sample and running and live_w_opt != null and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
                                 const edit_w_reason: ?[*:0]const u8 = if (using_sample)
                                     tr("示例方案仅供预览", "Sample preset is read-only")
                                 else if (!running)
@@ -2436,6 +2487,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                     tr("当前账号未拥有此角色", "Account does not own this agent")
                                 else if (live_w_opt == null)
                                     tr("该角色当前未装备音擎，请先点击右下角「一键换装」", "No W-Engine equipped on this agent; apply loadout first")
+                                else if (self.needs_reinspect_after_apply)
+                                    tr("正在同步最新配装状态…", "Refreshing live gear...")
                                 else if (blocked or snapshot.admin_pending or self.busy())
                                     tr("后台操作进行中", "Operation in progress")
                                 else
@@ -2521,7 +2574,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                 var d_sub_buf: [224]u8 = undefined;
                                 var d_name_buf: [48]u8 = undefined;
 
-                                const can_edit_disc = !using_sample and running and live_eq_opt != null and !blocked and !snapshot.admin_pending and !self.busy();
+                                const can_edit_disc = !using_sample and running and live_eq_opt != null and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
                                 const disc_disabled_reason: ?[*:0]const u8 = if (using_sample)
                                     tr("示例方案仅供预览", "Sample preset is read-only")
                                 else if (!running)
@@ -2530,6 +2583,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                     tr("当前账号未拥有此角色", "Account does not own this agent")
                                 else if (live_eq_opt == null)
                                     tr("该槽位当前未装备驱动盘，请先点击右下角「一键换装」", "No disc equipped in this slot; apply loadout first")
+                                else if (self.needs_reinspect_after_apply)
+                                    tr("正在同步最新配装状态…", "Refreshing live gear...")
                                 else if (blocked or snapshot.admin_pending or self.busy())
                                     tr("后台操作进行中", "Operation in progress")
                                 else
@@ -2639,7 +2694,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                 gui.pyrois_gui_v9_muted_text_vc(summary_text, 34);
             }
 
-            const can_apply = !using_sample and running and self.loadout.diff.ready_to_apply and !self.loadout.diff.no_changes and !blocked and !snapshot.admin_pending and !self.busy();
+            const can_apply = !using_sample and running and self.loadout.diff.ready_to_apply and !self.loadout.diff.no_changes and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
             const apply_reason: ?[*:0]const u8 = if (using_sample)
                 tr("示例方案仅供预览，请新建或导入真实方案后应用", "Sample presets are preview-only; create or import a real preset to apply")
             else if (!running)
@@ -2650,6 +2705,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                 tr("当前配装已一致，无需重复换装", "Already matches preset")
             else if (!self.loadout.diff.ready_to_apply)
                 tr("方案尚未通过预览校验", "Diff preview not ready")
+            else if (self.needs_reinspect_after_apply)
+                tr("正在同步最新配装状态…", "Refreshing live gear...")
             else if (blocked or snapshot.admin_pending or self.busy())
                 tr("后台操作进行中", "Operation in progress")
             else
@@ -2970,21 +3027,31 @@ fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot,
     if (gui.pyrois_gui_v9_button("ew_cancel", tr("取消", "Cancel"), .secondary, 84, 34, null)) {
         gui.pyrois_gui_close_popup();
     }
-    const can_save = draft.isDirty() and snapshot.state == .running and !blocked and !snapshot.admin_pending and !self.busy();
+    const can_save = draft.isDirty() and snapshot.state == .running and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
     const save_lbl = tr("保存修改", "Save changes");
     gui.pyrois_gui_same_line();
     gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(save_lbl, 108, 34), 0);
-    if (gui.pyrois_gui_v9_button("ew_save", save_lbl, if (can_save) .primary else .disabled, 108, 34, if (!draft.isDirty()) tr("尚未改动音擎种类或精炼等级", "No changes made") else if (blocked or snapshot.admin_pending or self.busy()) tr("后台操作进行中", "Operation in progress") else null)) {
+    if (gui.pyrois_gui_v9_button("ew_save", save_lbl, if (can_save) .primary else .disabled, 108, 34, if (!draft.isDirty()) tr("尚未改动音擎种类或精炼等级", "No changes made") else if (self.needs_reinspect_after_apply) tr("正在同步最新配装状态…", "Refreshing live gear...") else if (blocked or snapshot.admin_pending or self.busy()) tr("后台操作进行中", "Operation in progress") else null)) {
         if (draft.buildAdminZon(host.allocator, self.selected_uid)) |zon| {
             defer host.allocator.free(zon);
             self.clearFeedback();
             if (host.submitEdit(self.selected_uid, zon)) |tok| {
                 self.pending_gear_edit_token = tok;
                 self.pending_gear_edit_is_disc = false;
-                self.pending_gear_sync = if (draft.can_sync_preset and draft.sync_preset)
-                    .{ .weapon = .{ .avatar_id = draft.avatar_id, .spec = draft.toWeaponSpec() } }
-                else
-                    .none;
+                if (draft.can_sync_preset and draft.sync_preset) {
+                    var payload: @FieldType(PendingGearSync, "weapon") = .{
+                        .avatar_id = draft.avatar_id,
+                        .spec = draft.toWeaponSpec(),
+                    };
+                    if (self.loadout.selectedName()) |sel_name| {
+                        payload.preset_name_len = copyPresetName(&payload.preset_name, sel_name);
+                    }
+                    self.pending_gear_sync = .{ .weapon = payload };
+                    self.pending_gear_sync_reason = .synced;
+                } else {
+                    self.pending_gear_sync = .none;
+                    self.pending_gear_sync_reason = .user_unchecked;
+                }
                 gui.pyrois_gui_close_popup();
             } else |err| {
                 var ebuf_zh: [160]u8 = undefined;
@@ -3288,11 +3355,11 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
     }
 
     const valid_edit = if (draft.validateEdit()) |_| true else |_| false;
-    const can_save = draft.isDirty() and valid_edit and snapshot.state == .running and !blocked and !snapshot.admin_pending and !self.busy();
+    const can_save = draft.isDirty() and valid_edit and snapshot.state == .running and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
     const save_lbl = tr("保存修改", "Save changes");
     gui.pyrois_gui_same_line();
     gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(save_lbl, 108, 34), 0);
-    if (gui.pyrois_gui_v9_button("ed_save", save_lbl, if (can_save) .primary else .disabled, 108, 34, if (!valid_edit) tr("驱动盘参数不合法，请检查主属性与数值范围", "Invalid disc values") else if (!draft.isDirty()) tr("尚未修改任何属性", "No changes made") else if (blocked or snapshot.admin_pending or self.busy()) tr("后台操作进行中", "Operation in progress") else null)) {
+    if (gui.pyrois_gui_v9_button("ed_save", save_lbl, if (can_save) .primary else .disabled, 108, 34, if (!valid_edit) tr("驱动盘参数不合法，请检查主属性与数值范围", "Invalid disc values") else if (!draft.isDirty()) tr("尚未修改任何属性", "No changes made") else if (self.needs_reinspect_after_apply) tr("正在同步最新配装状态…", "Refreshing live gear...") else if (blocked or snapshot.admin_pending or self.busy()) tr("后台操作进行中", "Operation in progress") else null)) {
         if (draft.buildAdminZon(host.allocator, self.selected_uid)) |zon| {
             defer host.allocator.free(zon);
             self.clearFeedback();
@@ -3304,17 +3371,24 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
                     if (draft.toDiscSpec()) |dspec| {
                         var pbuf: [5]game.Player.Equipment.Property = @splat(.{});
                         for (dspec.properties, 0..) |p, pi| pbuf[pi] = p;
-                        self.pending_gear_sync = .{ .disc = .{
+                        var payload: @FieldType(PendingGearSync, "disc") = .{
                             .avatar_id = draft.avatar_id,
                             .spec = dspec,
                             .props_buf = pbuf,
                             .props_len = @intCast(dspec.properties.len),
-                        } };
+                        };
+                        if (self.loadout.selectedName()) |sel_name| {
+                            payload.preset_name_len = copyPresetName(&payload.preset_name, sel_name);
+                        }
+                        self.pending_gear_sync = .{ .disc = payload };
+                        self.pending_gear_sync_reason = .synced;
                     } else |_| {
                         self.pending_gear_sync = .none;
+                        self.pending_gear_sync_reason = .non_standard_custom;
                     }
                 } else {
                     self.pending_gear_sync = .none;
+                    self.pending_gear_sync_reason = if (!std_ok) .non_standard_custom else .user_unchecked;
                 }
                 gui.pyrois_gui_close_popup();
             } else |err| {
@@ -3354,7 +3428,25 @@ test "Combat.poll settles practice override, arms loadout reinspect, and clears 
     try std.testing.expect(!combat.busy());
     try std.testing.expect(combat.needs_reinspect_after_apply);
 
-    // 3. Server stop clears transient tokens and flags cleanly.
+    // 3. Surgical gear edit distinguishes user_unchecked vs non_standard_custom feedback text.
+    combat.needs_reinspect_after_apply = false;
+    combat.pending_gear_edit_token = 7;
+    combat.pending_gear_edit_is_disc = true;
+    combat.pending_gear_sync = .none;
+    combat.pending_gear_sync_reason = .user_unchecked;
+    combat.poll(&host, .{ .state = .running, .admin_pending = false, .admin_ok = true, .admin_token = 7 });
+    try std.testing.expectEqualStrings("已修改角色身上的驱动盘。", std.mem.sliceTo(&combat.feedback, 0));
+    try std.testing.expect(combat.needs_reinspect_after_apply);
+
+    combat.needs_reinspect_after_apply = false;
+    combat.pending_gear_edit_token = 8;
+    combat.pending_gear_edit_is_disc = true;
+    combat.pending_gear_sync = .none;
+    combat.pending_gear_sync_reason = .non_standard_custom;
+    combat.poll(&host, .{ .state = .running, .admin_pending = false, .admin_ok = true, .admin_token = 8 });
+    try std.testing.expectEqualStrings("已修改角色身上的驱动盘（自由定制词条仅生效于角色实装）。", std.mem.sliceTo(&combat.feedback, 0));
+
+    // 4. Server stop clears transient tokens and flags cleanly.
     combat.pending_inspect_token = 9;
     combat.poll(&host, .{ .state = .stopped });
     try std.testing.expect(!combat.busy());
