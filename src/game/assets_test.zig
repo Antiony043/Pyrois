@@ -421,6 +421,12 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     try std.testing.expectEqualStrings("普通攻击：唇枪舌剑", bin_assets.resolveSkillLabel(1691001, .zh_cn).?);
     try std.testing.expect(bin_assets.findAvatarSkillName(1601206) != null);
     try std.testing.expect(bin_assets.resolveSkillLabel(1601206, .zh_cn) == null);
+
+    // BigScene-Hadal layer metadata (69055101 -> big_scene 105002, floor 173703, spawn (4, 1232, -856)).
+    const veritas_layer = bin_assets.findLayerInfo(69055101).?;
+    try std.testing.expectEqual(@as(u32, 105002), veritas_layer.big_scene_id);
+    try std.testing.expectEqual(@as(u32, 173703), veritas_layer.floor_id);
+    try std.testing.expectEqual([3]i32{ 4, 1232, -856 }, veritas_layer.spawn_pos);
 }
 
 test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligned offset and bad bool" {
@@ -446,11 +452,13 @@ test "templates.bin rejects corrupt magic, version, CRC32, truncation, misaligne
     buf[0] ^= 0xff;
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
 
-    // Bad version (including legacy v1/v2)
+    // Bad version (including legacy v1/v2/v3)
     @memcpy(buf, valid);
     buf[8] = 1;
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
     buf[8] = 2;
+    try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
+    buf[8] = 3;
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
     buf[8] = 99;
     try std.testing.expectError(error.InvalidTemplateBinary, Assets.TemplateBin.decodeAllTables(out.arena.allocator(), buf, &out));
@@ -559,6 +567,13 @@ test "unsorted template tables and invalid default_npcs are rejected" {
     assets.equipment_slot_rules = &.{.{ .id = 1, .rarity = 4, .slot = 1, .main_pool_id = 401, .sub_pool_id = 4000, .upgrade_step = 0, .max_level = 15 }};
     try std.testing.expectError(error.InvalidTemplate, assets.validate());
     assets.equipment_slot_rules = actual_sr;
+
+    const actual_li = assets.layer_infos;
+    assets.layer_infos = &.{.{ .layer_id = 69055101, .layer_room_ids = &.{690551011}, .big_scene_id = 105002, .floor_id = 0 }};
+    try std.testing.expectError(error.InvalidTemplate, assets.validate());
+    assets.layer_infos = &.{.{ .layer_id = 69055101, .layer_room_ids = &.{690551011}, .big_scene_id = 105002, .floor_id = 999999 }};
+    try std.testing.expectError(error.InvalidReference, assets.validate());
+    assets.layer_infos = actual_li;
 
     try assets.validate();
 }
@@ -899,7 +914,7 @@ test "templates.bin v3 and loadGuiCatalog reject truncated buffers, OOB/overflow
         hdr.crc32 = std.hash.Crc32.hash(buf[20..]);
         try expectAllInvalid(a, io, tmp.dir, buf, true, true);
     }
-    for ([_]u32{ 0, 4, 0xffffffff }) |bad_ver| {
+    for ([_]u32{ 0, 3, 5, 0xffffffff }) |bad_ver| {
         @memcpy(buf, valid);
         const hdr: *Assets.TemplateBin.Header = @ptrCast(buf.ptr);
         hdr.version = bad_ver;

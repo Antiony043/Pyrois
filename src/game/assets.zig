@@ -77,7 +77,13 @@ pub const Form = extern struct { id: u32, avatar_id: u32 };
 pub const BigScenePortal = extern struct { id: u32, area_id: u32 };
 pub const BattleEvent = extern struct { id: u32, local_play_type: u32 };
 pub const PlayType = extern struct { id: u32, local_play_type: u32 };
-pub const LayerInfo = struct { layer_id: u32, layer_room_ids: []const u32 };
+pub const LayerInfo = struct {
+    layer_id: u32,
+    layer_room_ids: []const u32,
+    big_scene_id: u32 = 0,
+    floor_id: u32 = 0,
+    spawn_pos: [3]i32 = .{ 0, 0, 0 },
+};
 pub const DefaultNpc = extern struct { section_id: u32, tag_id: u32, interact_id: u32 };
 pub const Rotation = struct { entrance_id: u32, group_id: u32, zone_id: u32, last_layer: u32 };
 pub const ZoneQuest = extern struct { quest_id: u32, layer_id: u32 };
@@ -743,6 +749,18 @@ pub fn validateWithDiagnostics(assets: *const Assets, diag: ?*LoadDiagnostics) !
     try unique(BattleEvent, assets.battle_events, "id", "BattleEventConfigTemplateTb.zon", diag);
     try unique(PlayType, assets.play_types, "id", "PlayTypeMappingTemplateTb.zon", diag);
     try unique(LayerInfo, assets.layer_infos, "layer_id", "LayerInfoTemplateTb.zon", diag);
+    for (assets.layer_infos) |info| {
+        if (info.big_scene_id != 0) {
+            if (info.floor_id == 0) {
+                LoadDiagnostics.recordFile(diag, .asset_validate, "LayerInfoTemplateTb.zon", 0, 0, "big scene layer missing floor_id", .{});
+                return error.InvalidTemplate;
+            }
+            if (assets.world.floors.len != 0 and assets.world.findFloor(info.floor_id) == null) {
+                LoadDiagnostics.record(diag, .asset_validate, null, info.floor_id, null, "big scene layer references missing floor", .{});
+                return error.InvalidReference;
+            }
+        }
+    }
     try unique2(DefaultNpc, assets.default_npcs, "section_id", "tag_id", "MainCityDefaultNpcTb.zon", diag);
     try unique(HadalRoomBuff, assets.hadal_room_buffs, "room_id", "HadalRoomBuffTemplateTb.zon", diag);
     try unique(HadalBuff, assets.hadal_buffs, "id", "HadalBuffTemplateTb.zon", diag);

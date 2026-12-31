@@ -315,9 +315,9 @@
             "source_commit": "CNBetaWin3.5.3-r1",
             "source_path": "TemplateTb/LayerInfoTemplateTb",
             "origin": "converted",
-            "bytes": 70106,
-            "sha256": "a9f696af115f0d45c427b3a74469b44e486f50507b59d5b0faae4d5d04c11302",
-            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3, cross-checked against analytics-server 4d9a6dc)"
+            "bytes": 70207,
+            "sha256": "430ecbce9f895baf697fa10149d3bf09531d4a220181f6fda26d930a2f716c1a",
+            "converter": "Pyrois Phlegon ZON table converter (CNBetaWin3.5.3, cross-checked against analytics-server 4d9a6dc; BigScene floor & spawn metadata populated)"
         },
         {
             "path": "assets/phlegon/filecfg/MainCityDefaultNpcTb.zon",

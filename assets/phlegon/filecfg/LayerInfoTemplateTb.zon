@@ -3146,6 +3146,9 @@
     .{
         .layer_id = 69055101,
         .layer_room_ids = .{690551011},
+        .big_scene_id = 105002,
+        .floor_id = 173703,
+        .spawn_pos = .{ 4, 1232, -856 },
     },
     .{
         .layer_id = 69055102,

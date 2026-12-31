@@ -15,7 +15,7 @@ comptime {
 
 pub const filename = "templates.bin";
 pub const magic: [8]u8 = "PYROIST1".*;
-pub const format_version: u32 = 3;
+pub const format_version: u32 = 4;
 
 pub const Section = extern struct {
     off: u32,
@@ -229,8 +229,14 @@ const RawLayerInfo = extern struct {
     layer_id: u32,
     rooms_start: u32,
     rooms_len: u32,
+    big_scene_id: u32,
+    floor_id: u32,
+    spawn_x: i32,
+    spawn_y: i32,
+    spawn_z: i32,
 
     comptime {
+        std.debug.assert(@sizeOf(RawLayerInfo) == 32);
         std.debug.assert(std.meta.hasUniqueRepresentation(RawLayerInfo));
     }
 };
@@ -378,7 +384,16 @@ pub fn encode(allocator: Allocator, assets: *const Assets) ![]u8 {
     for (assets.layer_infos, raw_layers) |item, *dst| {
         const start: u32 = @intCast(u32s.items.len);
         try u32s.appendSlice(allocator, item.layer_room_ids);
-        dst.* = .{ .layer_id = item.layer_id, .rooms_start = start, .rooms_len = @intCast(item.layer_room_ids.len) };
+        dst.* = .{
+            .layer_id = item.layer_id,
+            .rooms_start = start,
+            .rooms_len = @intCast(item.layer_room_ids.len),
+            .big_scene_id = item.big_scene_id,
+            .floor_id = item.floor_id,
+            .spawn_x = item.spawn_pos[0],
+            .spawn_y = item.spawn_pos[1],
+            .spawn_z = item.spawn_pos[2],
+        };
     }
 
     const raw_area_groups = try allocator.alloc(RawAreaGroup, assets.area_groups.len);
@@ -627,6 +642,9 @@ pub fn decodeAllTables(arena: Allocator, bytes: []align(4) const u8, assets: *As
         dst.* = .{
             .layer_id = raw.layer_id,
             .layer_room_ids = try subSlice(u32, v.u32s, raw.rooms_start, raw.rooms_len),
+            .big_scene_id = raw.big_scene_id,
+            .floor_id = raw.floor_id,
+            .spawn_pos = .{ raw.spawn_x, raw.spawn_y, raw.spawn_z },
         };
     }
     assets.layer_infos = layer_infos;
@@ -1066,6 +1084,9 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
             dst.* = .{
                 .layer_id = raw.layer_id,
                 .layer_room_ids = try subSlice(u32, v.u32s, raw.rooms_start, raw.rooms_len),
+                .big_scene_id = raw.big_scene_id,
+                .floor_id = raw.floor_id,
+                .spawn_pos = .{ raw.spawn_x, raw.spawn_y, raw.spawn_z },
             };
         }
         catalog.layer_infos = layer_infos;
@@ -1224,6 +1245,9 @@ pub fn loadGuiCatalog(allocator: Allocator, io: std.Io, assets_dir: std.Io.Dir) 
         dst.* = .{
             .layer_id = item.layer_id,
             .layer_room_ids = try arena.dupe(u32, item.layer_room_ids),
+            .big_scene_id = item.big_scene_id,
+            .floor_id = item.floor_id,
+            .spawn_pos = item.spawn_pos,
         };
     }
     catalog.layer_infos = layer_infos;
