@@ -178,7 +178,7 @@ fn fillAvatarSkillAndAnomaly(
     @memcpy(member.top_anomalies[0..keep_anomalies], aggregated_anomalies.items[0..keep_anomalies]);
 }
 
-fn mergeSummaryMember(summary: *Session.BattleSummary, incoming: Session.BattleSummary.Member) void {
+fn mergeSummaryMember(summary: *Session.BattleSummary, incoming: Session.BattleSummary.Member) bool {
     for (summary.members[0..summary.member_count]) |*existing| {
         if (existing.is_buddy == incoming.is_buddy and existing.id == incoming.id) {
             existing.damage +|= incoming.damage;
@@ -188,10 +188,11 @@ fn mergeSummaryMember(summary: *Session.BattleSummary, incoming: Session.BattleS
             existing.recover +|= incoming.recover;
             existing.shield +|= incoming.shield;
             summary.total_damage +|= incoming.damage;
-            return;
+            return true;
         }
     }
     summary.appendMember(incoming);
+    return false;
 }
 
 pub fn collect(
@@ -266,16 +267,22 @@ pub fn collect(
             summary.source = .battle_stats;
             for (stats.avatar_list.items) |av| {
                 const dmg = clampDamage(av.damage);
-                mergeSummaryMember(&summary, .{
+                const merged = mergeSummaryMember(&summary, .{
                     .id = av.avatar_id,
                     .is_buddy = false,
                     .damage = dmg,
                     .dps = Session.BattleSummary.computeDps(dmg, summary.duration_ms),
                 });
+                if (merged) {
+                    std.log.warn(
+                        "Battle statistics contains duplicate avatar_id={d} in single settlement packet (extra_damage={d})",
+                        .{ av.avatar_id, dmg },
+                    );
+                }
             }
             for (stats.buddy_list.items) |b| {
                 const dmg = clampDamage(b.damage);
-                mergeSummaryMember(&summary, .{
+                _ = mergeSummaryMember(&summary, .{
                     .id = b.buddy_id,
                     .is_buddy = true,
                     .damage = dmg,
@@ -287,6 +294,7 @@ pub fn collect(
             }
             attachContributionShares(&summary, active_battle, fr.battle_data_record);
             summary.total_dps = Session.BattleSummary.computeDps(summary.total_damage, summary.duration_ms);
+            logBattleStatsTrace(stats, &summary);
             return summary;
         }
     }
@@ -354,7 +362,7 @@ pub fn collect(
         if (has_avatars or has_buddy) {
             summary.source = .battle_data_record;
             for (record.avatar_member_list.items) |m| {
-                mergeSummaryMember(&summary, .{
+                _ = mergeSummaryMember(&summary, .{
                     .id = m.avatar_id,
                     .is_buddy = false,
                     .damage = m.damage,
@@ -366,7 +374,7 @@ pub fn collect(
                 });
             }
             if (record.buddy_member_data) |b| if (b.buddy_id != 0) {
-                mergeSummaryMember(&summary, .{
+                _ = mergeSummaryMember(&summary, .{
                     .id = b.buddy_id,
                     .is_buddy = true,
                     .damage = b.damage,
@@ -384,6 +392,48 @@ pub fn collect(
 
     summary.source = .none;
     return summary;
+}
+
+fn logBattleStatsTrace(stats: pb.BattleStatistics, summary: *const Session.BattleSummary) void {
+    std.log.debug(
+        "Battle settlement trace: zone={d} layer={d} scene={d} duration_ms={d} raw_avatars={d} raw_buddies={d} total_damage={d} total_dps={d}",
+        .{
+            summary.zone_id,
+            summary.layer_index,
+            summary.scene_id,
+            summary.duration_ms,
+            stats.avatar_list.items.len,
+            stats.buddy_list.items.len,
+            summary.total_damage,
+            summary.total_dps,
+        },
+    );
+    for (stats.avatar_list.items) |av| {
+        var skill0_dmg: u64 = 0;
+        var named_skill_dmg: u64 = 0;
+        for (av.skill_list.items) |sk| {
+            const d = clampDamage(sk.damage);
+            if (sk.skill_id == 0) {
+                skill0_dmg +|= d;
+            } else {
+                named_skill_dmg +|= d;
+            }
+        }
+        var anomaly_sum: u64 = 0;
+        for (av.anomaly_list.items) |an| anomaly_sum +|= clampDamage(an.damage);
+        std.log.debug(
+            "  avatar={d} raw_damage={d} skill_damage={d} named_skills={d} skill0={d} anomaly_sum={d} skill_entries={d}",
+            .{
+                av.avatar_id,
+                av.damage,
+                av.skill_damage,
+                named_skill_dmg,
+                skill0_dmg,
+                anomaly_sum,
+                av.skill_list.items.len,
+            },
+        );
+    }
 }
 
 fn attachContributionShares(
@@ -563,4 +613,65 @@ test "anomalyTypeName maps all 14 verified anomaly_type IDs in ZH and EN with fa
     try std.testing.expectEqual(@as(u64, 490_881), anomalies[1].damage);
     try std.testing.expectEqualStrings("感电", anomalyTypeName(anomalies[1].anomaly_type, false).?);
     try std.testing.expectEqualStrings("Shock", anomalyTypeName(anomalies[1].anomaly_type, true).?);
+}
+
+test "collect keeps consecutive settlements for identical stage and squad strictly isolated" {
+    const gpa = std.testing.allocator;
+    var prep_arena: std.heap.ArenaAllocator = .init(gpa);
+    defer prep_arena.deinit();
+    const pa = prep_arena.allocator();
+
+    const hadal_battle: Session.ActiveBattle = .{ .hadal = .init(.{
+        .zone_id = 6905511,
+        .layer_id = 69055113,
+        .layer_index = 3,
+        .sub_layer_index = 0,
+        .layer_item_id = 0,
+        .first_room_avatars = .fromSlice(&.{ 1601, 1571, 1661 }),
+        .second_room_avatars = .{},
+        .first_room_buddy_id = 54024,
+        .second_room_buddy_id = 0,
+        .scene_id = 6900103,
+        .quest_id = 1227090003,
+        .play_type_id = 15,
+        .local_play_type = 0,
+        .enemy_scale = 0,
+    }) };
+
+    // Run 1 payload: 70.735s clear.
+    var run1: pb.BattleStatistics = .{ .scene_id = 6900103, .duration_ms = 70_735, .result = 1 };
+    var av1_r1: pb.BattleAvatarStats = .{ .avatar_id = 1601, .damage = 193_090_567 };
+    try av1_r1.skill_list.append(pa, .{ .skill_id = 0, .damage = 67_011_461 });
+    try av1_r1.skill_list.append(pa, .{ .skill_id = 1601010, .damage = 29_725_858 });
+    try run1.avatar_list.append(pa, av1_r1);
+    try run1.avatar_list.append(pa, .{ .avatar_id = 1571, .damage = 15_881_412 });
+    try run1.buddy_list.append(pa, .{ .buddy_id = 54024, .damage = 176_011 });
+    const raw1 = try codec.encodeAlloc(.main, pa, run1);
+
+    // Run 2 payload: 51.866s clear on the exact same boss & squad, with independent per-member totals.
+    var run2: pb.BattleStatistics = .{ .scene_id = 6900103, .duration_ms = 51_866, .result = 1 };
+    var av1_r2: pb.BattleAvatarStats = .{ .avatar_id = 1601, .damage = 411_563_291 };
+    try av1_r2.skill_list.append(pa, .{ .skill_id = 0, .damage = 301_890_839 });
+    try av1_r2.skill_list.append(pa, .{ .skill_id = 1601010, .damage = 15_596_860 });
+    try run2.avatar_list.append(pa, av1_r2);
+    try run2.avatar_list.append(pa, .{ .avatar_id = 1571, .damage = 7_644_060 });
+    try run2.buddy_list.append(pa, .{ .buddy_id = 54024, .damage = 119_703 });
+    const raw2 = try codec.encodeAlloc(.main, pa, run2);
+
+    var arena1: std.heap.ArenaAllocator = .init(gpa);
+    defer arena1.deinit();
+    const s1 = collect(arena1.allocator(), hadal_battle, .{ .result = 1, .battle_stats_raw = raw1 }, 1000);
+
+    var arena2: std.heap.ArenaAllocator = .init(gpa);
+    defer arena2.deinit();
+    const s2 = collect(arena2.allocator(), hadal_battle, .{ .result = 1, .battle_stats_raw = raw2 }, 2000);
+
+    try std.testing.expectEqual(@as(u64, 193_090_567 + 15_881_412 + 176_011), s1.total_damage);
+    try std.testing.expectEqual(@as(u64, 411_563_291 + 7_644_060 + 119_703), s2.total_damage);
+    // Run 2 reflects only Run 2's packet (no carryover from Run 1 on any member or skill).
+    try std.testing.expectEqual(@as(u64, 7_644_060), s2.memberSlice()[1].damage);
+    try std.testing.expectEqual(@as(u64, 119_703), s2.memberSlice()[2].damage);
+    try std.testing.expectEqual(@as(u64, 301_890_839), s2.memberSlice()[0].topSkills()[0].damage);
+    try std.testing.expectEqual(@as(u64, 15_596_860), s2.memberSlice()[0].topSkills()[1].damage);
+    try std.testing.expectEqual(Session.BattleSummary.computeDps(s2.total_damage, 51_866), s2.total_dps);
 }
