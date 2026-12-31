@@ -1090,6 +1090,106 @@ pub const EnterFloorScNotify = struct {
     control_entity: ?SceneEntityInfo = null,
     scene_id: u32 = 0,
     pos: ?Vector3 = null,
+    big_scene_team: ?BigSceneTeamData = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonFloorInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonFloorInfo";
+    floor_id: u32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonHadalInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonHadalInfo";
+    layer_index: u32 = 0,
+    room_index: u32 = 0,
+    layer_item_id: u32 = 0,
+    zone_id: u32 = 0,
+    sub_layer_index: u32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonSeedInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonSeedInfo";
+    seed: u32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonInfo";
+    floor_list: std.ArrayList(BigSceneDungeonFloorInfo) = .empty,
+    big_scene_id: u32 = 0,
+    dungeon_uid: u32 = 0,
+    hadal_info: ?BigSceneDungeonHadalInfo = null,
+    seed_info: ?BigSceneDungeonSeedInfo = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEnterScNotify = struct {
+    pub const pb_desc_name = "BigSceneDungeonEnterScNotify";
+    dungeon_info: ?BigSceneDungeonInfo = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonHadalEnd = struct {
+    pub const pb_desc_name = "BigSceneDungeonHadalEnd";
+    fight_result: ?FightResult = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEndInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonEndInfo";
+    score: u32 = 0,
+    param: u32 = 0,
+    end_type: u32 = 0,
+    hadal_end: ?BigSceneDungeonHadalEnd = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const EndBigSceneDungeonCsReq = struct {
+    pub const pb_desc_name = "EndBigSceneDungeonCsReq";
+    end_info: ?BigSceneDungeonEndInfo = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonQuestResult = struct {
+    pub const pb_desc_name = "BigSceneDungeonQuestResult";
+    quest_id: u32 = 0,
+    rank: u32 = 0,
+    avatar_contribution_list: std.ArrayList(AvatarContributionInfo) = .empty,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonHadalSummary = struct {
+    pub const pb_desc_name = "BigSceneDungeonHadalSummary";
+    hadal_summary: ?HadalDungeonSummary = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEndSummary = struct {
+    pub const pb_desc_name = "BigSceneDungeonEndSummary";
+    hadal_summary: ?BigSceneDungeonHadalSummary = null,
+    quest_result: ?BigSceneDungeonQuestResult = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEndScNotify = struct {
+    pub const pb_desc_name = "BigSceneDungeonEndScNotify";
+    summary: ?BigSceneDungeonEndSummary = null,
+    result: u32 = 0,
 
     pub const init: @This() = .{};
 };

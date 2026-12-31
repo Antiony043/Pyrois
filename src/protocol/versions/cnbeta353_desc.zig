@@ -389,6 +389,73 @@ pub const EnterFloorScNotify = struct {
     pub const control_entity_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
     pub const scene_id_field_desc: FieldDesc = .{ .number = 14, .xor = 10686 };
     pub const pos_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const big_scene_team_field_desc: FieldDesc = .{ .number = 1685, .xor = 0 };
+};
+
+pub const BigSceneDungeonFloorInfo = struct {
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 14, .xor = 4788 };
+};
+
+pub const BigSceneDungeonHadalInfo = struct {
+    pub const layer_index_field_desc: FieldDesc = .{ .number = 5, .xor = 16039 };
+    pub const room_index_field_desc: FieldDesc = .{ .number = 6, .xor = 5227 };
+    pub const layer_item_id_field_desc: FieldDesc = .{ .number = 8, .xor = 8393 };
+    pub const zone_id_field_desc: FieldDesc = .{ .number = 12, .xor = 8679 };
+    pub const sub_layer_index_field_desc: FieldDesc = .{ .number = 14, .xor = 2655 };
+};
+
+pub const BigSceneDungeonSeedInfo = struct {
+    pub const seed_field_desc: FieldDesc = .{ .number = 5, .xor = 10357 };
+};
+
+pub const BigSceneDungeonInfo = struct {
+    pub const floor_list_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const big_scene_id_field_desc: FieldDesc = .{ .number = 13, .xor = 337 };
+    pub const dungeon_uid_field_desc: FieldDesc = .{ .number = 644, .xor = 1172 };
+    pub const hadal_info_field_desc: FieldDesc = .{ .number = 764, .xor = 0 };
+    pub const seed_info_field_desc: FieldDesc = .{ .number = 1312, .xor = 0 };
+};
+
+pub const BigSceneDungeonEnterScNotify = struct {
+    pub const cmd_id: u16 = 976;
+    pub const dungeon_info_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+};
+
+pub const BigSceneDungeonHadalEnd = struct {
+    pub const fight_result_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
+};
+
+pub const BigSceneDungeonEndInfo = struct {
+    pub const score_field_desc: FieldDesc = .{ .number = 8, .xor = 958 };
+    pub const param_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+    pub const end_type_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
+    pub const hadal_end_field_desc: FieldDesc = .{ .number = 1566, .xor = 0 };
+};
+
+pub const EndBigSceneDungeonCsReq = struct {
+    pub const cmd_id: u16 = 8521;
+    pub const end_info_field_desc: FieldDesc = .{ .number = 6, .xor = 0 };
+};
+
+pub const BigSceneDungeonQuestResult = struct {
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 8, .xor = 5322 };
+    pub const rank_field_desc: FieldDesc = .{ .number = 9, .xor = 4670 };
+    pub const avatar_contribution_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+};
+
+pub const BigSceneDungeonHadalSummary = struct {
+    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+};
+
+pub const BigSceneDungeonEndSummary = struct {
+    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const quest_result_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+};
+
+pub const BigSceneDungeonEndScNotify = struct {
+    pub const cmd_id: u16 = 8191;
+    pub const summary_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const result_field_desc: FieldDesc = .{ .number = 13, .xor = 3889 };
 };
 
 pub const EntityMotionInfo = struct {

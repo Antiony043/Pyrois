@@ -278,6 +278,7 @@ test "features.forDesc disables pruned optional capabilities while keeping core 
         pub const BattleRecordMemberData = desc.BattleRecordMemberData;
         pub const DummyScRsp = desc.DummyScRsp;
         pub const BigSceneAvatarInfo = desc.BigSceneAvatarInfo;
+        pub const BigSceneTeamData = desc.BigSceneTeamData;
         pub const EnterFloorScNotify = desc.EnterFloorScNotify;
         pub const FloorPositionInfo = desc.FloorPositionInfo;
         pub const RollbackPointInfo = desc.RollbackPointInfo;
@@ -355,6 +356,7 @@ test "features.forDesc disables pruned optional capabilities while keeping core 
         pub const BattleRecordMemberData = desc.BattleRecordMemberData;
         pub const DummyScRsp = desc.DummyScRsp;
         pub const BigSceneAvatarInfo = desc.BigSceneAvatarInfo;
+        pub const BigSceneTeamData = desc.BigSceneTeamData;
         pub const EnterFloorScNotify = desc.EnterFloorScNotify;
         pub const FloorPositionInfo = desc.FloorPositionInfo;
         pub const RollbackPointInfo = desc.RollbackPointInfo;
