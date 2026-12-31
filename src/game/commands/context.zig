@@ -291,6 +291,20 @@ pub const SyncBuilder = struct {
         self.dirty = true;
     }
 
+    /// Emits weapon deletion IDs (`ItemSync.del_ids_1`, wire field 5).
+    pub fn setDelWeapons(self: *SyncBuilder, arena: Allocator, uids: []const u32) !void {
+        if (self.sync.item == null) self.sync.item = .{};
+        try self.sync.item.?.del_ids_1.appendSlice(arena, uids);
+        self.dirty = true;
+    }
+
+    /// Emits Drive Disc deletion IDs (`ItemSync.del_ids_15`, wire field 12).
+    pub fn setDelDiscs(self: *SyncBuilder, arena: Allocator, uids: []const u32) !void {
+        if (self.sync.item == null) self.sync.item = .{};
+        try self.sync.item.?.del_ids_15.appendSlice(arena, uids);
+        self.dirty = true;
+    }
+
     pub fn emit(self: *const SyncBuilder, arena: Allocator, result: *Result) !void {
         if (!self.dirty) return;
         try result.emit(arena, 0, self.sync);
