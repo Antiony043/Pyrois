@@ -16,6 +16,7 @@ namespace {
 struct UiHost {
     ImGuiContext* imgui = nullptr;
     ImFont* display_font = nullptr;
+    ImFont* serif_display_font = nullptr;
     ImFont* rank_font = nullptr;
     ImFont* heading_font = nullptr;
     ImFont* body_font = nullptr;
@@ -186,6 +187,14 @@ bool pyrois_gui_open(bool hidden) {
     const char* display_han = pick_existing_font(display_han_candidates, 2, "msyhbd.ttc");
     ui.display_font = add_ui_font(display_latin, display_han, 23.0f, 1.05f);
 
+    // Editorial serif display typeface for Drive Disc titles: Georgia Bold (Latin) paired with a
+    // matching Chinese Song serif (STZhongsong -> Noto Serif SC -> STSong -> SimSun -> YaHei Bold).
+    const char* serif_han_candidates[] = {
+        "STZHONGS.TTF", "NotoSerifSC-VF.ttf", "STSONG.TTF", "simsun.ttc", "msyhbd.ttc",
+    };
+    const char* serif_han = pick_existing_font(serif_han_candidates, 5, "msyhbd.ttc");
+    ui.serif_display_font = add_ui_font(display_latin, serif_han, 23.0f, 1.10f);
+
     // Latin-only bold italic typeface for borderless S/A/B rank monograms (minimal atlas footprint).
     const char* rank_candidates[] = {"georgiaz.ttf", "georgiab.ttf", "segoeuiz.ttf", "segoeuib.ttf"};
     const char* rank_latin = pick_existing_font(rank_candidates, 4, "segoeuib.ttf");
@@ -203,7 +212,7 @@ bool pyrois_gui_open(bool hidden) {
     const char* mono_candidates[] = {"CascadiaMono.ttf", "consola.ttf"};
     const char* mono = pick_existing_font(mono_candidates, 2, "consola.ttf");
     ui.console_font = add_ui_font(mono, "msyh.ttc", 14.0f, 1.05f);
-    pyrois::ui::set_fonts(ui.body_font, ui.heading_font, ui.console_font, ui.display_font, ui.rank_font);
+    pyrois::ui::set_fonts(ui.body_font, ui.heading_font, ui.console_font, ui.display_font, ui.rank_font, ui.serif_display_font);
 
     ui.platform_ready = ImGui_ImplWin32_Init(pyrois_platform_window_handle());
     if (!ui.platform_ready) return pyrois_platform_fail("ImGui_ImplWin32_Init", pyrois_hresult_fail);

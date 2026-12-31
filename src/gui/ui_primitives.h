@@ -45,6 +45,7 @@ struct Fonts {
     ImFont* mono = nullptr;
     ImFont* display = nullptr;
     ImFont* rank = nullptr;
+    ImFont* serif_display = nullptr;
 };
 
 struct Palette {
@@ -245,7 +246,7 @@ struct TableCol {
 
 // Process-wide UI primitive state owned by ui_primitives.cpp.
 void set_theme(bool dark, float dpi_scale) noexcept;
-void set_fonts(ImFont* body, ImFont* semi, ImFont* mono, ImFont* display = nullptr, ImFont* rank = nullptr) noexcept;
+void set_fonts(ImFont* body, ImFont* semi, ImFont* mono, ImFont* display = nullptr, ImFont* rank = nullptr, ImFont* serif_display = nullptr) noexcept;
 void reset_state() noexcept;
 void begin_frame(const ImGuiIO& io, bool user_reduced_motion, bool system_reduced_motion) noexcept;
 bool needs_repaint() noexcept;

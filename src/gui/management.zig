@@ -1639,7 +1639,7 @@ fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, b
             i18n.bufPrintTruncateZ(&slot_buf, "[{d}]", .{s})
         else
             tr("随机", "Rnd");
-        gui.pyrois_gui_v9_item_header('S', set_nm, slot_tag, inner_w);
+        gui.pyrois_gui_v9_item_header(0, set_nm, slot_tag, inner_w);
         gui.pyrois_gui_v9_hairline(true);
         gui.pyrois_gui_v9_micro_label(tr("主属性", "Main Stat"));
         if (p.random_slot) |s| {
@@ -1671,18 +1671,13 @@ fn drawDiscPreviewCard(panel: *const Panel, side_by_side: bool, width_px: f32, b
     const slot = if (is_free) p.custom_disc.slot else p.normal_disc.slot;
     const lv: u8 = if (is_free) p.custom_disc.level else 15;
     const quality: Disc.Quality = if (is_free) p.custom_disc.quality else .s;
-    const rank_ch: u8 = switch (quality) {
-        .s => 'S',
-        .a => 'A',
-        .b => 'B',
-    };
 
     var set_buf: [64]u8 = undefined;
     var slot_buf: [16]u8 = undefined;
     const set_nm = if (suit == 0) tr("未选择套装", "No set selected") else Names.lookupLocale(.disc, suit, locale) orelse i18n.bufPrintTruncateZ(&set_buf, "ID {d}", .{suit});
     const slot_tag = i18n.bufPrintTruncateZ(&slot_buf, "[{d}]", .{slot});
 
-    gui.pyrois_gui_v9_item_header(rank_ch, set_nm, slot_tag, inner_w);
+    gui.pyrois_gui_v9_item_header(0, set_nm, slot_tag, inner_w);
     gui.pyrois_gui_v9_hairline(true);
 
     gui.pyrois_gui_v9_micro_label(tr("主属性", "Main Stat"));

@@ -226,12 +226,13 @@ void set_theme(bool dark, float dpi_scale) noexcept {
     g_ui.m.dpi_scale = std::max(0.75f, dpi_scale);
 }
 
-void set_fonts(ImFont* body, ImFont* semi, ImFont* mono, ImFont* display, ImFont* rank) noexcept {
+void set_fonts(ImFont* body, ImFont* semi, ImFont* mono, ImFont* display, ImFont* rank, ImFont* serif_display) noexcept {
     g_ui.f.body = body;
     g_ui.f.semi = semi ? semi : body;
     g_ui.f.mono = mono ? mono : body;
     g_ui.f.display = display ? display : g_ui.f.semi;
     g_ui.f.rank = rank ? rank : g_ui.f.display;
+    g_ui.f.serif_display = serif_display ? serif_display : g_ui.f.display;
 }
 
 void reset_state() noexcept {
@@ -2208,15 +2209,43 @@ void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_ta
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
     const float w = std::max(1.0f, width_px);
+    const bool has_rank = (rank != '\0');
     const float emblem_sz = m.px(36.0f);
-    const float h = emblem_sz;
+    const float h = has_rank ? emblem_sz : m.px(38.0f);
     const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    pyrois::ui::draw_rank_emblem(dl, a, emblem_sz, rank);
-
     const bool has_slot = (slot_tag && slot_tag[0] != '\0');
     const float slot_w = has_slot ? (pyrois::ui::measure_text(f.mono, m.fs_meta, slot_tag).x + m.px(14.0f)) : 0.0f;
+    const char* t = title ? title : "";
+
+    if (!has_rank) {
+        // Drive Disc header: omit rank emblem, anchor slot tag on the left, and right-align an enlarged
+        // Georgia Bold / serif disc title on the right.
+        if (has_slot) {
+            const float sh = m.px(25.0f);
+            const ImVec2 sa{a.x, std::floor(a.y + (h - sh) * 0.5f)};
+            const ImVec2 sb{sa.x + slot_w, sa.y + sh};
+            dl->AddRectFilled(sa, sb, pal.bg_card, m.px(6.0f));
+            dl->AddRect(sa, sb, pal.border, m.px(6.0f), 0, 1.0f);
+            pyrois::ui::draw_text_center(dl, f.mono, m.fs_meta, sa, sb, pal.text_secondary, slot_tag);
+        }
+        ImFont* title_font = f.serif_display ? f.serif_display : (f.display ? f.display : f.semi);
+        const float title_sz = 23.0f;
+        const float left_bound = has_slot ? (a.x + slot_w + m.px(10.0f)) : a.x;
+        const float max_tw = std::max(24.0f, (a.x + w) - left_bound);
+        const ImVec2 ts = pyrois::ui::measure_text(title_font, title_sz, t);
+        const float tx = (ts.x <= max_tw) ? std::floor(a.x + w - ts.x) : left_bound;
+        const float ty = std::floor(a.y + (h - ts.y) * 0.5f);
+        const auto er = pyrois::ui::draw_text_elided(dl, title_font, title_sz, {tx, ty}, max_tw,
+                                                     pal.text_primary, t, pyrois::ui::ElideMode::End);
+        ImGui::Dummy({w, h});
+        pyrois::ui::attach_truncated_tooltip(er.truncated, t);
+        return;
+    }
+
+    pyrois::ui::draw_rank_emblem(dl, a, emblem_sz, rank);
+
     if (has_slot) {
         const float sh = m.px(24.0f);
         const ImVec2 sa{std::floor(a.x + w - slot_w), std::floor(a.y + (h - sh) * 0.5f)};
@@ -2230,7 +2259,6 @@ void pyrois_gui_v9_item_header(char rank, const char* title, const char* slot_ta
     const float max_tw = std::max(24.0f, (a.x + w - (has_slot ? (slot_w + m.px(8.0f)) : 0.0f)) - tx);
     ImFont* title_font = f.display ? f.display : f.semi;
     const float title_sz = 20.0f;
-    const char* t = title ? title : "";
     const ImVec2 ts = pyrois::ui::measure_text(title_font, title_sz, t);
     const float ty = a.y + (h - ts.y) * 0.5f;
     const auto er = pyrois::ui::draw_text_elided(dl, title_font, title_sz, {tx, ty}, max_tw,
@@ -2437,11 +2465,11 @@ void pyrois_gui_v9_end_step_block() {
     if (!st.open) return;
 
     if (!st.is_last) {
-        ImGui::Dummy({0.0f, m.px(14.0f)});
+        ImGui::Dummy({0.0f, m.px(10.0f)});
         const float div_y = std::floor(ImGui::GetCursorScreenPos().y);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         pyrois::ui::draw_hairline_h(dl, st.content_x, st.right_x, div_y, true);
-        ImGui::Dummy({0.0f, m.px(14.0f)});
+        ImGui::Dummy({0.0f, m.px(10.0f)});
         const float next_top_y = std::floor(ImGui::GetCursorScreenPos().y);
         const float rail_y0 = st.circle_bottom_y + m.px(4.0f);
         const float rail_y1 = next_top_y - m.px(2.0f);
@@ -2498,17 +2526,24 @@ void pyrois_gui_v9_stat_cell(const char* label, const char* value, const char* d
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
     const float w = std::max(1.0f, width_px);
-    const float h = m.px(26.0f);
+    const float h = m.px(30.0f);
     const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
     const ImVec2 b{a.x + w, a.y + h};
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
     const char* l = label ? label : "";
     const char* v = value ? value : "";
+    ImFont* val_font = f.semi ? f.semi : f.mono;
+    const float val_sz = 16.5f;
     const bool has_delta = (delta_text && delta_text[0] != '\0');
-    const float delta_w = has_delta ? (pyrois::ui::measure_text(f.mono, m.fs_meta, delta_text).x + m.px(8.0f)) : 0.0f;
-    const float val_w = pyrois::ui::measure_text(f.mono, m.fs_body, v).x;
-    const float right_total = val_w + delta_w;
+    const float delta_w = has_delta ? (pyrois::ui::measure_text(val_font, m.fs_meta, delta_text).x + m.px(8.0f)) : 0.0f;
+    const float val_w = pyrois::ui::measure_text(val_font, val_sz, v).x;
+    const float right_reserve = val_w + delta_w + m.px(12.0f);
+
+    const float max_lw = std::max(24.0f, w - right_reserve);
+    const ImVec2 lts = pyrois::ui::measure_text(f.body, m.fs_meta, l);
+    const auto er = pyrois::ui::draw_text_elided(dl, f.body, m.fs_meta, {a.x + m.px(2.0f), a.y + (h - lts.y) * 0.5f},
+                                                 max_lw, pal.text_secondary, l, pyrois::ui::ElideMode::End);
 
     if (has_delta) {
         ImU32 dcol = pal.text_muted;
@@ -2518,14 +2553,16 @@ void pyrois_gui_v9_stat_cell(const char* label, const char* value, const char* d
             case PYROIS_STATUS_ERROR:   dcol = pal.err;  break;
             default:                    dcol = pal.text_secondary; break;
         }
-        pyrois::ui::draw_text_right_vc(dl, f.mono, m.fs_meta, b.x - m.px(2.0f), a.y, b.y, dcol, delta_text);
+        pyrois::ui::draw_text_right_vc(dl, val_font, m.fs_meta, b.x - m.px(2.0f), a.y, b.y, dcol, delta_text);
+        pyrois::ui::draw_text_right_vc(dl, val_font, val_sz, b.x - m.px(2.0f) - delta_w, a.y, b.y, pal.text_primary, v);
+    } else {
+        // Center the bold stat value inside the open space to the right of the label.
+        const float blank_left = a.x + m.px(2.0f) + er.drawn_width + m.px(8.0f);
+        const float blank_right = b.x - m.px(2.0f);
+        const float val_x = std::floor(blank_left + std::max(0.0f, (blank_right - blank_left - val_w) * 0.5f));
+        pyrois::ui::draw_text_vc(dl, val_font, val_sz, val_x, a.y, b.y, pal.text_primary, v);
     }
-    pyrois::ui::draw_text_right_vc(dl, f.mono, m.fs_body, b.x - m.px(2.0f) - delta_w, a.y, b.y, pal.text_primary, v);
 
-    const float max_lw = std::max(24.0f, w - right_total - m.px(10.0f));
-    const ImVec2 lts = pyrois::ui::measure_text(f.body, m.fs_meta, l);
-    const auto er = pyrois::ui::draw_text_elided(dl, f.body, m.fs_meta, {a.x + m.px(2.0f), a.y + (h - lts.y) * 0.5f},
-                                                 max_lw, pal.text_secondary, l, pyrois::ui::ElideMode::End);
     pyrois::ui::draw_hairline_h(dl, a.x, b.x, b.y - 1.0f, true);
     ImGui::Dummy({w, h});
     pyrois::ui::attach_truncated_tooltip(er.truncated, l);
