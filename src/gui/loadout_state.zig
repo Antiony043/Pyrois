@@ -17,78 +17,6 @@ const Battle = game.Battle;
 const Loadout = game.Loadout;
 const LoadoutLibrary = game.LoadoutLibrary;
 
-pub const SamplePreset = struct {
-    name_zh: [:0]const u8,
-    name_en: [:0]const u8,
-    spec: Loadout.Spec,
-};
-
-const miyabi_discs = [_]Loadout.DiscSpec{
-    .{ .slot = 1, .id = 32741, .level = 15, .star = 5, .properties = &.{ .{ .key = 11103, .base_value = 550, .add_value = 1 }, .{ .key = 20103, .base_value = 240, .add_value = 4 }, .{ .key = 21103, .base_value = 480, .add_value = 2 }, .{ .key = 12102, .base_value = 300, .add_value = 1 } } },
-    .{ .slot = 2, .id = 32742, .level = 15, .star = 5, .properties = &.{ .{ .key = 12103, .base_value = 79, .add_value = 1 }, .{ .key = 20103, .base_value = 240, .add_value = 3 }, .{ .key = 21103, .base_value = 480, .add_value = 3 }, .{ .key = 12102, .base_value = 300, .add_value = 1 } } },
-    .{ .slot = 3, .id = 32743, .level = 15, .star = 5, .properties = &.{ .{ .key = 13103, .base_value = 46, .add_value = 1 }, .{ .key = 21103, .base_value = 480, .add_value = 4 }, .{ .key = 20103, .base_value = 240, .add_value = 2 }, .{ .key = 12102, .base_value = 300, .add_value = 1 } } },
-    .{ .slot = 4, .id = 32744, .level = 15, .star = 5, .properties = &.{ .{ .key = 21103, .base_value = 1200, .add_value = 1 }, .{ .key = 20103, .base_value = 240, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 }, .{ .key = 23203, .base_value = 9, .add_value = 1 } } },
-    .{ .slot = 5, .id = 31045, .level = 15, .star = 5, .properties = &.{ .{ .key = 31703, .base_value = 750, .add_value = 1 }, .{ .key = 20103, .base_value = 240, .add_value = 3 }, .{ .key = 21103, .base_value = 480, .add_value = 3 }, .{ .key = 12102, .base_value = 300, .add_value = 1 } } },
-    .{ .slot = 6, .id = 31046, .level = 15, .star = 5, .properties = &.{ .{ .key = 12102, .base_value = 750, .add_value = 1 }, .{ .key = 20103, .base_value = 240, .add_value = 3 }, .{ .key = 21103, .base_value = 480, .add_value = 3 }, .{ .key = 23203, .base_value = 9, .add_value = 1 } } },
-};
-
-const yanagi_discs = [_]Loadout.DiscSpec{
-    .{ .slot = 1, .id = 31841, .level = 15, .star = 5, .properties = &.{ .{ .key = 11103, .base_value = 550, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 }, .{ .key = 23203, .base_value = 9, .add_value = 1 } } },
-    .{ .slot = 2, .id = 31842, .level = 15, .star = 5, .properties = &.{ .{ .key = 12103, .base_value = 79, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 }, .{ .key = 23203, .base_value = 9, .add_value = 1 } } },
-    .{ .slot = 3, .id = 31843, .level = 15, .star = 5, .properties = &.{ .{ .key = 13103, .base_value = 46, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 3 }, .{ .key = 12102, .base_value = 300, .add_value = 3 }, .{ .key = 23203, .base_value = 9, .add_value = 1 } } },
-    .{ .slot = 4, .id = 31844, .level = 15, .star = 5, .properties = &.{ .{ .key = 31203, .base_value = 23, .add_value = 1 }, .{ .key = 12102, .base_value = 300, .add_value = 4 }, .{ .key = 23203, .base_value = 9, .add_value = 2 }, .{ .key = 12103, .base_value = 19, .add_value = 1 } } },
-    .{ .slot = 5, .id = 31145, .level = 15, .star = 5, .properties = &.{ .{ .key = 31803, .base_value = 750, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 }, .{ .key = 23203, .base_value = 9, .add_value = 1 } } },
-    .{ .slot = 6, .id = 31146, .level = 15, .star = 5, .properties = &.{ .{ .key = 31402, .base_value = 750, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 }, .{ .key = 23203, .base_value = 9, .add_value = 1 } } },
-};
-
-const astra_discs = [_]Loadout.DiscSpec{
-    .{ .slot = 1, .id = 32841, .level = 15, .star = 5, .properties = &.{ .{ .key = 11103, .base_value = 550, .add_value = 1 }, .{ .key = 12102, .base_value = 300, .add_value = 4 }, .{ .key = 12103, .base_value = 19, .add_value = 2 } } },
-    .{ .slot = 2, .id = 32842, .level = 15, .star = 5, .properties = &.{ .{ .key = 12103, .base_value = 79, .add_value = 1 }, .{ .key = 12102, .base_value = 300, .add_value = 4 }, .{ .key = 20103, .base_value = 240, .add_value = 2 } } },
-    .{ .slot = 3, .id = 32843, .level = 15, .star = 5, .properties = &.{ .{ .key = 13103, .base_value = 46, .add_value = 1 }, .{ .key = 12102, .base_value = 300, .add_value = 4 }, .{ .key = 12103, .base_value = 19, .add_value = 2 } } },
-    .{ .slot = 4, .id = 32844, .level = 15, .star = 5, .properties = &.{ .{ .key = 12102, .base_value = 750, .add_value = 1 }, .{ .key = 12103, .base_value = 19, .add_value = 4 }, .{ .key = 20103, .base_value = 240, .add_value = 2 } } },
-    .{ .slot = 5, .id = 32245, .level = 15, .star = 5, .properties = &.{ .{ .key = 12102, .base_value = 750, .add_value = 1 }, .{ .key = 12103, .base_value = 19, .add_value = 4 }, .{ .key = 21103, .base_value = 480, .add_value = 2 } } },
-    .{ .slot = 6, .id = 32246, .level = 15, .star = 5, .properties = &.{ .{ .key = 30502, .base_value = 1500, .add_value = 1 }, .{ .key = 12102, .base_value = 300, .add_value = 4 }, .{ .key = 12103, .base_value = 19, .add_value = 2 } } },
-};
-
-const burnice_discs = [_]Loadout.DiscSpec{
-    .{ .slot = 1, .id = 31841, .level = 15, .star = 5, .properties = &.{ .{ .key = 11103, .base_value = 550, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 } } },
-    .{ .slot = 2, .id = 31842, .level = 15, .star = 5, .properties = &.{ .{ .key = 12103, .base_value = 79, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 } } },
-    .{ .slot = 3, .id = 31843, .level = 15, .star = 5, .properties = &.{ .{ .key = 13103, .base_value = 46, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 3 }, .{ .key = 12102, .base_value = 300, .add_value = 3 } } },
-    .{ .slot = 4, .id = 31844, .level = 15, .star = 5, .properties = &.{ .{ .key = 31203, .base_value = 23, .add_value = 1 }, .{ .key = 12102, .base_value = 300, .add_value = 4 }, .{ .key = 12103, .base_value = 19, .add_value = 2 } } },
-    .{ .slot = 5, .id = 31145, .level = 15, .star = 5, .properties = &.{ .{ .key = 31603, .base_value = 750, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 } } },
-    .{ .slot = 6, .id = 31146, .level = 15, .star = 5, .properties = &.{ .{ .key = 31402, .base_value = 750, .add_value = 1 }, .{ .key = 31203, .base_value = 9, .add_value = 4 }, .{ .key = 12102, .base_value = 300, .add_value = 2 } } },
-};
-
-const sample_frost_avatars = [_]Loadout.AvatarSpec{
-    .{ .id = 1091, .weapon = .{ .id = 14109, .level = 60, .star = 5, .refine = 1 }, .discs = &miyabi_discs },
-    .{ .id = 1221, .weapon = .{ .id = 14122, .level = 60, .star = 5, .refine = 1 }, .discs = &yanagi_discs },
-    .{ .id = 1311, .weapon = .{ .id = 14131, .level = 60, .star = 5, .refine = 1 }, .discs = &astra_discs },
-};
-
-const sample_disorder_avatars = [_]Loadout.AvatarSpec{
-    .{ .id = 1221, .weapon = .{ .id = 14122, .level = 60, .star = 5, .refine = 1 }, .discs = &yanagi_discs },
-    .{ .id = 1171, .weapon = .{ .id = 14117, .level = 60, .star = 5, .refine = 1 }, .discs = &burnice_discs },
-    .{ .id = 1311, .weapon = .{ .id = 14131, .level = 60, .star = 5, .refine = 1 }, .discs = &astra_discs },
-};
-
-const built_in_samples = [_]SamplePreset{
-    .{
-        .name_zh = "星见雅 · 霜裂异常队",
-        .name_en = "Miyabi · Frost Anomaly",
-        .spec = .{ .version = 1, .avatars = &sample_frost_avatars },
-    },
-    .{
-        .name_zh = "月城柳 · 灼电紊乱队",
-        .name_en = "Yanagi · Shock-Burn Disorder",
-        .spec = .{ .version = 1, .avatars = &sample_disorder_avatars },
-    },
-};
-
-/// Built-in read-only sample presets shown only when the user's `loadouts/` folder is empty.
-pub fn samplePresets() []const SamplePreset {
-    return &built_in_samples;
-}
-
 pub const DiffSummary = struct {
     counts: Loadout.PlanCounts = .{},
     create_weapons: usize = 0,
@@ -1426,21 +1354,6 @@ test "Host.planLoadoutFromView returns null when assets absent and computes coun
     try std.testing.expectEqual(expected.create_discs, planned.create_discs);
     try std.testing.expectEqualDeep(expected.counts, planned.counts);
     try std.testing.expectEqual(@as(usize, 1), planned.counts.kept + planned.counts.reused + planned.counts.created);
-}
-
-test "loadout state built-in sample presets cover 3 agents, 3 weapons, and 18 discs each" {
-    const samples = samplePresets();
-    try std.testing.expectEqual(@as(usize, 2), samples.len);
-    for (samples) |sp| {
-        try std.testing.expectEqual(@as(usize, 3), sp.spec.avatars.len);
-        var discs: usize = 0;
-        for (sp.spec.avatars) |av| {
-            try std.testing.expect(av.weapon != null);
-            try std.testing.expectEqual(@as(usize, 6), av.discs.len);
-            discs += av.discs.len;
-        }
-        try std.testing.expectEqual(@as(usize, 18), discs);
-    }
 }
 
 test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and preset delete/sync work cleanly" {

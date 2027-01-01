@@ -88,9 +88,6 @@ player_view: ?core.PlayerView = null,
 player_view_uid: u32 = 0,
 expanded_avatar_id: ?u32 = null,
 loadout_view_live: bool = true,
-loadout_show_sample: bool = true,
-loadout_sample_idx: usize = 0,
-loadout_sample_expanded_init: bool = false,
 pending_practice_token: ?u64 = null,
 pending_loadout_token: ?u64 = null,
 pending_gear_edit_token: ?u64 = null,
@@ -2151,15 +2148,6 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
 
     const locale = Names.currentLocale();
     const cat = Names.activeCatalog();
-    const samples = LoadoutState.samplePresets();
-    const using_sample = self.loadout.library.names.len == 0 and self.loadout_show_sample and samples.len > 0;
-    if (using_sample) {
-        if (self.loadout_sample_idx >= samples.len) self.loadout_sample_idx = 0;
-        if (!self.loadout_sample_expanded_init and samples[self.loadout_sample_idx].spec.avatars.len > 0) {
-            self.expanded_avatar_id = samples[self.loadout_sample_idx].spec.avatars[0].id;
-            self.loadout_sample_expanded_init = true;
-        }
-    }
 
     if (gui.pyrois_gui_v9_begin_topbar("combat_loadout_topbar", Subpage.loadouts.label())) {
         var uid_buf: [64]u8 = undefined;
@@ -2184,27 +2172,14 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                 }
             }
         }
-        if (using_sample) {
-            gui.pyrois_gui_v9_same_line_gap(8);
-            _ = gui.pyrois_gui_v9_badge_vc(tr("示例预览", "Sample"), .focus, 30);
-        }
 
-        const hide_lbl = tr("隐藏示例", "Hide sample");
         const refresh_lbl = tr("刷新", "Refresh");
         const create_lbl = tr("新建方案", "New preset");
         const gap_px = gui.pyrois_gui_v9_px(8);
         const total_w =
-            (if (using_sample) gui.pyrois_gui_v9_measure_button_w(hide_lbl, 76, 30) + gap_px else 0) +
             gui.pyrois_gui_v9_measure_button_w(refresh_lbl, 62, 30) + gap_px +
             gui.pyrois_gui_v9_measure_button_w(create_lbl, 92, 30);
         gui.pyrois_gui_v9_align_right_px(total_w, 30);
-
-        if (using_sample) {
-            if (gui.pyrois_gui_v9_button("lo_hide_sample", hide_lbl, .subtle, 76, 30, null)) {
-                self.loadout_show_sample = false;
-            }
-            gui.pyrois_gui_v9_same_line_gap(8);
-        }
 
         if (gui.pyrois_gui_v9_button("lo_refresh", refresh_lbl, if (blocked) .disabled else .subtle, 62, 30, if (blocked) tr("后台操作进行中", "Operation in progress") else null)) {
             self.library_loaded = false;
@@ -2248,56 +2223,28 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                 }
                 gui.pyrois_gui_v9_vgap(10);
 
-                if (using_sample) {
-                    const query = std.mem.trim(u8, self.loadout.searchSlice(), " \t\r\n");
-                    var matched: usize = 0;
-                    for (samples, 0..) |sp, si| {
-                        const nm_z = if (i18n.current == .en) sp.name_en else sp.name_zh;
-                        if (query.len != 0 and std.ascii.findIgnoreCase(nm_z, query) == null and std.mem.indexOf(u8, nm_z, query) == null) continue;
-                        matched += 1;
-                        var id_buf: [48]u8 = undefined;
-                        var sub_buf: [64]u8 = undefined;
-                        const sub_z = i18n.formatTruncate(&sub_buf, "示例 · {d} 名角色", "Sample · {d} agents", .{sp.spec.avatars.len});
-                        const is_sel = (self.loadout_sample_idx == si);
-                        if (gui.pyrois_gui_v9_selectable_card(i18n.bufPrintTruncateZ(&id_buf, "lo_sample_{d}", .{si}), nm_z, sub_z, is_sel, row_w, false, null)) {
-                            self.loadout_sample_idx = si;
-                            self.expanded_avatar_id = if (sp.spec.avatars.len > 0) sp.spec.avatars[0].id else null;
+                const idxs = self.loadout.filteredIndices();
+                if (idxs.len == 0) {
+                    gui.pyrois_gui_v9_muted_text(tr("暂无配装方案；点击右上角「新建方案」或从伤害统计保存。", "No presets yet. Create one above or save from Damage Stats."));
+                } else {
+                    const sel_name = self.loadout.selectedName();
+                    for (idxs) |li| {
+                        const nm = self.loadout.nameAt(li);
+                        var n_buf: [game.LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
+                        var id_buf: [80]u8 = undefined;
+                        const nm_z = i18n.bufPrintTruncateZ(&n_buf, "{s}", .{nm});
+                        const is_sel = if (sel_name) |sn| std.mem.eql(u8, sn, nm) else false;
+                        if (gui.pyrois_gui_v9_selectable_card(i18n.bufPrintTruncateZ(&id_buf, "lo_item_{d}", .{li}), nm_z, null, is_sel, row_w, false, null)) {
+                            if (self.loadouts_dir) |dir| {
+                                const view_ptr: ?*const core.PlayerView = if (self.player_view) |*pv| pv else null;
+                                self.loadout.selectPresetWithHost(host.allocator, host.io, dir, nm, host, view_ptr) catch |err| {
+                                    std.log.warn("Select preset failed: {t}", .{err});
+                                };
+                                self.expanded_avatar_id = null;
+                                self.clearFeedback();
+                            }
                         }
                         gui.pyrois_gui_v9_vgap(6);
-                    }
-                    if (matched == 0) {
-                        gui.pyrois_gui_v9_muted_text(tr("没有匹配的示例方案。", "No matching sample presets."));
-                    }
-                } else {
-                    const idxs = self.loadout.filteredIndices();
-                    if (idxs.len == 0) {
-                        gui.pyrois_gui_v9_muted_text(tr("暂无配装方案；点击右上角「新建方案」或从伤害统计保存。", "No presets yet. Create one above or save from Damage Stats."));
-                        if (self.loadout.library.names.len == 0) {
-                            gui.pyrois_gui_v9_vgap(10);
-                            if (gui.pyrois_gui_v9_button("lo_show_sample_btn", tr("查看示例预览", "Show sample preview"), .secondary, 120, 32, null)) {
-                                self.loadout_show_sample = true;
-                            }
-                        }
-                    } else {
-                        const sel_name = self.loadout.selectedName();
-                        for (idxs) |li| {
-                            const nm = self.loadout.nameAt(li);
-                            var n_buf: [game.LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
-                            var id_buf: [80]u8 = undefined;
-                            const nm_z = i18n.bufPrintTruncateZ(&n_buf, "{s}", .{nm});
-                            const is_sel = if (sel_name) |sn| std.mem.eql(u8, sn, nm) else false;
-                            if (gui.pyrois_gui_v9_selectable_card(i18n.bufPrintTruncateZ(&id_buf, "lo_item_{d}", .{li}), nm_z, null, is_sel, row_w, false, null)) {
-                                if (self.loadouts_dir) |dir| {
-                                    const view_ptr: ?*const core.PlayerView = if (self.player_view) |*pv| pv else null;
-                                    self.loadout.selectPresetWithHost(host.allocator, host.io, dir, nm, host, view_ptr) catch |err| {
-                                        std.log.warn("Select preset failed: {t}", .{err});
-                                    };
-                                    self.expanded_avatar_id = null;
-                                    self.clearFeedback();
-                                }
-                            }
-                            gui.pyrois_gui_v9_vgap(6);
-                        }
                     }
                 }
             }
@@ -2309,8 +2256,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
             const right_open = gui.pyrois_gui_v9_begin_split_pane("loadout_detail_pane", 0, false, false);
             if (right_open) {
                 const avail_w = gui.pyrois_gui_v9_avail_width();
-                const active_spec: ?game.Loadout.Spec = if (using_sample) samples[self.loadout_sample_idx].spec else self.loadout.selected_spec;
-                if (!using_sample and self.loadout.load_error != null) {
+                const active_spec: ?game.Loadout.Spec = self.loadout.selected_spec;
+                if (self.loadout.load_error != null) {
                     const err = self.loadout.load_error.?;
                     if (self.loadout.selectedName()) |nm| {
                         var hdr_buf: [160]u8 = undefined;
@@ -2332,45 +2279,28 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                     }
                 } else if (active_spec) |spec| {
                     var hdr_buf: [160]u8 = undefined;
-                    const nm: []const u8 = if (using_sample)
-                        (if (i18n.current == .en) samples[self.loadout_sample_idx].name_en else samples[self.loadout_sample_idx].name_zh)
-                    else
-                        (self.loadout.selectedName() orelse "");
+                    const nm: []const u8 = self.loadout.selectedName() orelse "";
                     gui.pyrois_gui_v9_title_text(i18n.bufPrintTruncateZ(&hdr_buf, "{s}", .{nm}));
-                    var av_cnt: usize = spec.avatars.len;
-                    var w_cnt: usize = 0;
-                    var d_cnt: usize = 0;
-                    for (spec.avatars) |av| {
-                        if (av.weapon != null) w_cnt += 1;
-                        d_cnt += av.discs.len;
-                    }
-                    if (!using_sample) {
-                        av_cnt = self.loadout.diff.avatar_count;
-                        w_cnt = self.loadout.diff.weapon_count;
-                        d_cnt = self.loadout.diff.disc_count;
-                    }
                     var sum_buf: [160]u8 = undefined;
                     gui.pyrois_gui_v9_same_line_gap(12);
                     _ = gui.pyrois_gui_v9_badge_vc(i18n.formatTruncate(&sum_buf, "{d} 角色 · {d} 音擎 · {d} 驱动盘", "{d} agents · {d} W-Engines · {d} discs", .{
-                        av_cnt,
-                        w_cnt,
-                        d_cnt,
+                        self.loadout.diff.avatar_count,
+                        self.loadout.diff.weapon_count,
+                        self.loadout.diff.disc_count,
                     }), .muted, 28);
 
-                    if (!using_sample) {
-                        const del_lbl = tr("删除方案", "Delete");
-                        const del_w = gui.pyrois_gui_v9_measure_button_w(del_lbl, 80, 30);
-                        const del_disabled = blocked or snapshot.admin_pending or self.busy();
-                        gui.pyrois_gui_same_line();
-                        gui.pyrois_gui_v9_align_right_in_px(avail_w, del_w);
-                        if (gui.pyrois_gui_v9_button("lo_delete_preset", del_lbl, if (del_disabled) .disabled else .danger_ghost, 80, 30, if (del_disabled) tr("后台操作进行中", "Operation in progress") else null)) {
-                            self.delete_loadout_modal_requested = true;
-                        }
+                    const del_lbl = tr("删除方案", "Delete");
+                    const del_w = gui.pyrois_gui_v9_measure_button_w(del_lbl, 80, 30);
+                    const del_disabled = blocked or snapshot.admin_pending or self.busy();
+                    gui.pyrois_gui_same_line();
+                    gui.pyrois_gui_v9_align_right_in_px(avail_w, del_w);
+                    if (gui.pyrois_gui_v9_button("lo_delete_preset", del_lbl, if (del_disabled) .disabled else .danger_ghost, 80, 30, if (del_disabled) tr("后台操作进行中", "Operation in progress") else null)) {
+                        self.delete_loadout_modal_requested = true;
                     }
 
                     gui.pyrois_gui_v9_vgap(10);
 
-                    if (!using_sample) if (self.loadout.diff.plan_error) |perr| {
+                    if (self.loadout.diff.plan_error) |perr| {
                         const open_pe = gui.pyrois_gui_v9_begin_alert_well("lo_plan_err", .err);
                         defer gui.pyrois_gui_v9_end_alert_well();
                         if (open_pe) {
@@ -2378,9 +2308,9 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                             gui.pyrois_gui_text(i18n.bufPrintTruncateZ(&pbuf, "方案无法应用到当前账号（{t}）。", .{perr}));
                         }
                         gui.pyrois_gui_v9_vgap(8);
-                    };
+                    }
 
-                    const view_ptr: ?*const core.PlayerView = if (!using_sample and running) (if (self.player_view) |*pv| pv else null) else null;
+                    const view_ptr: ?*const core.PlayerView = if (running) (if (self.player_view) |*pv| pv else null) else null;
 
                     for (spec.avatars) |av| {
                         const live_av: ?game.Player.Avatar = if (view_ptr) |vp| LoadoutState.findViewAvatar(vp, av.id) else null;
@@ -2478,10 +2408,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                     const wuid = lav.weapon_uid.get() orelse break :blk null;
                                     break :blk LoadoutState.findViewWeapon(view_ptr.?, wuid);
                                 } else null;
-                                const can_edit_w = !using_sample and running and live_w_opt != null and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
-                                const edit_w_reason: ?[*:0]const u8 = if (using_sample)
-                                    tr("示例方案仅供预览", "Sample preset is read-only")
-                                else if (!running)
+                                const can_edit_w = running and live_w_opt != null and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
+                                const edit_w_reason: ?[*:0]const u8 = if (!running)
                                     tr("请先启动服务器以修改角色装备", "Start the server to edit equipped gear")
                                 else if (live_av == null)
                                     tr("当前账号未拥有此角色", "Account does not own this agent")
@@ -2540,7 +2468,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                     gui.pyrois_gui_v9_align_right_in_px(inner_w, edit_w);
                                     var wbtn_id: [32]u8 = undefined;
                                     if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&wbtn_id, "lo_wedit_{d}", .{av.id}), edit_lbl, if (can_edit_w) .secondary else .disabled, 94, 32, edit_w_reason)) {
-                                        self.weapon_edit = LoadoutState.WeaponEditDraft.initFromWeapon(av.id, live_w_opt.?, !using_sample, !live_matches);
+                                        self.weapon_edit = LoadoutState.WeaponEditDraft.initFromWeapon(av.id, live_w_opt.?, true, !live_matches);
                                         self.edit_weapon_modal_requested = true;
                                     }
                                 }
@@ -2574,10 +2502,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                 var d_sub_buf: [224]u8 = undefined;
                                 var d_name_buf: [48]u8 = undefined;
 
-                                const can_edit_disc = !using_sample and running and live_eq_opt != null and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
-                                const disc_disabled_reason: ?[*:0]const u8 = if (using_sample)
-                                    tr("示例方案仅供预览", "Sample preset is read-only")
-                                else if (!running)
+                                const can_edit_disc = running and live_eq_opt != null and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
+                                const disc_disabled_reason: ?[*:0]const u8 = if (!running)
                                     tr("启动服务器后点击可精细调整该角色身上的驱动盘", "Start the server to surgically edit equipped discs")
                                 else if (live_av == null)
                                     tr("当前账号未拥有此角色", "Account does not own this agent")
@@ -2629,7 +2555,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                         disc_disabled_reason,
                                     );
                                     if (clicked and can_edit_disc) {
-                                        self.disc_edit = LoadoutState.DiscEditDraft.initFromEquipment(av.id, slot_num, live_eq_opt.?, cat, !using_sample, !live_matches);
+                                        self.disc_edit = LoadoutState.DiscEditDraft.initFromEquipment(av.id, slot_num, live_eq_opt.?, cat, true, !live_matches);
                                         self.edit_disc_modal_requested = true;
                                     }
                                 } else {
@@ -2672,9 +2598,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                 gui.pyrois_gui_v9_status_dot_text_vc(fb_txt, if (self.feedback_ok) .active else .failure, true, 34);
             } else {
                 var diff_buf: [192]u8 = undefined;
-                const summary_text: [:0]const u8 = if (using_sample)
-                    tr("示例方案仅供界面预览；启动服务器并新建或导入方案后可一键换装与精细调盘", "Sample preset preview only; start the server and create a preset to apply or edit gear")
-                else if (!running)
+                const summary_text: [:0]const u8 = if (!running)
                     tr("启动服务器并选择账号后可预览差异与原地微调装备", "Start the server to preview diff and edit gear in place")
                 else if (self.loadout.selected_spec == null)
                     tr("未选择配装方案", "No preset selected")
@@ -2694,10 +2618,8 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                 gui.pyrois_gui_v9_muted_text_vc(summary_text, 34);
             }
 
-            const can_apply = !using_sample and running and self.loadout.diff.ready_to_apply and !self.loadout.diff.no_changes and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
-            const apply_reason: ?[*:0]const u8 = if (using_sample)
-                tr("示例方案仅供预览，请新建或导入真实方案后应用", "Sample presets are preview-only; create or import a real preset to apply")
-            else if (!running)
+            const can_apply = running and self.loadout.diff.ready_to_apply and !self.loadout.diff.no_changes and !blocked and !snapshot.admin_pending and !self.busy() and !self.needs_reinspect_after_apply;
+            const apply_reason: ?[*:0]const u8 = if (!running)
                 tr("请先启动服务器", "Start the server first")
             else if (self.loadout.selected_spec == null)
                 tr("请先选择方案", "Select a preset first")
