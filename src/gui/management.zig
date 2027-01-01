@@ -19,7 +19,6 @@ const Weapon = std.meta.Child(@FieldType(game.Admin.Operation, "weapons"));
 const max_weapon_batch = 40;
 const Property = game.Player.Equipment.Property;
 const nodes = core.schedule_nodes;
-const shiyu_nodes = core.shiyu_schedule_nodes;
 const Action = enum { avatar, weapons, discs, random_discs };
 pub const Page = enum {
     avatar,
@@ -30,7 +29,7 @@ pub const Page = enum {
         return switch (page) {
             .avatar => tr("角色＆音擎", "Agents & W-Engines"),
             .discs => tr("驱动盘", "Drive Discs"),
-            .schedule => tr("危局＆防卫战", "Assault & Shiyu"),
+            .schedule => tr("危局强袭战", "Deadly Assault"),
         };
     }
 };
@@ -177,6 +176,7 @@ page: Page = .avatar,
 avatar_tab: AvatarTab = .agents,
 weapon_rank_filter: enum { all, s_only, a_only } = .all,
 agent_draft: ControlAgent.Draft = .{},
+agent_draft_reload_avatar_id: u32 = 0,
 agent_queue: [ControlAgent.max_changes]AvatarField = undefined,
 agent_queue_len: u8 = 0,
 agent_queue_pos: u8 = 0,
@@ -189,8 +189,6 @@ disc_search: [96:0]u8 = @splat(0),
 rotation_ids: [nodes.len][32:0]u8 = @splat(@splat(0)),
 rotations: []game.Assets.Rotation = &.{},
 rotations_loaded: bool = false,
-shiyu_rotations: []game.Assets.Rotation = &.{},
-shiyu_rotations_loaded: bool = false,
 schedule: ScheduleState = ScheduleState.init(),
 schedule_inputs: [ScheduleState.total_rows][32:0]u8 = @splat(@splat(0)),
 schedule_syntax_err: [ScheduleState.total_rows]bool = @splat(false),
@@ -204,9 +202,6 @@ pub fn deinit(panel: *Panel, allocator: std.mem.Allocator) void {
     if (panel.rotations_loaded) allocator.free(panel.rotations);
     panel.rotations = &.{};
     panel.rotations_loaded = false;
-    if (panel.shiyu_rotations_loaded) allocator.free(panel.shiyu_rotations);
-    panel.shiyu_rotations = &.{};
-    panel.shiyu_rotations_loaded = false;
 }
 
 const format = i18n.formatTruncate;
@@ -235,6 +230,7 @@ fn selectUid(panel: *Panel, host: *core.Host, uid: u32) void {
     if (previous != 0 or uid == 0) panel.player = .{};
     panel.player.avatar_input = null;
     panel.agent_draft.reset();
+    panel.agent_draft_reload_avatar_id = 0;
     panel.agent_queue_len = 0;
     panel.agent_queue_pos = 0;
     panel.agent_queue_avatar_id = 0;
@@ -353,8 +349,8 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
         panel.record(std.Io.Clock.real.now(host.io).toMilliseconds(), target, snapshot.admin_ok, original, original, true);
         if (target.kind == .schedule and snapshot.admin_ok) {
             panel.rotation_ids = @splat(@splat(0));
-            panel.schedule.syncFromSnapshot(snapshot, panel.rotations, panel.shiyu_rotations);
-            panel.schedule.resetDraft(panel.rotations, panel.shiyu_rotations);
+            panel.schedule.syncFromSnapshot(snapshot, panel.rotations);
+            panel.schedule.resetDraft(panel.rotations);
             panel.schedule_syntax_err = @splat(false);
             panel.schedule_inputs_synced = false;
         }
@@ -373,6 +369,8 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
     }
     switch (pending) {
         .inspect => {
+            const reload_avatar_id = panel.agent_draft_reload_avatar_id;
+            panel.agent_draft_reload_avatar_id = 0;
             if (host.takePlayerView()) |view| {
                 panel.data.accept(host.allocator, view) catch |err| {
                     panel.data.failRead(host.allocator);
@@ -381,7 +379,14 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
                     return;
                 };
                 panel.cleanup.syncFromView(if (panel.data.view) |*v| v else null);
-                if (panel.data.avatar()) |item| panel.agent_draft.syncFromAvatar(item);
+                if (panel.data.avatar()) |item| {
+                    const item_id = @backingInt(item.id);
+                    if (reload_avatar_id != 0 and reload_avatar_id == item_id and panel.agent_draft.avatar_id == item_id) {
+                        panel.agent_draft.loadFromAvatar(item);
+                    } else {
+                        panel.agent_draft.syncFromAvatar(item);
+                    }
+                }
             } else {
                 panel.data.failRead(host.allocator);
                 panel.cleanup.syncFromView(null);
@@ -413,7 +418,12 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
             const same_player = if (context) |target| target.uid == panel.data.uid else false;
             if (same_player and pending == .edit and snapshot.admin_ok and panel.submitted_avatar) {
                 panel.data.editor.dirty = false;
-                panel.agent_draft.initialized = false;
+                // Keep the just-applied draft visible while the async inspect is in flight;
+                // reload directly from the fresh PlayerView once inspect arrives.
+                panel.agent_draft_reload_avatar_id = if (panel.agent_queue_avatar_id != 0)
+                    panel.agent_queue_avatar_id
+                else
+                    panel.agent_draft.avatar_id;
             }
             // A failed save or notification can follow an actual memory change.
             if (!closing and snapshot.state == .running and panel.data.uid != 0) panel.inspect(host);
@@ -428,7 +438,7 @@ pub fn update(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing:
     panel.finishRequest(host, snapshot, closing);
     if (snapshot.state != .running) {
         if (panel.pending != null) return;
-        if (panel.listed_player != null or panel.hasScheduleDraft() or panel.schedule.hasDirty() or panel.data.uid != 0 or panel.rotations_loaded or panel.shiyu_rotations_loaded) {
+        if (panel.listed_player != null or panel.hasScheduleDraft() or panel.schedule.hasDirty() or panel.data.uid != 0 or panel.rotations_loaded) {
             panel.deinit(host.allocator);
             panel.* = .{
                 .page = panel.page,
@@ -705,6 +715,7 @@ fn drawAgentsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) vo
         .none => {},
         .reset_draft => {
             panel.clearReceipt();
+            panel.agent_draft_reload_avatar_id = 0;
             if (panel.data.avatar()) |item| panel.agent_draft.loadFromAvatar(item);
         },
         .apply_admin_file => if (host.admin_path) |file| {
@@ -713,6 +724,7 @@ fn drawAgentsTab(panel: *Panel, host: *core.Host, ready: bool, running: bool) vo
         },
         .apply_changes => if (panel.data.avatar()) |item| {
             panel.clearReceipt();
+            panel.agent_draft_reload_avatar_id = 0;
             const changes = panel.agent_draft.collectChanges(item, &panel.agent_queue);
             if (changes.len == 0) return;
             panel.agent_queue_avatar_id = @backingInt(item.id);
@@ -1824,16 +1836,12 @@ fn scheduleRowLabel(kind: ScheduleState.RowKind) [:0]const u8 {
     return switch (kind) {
         .assault_trial => tr("危局试炼 1", "Deadly Assault Trial 1"),
         .assault_extreme => tr("危局绝境 1", "Deadly Assault Extreme 1"),
-        .shiyu_critical => tr("式舆剧变节点", "Shiyu Critical Node"),
     };
 }
 
 fn scheduleRowDefaultZone(row: *const ScheduleState.RowState) u32 {
     for (nodes) |n| {
         if (n.entrance.id == row.entrance_id) return game.Hadal.displayZoneId(n.entrance.zone);
-    }
-    for (shiyu_nodes) |n| {
-        if (n.entrance.id == row.entrance_id) return n.entrance.zone;
     }
     return 0;
 }
@@ -1856,24 +1864,15 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
             panel.rotations = &.{};
             panel.rotations_loaded = false;
         }
-        if (panel.shiyu_rotations_loaded) {
-            host.allocator.free(panel.shiyu_rotations);
-            panel.shiyu_rotations = &.{};
-            panel.shiyu_rotations_loaded = false;
-        }
         panel.schedule_inputs_synced = false;
     } else {
         if (!panel.rotations_loaded) {
             panel.rotations = try host.rotationOptions(host.allocator);
             panel.rotations_loaded = true;
         }
-        if (!panel.shiyu_rotations_loaded) {
-            panel.shiyu_rotations = try host.shiyuRotationOptions(host.allocator);
-            panel.shiyu_rotations_loaded = true;
-        }
     }
 
-    panel.schedule.syncFromSnapshot(snapshot, panel.rotations, panel.shiyu_rotations);
+    panel.schedule.syncFromSnapshot(snapshot, panel.rotations);
     for (panel.schedule.rows, 0..) |row, i| {
         if (!panel.schedule_inputs_synced or (!row.dirty and !panel.schedule_syntax_err[i])) {
             syncScheduleInputText(panel, i);
@@ -1916,10 +1915,8 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                 var cur_buf: [64]u8 = undefined;
                 const cur_str: [:0]const u8 = if (snapshot.state != .running or row.saved_zone_id == 0)
                     tr("服务器未运行", "Server offline")
-                else switch (row.kind) {
-                    .assault_trial, .assault_extreme => i18n.formatTruncate(&cur_buf, "当前生效：{d}", "Active: {d}", .{game.Hadal.displayZoneId(row.saved_zone_id)}),
-                    .shiyu_critical => i18n.formatTruncate(&cur_buf, "当前生效：{d}", "Active: {d}", .{row.saved_zone_id}),
-                };
+                else
+                    i18n.formatTruncate(&cur_buf, "当前生效：{d}", "Active: {d}", .{game.Hadal.displayZoneId(row.saved_zone_id)});
                 gui.pyrois_gui_v9_muted_text_vc(cur_str, 24);
 
                 const b_info: struct { lbl: [:0]const u8, kind: gui.V9BadgeKind } = if (panel.schedule_syntax_err[i] or row.issue != .none)
@@ -1946,28 +1943,14 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                 var prev_detail_buf: [192]u8 = undefined;
                 const preview: [:0]const u8 = if (row.draft_input == 0)
                     tr("选择期号…", "Select rotation...")
-                else switch (row.kind) {
-                    .assault_trial, .assault_extreme => blk: {
-                        if (cat) |c| {
-                            if (target_zone != 0) {
-                                const bp = ScheduleState.formatZoneBossPreview(c, target_zone, locale, &prev_detail_buf);
-                                if (bp.len > 0) break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, bp });
-                            }
+                else blk: {
+                    if (cat) |c| {
+                        if (target_zone != 0) {
+                            const bp = ScheduleState.formatZoneBossPreview(c, target_zone, locale, &prev_detail_buf);
+                            if (bp.len > 0) break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, bp });
                         }
-                        break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}", .{row.draft_input});
-                    },
-                    .shiyu_critical => blk: {
-                        const s5_boss = ScheduleState.formatShiyuStage5BossPreview(target_zone, locale);
-                        if (s5_boss.len > 0) {
-                            break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, s5_boss });
-                        }
-                        for (panel.shiyu_rotations) |sr| {
-                            if (sr.zone_id == target_zone) {
-                                break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, ScheduleState.formatShiyuLayerTag(sr, locale) });
-                            }
-                        }
-                        break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}", .{row.draft_input});
-                    },
+                    }
+                    break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}", .{row.draft_input});
                 };
 
                 if (gui.pyrois_gui_v9_combo_trigger(cid, preview, combo_w, 34, !ready, if (!ready) tr("请先启动服务器", "Start the server first") else null)) {
@@ -1979,97 +1962,48 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                     gui.pyrois_gui_v9_vgap(4);
                     const pop_w = @max(gui.pyrois_gui_v9_px(260), gui.pyrois_gui_v9_avail_width());
                     const q = std.mem.sliceTo(&row.search, 0);
-                    switch (row.kind) {
-                        .assault_trial, .assault_extreme => {
-                            const want_group = game.Hadal.entranceGroup(row.entrance_id);
-                            const ZonePair = struct { disp: u32, raw: u32 };
-                            var shown_zones: [128]ZonePair = undefined;
-                            var shown_len: usize = 0;
-                            for (panel.rotations) |r| {
-                                if (game.Hadal.entranceGroup(r.entrance_id) != want_group) continue;
-                                const disp = game.Hadal.displayZoneId(r.zone_id);
-                                const dup = for (shown_zones[0..shown_len]) |ex| {
-                                    if (ex.disp == disp) break true;
-                                } else false;
-                                if (dup) continue;
-                                if (shown_len < shown_zones.len) {
-                                    shown_zones[shown_len] = .{ .disp = disp, .raw = r.zone_id };
-                                    shown_len += 1;
-                                }
-                            }
-                            const SortZP = struct {
-                                fn desc(_: void, a: ZonePair, b: ZonePair) bool {
-                                    return a.disp > b.disp;
-                                }
-                            };
-                            std.mem.sort(ZonePair, shown_zones[0..shown_len], {}, SortZP.desc);
-                            var found: usize = 0;
-                            for (shown_zones[0..shown_len]) |zp| {
-                                var boss_b: [192]u8 = undefined;
-                                var per_b: [24]u8 = undefined;
-                                var opt_id_b: [32]u8 = undefined;
-                                var search_b: [256]u8 = undefined;
-                                const boss_txt: [:0]const u8 = if (cat) |c| ScheduleState.formatZoneBossPreview(c, zp.raw, locale, &boss_b) else "";
-                                const per_txt = i18n.bufPrintTruncateZ(&per_b, "{d}", .{zp.disp});
-                                const searchable = i18n.bufPrintTruncateZ(&search_b, "{s} {s}", .{ per_txt, boss_txt });
-                                if (q.len != 0 and std.ascii.findIgnoreCase(searchable, q) == null) continue;
-                                found += 1;
-                                const opt_id = i18n.bufPrintTruncateZ(&opt_id_b, "sopt_{d}_{d}", .{ i, zp.disp });
-                                const detail_ptr: ?[*:0]const u8 = if (boss_txt.len > 0) boss_txt.ptr else null;
-                                if (gui.pyrois_gui_v9_schedule_picker_item(opt_id, per_txt, detail_ptr, row.kind == .assault_trial, row.draft_input == zp.disp, pop_w)) {
-                                    panel.schedule.setDraft(i, zp.disp, panel.rotations, panel.shiyu_rotations);
-                                    syncScheduleInputText(panel, i);
-                                    gui.pyrois_gui_close_popup();
-                                }
-                            }
-                            if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的期号。", "No matching rotations."));
-                        },
-                        .shiyu_critical => {
-                            var sh_idx: [128]usize = undefined;
-                            var sh_len: usize = 0;
-                            for (panel.shiyu_rotations, 0..) |sr, ri| {
-                                if (sr.group_id != 301) continue;
-                                if (sh_len < sh_idx.len) {
-                                    sh_idx[sh_len] = ri;
-                                    sh_len += 1;
-                                }
-                            }
-                            const SortCtx = struct {
-                                list: []const game.Assets.Rotation,
-                                fn desc(ctx: @This(), a: usize, b: usize) bool {
-                                    return ctx.list[a].zone_id > ctx.list[b].zone_id;
-                                }
-                            };
-                            std.mem.sort(usize, sh_idx[0..sh_len], SortCtx{ .list = panel.shiyu_rotations }, SortCtx.desc);
-                            const capped_len = @min(sh_len, ScheduleState.max_shiyu_picker_items);
-                            var found: usize = 0;
-                            for (sh_idx[0..capped_len]) |ri| {
-                                const r = panel.shiyu_rotations[ri];
-                                var per_b: [24]u8 = undefined;
-                                var opt_id_b: [32]u8 = undefined;
-                                var search_b: [256]u8 = undefined;
-                                const per_txt = i18n.bufPrintTruncateZ(&per_b, "{d}", .{r.zone_id});
-                                const boss_txt = ScheduleState.formatShiyuStage5BossPreview(r.zone_id, locale);
-                                const detail_txt: [:0]const u8 = if (boss_txt.len > 0) boss_txt else ScheduleState.formatShiyuLayerTag(r, locale);
-                                const searchable = i18n.bufPrintTruncateZ(&search_b, "{s} {s}", .{ per_txt, detail_txt });
-                                if (q.len != 0 and std.ascii.findIgnoreCase(searchable, q) == null) continue;
-                                found += 1;
-                                if (gui.pyrois_gui_v9_schedule_picker_item(
-                                    i18n.bufPrintTruncateZ(&opt_id_b, "shopt_{d}", .{r.zone_id}),
-                                    per_txt,
-                                    detail_txt.ptr,
-                                    boss_txt.len > 0,
-                                    row.draft_input == r.zone_id,
-                                    pop_w,
-                                )) {
-                                    panel.schedule.setDraft(i, r.zone_id, panel.rotations, panel.shiyu_rotations);
-                                    syncScheduleInputText(panel, i);
-                                    gui.pyrois_gui_close_popup();
-                                }
-                            }
-                            if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的期号。", "No matching rotations."));
-                        },
+                    const want_group = game.Hadal.entranceGroup(row.entrance_id);
+                    const ZonePair = struct { disp: u32, raw: u32 };
+                    var shown_zones: [128]ZonePair = undefined;
+                    var shown_len: usize = 0;
+                    for (panel.rotations) |r| {
+                        if (game.Hadal.entranceGroup(r.entrance_id) != want_group) continue;
+                        const disp = game.Hadal.displayZoneId(r.zone_id);
+                        const dup = for (shown_zones[0..shown_len]) |ex| {
+                            if (ex.disp == disp) break true;
+                        } else false;
+                        if (dup) continue;
+                        if (shown_len < shown_zones.len) {
+                            shown_zones[shown_len] = .{ .disp = disp, .raw = r.zone_id };
+                            shown_len += 1;
+                        }
                     }
+                    const SortZP = struct {
+                        fn desc(_: void, a: ZonePair, b: ZonePair) bool {
+                            return a.disp > b.disp;
+                        }
+                    };
+                    std.mem.sort(ZonePair, shown_zones[0..shown_len], {}, SortZP.desc);
+                    var found: usize = 0;
+                    for (shown_zones[0..shown_len]) |zp| {
+                        var boss_b: [192]u8 = undefined;
+                        var per_b: [24]u8 = undefined;
+                        var opt_id_b: [32]u8 = undefined;
+                        var search_b: [256]u8 = undefined;
+                        const boss_txt: [:0]const u8 = if (cat) |c| ScheduleState.formatZoneBossPreview(c, zp.raw, locale, &boss_b) else "";
+                        const per_txt = i18n.bufPrintTruncateZ(&per_b, "{d}", .{zp.disp});
+                        const searchable = i18n.bufPrintTruncateZ(&search_b, "{s} {s}", .{ per_txt, boss_txt });
+                        if (q.len != 0 and std.ascii.findIgnoreCase(searchable, q) == null) continue;
+                        found += 1;
+                        const opt_id = i18n.bufPrintTruncateZ(&opt_id_b, "sopt_{d}_{d}", .{ i, zp.disp });
+                        const detail_ptr: ?[*:0]const u8 = if (boss_txt.len > 0) boss_txt.ptr else null;
+                        if (gui.pyrois_gui_v9_schedule_picker_item(opt_id, per_txt, detail_ptr, row.kind == .assault_trial, row.draft_input == zp.disp, pop_w)) {
+                            panel.schedule.setDraft(i, zp.disp, panel.rotations);
+                            syncScheduleInputText(panel, i);
+                            gui.pyrois_gui_close_popup();
+                        }
+                    }
+                    if (found == 0) gui.pyrois_gui_v9_muted_text(tr("没有匹配的期号。", "No matching rotations."));
                 }
 
                 gui.pyrois_gui_v9_same_line_gap(8);
@@ -2084,7 +2018,7 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                             panel.schedule_syntax_err[i] = true;
                         } else {
                             panel.schedule_syntax_err[i] = false;
-                            panel.schedule.setDraft(i, parsed, panel.rotations, panel.shiyu_rotations);
+                            panel.schedule.setDraft(i, parsed, panel.rotations);
                         }
                     } else |_| {
                         panel.schedule_syntax_err[i] = true;
@@ -2102,49 +2036,42 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                     34,
                     if (!ready) tr("请先启动服务器", "Start the server first") else if (row.draft_input == def_val) tr("已是当前默认期号", "Already using default rotation") else null,
                 )) {
-                    panel.schedule.setDraft(i, def_val, panel.rotations, panel.shiyu_rotations);
+                    panel.schedule.setDraft(i, def_val, panel.rotations);
                     syncScheduleInputText(panel, i);
                 }
 
-                // Row 3: Active Buffs (Deadly Assault) / Validation feedback (Shiyu quick-picks removed)
-                const show_row3 = panel.schedule_syntax_err[i] or row.issue != .none or row.kind != .shiyu_critical;
-                if (show_row3) {
-                    gui.pyrois_gui_v9_hairline(true);
-                    if (panel.schedule_syntax_err[i]) {
-                        gui.pyrois_gui_v9_status_dot_text_vc(tr("请输入正整数期号 ID。", "Enter a positive integer rotation ID."), .failure, true, 26);
-                    } else if (row.issue != .none) {
-                        const imsg: [:0]const u8 = switch (row.issue) {
-                            .none => "",
-                            .empty => tr("期号不能为空。", "Rotation ID cannot be empty."),
-                            .unknown_zone => tr("当前版本不存在该期号，请核对 ID。", "Rotation ID not found in current templates."),
-                            .wrong_group => tr("该期号属于其他玩法入口，不能用于此项。", "This rotation ID belongs to a different mode."),
-                            .no_extreme_for_period => tr("该期号仅有危局试炼，没有对应的危局绝境。", "This Trial period has no matching Extreme rotation."),
-                            .unsupported_shiyu_format => tr("当前仅支持新制 5 层式舆期号。", "Only 5-Stage Shiyu rotations are supported."),
-                        };
-                        gui.pyrois_gui_v9_status_dot_text_vc(imsg, .failure, true, 26);
-                    } else switch (row.kind) {
-                        .assault_trial, .assault_extreme => {
-                            var buff_ids: [6]u32 = undefined;
-                            const buffs: []const u32 = if (cat) |c|
-                                (if (target_zone != 0) ScheduleState.collectZoneBuffIds(c, target_zone, &buff_ids) else &.{})
-                            else
-                                &.{};
-                            if (buffs.len > 0) {
-                                gui.pyrois_gui_v9_muted_text_vc(tr("本期 Buff", "Active Buffs"), 26);
-                                for (buffs) |bid| {
-                                    var btitle_buf: [64]u8 = undefined;
-                                    const btitle = BossPracticeState.resolveBuffTitle(cat.?, bid, locale, &btitle_buf);
-                                    gui.pyrois_gui_v9_same_line_gap(8);
-                                    _ = gui.pyrois_gui_v9_badge_vc(btitle, .muted, 26);
-                                }
-                            } else {
-                                gui.pyrois_gui_v9_muted_text_vc(if (running)
-                                    tr("选择期号以预览当期增益词条。", "Choose a rotation to preview its active buffs.")
-                                else
-                                    tr("启动服务器后自动加载全部可选期号与当期增益。", "Start the server to load available rotations and buffs."), 26);
-                            }
-                        },
-                        .shiyu_critical => {},
+                // Row 3: Active Buffs / Validation feedback
+                gui.pyrois_gui_v9_hairline(true);
+                if (panel.schedule_syntax_err[i]) {
+                    gui.pyrois_gui_v9_status_dot_text_vc(tr("请输入正整数期号 ID。", "Enter a positive integer rotation ID."), .failure, true, 26);
+                } else if (row.issue != .none) {
+                    const imsg: [:0]const u8 = switch (row.issue) {
+                        .none => "",
+                        .empty => tr("期号不能为空。", "Rotation ID cannot be empty."),
+                        .unknown_zone => tr("当前版本不存在该期号，请核对 ID。", "Rotation ID not found in current templates."),
+                        .wrong_group => tr("该期号属于其他玩法入口，不能用于此项。", "This rotation ID belongs to a different mode."),
+                        .no_extreme_for_period => tr("该期号仅有危局试炼，没有对应的危局绝境。", "This Trial period has no matching Extreme rotation."),
+                    };
+                    gui.pyrois_gui_v9_status_dot_text_vc(imsg, .failure, true, 26);
+                } else {
+                    var buff_ids: [6]u32 = undefined;
+                    const buffs: []const u32 = if (cat) |c|
+                        (if (target_zone != 0) ScheduleState.collectZoneBuffIds(c, target_zone, &buff_ids) else &.{})
+                    else
+                        &.{};
+                    if (buffs.len > 0) {
+                        gui.pyrois_gui_v9_muted_text_vc(tr("本期 Buff", "Active Buffs"), 26);
+                        for (buffs) |bid| {
+                            var btitle_buf: [64]u8 = undefined;
+                            const btitle = BossPracticeState.resolveBuffTitle(cat.?, bid, locale, &btitle_buf);
+                            gui.pyrois_gui_v9_same_line_gap(8);
+                            _ = gui.pyrois_gui_v9_badge_vc(btitle, .muted, 26);
+                        }
+                    } else {
+                        gui.pyrois_gui_v9_muted_text_vc(if (running)
+                            tr("选择期号以预览当期增益词条。", "Choose a rotation to preview its active buffs.")
+                        else
+                            tr("启动服务器后自动加载全部可选期号与当期增益。", "Start the server to load available rotations and buffs."), 26);
                     }
                 }
             }
@@ -2186,7 +2113,7 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
 
             const has_edits = panel.schedule.hasDirty() or any_syntax_err;
             if (gui.pyrois_gui_v9_button("sch_discard", reset_lbl, if (has_edits) .secondary else .disabled, 86, 34, if (!has_edits) tr("当前没有未保存更改", "No changes to discard") else null)) {
-                panel.schedule.resetDraft(panel.rotations, panel.shiyu_rotations);
+                panel.schedule.resetDraft(panel.rotations);
                 panel.schedule_syntax_err = @splat(false);
                 for (0..ScheduleState.total_rows) |idx| syncScheduleInputText(panel, idx);
             }
@@ -3064,4 +2991,55 @@ test "agent edit queue drains sequentially and refreshes after final edit" {
     try std.testing.expectEqual(@as(u8, 0), panel.agent_queue_pos);
     try std.testing.expect(host.pending_command != null and host.pending_command.? == .inspect);
     try std.testing.expectEqual(@as(usize, 2), panel.history.len);
+}
+
+test "agent draft does not snap back to stale Mindscape while post-edit inspect is in flight" {
+    const allocator = std.testing.allocator;
+    var host: core.Host = .{ .io = std.testing.io, .allocator = allocator, .config_path = "unused", .view = .{ .state = .running } };
+    defer if (host.player_view) |*view| view.deinit(allocator);
+    var panel: Panel = .{ .page = .avatar };
+    defer panel.deinit(allocator);
+
+    var player: game.Player = .{ .uid = @fromBackingInt(12) };
+    defer player.avatars.deinit(allocator);
+    try player.avatars.append(allocator, .{
+        .id = @fromBackingInt(1561),
+        .talents = 0,
+        .skills = .{ .common = 12, .special = 12, .evade = 12, .cooperate = 12, .unique = 12, .core = 7, .assist = 12 },
+    });
+    panel.data.selectUid(allocator, 12);
+    try panel.data.accept(allocator, try core.PlayerView.init(allocator, &player));
+
+    // User slides Mindscape from 0 to 6 and submits.
+    panel.agent_draft.syncFromAvatar(panel.data.avatar().?);
+    panel.agent_draft.talents = 6;
+    panel.agent_queue_avatar_id = 1561;
+    panel.agent_queue_len = 1;
+    panel.agent_queue_pos = 1;
+    try panel.sendEdit(&host, .{ .avatar = .{ .id = 1561, .field = .{ .talents = 6 } } });
+    allocator.free(host.pending_command.?.edit.source);
+    host.pending_command = null;
+    host.view.admin_pending = false;
+    host.view.admin_ok = true;
+
+    // Edit completes and kicks off async inspect; panel.data.view still holds stale talents=0.
+    panel.update(&host, host.snapshot(), false);
+    try std.testing.expect(panel.pending == .inspect);
+    try std.testing.expectEqual(@as(u32, 1561), panel.agent_draft_reload_avatar_id);
+
+    // Same-frame ControlAgent.draw calls syncFromAvatar with stale talents=0: draft must stay at 6!
+    panel.agent_draft.syncFromAvatar(panel.data.avatar().?);
+    try std.testing.expectEqual(@as(u8, 6), panel.agent_draft.talents);
+
+    // Fresh PlayerView arrives from inspect with talents=6: draft reloads cleanly with zero dirty fields.
+    player.avatars.items[0].talents = 6;
+    host.player_view = try core.PlayerView.init(allocator, &player);
+    host.pending_command = null;
+    host.view.admin_pending = false;
+    host.view.admin_ok = true;
+    panel.update(&host, host.snapshot(), false);
+    try std.testing.expect(panel.pending == null);
+    try std.testing.expectEqual(@as(u32, 0), panel.agent_draft_reload_avatar_id);
+    try std.testing.expectEqual(@as(u8, 6), panel.agent_draft.talents);
+    try std.testing.expectEqual(@as(usize, 0), panel.agent_draft.dirtyCount(panel.data.avatar().?));
 }
