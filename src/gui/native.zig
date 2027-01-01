@@ -179,6 +179,7 @@ pub extern fn pyrois_gui_v9_begin_framed_well(id: [*:0]const u8, pad_x_logical: 
 pub extern fn pyrois_gui_v9_end_framed_well() void;
 pub extern fn pyrois_gui_v9_stat_pill(label: [*:0]const u8, roll_tag: ?[*:0]const u8, value: [*:0]const u8, highlighted: bool, width_px: f32, logical_h: f32) void;
 pub extern fn pyrois_gui_v9_title_text(text: [*:0]const u8) void;
+pub extern fn pyrois_gui_v9_italic_subtitle_vc(text: [*:0]const u8, row_h_logical: f32) void;
 pub extern fn pyrois_gui_v9_heading_label(text: [*:0]const u8) void;
 pub extern fn pyrois_gui_v9_toggle_vc(id: [*:0]const u8, label: [*:0]const u8, value: *bool, row_h_logical: f32, disabled: bool, disabled_reason: ?[*:0]const u8) bool;
 pub extern fn pyrois_gui_v9_status_dot_text_vc(label: [*:0]const u8, tone: StatusTone, show_dot: bool, row_h_logical: f32) void;

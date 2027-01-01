@@ -17,6 +17,7 @@ struct UiHost {
     ImGuiContext* imgui = nullptr;
     ImFont* display_font = nullptr;
     ImFont* serif_display_font = nullptr;
+    ImFont* italic_serif_font = nullptr;
     ImFont* rank_font = nullptr;
     ImFont* heading_font = nullptr;
     ImFont* body_font = nullptr;
@@ -209,10 +210,24 @@ bool pyrois_gui_open(bool hidden) {
         ui.rank_font = io.Fonts->AddFontFromFileTTF(font_path, 28.0f, &rank_cfg);
     }
 
+    // Latin-only slender Georgia Italic typeface for bilingual agent header subtitles.
+    const char* italic_serif_candidates[] = {"georgiai.ttf", "georgiaz.ttf", "segoeuii.ttf", "segoeui.ttf"};
+    const char* italic_serif_latin = pick_existing_font(italic_serif_candidates, 4, "segoeui.ttf");
+    {
+        ImFontConfig it_cfg;
+        it_cfg.Flags |= ImFontFlags_NoLoadError;
+        it_cfg.PixelSnapH = true;
+        it_cfg.OversampleH = 2;
+        it_cfg.OversampleV = 2;
+        it_cfg.RasterizerMultiply = 1.04f;
+        std::snprintf(font_path, sizeof(font_path), "%s\\Fonts\\%s", windows_directory, italic_serif_latin);
+        ui.italic_serif_font = io.Fonts->AddFontFromFileTTF(font_path, 17.5f, &it_cfg);
+    }
+
     const char* mono_candidates[] = {"CascadiaMono.ttf", "consola.ttf"};
     const char* mono = pick_existing_font(mono_candidates, 2, "consola.ttf");
     ui.console_font = add_ui_font(mono, "msyh.ttc", 14.0f, 1.05f);
-    pyrois::ui::set_fonts(ui.body_font, ui.heading_font, ui.console_font, ui.display_font, ui.rank_font, ui.serif_display_font);
+    pyrois::ui::set_fonts(ui.body_font, ui.heading_font, ui.console_font, ui.display_font, ui.rank_font, ui.serif_display_font, ui.italic_serif_font);
 
     ui.platform_ready = ImGui_ImplWin32_Init(pyrois_platform_window_handle());
     if (!ui.platform_ready) return pyrois_platform_fail("ImGui_ImplWin32_Init", pyrois_hresult_fail);

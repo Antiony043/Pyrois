@@ -205,6 +205,7 @@ void pyrois_gui_v9_end_framed_well(void);
 void pyrois_gui_v9_stat_pill(const char* label, const char* roll_tag, const char* value,
     bool highlighted, float width_px, float logical_h);
 void pyrois_gui_v9_title_text(const char* text);
+void pyrois_gui_v9_italic_subtitle_vc(const char* text, float row_h_logical);
 void pyrois_gui_v9_heading_label(const char* text);
 bool pyrois_gui_v9_toggle_vc(const char* id, const char* label, bool* value, float row_h_logical,
     bool disabled, const char* disabled_reason);

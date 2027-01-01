@@ -218,11 +218,24 @@ pub fn draw(
 
                     var name_buf: [64]u8 = undefined;
                     var id_meta_buf: [48]u8 = undefined;
-                    const ag_name = Names.lookupLocale(.avatar, owned_id, locale) orelse
-                        i18n.bufPrintTruncateZ(&name_buf, "ID {d}", .{owned_id});
+                    const ag_entry = Names.lookupEntry(.avatar, owned_id);
+                    const ag_name = if (ag_entry) |e| blk: {
+                        const txt = e.label(locale);
+                        break :blk if (txt.len != 0) txt else i18n.bufPrintTruncateZ(&name_buf, "ID {d}", .{owned_id});
+                    } else i18n.bufPrintTruncateZ(&name_buf, "ID {d}", .{owned_id});
+                    const ag_en: ?[:0]const u8 = if (locale == .zh_cn) blk: {
+                        if (ag_entry) |e| {
+                            if (e.en.len != 0 and !std.mem.eql(u8, e.en, ag_name)) break :blk e.en;
+                        }
+                        break :blk null;
+                    } else null;
                     const fav_lbl = tr("收藏", "Favorite");
 
                     gui.pyrois_gui_v9_title_text(ag_name);
+                    if (ag_en) |en_name| {
+                        gui.pyrois_gui_v9_same_line_gap(10);
+                        gui.pyrois_gui_v9_italic_subtitle_vc(en_name, 28);
+                    }
                     gui.pyrois_gui_v9_same_line_gap(12);
                     _ = gui.pyrois_gui_v9_badge_vc(i18n.bufPrintTruncateZ(&id_meta_buf, "ID {d}", .{owned_id}), .muted, 28);
                     const fav_w = gui.pyrois_gui_v9_measure_toggle_w(fav_lbl);

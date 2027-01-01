@@ -467,11 +467,11 @@ pub const Workspace = struct {
             .none => {},
             .about => gui.pyrois_gui_open_popup(about_id),
         }
-        if (gui.pyrois_gui_begin_about_popup(about_id, 556)) {
+        if (gui.pyrois_gui_begin_about_popup(about_id, 640)) {
             defer gui.pyrois_gui_end_about_popup();
             const full_w = gui.pyrois_gui_v9_avail_width();
-            const pad_x = gui.pyrois_gui_v9_px(24);
-            const inner_w = @max(gui.pyrois_gui_v9_px(200), full_w - pad_x * 2);
+            const pad_x = gui.pyrois_gui_v9_px(28);
+            const inner_w = @max(gui.pyrois_gui_v9_px(240), full_w - pad_x * 2);
 
             if (gui.pyrois_gui_about_header(
                 "Pyrois",
@@ -483,7 +483,7 @@ pub const Workspace = struct {
             gui.pyrois_gui_about_full_divider(full_w);
 
             // Section 2: Compact component, copyright, license & notice block.
-            gui.pyrois_gui_v9_vgap(14);
+            gui.pyrois_gui_v9_vgap(16);
             gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
             gui.pyrois_gui_about_info_row(
                 tr("核心组件", "Components"),
@@ -491,7 +491,7 @@ pub const Workspace = struct {
                 false,
                 inner_w,
             );
-            gui.pyrois_gui_v9_vgap(2);
+            gui.pyrois_gui_v9_vgap(4);
             gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
             gui.pyrois_gui_about_info_row(
                 tr("版权许可", "License"),
@@ -499,30 +499,30 @@ pub const Workspace = struct {
                 false,
                 inner_w,
             );
-            gui.pyrois_gui_v9_vgap(6);
+            gui.pyrois_gui_v9_vgap(8);
             gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
             gui.pyrois_gui_about_note(
                 tr("按现状提供，无任何担保；许可正文与第三方声明见程序目录 LICENSE 与 THIRD_PARTY.md。", "Provided WITHOUT ANY WARRANTY; see LICENSE and THIRD_PARTY.md in the application directory."),
                 inner_w,
             );
-            gui.pyrois_gui_v9_vgap(14);
+            gui.pyrois_gui_v9_vgap(16);
             gui.pyrois_gui_about_full_divider(full_w);
 
             // Section 3: CC Switch-style quick link buttons.
-            gui.pyrois_gui_v9_vgap(14);
+            gui.pyrois_gui_v9_vgap(16);
             gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
-            if (gui.pyrois_gui_v9_button("about_repo", tr("GitHub 仓库", "GitHub Repo"), .secondary, 0, 32, null)) {
+            if (gui.pyrois_gui_v9_button("about_repo", tr("GitHub 仓库", "GitHub Repo"), .secondary, 104, 36, null)) {
                 _ = gui.pyrois_gui_open_url("https://github.com/Antiony043/Pyrois");
             }
-            gui.pyrois_gui_v9_same_line_gap(10);
-            if (gui.pyrois_gui_v9_button("about_releases", tr("版本发布", "Releases"), .secondary, 0, 32, null)) {
+            gui.pyrois_gui_v9_same_line_gap(12);
+            if (gui.pyrois_gui_v9_button("about_releases", tr("版本发布", "Releases"), .secondary, 104, 36, null)) {
                 _ = gui.pyrois_gui_open_url("https://github.com/Antiony043/Pyrois/releases");
             }
-            gui.pyrois_gui_v9_same_line_gap(10);
-            if (gui.pyrois_gui_v9_button("about_issues", tr("问题反馈", "Issues"), .secondary, 0, 32, null)) {
+            gui.pyrois_gui_v9_same_line_gap(12);
+            if (gui.pyrois_gui_v9_button("about_issues", tr("问题反馈", "Issues"), .secondary, 104, 36, null)) {
                 _ = gui.pyrois_gui_open_url("https://github.com/Antiony043/Pyrois/issues");
             }
-            gui.pyrois_gui_v9_vgap(14);
+            gui.pyrois_gui_v9_vgap(16);
             gui.pyrois_gui_about_full_divider(full_w);
 
             // Section 4: Flush bottom warm amber GitHub Star banner.
