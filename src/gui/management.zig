@@ -1957,6 +1957,10 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                         break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}", .{row.draft_input});
                     },
                     .shiyu_critical => blk: {
+                        const s5_boss = ScheduleState.formatShiyuStage5BossPreview(target_zone, locale);
+                        if (s5_boss.len > 0) {
+                            break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, s5_boss });
+                        }
                         for (panel.shiyu_rotations) |sr| {
                             if (sr.zone_id == target_zone) {
                                 break :blk i18n.bufPrintTruncateZ(&prev_buf, "{d}  ·  {s}", .{ row.draft_input, ScheduleState.formatShiyuLayerTag(sr, locale) });
@@ -2023,7 +2027,8 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                         .shiyu_critical => {
                             var sh_idx: [128]usize = undefined;
                             var sh_len: usize = 0;
-                            for (panel.shiyu_rotations, 0..) |_, ri| {
+                            for (panel.shiyu_rotations, 0..) |sr, ri| {
+                                if (sr.group_id != 301) continue;
                                 if (sh_len < sh_idx.len) {
                                     sh_idx[sh_len] = ri;
                                     sh_len += 1;
@@ -2036,22 +2041,24 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                                 }
                             };
                             std.mem.sort(usize, sh_idx[0..sh_len], SortCtx{ .list = panel.shiyu_rotations }, SortCtx.desc);
+                            const capped_len = @min(sh_len, ScheduleState.max_shiyu_picker_items);
                             var found: usize = 0;
-                            for (sh_idx[0..sh_len]) |ri| {
+                            for (sh_idx[0..capped_len]) |ri| {
                                 const r = panel.shiyu_rotations[ri];
                                 var per_b: [24]u8 = undefined;
                                 var opt_id_b: [32]u8 = undefined;
-                                var search_b: [96]u8 = undefined;
+                                var search_b: [256]u8 = undefined;
                                 const per_txt = i18n.bufPrintTruncateZ(&per_b, "{d}", .{r.zone_id});
-                                const tag = ScheduleState.formatShiyuLayerTag(r, locale);
-                                const searchable = i18n.bufPrintTruncateZ(&search_b, "{s} {s}", .{ per_txt, tag });
+                                const boss_txt = ScheduleState.formatShiyuStage5BossPreview(r.zone_id, locale);
+                                const detail_txt: [:0]const u8 = if (boss_txt.len > 0) boss_txt else ScheduleState.formatShiyuLayerTag(r, locale);
+                                const searchable = i18n.bufPrintTruncateZ(&search_b, "{s} {s}", .{ per_txt, detail_txt });
                                 if (q.len != 0 and std.ascii.findIgnoreCase(searchable, q) == null) continue;
                                 found += 1;
                                 if (gui.pyrois_gui_v9_schedule_picker_item(
                                     i18n.bufPrintTruncateZ(&opt_id_b, "shopt_{d}", .{r.zone_id}),
                                     per_txt,
-                                    tag.ptr,
-                                    false,
+                                    detail_txt.ptr,
+                                    boss_txt.len > 0,
                                     row.draft_input == r.zone_id,
                                     pop_w,
                                 )) {
@@ -2099,64 +2106,46 @@ fn drawSchedulePage(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, re
                     syncScheduleInputText(panel, i);
                 }
 
-                // Row 3: Active Buffs (Deadly Assault) / Quick-pick chips (Shiyu) / Validation feedback
-                gui.pyrois_gui_v9_hairline(true);
-                if (panel.schedule_syntax_err[i]) {
-                    gui.pyrois_gui_v9_status_dot_text_vc(tr("请输入正整数期号 ID。", "Enter a positive integer rotation ID."), .failure, true, 26);
-                } else if (row.issue != .none) {
-                    const imsg: [:0]const u8 = switch (row.issue) {
-                        .none => "",
-                        .empty => tr("期号不能为空。", "Rotation ID cannot be empty."),
-                        .unknown_zone => tr("当前版本不存在该期号，请核对 ID。", "Rotation ID not found in current templates."),
-                        .wrong_group => tr("该期号属于其他玩法入口，不能用于此项。", "This rotation ID belongs to a different mode."),
-                        .no_extreme_for_period => tr("该期号仅有危局试炼，没有对应的危局绝境。", "This Trial period has no matching Extreme rotation."),
-                    };
-                    gui.pyrois_gui_v9_status_dot_text_vc(imsg, .failure, true, 26);
-                } else switch (row.kind) {
-                    .assault_trial, .assault_extreme => {
-                        var buff_ids: [6]u32 = undefined;
-                        const buffs: []const u32 = if (cat) |c|
-                            (if (target_zone != 0) ScheduleState.collectZoneBuffIds(c, target_zone, &buff_ids) else &.{})
-                        else
-                            &.{};
-                        if (buffs.len > 0) {
-                            gui.pyrois_gui_v9_muted_text_vc(tr("本期 Buff", "Active Buffs"), 26);
-                            for (buffs) |bid| {
-                                var btitle_buf: [64]u8 = undefined;
-                                const btitle = BossPracticeState.resolveBuffTitle(cat.?, bid, locale, &btitle_buf);
-                                gui.pyrois_gui_v9_same_line_gap(8);
-                                _ = gui.pyrois_gui_v9_badge_vc(btitle, .muted, 26);
-                            }
-                        } else {
-                            gui.pyrois_gui_v9_muted_text_vc(if (running)
-                                tr("选择期号以预览当期增益词条。", "Choose a rotation to preview its active buffs.")
+                // Row 3: Active Buffs (Deadly Assault) / Validation feedback (Shiyu quick-picks removed)
+                const show_row3 = panel.schedule_syntax_err[i] or row.issue != .none or row.kind != .shiyu_critical;
+                if (show_row3) {
+                    gui.pyrois_gui_v9_hairline(true);
+                    if (panel.schedule_syntax_err[i]) {
+                        gui.pyrois_gui_v9_status_dot_text_vc(tr("请输入正整数期号 ID。", "Enter a positive integer rotation ID."), .failure, true, 26);
+                    } else if (row.issue != .none) {
+                        const imsg: [:0]const u8 = switch (row.issue) {
+                            .none => "",
+                            .empty => tr("期号不能为空。", "Rotation ID cannot be empty."),
+                            .unknown_zone => tr("当前版本不存在该期号，请核对 ID。", "Rotation ID not found in current templates."),
+                            .wrong_group => tr("该期号属于其他玩法入口，不能用于此项。", "This rotation ID belongs to a different mode."),
+                            .no_extreme_for_period => tr("该期号仅有危局试炼，没有对应的危局绝境。", "This Trial period has no matching Extreme rotation."),
+                            .unsupported_shiyu_format => tr("当前仅支持新制 5 层式舆期号。", "Only 5-Stage Shiyu rotations are supported."),
+                        };
+                        gui.pyrois_gui_v9_status_dot_text_vc(imsg, .failure, true, 26);
+                    } else switch (row.kind) {
+                        .assault_trial, .assault_extreme => {
+                            var buff_ids: [6]u32 = undefined;
+                            const buffs: []const u32 = if (cat) |c|
+                                (if (target_zone != 0) ScheduleState.collectZoneBuffIds(c, target_zone, &buff_ids) else &.{})
                             else
-                                tr("启动服务器后自动加载全部可选期号与当期增益。", "Start the server to load available rotations and buffs."), 26);
-                        }
-                    },
-                    .shiyu_critical => {
-                        var picks_buf: [4]ScheduleState.ShiyuQuickPick = undefined;
-                        const picks = ScheduleState.collectShiyuQuickPicks(panel.shiyu_rotations, def_val, &picks_buf);
-                        if (picks.len > 0) {
-                            gui.pyrois_gui_v9_muted_text_vc(tr("快捷期号", "Quick picks"), 28);
-                            for (picks) |pk| {
-                                var qid_buf: [28]u8 = undefined;
-                                var qlbl_buf: [64]u8 = undefined;
-                                const qid = i18n.bufPrintTruncateZ(&qid_buf, "sh_qp_{d}", .{pk.zone_id});
-                                const qlbl = i18n.bufPrintTruncateZ(&qlbl_buf, "{s} · {d}", .{ pk.tag(locale), pk.zone_id });
-                                gui.pyrois_gui_v9_same_line_gap(8);
-                                if (gui.pyrois_gui_v9_button(qid, qlbl, if (!ready) .disabled else if (row.draft_input == pk.zone_id) .selected else .subtle, 0, 28, null)) {
-                                    panel.schedule.setDraft(i, pk.zone_id, panel.rotations, panel.shiyu_rotations);
-                                    syncScheduleInputText(panel, i);
+                                &.{};
+                            if (buffs.len > 0) {
+                                gui.pyrois_gui_v9_muted_text_vc(tr("本期 Buff", "Active Buffs"), 26);
+                                for (buffs) |bid| {
+                                    var btitle_buf: [64]u8 = undefined;
+                                    const btitle = BossPracticeState.resolveBuffTitle(cat.?, bid, locale, &btitle_buf);
+                                    gui.pyrois_gui_v9_same_line_gap(8);
+                                    _ = gui.pyrois_gui_v9_badge_vc(btitle, .muted, 26);
                                 }
+                            } else {
+                                gui.pyrois_gui_v9_muted_text_vc(if (running)
+                                    tr("选择期号以预览当期增益词条。", "Choose a rotation to preview its active buffs.")
+                                else
+                                    tr("启动服务器后自动加载全部可选期号与当期增益。", "Start the server to load available rotations and buffs."), 26);
                             }
-                        } else {
-                            gui.pyrois_gui_v9_muted_text_vc(if (running)
-                                tr("暂无可选式舆期号。", "No Shiyu rotations loaded.")
-                            else
-                                tr("启动服务器后自动加载全部式舆防卫战期号。", "Start the server to load Shiyu Defense rotations."), 26);
-                        }
-                    },
+                        },
+                        .shiyu_critical => {},
+                    }
                 }
             }
         }

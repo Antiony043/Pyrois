@@ -16,6 +16,7 @@ const Hadal = game.Hadal;
 pub const assault_count: usize = core.schedule_nodes.len;
 pub const shiyu_count: usize = core.shiyu_schedule_nodes.len;
 pub const total_rows: usize = assault_count + shiyu_count;
+pub const max_shiyu_picker_items: usize = 15;
 
 pub const RowKind = enum {
     assault_trial,
@@ -29,6 +30,7 @@ pub const ValidationIssue = enum {
     unknown_zone,
     wrong_group,
     no_extreme_for_period,
+    unsupported_shiyu_format,
 };
 
 pub const DisabledReason = enum {
@@ -139,13 +141,19 @@ fn evaluateRow(
             },
         },
         .shiyu_critical => switch (Hadal.resolveShiyuRotation(shiyu_rotations, rotations, row.entrance_id, row.draft_input)) {
-            .exact => |z| {
+            .exact => |z| if (isFiveStageShiyu(shiyu_rotations, z)) {
                 row.resolved_zone_id = z;
                 row.issue = .none;
+            } else {
+                row.resolved_zone_id = null;
+                row.issue = .unsupported_shiyu_format;
             },
-            .completed_shorthand => |z| {
+            .completed_shorthand => |z| if (isFiveStageShiyu(shiyu_rotations, z)) {
                 row.resolved_zone_id = z;
                 row.issue = .none;
+            } else {
+                row.resolved_zone_id = null;
+                row.issue = .unsupported_shiyu_format;
             },
             .wrong_group => {
                 row.resolved_zone_id = null;
@@ -158,6 +166,13 @@ fn evaluateRow(
         },
     }
     row.dirty = if (row.resolved_zone_id) |resolved| resolved != row.saved_zone_id else true;
+}
+
+pub fn isFiveStageShiyu(shiyu_rotations: []const game.Assets.Rotation, zone_id: u32) bool {
+    for (shiyu_rotations) |r| {
+        if (r.zone_id == zone_id) return r.group_id == 301;
+    }
+    return false;
 }
 
 pub fn syncFromSnapshot(
@@ -313,53 +328,24 @@ pub fn collectZoneBuffIds(
     return out[0..len];
 }
 
-pub const ShiyuQuickPick = struct {
-    zone_id: u32,
-    tag_zh: [:0]const u8,
-    tag_en: [:0]const u8,
-
-    pub fn tag(self: ShiyuQuickPick, locale: game.Assets.Locale) [:0]const u8 {
-        return switch (locale) {
-            .zh_cn => self.tag_zh,
-            .en => self.tag_en,
-        };
-    }
-};
-
-/// Selects up to 4 useful, deduplicated Shiyu Critical Node quick-pick rotations
-/// (latest 5-stage, default rotation, latest 7-stage, classic 62001).
-pub fn collectShiyuQuickPicks(
-    rotations: []const game.Assets.Rotation,
-    default_zone_id: u32,
-    out: *[4]ShiyuQuickPick,
-) []const ShiyuQuickPick {
-    var latest_5: u32 = 0;
-    var latest_7: u32 = 0;
-    var has_default = false;
-    var has_classic_62001 = false;
-    for (rotations) |r| {
-        if (r.group_id == 301) {
-            if (r.zone_id > latest_5) latest_5 = r.zone_id;
-        } else {
-            if (r.zone_id > latest_7) latest_7 = r.zone_id;
-        }
-        if (r.zone_id == default_zone_id) has_default = true;
-        if (r.zone_id == 62001) has_classic_62001 = true;
-    }
-    var len: usize = 0;
-    const appendUnique = struct {
-        fn push(dst: *[4]ShiyuQuickPick, count: *usize, zid: u32, zh: [:0]const u8, en: [:0]const u8) void {
-            if (zid == 0 or count.* >= dst.len) return;
-            for (dst[0..count.*]) |ex| if (ex.zone_id == zid) return;
-            dst[count.*] = .{ .zone_id = zid, .tag_zh = zh, .tag_en = en };
-            count.* += 1;
-        }
-    }.push;
-    appendUnique(out, &len, latest_5, "最新 5 层", "Latest 5-Stg");
-    if (has_default) appendUnique(out, &len, default_zone_id, "默认", "Default");
-    appendUnique(out, &len, latest_7, "最新 7 层", "Latest 7-Stg");
-    if (has_classic_62001) appendUnique(out, &len, 62001, "经典 7 层", "Classic 7-Stg");
-    return out[0..len];
+/// Returns Stage-5 (3-room Critical Node) Boss-level enemy names for the 5-stage
+/// Shiyu Critical Node periods present in the current client templates.
+pub fn formatShiyuStage5BossPreview(zone_id: u32, locale: game.Assets.Locale) [:0]const u8 {
+    return switch (zone_id) {
+        620681 => switch (locale) {
+            .zh_cn => "秽蚀·狛野真斗  /  多佩冈亚·卡芙卡  /  「空域戒戍者」",
+            .en => "Miasmic - Komano Manato  /  Doppelganger - Kafka  /  Airspace Sentinel",
+        },
+        620671 => switch (locale) {
+            .zh_cn => "赫由托  /  秽蚀·简  /  秽蚀·多佩冈亚·「变节者」",
+            .en => "Haytor  /  Miasmic - Jane  /  Miasmic - The Defector",
+        },
+        620661 => switch (locale) {
+            .zh_cn => "「空域戒戍者」  /  格莱特·蓄能型  /  骇鸟",
+            .en => "Airspace Sentinel  /  Greta - Energized  /  Terror Raptor",
+        },
+        else => "",
+    };
 }
 
 /// Formats localized Boss names for a Deadly Assault zone (e.g. "Pompey · Butcher · Bringer")
@@ -399,8 +385,9 @@ const test_assault_rotations = [_]game.Assets.Rotation{
 const test_shiyu_rotations = [_]game.Assets.Rotation{
     .{ .entrance_id = 1, .group_id = 201, .zone_id = 62001, .last_layer = 7 },
     .{ .entrance_id = 1, .group_id = 201, .zone_id = 620011, .last_layer = 7 },
-    .{ .entrance_id = 1, .group_id = 201, .zone_id = 620661, .last_layer = 7 },
-    .{ .entrance_id = 1, .group_id = 301, .zone_id = 620671, .last_layer = 5 },
+    .{ .entrance_id = 1, .group_id = 301, .zone_id = 620661, .last_layer = 5 },
+    .{ .entrance_id = 13, .group_id = 301, .zone_id = 620671, .last_layer = 5 },
+    .{ .entrance_id = 14, .group_id = 301, .zone_id = 620681, .last_layer = 5 },
 };
 
 test "snapshot sync preserves dirty drafts while refreshing clean rows" {
@@ -449,23 +436,30 @@ test "deadly assault shorthand and extreme period pairing resolve cleanly" {
     try std.testing.expect(state.rows[1].dirty);
 }
 
-test "shiyu exact match, shorthand completion, and wrong-group rejection" {
+test "shiyu enforces 5-stage format, resolves shorthand, and rejects 7-stage or wrong-group IDs" {
     var state = State.init();
     var snap: core.Snapshot = .{};
     snap.schedule_zones = .{ 6905411, 690502 };
     snap.shiyu_zones = .{620661};
     state.syncFromSnapshot(snap, &test_assault_rotations, &test_shiyu_rotations);
 
-    // Exact match 62001 must NOT collide with 620011.
+    // Legacy 7-stage IDs (62001 / 620011) are rejected in GUI 5-stage-only mode.
     state.setDraft(2, 62001, &test_assault_rotations, &test_shiyu_rotations);
-    try std.testing.expectEqual(ValidationIssue.none, state.rows[2].issue);
-    try std.testing.expectEqual(@as(?u32, 62001), state.rows[2].resolved_zone_id);
+    try std.testing.expectEqual(ValidationIssue.unsupported_shiyu_format, state.rows[2].issue);
+    try std.testing.expectEqual(@as(?u32, null), state.rows[2].resolved_zone_id);
+    try std.testing.expect(state.hasInvalid());
 
-    // 5-digit shorthand 62066 completes to 620661 (matches saved -> clean).
+    // 5-digit shorthand 62066 completes to 5-stage 620661 (matches saved -> clean).
     state.setDraft(2, 62066, &test_assault_rotations, &test_shiyu_rotations);
     try std.testing.expectEqual(ValidationIssue.none, state.rows[2].issue);
     try std.testing.expectEqual(@as(?u32, 620661), state.rows[2].resolved_zone_id);
     try std.testing.expect(!state.rows[2].dirty);
+
+    // Exact 5-stage 620681 resolves cleanly and marks dirty.
+    state.setDraft(2, 620681, &test_assault_rotations, &test_shiyu_rotations);
+    try std.testing.expectEqual(ValidationIssue.none, state.rows[2].issue);
+    try std.testing.expectEqual(@as(?u32, 620681), state.rows[2].resolved_zone_id);
+    try std.testing.expect(state.rows[2].dirty);
 
     // Deadly Assault ID entered in Shiyu row is rejected as wrong_group.
     state.setDraft(2, 6905411, &test_assault_rotations, &test_shiyu_rotations);
@@ -509,6 +503,10 @@ test "disabledReason covers all disabled states and buildSubmitChanges emits dir
     try std.testing.expectEqualStrings("5-Stage", formatShiyuLayerTag(test_shiyu_rotations[3], .en));
     try std.testing.expectEqualStrings("7 层", formatShiyuLayerTag(test_shiyu_rotations[0], .zh_cn));
     try std.testing.expectEqualStrings("7-Stage", formatShiyuLayerTag(test_shiyu_rotations[0], .en));
+    try std.testing.expect(std.mem.indexOf(u8, formatShiyuStage5BossPreview(620681, .zh_cn), "狛野真斗") != null);
+    try std.testing.expect(std.mem.indexOf(u8, formatShiyuStage5BossPreview(620671, .zh_cn), "赫由托") != null);
+    try std.testing.expect(std.mem.indexOf(u8, formatShiyuStage5BossPreview(620661, .zh_cn), "骇鸟") != null);
+    try std.testing.expectEqualStrings("", formatShiyuStage5BossPreview(62001, .zh_cn));
 
     const a = std.testing.allocator;
     const io = std.testing.io;
@@ -529,11 +527,4 @@ test "disabledReason covers all disabled states and buildSubmitChanges emits dir
     var extreme_buffs: [6]u32 = undefined;
     const e_buffs = collectZoneBuffIds(&catalog, 6905421, &extreme_buffs);
     try std.testing.expectEqual(@as(usize, 3), e_buffs.len);
-
-    var picks_buf: [4]ShiyuQuickPick = undefined;
-    const picks = collectShiyuQuickPicks(&test_shiyu_rotations, 620661, &picks_buf);
-    try std.testing.expectEqual(@as(usize, 3), picks.len);
-    try std.testing.expectEqual(@as(u32, 620671), picks[0].zone_id);
-    try std.testing.expectEqual(@as(u32, 620661), picks[1].zone_id);
-    try std.testing.expectEqual(@as(u32, 62001), picks[2].zone_id);
 }
