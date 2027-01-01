@@ -467,16 +467,69 @@ pub const Workspace = struct {
             .none => {},
             .about => gui.pyrois_gui_open_popup(about_id),
         }
-        if (gui.pyrois_gui_begin_popup(about_id)) {
-            defer gui.pyrois_gui_end_popup();
-            gui.pyrois_gui_v9_section_label("Pyrois");
-            gui.pyrois_gui_text("v" ++ release.version ++ " · " ++ phaethon.client_version);
-            gui.pyrois_gui_muted("Phaethon · Eous / Corona");
-            gui.pyrois_gui_text("Copyright (C) 2026 Antiony043");
-            gui.pyrois_gui_text(tr("AGPL-3.0-only · 按现状提供，无任何担保", "AGPL-3.0-only · Provided WITHOUT ANY WARRANTY"));
-            gui.pyrois_gui_muted(tr("许可与第三方来源见程序目录 LICENSE 与 THIRD_PARTY.md", "See LICENSE and THIRD_PARTY.md for license terms and notices."));
+        if (gui.pyrois_gui_begin_about_popup(about_id, 488)) {
+            defer gui.pyrois_gui_end_about_popup();
+            const inner_w = gui.pyrois_gui_v9_avail_width();
+            if (gui.pyrois_gui_about_header(
+                "Pyrois",
+                "v" ++ release.version,
+                tr("绝区零本地实验服务端与桌面控制工具", "Local experimental server & desktop toolkit for ZZZ"),
+                inner_w,
+            )) {
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_vgap(16);
+            {
+                const well_vis = gui.pyrois_gui_v9_begin_framed_well("about_meta_well", 16, 4, 0);
+                defer gui.pyrois_gui_v9_end_framed_well();
+                if (well_vis) {
+                    const row_w = gui.pyrois_gui_v9_avail_width();
+                    gui.pyrois_gui_about_kv_row(
+                        tr("核心组件", "Components"),
+                        "Phaethon · Eous / Corona · Zift",
+                        false,
+                        true,
+                        row_w,
+                    );
+                    gui.pyrois_gui_about_kv_row(
+                        tr("目标客户端", "Client Target"),
+                        phaethon.client_version,
+                        true,
+                        true,
+                        row_w,
+                    );
+                    gui.pyrois_gui_about_kv_row(
+                        tr("版权信息", "Copyright"),
+                        "Copyright (C) 2026 Antiony043",
+                        false,
+                        true,
+                        row_w,
+                    );
+                    gui.pyrois_gui_about_kv_row(
+                        tr("许可协议", "License"),
+                        tr("AGPL-3.0-only · 按现状提供，无任何担保", "AGPL-3.0-only · Provided WITHOUT ANY WARRANTY"),
+                        false,
+                        false,
+                        row_w,
+                    );
+                }
+            }
+            gui.pyrois_gui_v9_vgap(12);
+            gui.pyrois_gui_v9_muted_text_sized(
+                tr("许可正文与第三方来源声明见程序目录 LICENSE 与 THIRD_PARTY.md。", "See LICENSE and THIRD_PARTY.md in the application directory for terms and notices."),
+                13.2,
+            );
             gui.pyrois_gui_v9_vgap(8);
-            if (gui.pyrois_gui_v9_button("about_close", tr("关闭", "Close"), .primary, 84, 30, null)) gui.pyrois_gui_close_popup();
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(8);
+            gui.pyrois_gui_v9_muted_text_vc(tr("F1 打开 · Esc 关闭", "F1 Open · Esc Close"), 34);
+            gui.pyrois_gui_v9_same_line_gap(0);
+            const close_lbl = tr("关闭", "Close");
+            const close_w = gui.pyrois_gui_v9_measure_button_w(close_lbl, 96, 34);
+            gui.pyrois_gui_v9_align_right_in_px(inner_w, close_w);
+            if (gui.pyrois_gui_v9_button("about_close", close_lbl, .primary, 96, 34, null)) {
+                gui.pyrois_gui_close_popup();
+            }
         }
         {
             const visible = gui.pyrois_gui_begin_sidebar(@intCast(w.navigation.rowCount()));

@@ -297,7 +297,7 @@ bool pyrois_gui_begin_sidebar(int rows) {
 
     ui.nav_row = 0;
     const int safe_rows = std::max(1, rows);
-    ui.nav_pitch = std::min(44.f * scale, std::max(33.f * scale, (win_sz.y - (14.f + 50.f) * scale) / safe_rows));
+    ui.nav_pitch = std::min(44.f * scale, std::max(33.f * scale, (win_sz.y - (14.f + 68.f) * scale) / safe_rows));
     ImGui::SetCursorPos(ImVec2(12 * scale, 14 * scale));
     ImGui::PushTextWrapPos(0);
     return visible;
@@ -343,28 +343,67 @@ void pyrois_gui_muted(const char* text) {
 }
 
 void pyrois_gui_sidebar_footer(const char* version) {
-    const float scale = ImGui::GetStyle().FontScaleDpi;
-    const float y = std::max(ImGui::GetCursorPosY() + 8 * scale, ImGui::GetWindowHeight() - 40 * scale);
-    const ImVec2 origin = ImGui::GetWindowPos();
-    const float line_y = origin.y + y - 8 * scale;
-    pyrois::ui::draw_hairline_h(ImGui::GetWindowDrawList(), origin.x + 12 * scale, origin.x + ImGui::GetWindowWidth() - 12 * scale, line_y, true);
-    ImGui::SetCursorPos(ImVec2(12 * scale, y));
-    char footer_label[96]{};
-    const bool english = pyrois_platform_is_english();
-    std::snprintf(footer_label, sizeof(footer_label), "%s \xC2\xB7 %s###sidebar_about", version ? version : "", english ? "About" : "\xE5\x85\xB3\xE4\xBA\x8E");
-    const float w = std::max(40.0f, ImGui::GetWindowWidth() - 24 * scale);
-    const float h = 28 * scale;
-    const ImVec2 a = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton("##sidebar_about_btn", {w, h});
-    const bool hovered = ImGui::IsItemHovered();
     const auto& pal = pyrois::ui::palette();
     const auto& fonts = pyrois::ui::fonts();
     const auto& metrics = pyrois::ui::metrics();
-    if (hovered) {
-        ImGui::GetWindowDrawList()->AddRectFilled(a, {a.x + w, a.y + h}, pal.bg_hover, metrics.px(6.0f));
-    }
-    pyrois::ui::draw_text_vc(ImGui::GetWindowDrawList(), fonts.body, metrics.fs_meta, a.x + 8 * scale, a.y, a.y + h,
-                             hovered ? pal.text_primary : pal.text_muted, footer_label);
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+    const float win_w = ImGui::GetWindowWidth();
+    const float w = std::max(40.0f, win_w - 24.0f * scale);
+    const float h = metrics.px(40.0f);
+    const float y = std::max(ImGui::GetCursorPosY() + metrics.px(10.0f), ImGui::GetWindowHeight() - h - metrics.px(14.0f));
+    const ImVec2 origin = ImGui::GetWindowPos();
+    const float line_y = origin.y + y - metrics.px(10.0f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    pyrois::ui::draw_hairline_h(dl, origin.x + 12.0f * scale, origin.x + win_w - 12.0f * scale, line_y, true);
+
+    ImGui::SetCursorPos(ImVec2(12.0f * scale, y));
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImVec2 b{a.x + w, a.y + h};
+    const ImGuiID gid = ImGui::GetID("##sidebar_about_btn");
+    const bool clicked = ImGui::InvisibleButton("##sidebar_about_btn", {w, h});
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    const float ht = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), gid ^ 0xA7u, hovered ? 1.0f : 0.0f, 26.0f);
+    const float r = metrics.px(8.0f);
+    const ImU32 rest_bg = pyrois::ui::lerp_col(pal.bg_sidebar, pal.bg_card, pal.dark ? 0.72f : 0.80f);
+    const ImU32 hover_bg = pal.dark ? pal.bg_hover : pal.bg_card;
+    const ImU32 bg = held ? pal.bg_active : pyrois::ui::lerp_col(rest_bg, hover_bg, ht);
+    const ImU32 bd = pyrois::ui::lerp_col(pal.border, pal.border_strong, ht);
+    dl->AddRectFilled({a.x, a.y + 1.0f}, {b.x, b.y + 1.0f}, pal.shadow_lift, r);
+    dl->AddRectFilled(a, b, bg, r);
+    dl->AddRect(a, b, bd, r, 0, 1.0f);
+
+    const char* ver = (version && version[0] != '\0') ? version : "v0.0.0";
+    const float pill_fsz = 13.6f;
+    const float pill_h = metrics.px(24.0f);
+    const float pill_w = std::ceil(pyrois::ui::measure_text(fonts.mono, pill_fsz, ver).x + metrics.px(14.0f));
+    const ImVec2 pa{a.x + metrics.px(9.0f), std::floor(a.y + (h - pill_h) * 0.5f)};
+    const ImVec2 pb{pa.x + pill_w, pa.y + pill_h};
+    const ImU32 pill_rest_bg = pal.dark ? pal.bg_sidebar : pal.bg_well;
+    const ImU32 pill_bg = pyrois::ui::lerp_col(pill_rest_bg, pal.focus_soft, ht);
+    const ImU32 pill_bd = pyrois::ui::lerp_col(pal.border_subtle, pal.focus_bd, ht);
+    const ImU32 pill_fg = pyrois::ui::lerp_col(pal.text_secondary, pal.focus_text, ht);
+    dl->AddRectFilled(pa, pb, pill_bg, metrics.px(5.5f));
+    dl->AddRect(pa, pb, pill_bd, metrics.px(5.5f), 0, 1.0f);
+    pyrois::ui::draw_text_center(dl, fonts.mono, pill_fsz, pa, pb, pill_fg, ver);
+
+    const float chev_cx = b.x - metrics.px(13.0f);
+    const ImU32 chev_col = pyrois::ui::lerp_col(pal.text_muted, pal.text_primary, ht);
+    pyrois::ui::draw_chevron_icon(dl, {chev_cx, (a.y + b.y) * 0.5f}, 3.6f, chev_col, false);
+
+    const bool english = pyrois_platform_is_english();
+    const char* about_lbl = english ? "About" : "\xE5\x85\xB3\xE4\xBA\x8E";
+    const float lbl_x = pb.x + metrics.px(10.0f);
+    const float lbl_max_w = std::max(12.0f, (chev_cx - metrics.px(9.0f)) - lbl_x);
+    const float lbl_fsz = 15.2f;
+    const ImVec2 lts = pyrois::ui::measure_text(fonts.semi, lbl_fsz, about_lbl);
+    const ImU32 lbl_col = pyrois::ui::lerp_col(pal.text_secondary, pal.text_primary, ht);
+    (void)pyrois::ui::draw_text_elided(dl, fonts.semi, lbl_fsz,
+                                       {lbl_x, a.y + (h - lts.y) * 0.5f},
+                                       lbl_max_w, lbl_col, about_lbl, pyrois::ui::ElideMode::End);
+
     if (clicked) ui.menu_action = PYROIS_MENU_ABOUT;
 }
 
