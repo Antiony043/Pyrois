@@ -616,7 +616,7 @@ fn buildHadalContribs(arena: Allocator, options: *const Session.HadalOptions) !s
 }
 
 fn recordBattleSettlement(ctx: *Context, active_battle: ?Session.ActiveBattle, fight_result: ?pb.FightResult) void {
-    const summary = battle_summary.collect(ctx.arena(), active_battle, fight_result, ctx.unixMs());
+    const summary = battle_summary.collectWithTrace(ctx.arena(), active_battle, fight_result, ctx.unixMs(), ctx.session().trace_enabled);
     ctx.result.battle_summary = summary;
     var avatar_ids: [Loadout.max_avatars]u32 = @splat(0);
     var id_count: usize = 0;

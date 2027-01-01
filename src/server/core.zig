@@ -876,6 +876,7 @@ const Runtime = struct {
                         .address = incoming.from,
                         .transport = .init(runtime.host.allocator, conv, token),
                         .last_rx_ms = now,
+                        .session = .{ .trace_enabled = runtime.host.on_game_trace != null },
                         .on_trace = runtime.host.on_game_trace,
                     };
                     runtime.connection.?.trace(.{ .kind = .begin });

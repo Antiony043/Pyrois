@@ -12,6 +12,7 @@ const World = @import("world.zig");
 cur_battle: ?ActiveBattle = null,
 view_objects: ?ViewObjects = null,
 next_big_scene_dungeon_uid: u32 = 1,
+trace_enabled: bool = false,
 
 pub fn peekBigSceneDungeonUid(session: *const @This()) u32 {
     return if (session.next_big_scene_dungeon_uid == 0) 1 else session.next_big_scene_dungeon_uid;

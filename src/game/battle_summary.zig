@@ -201,6 +201,16 @@ pub fn collect(
     fight_result: ?pb.FightResult,
     unix_ms: i64,
 ) Session.BattleSummary {
+    return collectWithTrace(arena, active_battle, fight_result, unix_ms, false);
+}
+
+pub fn collectWithTrace(
+    arena: Allocator,
+    active_battle: ?Session.ActiveBattle,
+    fight_result: ?pb.FightResult,
+    unix_ms: i64,
+    trace_info: bool,
+) Session.BattleSummary {
     var summary: Session.BattleSummary = .{
         .ended_unix_ms = unix_ms,
     };
@@ -294,7 +304,7 @@ pub fn collect(
             }
             attachContributionShares(&summary, active_battle, fr.battle_data_record);
             summary.total_dps = Session.BattleSummary.computeDps(summary.total_damage, summary.duration_ms);
-            logBattleStatsTrace(stats, &summary);
+            logBattleStatsTrace(stats, &summary, trace_info);
             return summary;
         }
     }
@@ -394,20 +404,20 @@ pub fn collect(
     return summary;
 }
 
-fn logBattleStatsTrace(stats: pb.BattleStatistics, summary: *const Session.BattleSummary) void {
-    std.log.debug(
-        "Battle settlement trace: zone={d} layer={d} scene={d} duration_ms={d} raw_avatars={d} raw_buddies={d} total_damage={d} total_dps={d}",
-        .{
-            summary.zone_id,
-            summary.layer_index,
-            summary.scene_id,
-            summary.duration_ms,
-            stats.avatar_list.items.len,
-            stats.buddy_list.items.len,
-            summary.total_damage,
-            summary.total_dps,
-        },
-    );
+fn logBattleStatsTrace(stats: pb.BattleStatistics, summary: *const Session.BattleSummary, trace_info: bool) void {
+    const header_fmt =
+        "Battle settlement trace: zone={d} layer={d} scene={d} duration_ms={d} raw_avatars={d} raw_buddies={d} total_damage={d} total_dps={d}";
+    const header_args = .{
+        summary.zone_id,
+        summary.layer_index,
+        summary.scene_id,
+        summary.duration_ms,
+        stats.avatar_list.items.len,
+        stats.buddy_list.items.len,
+        summary.total_damage,
+        summary.total_dps,
+    };
+    if (trace_info) std.log.info(header_fmt, header_args) else std.log.debug(header_fmt, header_args);
     for (stats.avatar_list.items) |av| {
         var skill0_dmg: u64 = 0;
         var named_skill_dmg: u64 = 0;
@@ -421,18 +431,18 @@ fn logBattleStatsTrace(stats: pb.BattleStatistics, summary: *const Session.Battl
         }
         var anomaly_sum: u64 = 0;
         for (av.anomaly_list.items) |an| anomaly_sum +|= clampDamage(an.damage);
-        std.log.debug(
-            "  avatar={d} raw_damage={d} skill_damage={d} named_skills={d} skill0={d} anomaly_sum={d} skill_entries={d}",
-            .{
-                av.avatar_id,
-                av.damage,
-                av.skill_damage,
-                named_skill_dmg,
-                skill0_dmg,
-                anomaly_sum,
-                av.skill_list.items.len,
-            },
-        );
+        const av_fmt =
+            "  avatar={d} raw_damage={d} skill_damage={d} named_skills={d} skill0={d} anomaly_sum={d} skill_entries={d}";
+        const av_args = .{
+            av.avatar_id,
+            av.damage,
+            av.skill_damage,
+            named_skill_dmg,
+            skill0_dmg,
+            anomaly_sum,
+            av.skill_list.items.len,
+        };
+        if (trace_info) std.log.info(av_fmt, av_args) else std.log.debug(av_fmt, av_args);
     }
 }
 
