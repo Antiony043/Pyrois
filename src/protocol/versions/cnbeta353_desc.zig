@@ -1035,7 +1035,7 @@ pub const BeginBossBattleCsReq = struct {
     pub const level_field_desc: FieldDesc = .{ .number = 6, .xor = 11968 };
     pub const quest_id_field_desc: FieldDesc = .{ .number = 9, .xor = 12700 };
     pub const buddy_id_list_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
-    pub const avatar_id_list_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const avatar_id_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
 };
 
 pub const BossBattleDungeonInfo = struct {

@@ -1742,6 +1742,10 @@ test "Routine Cleanup (DoubleElite) and Notorious Hunt (BossBattle) hub interact
     }) };
     var rc_req: pb.BeginBossBattleCsReq = .{ .quest_id = 12251001, .level = 3004 };
     try rc_req.avatar_id_list.appendSlice(a, &.{ 1011, 1021 });
+    // Regression guard: client wire format sends selected avatars on field #11 (not optional list #2).
+    if (std.mem.eql(u8, codec.main_desc.client_version, "CNBetaWin3.5.3")) {
+        try std.testing.expectEqual(@as(u32, 11), codec.main_desc.BeginBossBattleCsReq.avatar_id_list_field_desc.number);
+    }
     const rc_res = try f.request(a, rc_req);
     try std.testing.expectEqual(@as(usize, 2), rc_res.outgoing.items.len);
     try std.testing.expect(f.session.cur_battle != null);
