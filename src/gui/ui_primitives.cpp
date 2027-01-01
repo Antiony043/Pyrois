@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "ui_primitives.h"
+#include "platform_internal.h"
 
 #include <cstring>
 
@@ -2574,7 +2575,7 @@ bool pyrois_gui_begin_about_popup(const char* id, float width_logical) {
     const auto& m = pyrois::ui::metrics();
     const auto& pal = pyrois::ui::palette();
     const auto* viewport = ImGui::GetMainViewport();
-    const float w = std::max(m.px(280.0f), std::min(m.px(width_logical), viewport->WorkSize.x - m.px(32.0f)));
+    const float w = std::max(m.px(320.0f), std::min(m.px(width_logical), viewport->WorkSize.x - m.px(32.0f)));
     const float max_h = std::max(m.px(200.0f), viewport->WorkSize.y - m.px(32.0f));
     ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
     ImGui::SetNextWindowSizeConstraints({w, 0.0f}, {w, max_h});
@@ -2586,7 +2587,7 @@ bool pyrois_gui_begin_about_popup(const char* id, float width_logical) {
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, dim_col);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, m.px(m.r_window));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(m.px(24.0f), m.px(22.0f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     const bool visible = ImGui::BeginPopupModal(
         id, nullptr,
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
@@ -2598,7 +2599,12 @@ bool pyrois_gui_begin_about_popup(const char* id, float width_logical) {
     if (visible) {
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(m.px(8.0f), 0.0f));
         ImGui::PushTextWrapPos(0.0f);
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ImGui::CloseCurrentPopup();
+        } else if (!ImGui::IsWindowAppearing() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+                   !ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
+            ImGui::CloseCurrentPopup();
+        }
     }
     return visible;
 }
@@ -2609,73 +2615,49 @@ void pyrois_gui_end_about_popup() {
     ImGui::EndPopup();
 }
 
-bool pyrois_gui_about_header(const char* title, const char* version_badge, const char* subtitle, float width_px) {
+bool pyrois_gui_about_header(const char* title, const char* version_line, float width_px) {
     const auto& m = pyrois::ui::metrics();
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
     const float w = std::max(1.0f, width_px);
+    const float pad_x = m.px(24.0f);
+    const float pad_y = m.px(20.0f);
+    const float icon_sz = m.px(44.0f);
+    const float close_sz = m.px(28.0f);
+    const float h = icon_sz + pad_y * 2.0f;
+
     const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    const float mono_sz = m.px(46.0f);
-    const float close_sz = m.px(28.0f);
-    const float tx = a.x + mono_sz + m.px(14.0f);
-
-    const char* t = (title && title[0] != '\0') ? title : "Pyrois";
-    const char* ver = (version_badge && version_badge[0] != '\0') ? version_badge : "";
-    const char* sub = (subtitle && subtitle[0] != '\0') ? subtitle : "";
-
-    ImFont* disp_font = f.display ? f.display : f.semi;
-    const float title_fsz = 24.5f;
-    const ImVec2 title_ts = pyrois::ui::measure_text(disp_font, title_fsz, t);
-    const float line1_h = std::max(title_ts.y, m.px(26.0f));
-
-    ImFont* sub_font = f.body ? f.body : ImGui::GetFont();
-    const float sub_fsz = 14.0f;
-    const float sub_px = m.font_px(sub_fsz);
-    const float sub_max_w = std::max(m.px(80.0f), (a.x + w) - tx);
-    const ImVec2 sub_ts = (sub[0] != '\0')
-                              ? sub_font->CalcTextSizeA(sub_px, sub_max_w, sub_max_w, sub)
-                              : ImVec2{0.0f, 0.0f};
-
-    const float text_block_h = line1_h + (sub[0] != '\0' ? (m.px(4.0f) + sub_ts.y) : 0.0f);
-    const float header_h = std::max(mono_sz, text_block_h);
-
-    // Brand monogram badge ("P") centered vertically against the title block.
-    const ImVec2 ma{a.x, std::floor(a.y + (header_h - mono_sz) * 0.5f)};
-    const ImVec2 mb{ma.x + mono_sz, ma.y + mono_sz};
-    const float mr = m.px(10.0f);
-    dl->AddRectFilled({ma.x, ma.y + 1.0f}, {mb.x, mb.y + 1.0f}, pal.shadow_lift, mr);
-    dl->AddRectFilled(ma, mb, pal.focus_soft, mr);
-    dl->AddRect(ma, mb, pal.focus_bd, mr, 0, 1.0f);
-    pyrois::ui::draw_text_center(dl, disp_font, 25.0f, ma, mb, pal.ink, "P");
-
-    // Title + inline version mono badge on row 1.
-    const float text_y0 = std::floor(a.y + (header_h - text_block_h) * 0.5f);
-    pyrois::ui::draw_text_vc(dl, disp_font, title_fsz, tx, text_y0, text_y0 + line1_h, pal.text_primary, t);
-
-    if (ver[0] != '\0') {
-        const float pill_fsz = 13.0f;
-        const float pill_h = m.px(22.0f);
-        const float pill_w = std::ceil(pyrois::ui::measure_text(f.mono, pill_fsz, ver).x + m.px(14.0f));
-        const float max_pill_right = a.x + w - close_sz - m.px(8.0f);
-        const float px0 = std::floor(tx + title_ts.x + m.px(10.0f));
-        if (px0 + pill_w <= max_pill_right) {
-            const ImVec2 pa{px0, std::floor(text_y0 + (line1_h - pill_h) * 0.5f + m.px(1.0f))};
-            const ImVec2 pb{pa.x + pill_w, pa.y + pill_h};
-            dl->AddRectFilled(pa, pb, pal.focus_soft, m.px(5.5f));
-            dl->AddRect(pa, pb, pal.focus_bd, m.px(5.5f), 0, 1.0f);
-            pyrois::ui::draw_text_center(dl, f.mono, pill_fsz, pa, pb, pal.focus_text, ver);
-        }
+    // Real embedded Pyrois.ico D3D11 texture (no monogram fallback letter).
+    const ImVec2 ia{a.x + pad_x, std::floor(a.y + (h - icon_sz) * 0.5f)};
+    const ImVec2 ib{ia.x + icon_sz, ia.y + icon_sz};
+    if (void* srv = pyrois_platform_app_icon_texture()) {
+        dl->AddImage(ImTextureRef(reinterpret_cast<ImTextureID>(srv)), ia, ib);
     }
 
-    if (sub[0] != '\0') {
-        dl->AddText(sub_font, sub_px, {std::floor(tx), std::floor(text_y0 + line1_h + m.px(4.0f))},
-                    pal.text_secondary, sub, nullptr, sub_max_w);
+    const char* t = (title && title[0] != '\0') ? title : "Pyrois";
+    const char* ver = (version_line && version_line[0] != '\0') ? version_line : "";
+    const float tx = ib.x + m.px(14.0f);
+    const float text_max_w = std::max(m.px(80.0f), (a.x + w - pad_x - close_sz - m.px(10.0f)) - tx);
+
+    ImFont* title_font = f.display ? f.display : f.semi;
+    const float title_fsz = 21.5f;
+    const float ver_fsz = 13.8f;
+    const ImVec2 t_ts = pyrois::ui::measure_text(title_font, title_fsz, t);
+    const ImVec2 v_ts = (ver[0] != '\0') ? pyrois::ui::measure_text(f.body, ver_fsz, ver) : ImVec2{0.0f, 0.0f};
+    const float block_h = t_ts.y + (ver[0] != '\0' ? (m.px(3.0f) + v_ts.y) : 0.0f);
+    const float ty0 = std::floor(a.y + (h - block_h) * 0.5f);
+
+    (void)pyrois::ui::draw_text_elided(dl, title_font, title_fsz, {tx, ty0}, text_max_w,
+                                       pal.text_primary, t, pyrois::ui::ElideMode::End);
+    if (ver[0] != '\0') {
+        (void)pyrois::ui::draw_text_elided(dl, f.body, ver_fsz, {tx, std::floor(ty0 + t_ts.y + m.px(3.0f))},
+                                           text_max_w, pal.text_secondary, ver, pyrois::ui::ElideMode::End);
     }
 
     // Minimal top-right close button ("×").
-    const ImVec2 ca{std::floor(a.x + w - close_sz), std::floor(a.y)};
+    const ImVec2 ca{std::floor(a.x + w - pad_x - close_sz + m.px(4.0f)), std::floor(a.y + pad_y - m.px(4.0f))};
     const ImVec2 cb{ca.x + close_sz, ca.y + close_sz};
     ImGui::SetCursorScreenPos(ca);
     const ImGuiID close_gid = ImGui::GetID("##about_close_x");
@@ -2695,12 +2677,19 @@ bool pyrois_gui_about_header(const char* title, const char* version_badge, const
     dl->AddLine({cc.x - arm, cc.y - arm}, {cc.x + arm, cc.y + arm}, x_col, xth);
     dl->AddLine({cc.x + arm, cc.y - arm}, {cc.x - arm, cc.y + arm}, x_col, xth);
 
-    ImGui::SetCursorScreenPos({a.x, a.y + header_h - 1.0f});
+    ImGui::SetCursorScreenPos({a.x, a.y + h - 1.0f});
     ImGui::Dummy({w, 1.0f});
     return close_clicked;
 }
 
-void pyrois_gui_about_kv_row(const char* label, const char* value, bool mono_value, bool show_divider, float width_px) {
+void pyrois_gui_about_full_divider(float width_px) {
+    const float w = std::max(1.0f, width_px);
+    const ImVec2 p{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    pyrois::ui::draw_hairline_h(ImGui::GetWindowDrawList(), p.x, p.x + w, p.y, false);
+    ImGui::Dummy({w, 1.0f});
+}
+
+void pyrois_gui_about_info_row(const char* label, const char* value, bool mono_value, float width_px) {
     const auto& m = pyrois::ui::metrics();
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
@@ -2711,11 +2700,11 @@ void pyrois_gui_about_kv_row(const char* label, const char* value, bool mono_val
     const char* lbl = label ? label : "";
     const char* val = value ? value : "";
     const float lbl_fsz = 13.8f;
-    const float val_fsz = mono_value ? 13.5f : 14.4f;
+    const float val_fsz = mono_value ? 13.4f : 14.0f;
     ImFont* val_font = (mono_value && f.mono) ? f.mono : (f.body ? f.body : ImGui::GetFont());
     const float val_px = m.font_px(val_fsz);
 
-    const float label_col_w = std::min(m.px(108.0f), w * 0.34f);
+    const float label_col_w = std::min(m.px(92.0f), w * 0.28f);
     const float val_x = a.x + label_col_w + m.px(10.0f);
     const float val_max_w = std::max(m.px(60.0f), (a.x + w) - val_x);
 
@@ -2724,30 +2713,114 @@ void pyrois_gui_about_kv_row(const char* label, const char* value, bool mono_val
                               ? val_font->CalcTextSizeA(val_px, val_max_w, val_max_w, val)
                               : ImVec2{0.0f, single_line_h};
     const bool multiline = val_ts.y > single_line_h * 1.35f;
-    const float pad_y = m.px(9.0f);
-    const float h = std::max(m.px(38.0f), val_ts.y + pad_y * 2.0f);
-    const ImVec2 b{a.x + w, a.y + h};
+    const float pad_y = m.px(5.0f);
+    const float h = std::max(m.px(28.0f), val_ts.y + pad_y * 2.0f);
 
+    const ImVec2 lts = pyrois::ui::measure_text(f.semi, lbl_fsz, lbl);
     if (multiline) {
-        const ImVec2 lts = pyrois::ui::measure_text(f.semi, lbl_fsz, lbl);
         const float ly = std::floor(a.y + pad_y + (single_line_h - lts.y) * 0.5f);
         (void)pyrois::ui::draw_text_elided(dl, f.semi, lbl_fsz, {a.x, ly}, label_col_w,
                                            pal.text_secondary, lbl, pyrois::ui::ElideMode::End);
         dl->AddText(val_font, val_px, {std::floor(val_x), std::floor(a.y + pad_y)},
                     pal.text_primary, val, nullptr, val_max_w);
     } else {
-        const ImVec2 lts = pyrois::ui::measure_text(f.semi, lbl_fsz, lbl);
         const float ly = std::floor(a.y + (h - lts.y) * 0.5f);
         (void)pyrois::ui::draw_text_elided(dl, f.semi, lbl_fsz, {a.x, ly}, label_col_w,
                                            pal.text_secondary, lbl, pyrois::ui::ElideMode::End);
         dl->AddText(val_font, val_px, {std::floor(val_x), std::floor(a.y + (h - val_ts.y) * 0.5f)},
                     pal.text_primary, val, nullptr, val_max_w);
     }
-
-    if (show_divider) {
-        pyrois::ui::draw_hairline_h(dl, a.x, b.x, b.y - 1.0f, true);
-    }
     ImGui::Dummy({w, h});
+}
+
+void pyrois_gui_about_note(const char* text, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const char* t = (text && text[0] != '\0') ? text : "";
+    ImFont* font = f.body ? f.body : ImGui::GetFont();
+    const float px = m.font_px(13.0f);
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImVec2 ts = font->CalcTextSizeA(px, w, w, t);
+    ImGui::GetWindowDrawList()->AddText(font, px, a, pal.text_muted, t, nullptr, w);
+    ImGui::Dummy({w, std::max(1.0f, ts.y)});
+}
+
+bool pyrois_gui_about_star_banner(const char* message, const char* button_label, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const float pad_x = m.px(24.0f);
+    const float pad_y = m.px(13.0f);
+
+    const char* msg = (message && message[0] != '\0') ? message : "";
+    const char* btn = (button_label && button_label[0] != '\0') ? button_label : "Star";
+
+    const float btn_fsz = 13.6f;
+    const float btn_h = m.px(30.0f);
+    const float btn_pad_x = m.px(13.0f);
+    const float btn_w = std::max(m.px(82.0f), std::ceil(pyrois::ui::measure_text(f.semi, btn_fsz, btn).x + btn_pad_x * 2.0f));
+
+    const float star_r = m.px(8.0f);
+    const float star_slot = star_r * 2.0f + m.px(10.0f);
+    const float msg_fsz = 13.6f;
+    ImFont* msg_font = f.body ? f.body : ImGui::GetFont();
+    const float msg_px = m.font_px(msg_fsz);
+    const float msg_max_w = std::max(m.px(80.0f), w - pad_x * 2.0f - star_slot - btn_w - m.px(12.0f));
+    const ImVec2 msg_ts = msg_font->CalcTextSizeA(msg_px, msg_max_w, msg_max_w, msg);
+    const float h = std::max(btn_h + pad_y * 2.0f, msg_ts.y + pad_y * 2.0f);
+
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImVec2 b{a.x + w, a.y + h};
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    // Flush warm amber callout background rounded only on the bottom corners to match modal shell.
+    const ImU32 banner_bg = pal.dark ? pyrois::ui::rgb(0x32271B) : pyrois::ui::rgb(0xFEF3E2);
+    dl->AddRectFilled(a, b, banner_bg, m.px(m.r_window - 1.0f), ImDrawFlags_RoundCornersBottom);
+
+    // Anti-aliased filled 5-point gold star drawn as 10 triangles around center.
+    const ImVec2 sc{a.x + pad_x + star_r, a.y + h * 0.5f};
+    const float inner_r = star_r * 0.44f;
+    const ImU32 star_col = pal.dark ? pyrois::ui::rgb(0xFBBF24) : pyrois::ui::rgb(0xF59E0B);
+    ImVec2 pts[10];
+    for (int k = 0; k < 10; ++k) {
+        const float ang = -1.57079632679f + static_cast<float>(k) * 0.62831853072f;
+        const float rad = (k % 2 == 0) ? star_r : inner_r;
+        pts[k] = {sc.x + std::cos(ang) * rad, sc.y + std::sin(ang) * rad};
+    }
+    for (int k = 0; k < 10; ++k) {
+        dl->AddTriangleFilled(sc, pts[k], pts[(k + 1) % 10], star_col);
+    }
+
+    // Message text vertically centered to the right of the star.
+    const float msg_x = a.x + pad_x + star_slot;
+    const float msg_y = std::floor(a.y + (h - msg_ts.y) * 0.5f);
+    dl->AddText(msg_font, msg_px, {std::floor(msg_x), msg_y}, pal.text_primary, msg, nullptr, msg_max_w);
+
+    // Right-aligned crisp secondary button ("去点 Star").
+    const ImVec2 ba{std::floor(b.x - pad_x - btn_w), std::floor(a.y + (h - btn_h) * 0.5f)};
+    const ImVec2 bb{ba.x + btn_w, ba.y + btn_h};
+    ImGui::SetCursorScreenPos(ba);
+    const ImGuiID gid = ImGui::GetID("##about_star_cta");
+    const bool clicked = ImGui::InvisibleButton("##about_star_cta", {btn_w, btn_h});
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    const float ht = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), gid ^ 0x5Au, hovered ? 1.0f : 0.0f, 28.0f);
+    const float br = m.px(7.0f);
+    const ImU32 btn_bg = held ? pal.bg_active : pyrois::ui::lerp_col(pal.bg_card, pal.bg_hover, ht);
+    const ImU32 btn_bd = pyrois::ui::lerp_col(pal.border_strong, pal.ink, ht * 0.45f);
+    dl->AddRectFilled({ba.x, ba.y + 1.0f}, {bb.x, bb.y + 1.0f}, pal.shadow_lift, br);
+    dl->AddRectFilled(ba, bb, btn_bg, br);
+    dl->AddRect(ba, bb, btn_bd, br, 0, 1.0f);
+    pyrois::ui::draw_text_center(dl, f.semi, btn_fsz, ba, bb, pal.text_primary, btn);
+
+    ImGui::SetCursorScreenPos({a.x, b.y - 1.0f});
+    ImGui::Dummy({w, 1.0f});
+    return clicked;
 }
 
 } // extern "C"

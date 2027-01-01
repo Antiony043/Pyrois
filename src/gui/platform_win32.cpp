@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <vector>
 
 #include "imgui_impl_win32.h"
 #include "platform_internal.h"
@@ -30,6 +31,7 @@ struct PlatformHost {
     ID3D11DeviceContext* device_context = nullptr;
     IDXGISwapChain* swap_chain = nullptr;
     ID3D11RenderTargetView* render_target = nullptr;
+    ID3D11ShaderResourceView* app_icon_srv = nullptr;
     UINT resize_width = 0;
     UINT resize_height = 0;
     UINT taskbar_created_message = 0;
@@ -76,6 +78,73 @@ bool create_render_target() {
     buffer->Release();
     if (FAILED(result)) return pyrois_platform_fail("CreateRenderTargetView", result);
     return true;
+}
+
+ID3D11ShaderResourceView* create_app_icon_srv(ID3D11Device* device, HINSTANCE instance) {
+    if (!device || !instance) return nullptr;
+    HICON icon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(application_icon), IMAGE_ICON, 128, 128, LR_DEFAULTCOLOR));
+    if (!icon) return nullptr;
+    ICONINFO ii{};
+    if (!GetIconInfo(icon, &ii)) {
+        DestroyIcon(icon);
+        return nullptr;
+    }
+    BITMAP bm{};
+    if (!ii.hbmColor || !GetObjectW(ii.hbmColor, sizeof(bm), &bm) || bm.bmWidth <= 0 || bm.bmHeight <= 0) {
+        if (ii.hbmColor) DeleteObject(ii.hbmColor);
+        if (ii.hbmMask) DeleteObject(ii.hbmMask);
+        DestroyIcon(icon);
+        return nullptr;
+    }
+    const int w = bm.bmWidth;
+    const int h = bm.bmHeight;
+    std::vector<uint8_t> rgba(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u, 0);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h; // top-down DIB
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    HDC dc = GetDC(nullptr);
+    const int lines = dc ? GetDIBits(dc, ii.hbmColor, 0, static_cast<UINT>(h), rgba.data(), &bi, DIB_RGB_COLORS) : 0;
+    if (dc) ReleaseDC(nullptr, dc);
+    DeleteObject(ii.hbmColor);
+    if (ii.hbmMask) DeleteObject(ii.hbmMask);
+    DestroyIcon(icon);
+    if (lines != h) return nullptr;
+
+    bool any_alpha = false;
+    for (size_t i = 0; i < rgba.size(); i += 4) {
+        std::swap(rgba[i], rgba[i + 2]); // BGRA -> RGBA
+        if (rgba[i + 3] != 0) any_alpha = true;
+    }
+    if (!any_alpha) {
+        for (size_t i = 0; i < rgba.size(); i += 4) rgba[i + 3] = 255;
+    }
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = static_cast<UINT>(w);
+    td.Height = static_cast<UINT>(h);
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{};
+    init.pSysMem = rgba.data();
+    init.SysMemPitch = static_cast<UINT>(w * 4);
+    ID3D11Texture2D* tex = nullptr;
+    if (FAILED(device->CreateTexture2D(&td, &init, &tex))) return nullptr;
+    ID3D11ShaderResourceView* srv = nullptr;
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvd{};
+    srvd.Format = td.Format;
+    srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvd.Texture2D.MipLevels = 1;
+    if (FAILED(device->CreateShaderResourceView(tex, &srvd, &srv))) srv = nullptr;
+    tex->Release();
+    return srv;
 }
 
 bool add_tray_icon(HWND window) {
@@ -263,6 +332,7 @@ bool pyrois_platform_open(bool hidden) {
         &platform.swap_chain, &platform.device, nullptr, &platform.device_context);
     if (FAILED(result)) return pyrois_platform_fail("D3D11CreateDeviceAndSwapChain", result);
     if (!create_render_target()) return false;
+    platform.app_icon_srv = create_app_icon_srv(platform.device, platform.instance);
     platform.resize_width = platform.resize_height = 0;
     return true;
 }
@@ -287,6 +357,7 @@ void pyrois_platform_remove_tray_icon() {
 
 void pyrois_platform_close() {
     pyrois_platform_remove_tray_icon();
+    if (platform.app_icon_srv) platform.app_icon_srv->Release();
     if (platform.render_target) platform.render_target->Release();
     if (platform.swap_chain) platform.swap_chain->Release();
     if (platform.device_context) platform.device_context->Release();
@@ -379,6 +450,17 @@ bool pyrois_platform_present() {
 void* pyrois_platform_window_handle() { return platform.window; }
 ID3D11Device* pyrois_platform_d3d_device() { return platform.device; }
 ID3D11DeviceContext* pyrois_platform_d3d_context() { return platform.device_context; }
+void* pyrois_platform_app_icon_texture() { return platform.app_icon_srv; }
+
+bool pyrois_platform_open_url(const char* url) {
+    if (platform.hidden || !url) return false;
+    constexpr const char* allowed_prefix = "https://github.com/Antiony043/";
+    if (std::strncmp(url, allowed_prefix, std::strlen(allowed_prefix)) != 0) return false;
+    wchar_t wurl[512]{};
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url, -1, wurl, 512)) return false;
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(platform.window, L"open", wurl, nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
 float pyrois_platform_dpi_scale() { return ImGui_ImplWin32_GetDpiScaleForHwnd(platform.window); }
 
 bool pyrois_platform_resolve_windows_fonts_dir(char* buffer, size_t capacity) {

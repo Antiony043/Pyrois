@@ -25,6 +25,8 @@ bool pyrois_platform_present(void);
 void* pyrois_platform_window_handle(void);
 struct ID3D11Device* pyrois_platform_d3d_device(void);
 struct ID3D11DeviceContext* pyrois_platform_d3d_context(void);
+void* pyrois_platform_app_icon_texture(void);
+bool pyrois_platform_open_url(const char* url);
 float pyrois_platform_dpi_scale(void);
 bool pyrois_platform_resolve_windows_fonts_dir(char* buffer, size_t capacity);
 bool pyrois_platform_file_exists(const char* path);
