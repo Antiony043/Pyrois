@@ -438,6 +438,19 @@ pub const EndBigSceneDungeonCsReq = struct {
     pub const end_info_field_desc: FieldDesc = .{ .number = 6, .xor = 0 };
 };
 
+pub const EndBigSceneDungeonScRsp = struct {
+    pub const cmd_id: u16 = 9860;
+    pub const retcode_field_desc: FieldDesc = .{ .number = 6, .xor = 7840 };
+};
+
+pub const RestartBigSceneDungeonCsReq = struct {
+    pub const cmd_id: u16 = 3240;
+};
+
+pub const LeaveBigSceneDungeonCsReq = struct {
+    pub const cmd_id: u16 = 3809;
+};
+
 pub const BigSceneDungeonQuestResult = struct {
     pub const quest_id_field_desc: FieldDesc = .{ .number = 8, .xor = 5322 };
     pub const rank_field_desc: FieldDesc = .{ .number = 9, .xor = 4670 };

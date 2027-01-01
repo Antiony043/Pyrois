@@ -129,6 +129,8 @@ const direct_routes = [_]Route{
     route(pb.HadalStatEndRoomCsReq, hadal_cmd.handleHadalStatEndRoom, "room summary", true),
     route(pb.EndBattleCsReq, hadal_cmd.handleEndBattle, "battle settlement", true),
     route(pb.EndBigSceneDungeonCsReq, hadal_cmd.handleEndBigSceneDungeon, "big scene dungeon settlement", true),
+    route(pb.RestartBigSceneDungeonCsReq, hadal_cmd.handleRestartBigSceneDungeon, "big scene dungeon retry", true),
+    route(pb.LeaveBigSceneDungeonCsReq, world_cmd.handleEnterWorld(pb.LeaveBigSceneDungeonCsReq), "big scene dungeon exit", true),
     // Big Scene
     route(pb.GetFloorBlockedGroupListCsReq, big_scene_cmd.handleFloorBlockedGroups, null, true),
     route(pb.GetFloorActiveGroupListCsReq, big_scene_cmd.handleFloorActiveGroups, null, true),

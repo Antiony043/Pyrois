@@ -2759,7 +2759,7 @@ test "BigScene Deadly Assault (6905511 L1) handles direct entry, floor streaming
     try std.testing.expect(!rbp.changed);
     try std.testing.expectEqual(saved_bs_pos, f.player.big_scene.position);
 
-    // 4. HadalStatEndRoom + EndBigSceneDungeonCsReq (8521) -> BigSceneDungeonEndScNotify (8191) + DummyScRsp + battle_summary.
+    // 4. HadalStatEndRoom + EndBigSceneDungeonCsReq (8521) -> BigSceneDungeonEndScNotify (8191) + EndBigSceneDungeonScRsp (9860) + battle_summary.
     var room_rec: pb.BattleDataRecord = .{};
     try room_rec.avatar_member_list.append(a, .{ .avatar_id = 1011, .damage = 8_000, .stun = 450 });
     try room_rec.avatar_member_list.append(a, .{ .avatar_id = 1021, .damage = 2_000, .stun = 150 });
@@ -2788,7 +2788,8 @@ test "BigScene Deadly Assault (6905511 L1) handles direct entry, floor streaming
     const hmap = end_ntf.summary.?.hadal_summary.?.hadal_summary.?.battle_data_record_map.items;
     try std.testing.expectEqual(@as(usize, 1), hmap.len);
     try std.testing.expectEqual(@as(u32, 690551011), hmap[0].key);
-    try expectReceipt(end_res.outgoing.items[1]);
+    try std.testing.expectEqual(@as(u16, 9860), end_res.outgoing.items[1].command);
+    try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.EndBigSceneDungeonScRsp, a, end_res.outgoing.items[1])).retcode);
     try std.testing.expect(f.session.cur_battle.? == .hadal);
     const bs_summary = end_res.battle_summary.?;
     try std.testing.expectEqual(Session.BattleMode.hadal, bs_summary.mode);
@@ -2798,8 +2799,8 @@ test "BigScene Deadly Assault (6905511 L1) handles direct entry, floor streaming
     try std.testing.expectEqual(@as(u64, 30_000), bs_summary.duration_ms);
     try std.testing.expect(end_res.battle_loadout != null);
 
-    // 5. Retry increments dungeon_uid & resets view_objects so EnterFloorDone succeeds again.
-    const retried = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    // 5. BigScene RestartBigSceneDungeonCsReq (3240) increments dungeon_uid & resets view_objects so EnterFloorDone succeeds again.
+    const retried = try f.request(a, pb.RestartBigSceneDungeonCsReq{});
     try std.testing.expectEqual(@as(usize, 3), retried.outgoing.items.len);
     try std.testing.expectEqual(@as(u16, 976), retried.outgoing.items[0].command);
     try std.testing.expectEqual(@as(u16, 9044), retried.outgoing.items[1].command);
@@ -2807,37 +2808,45 @@ test "BigScene Deadly Assault (6905511 L1) handles direct entry, floor streaming
     try std.testing.expectEqual(@as(u32, 2), retry_dg.dungeon_info.?.dungeon_uid);
     try std.testing.expectEqual(@as(u32, 2), retry_dg.dungeon_info.?.seed_info.?.seed);
     try std.testing.expectEqual(@as(u32, 1227090001), retry_dg.dungeon_info.?.seed_info.?.quest_id);
-    try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.RestartHadalZoneBattleScRsp, a, retried.outgoing.items[2])).retcode);
+    try expectReceipt(retried.outgoing.items[2]);
     try std.testing.expect(f.session.view_objects == null);
     const done2 = try f.request(a, pb.EnterFloorDoneCsReq{ .floor_md5 = floor173703.md5, .floor_version = 1 });
     try expectReceipt(done2.outgoing.items[done2.outgoing.items.len - 1]);
 
-    // 5b. Manual ESC quit (end_type=2, fight_result.result=3) echoes result=3 so client leaves BigScene dungeon cleanly.
+    // 5b. Manual ESC quit (end_type=2, fight_result.result=2) echoes result=2 with EndBigSceneDungeonScRsp (9860).
     var quit_rec: pb.BattleDataRecord = .{};
     try quit_rec.avatar_member_list.append(a, .{ .avatar_id = 1011, .damage = 500_000 });
-    _ = try f.request(a, pb.HadalStatEndRoomCsReq{ .result = .{ .result = 3, .battle_data_record = quit_rec } });
+    _ = try f.request(a, pb.HadalStatEndRoomCsReq{ .result = .{ .result = 2, .battle_data_record = quit_rec } });
     const manual_quit = try f.request(a, pb.EndBigSceneDungeonCsReq{
         .end_info = .{
             .end_type = 2,
-            .hadal_end = .{ .fight_result = .{ .result = 3, .total_time = 27_000, .battle_data_record = quit_rec } },
+            .hadal_end = .{ .fight_result = .{ .result = 2, .total_time = 27_000, .battle_data_record = quit_rec } },
         },
     });
     try std.testing.expectEqual(@as(usize, 2), manual_quit.outgoing.items.len);
     const quit_ntf = try decoded(pb.BigSceneDungeonEndScNotify, a, manual_quit.outgoing.items[0]);
-    try std.testing.expectEqual(@as(u32, 3), quit_ntf.result);
+    try std.testing.expectEqual(@as(u32, 2), quit_ntf.result);
     try std.testing.expectEqual(@as(u32, 1227090001), quit_ntf.summary.?.quest_result.?.quest_id);
     try std.testing.expectEqual(@as(u32, 0), quit_ntf.summary.?.quest_result.?.rank);
-    try expectReceipt(manual_quit.outgoing.items[1]);
+    try std.testing.expectEqual(@as(u16, 9860), manual_quit.outgoing.items[1].command);
+    try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.EndBigSceneDungeonScRsp, a, manual_quit.outgoing.items[1])).retcode);
 
-    // 6. LeaveCurScene clears battle & view_objects and returns to Hall.
-    const left = try f.request(a, pb.LeaveCurSceneCsReq{});
+    // 6. LeaveBigSceneDungeonCsReq (3809) clears battle & view_objects and returns to Hall.
+    const left = try f.request(a, pb.LeaveBigSceneDungeonCsReq{});
+    try std.testing.expectEqual(@as(usize, 2), left.outgoing.items.len);
     const hall_enter = try decoded(pb.EnterSceneScNotify, a, left.outgoing.items[0]);
     try std.testing.expectEqual(@as(u32, 1), hall_enter.scene.?.scene_type);
+    try expectReceipt(left.outgoing.items[1]);
     try std.testing.expect(f.session.cur_battle == null);
     try std.testing.expect(f.session.view_objects == null);
     try std.testing.expectEqual(@as(u32, 0), f.player.big_scene.cur_floor_id);
 
-    // 7. Boss Practice override (890011 -> 6905511 L1) uses BigScene-Hadal, falls back to fight_result record/end_type, and hot-switches back to .none.
+    // 6b. RestartBigSceneDungeonCsReq (3240) outside a BigScene dungeon fails cleanly with dungeon_no_retry.
+    const stale_restart = try f.request(a, pb.RestartBigSceneDungeonCsReq{});
+    try std.testing.expectEqual(@as(usize, 1), stale_restart.outgoing.items.len);
+    try std.testing.expectEqual(pb.Retcode.dungeon_no_retry, try expectDummyFail(a, stale_restart.outgoing.items[0]));
+
+    // 7. Boss Practice override (890011 -> 6905511 L1) uses BigScene-Hadal, falls back to fight_result record/end_type, and hot-switches back to .none via 3240.
     f.practice_override = .{ .target = .{ .zone_id = 6905511, .layer_index = 1, .layer_item_id = buff_id } };
     var p_start: pb.StartHadalZoneBattleCsReq = .{
         .zone_id = Hadal.wood_dummy_zone_id,
@@ -2865,14 +2874,17 @@ test "BigScene Deadly Assault (6905511 L1) handles direct entry, floor streaming
     try std.testing.expectEqual(@as(u32, 2), p_end_ntf.result);
     try std.testing.expectEqual(@as(u32, 0), p_end_ntf.summary.?.quest_result.?.rank);
     try std.testing.expectEqual(@as(u32, 690551011), p_end_ntf.summary.?.hadal_summary.?.hadal_summary.?.battle_data_record_map.items[0].key);
+    try std.testing.expectEqual(@as(u16, 9860), p_end.outgoing.items[1].command);
+    try std.testing.expectEqual(@as(i32, 0), (try decoded(pb.EndBigSceneDungeonScRsp, a, p_end.outgoing.items[1])).retcode);
     try std.testing.expect(p_end.battle_summary.?.from_wood_dummy);
     try std.testing.expectEqual(@as(u32, 6905511), p_end.battle_summary.?.zone_id);
 
     f.practice_override = .none;
-    const p_back = try f.request(a, pb.RestartHadalZoneBattleCsReq{});
+    const p_back = try f.request(a, pb.RestartBigSceneDungeonCsReq{});
     try std.testing.expectEqual(@as(usize, 2), p_back.outgoing.items.len);
     const back_enter = try decoded(pb.EnterSceneScNotify, a, p_back.outgoing.items[0]);
     try std.testing.expectEqual(@as(u32, Hadal.wood_dummy_zone_id), back_enter.scene.?.hadal_zone_scene_data.?.zone_id);
     try std.testing.expectEqual(@as(u32, 1009917), back_enter.scene.?.hadal_zone_scene_data.?.layer_item_id);
+    try expectReceipt(p_back.outgoing.items[1]);
     try std.testing.expect(f.session.activeBigSceneHadal() == null);
 }

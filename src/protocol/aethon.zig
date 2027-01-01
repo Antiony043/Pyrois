@@ -1163,6 +1163,25 @@ pub const EndBigSceneDungeonCsReq = struct {
     pub const init: @This() = .{};
 };
 
+pub const EndBigSceneDungeonScRsp = struct {
+    pub const pb_desc_name = "EndBigSceneDungeonScRsp";
+    retcode: i32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const RestartBigSceneDungeonCsReq = struct {
+    pub const pb_desc_name = "RestartBigSceneDungeonCsReq";
+
+    pub const init: @This() = .{};
+};
+
+pub const LeaveBigSceneDungeonCsReq = struct {
+    pub const pb_desc_name = "LeaveBigSceneDungeonCsReq";
+
+    pub const init: @This() = .{};
+};
+
 pub const BigSceneDungeonQuestResult = struct {
     pub const pb_desc_name = "BigSceneDungeonQuestResult";
     quest_id: u32 = 0,
