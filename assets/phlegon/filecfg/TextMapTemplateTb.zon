@@ -937,7 +937,7 @@
     .{
         .key = "Avatar_Female_Size01_Hugie",
         .chs = "休琪",
-        .en = "",
+        .en = "Hugie",
     },
     .{
         .key = "Avatar_Female_Size01_Jufufu",
@@ -1137,7 +1137,7 @@
     .{
         .key = "Avatar_Female_Size03_Secilia",
         .chs = "塞西莉亚",
-        .en = "",
+        .en = "Cecilia",
     },
     .{
         .key = "Avatar_Female_Size03_Sigrid",
