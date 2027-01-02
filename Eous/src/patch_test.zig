@@ -40,6 +40,22 @@ test "code protection failure retains its Windows error" {
     var status: win32.Status = .{};
     try std.testing.expectError(error.ProtectCodeFailed, patch.write(1, &.{0xc3}, &status));
     try std.testing.expect(status.code != 0);
+
+    status.clear();
+    try std.testing.expectError(error.ProtectCodeFailed, patch.write(0, &.{0xc3}, &status));
+    try std.testing.expect(status.code != 0);
+
+    status.clear();
+    try std.testing.expectError(error.ProtectCodeFailed, patch.write(1, &.{}, &status));
+    try std.testing.expect(status.code != 0);
+
+    status.clear();
+    try std.testing.expectError(error.ProtectCodeFailed, patch.Hook.install(0, @intFromPtr(&replacement), &status));
+    try std.testing.expect(status.code != 0);
+
+    status.clear();
+    try std.testing.expectError(error.ProtectCodeFailed, patch.Hook.install(1, @intFromPtr(&replacement), &status));
+    try std.testing.expect(status.code != 0);
 }
 
 const DeviceQuery = *const fn (usize) callconv(.c) usize;

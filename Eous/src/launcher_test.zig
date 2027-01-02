@@ -75,18 +75,20 @@ test "metadata validation enforces non-empty binaries and parameter size bounds"
     const empty_w = try std.unicode.utf8ToUtf16LeAllocZ(a, empty_path);
     defer a.free(empty_w);
     try std.testing.expectError(error.InvalidFileSize, validate.verifyFile(empty_w, .non_empty_binary, &status));
-    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(empty_w, &status));
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(a, empty_w, .crypto_string, &status));
 
     const max_len: usize = @intCast(parameters.max_file_bytes);
     const exact = try a.alloc(u8, max_len);
     defer a.free(exact);
-    @memset(exact, 'a');
+    @memset(exact, ' ');
+    const valid_crypto: [76]u8 = @splat('Z');
+    @memcpy(exact[0..valid_crypto.len], &valid_crypto);
     try temp.dir.writeFile(io, .{ .sub_path = "exact.txt", .data = exact });
     const exact_path = try std.fs.path.join(a, &.{ root, "exact.txt" });
     defer a.free(exact_path);
     const exact_w = try std.unicode.utf8ToUtf16LeAllocZ(a, exact_path);
     defer a.free(exact_w);
-    try std.testing.expect(try validate.verifyOptionalParameter(exact_w, &status));
+    try std.testing.expect(try validate.verifyOptionalParameter(a, exact_w, .crypto_string, &status));
 
     const over = try a.alloc(u8, max_len + 1);
     defer a.free(over);
@@ -96,7 +98,7 @@ test "metadata validation enforces non-empty binaries and parameter size bounds"
     defer a.free(over_path);
     const over_w = try std.unicode.utf8ToUtf16LeAllocZ(a, over_path);
     defer a.free(over_w);
-    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(over_w, &status));
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(a, over_w, .crypto_string, &status));
     // Binary non_empty_binary check must not cap large DLL files at 1 MiB.
     try validate.verifyFile(over_w, .non_empty_binary, &status);
 }
@@ -163,17 +165,46 @@ test "optional eous parameter validation accepts absent files and enforces size 
     defer a.free(wide);
 
     var status: win32.Status = .{ .code = 5 };
-    try std.testing.expect(!(try validate.verifyOptionalParameter(wide, &status)));
+    try std.testing.expect(!(try validate.verifyOptionalParameter(a, wide, .crypto_string, &status)));
     try std.testing.expectEqual(0, status.code);
 
     try temp.dir.createDirPath(io, "eous");
-    try std.testing.expect(!(try validate.verifyOptionalParameter(wide, &status)));
+    try std.testing.expect(!(try validate.verifyOptionalParameter(a, wide, .crypto_string, &status)));
+
+    const valid_crypto: [76]u8 = @splat('X');
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = &valid_crypto });
+    try std.testing.expect(try validate.verifyOptionalParameter(a, wide, .crypto_string, &status));
 
     try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "override" });
-    try std.testing.expect(try validate.verifyOptionalParameter(wide, &status));
+    try std.testing.expectError(error.InvalidCryptoStringLength, validate.verifyOptionalParameter(a, wide, .crypto_string, &status));
+
+    var nul_crypto: [76]u8 = @splat('X');
+    nul_crypto[10] = 0;
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = &nul_crypto });
+    try std.testing.expectError(error.InvalidParameterText, validate.verifyOptionalParameter(a, wide, .crypto_string, &status));
 
     try temp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "" });
-    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(wide, &status));
+    try std.testing.expectError(error.InvalidParameterSize, validate.verifyOptionalParameter(a, wide, .crypto_string, &status));
+
+    // Malformed JSON and non-loopback SDK endpoints are rejected during --check.
+    const sdk_path = try std.fs.path.join(a, &.{ root, "eous", "sdk_check.json" });
+    defer a.free(sdk_path);
+    const sdk_w = try std.unicode.utf8ToUtf16LeAllocZ(a, sdk_path);
+    defer a.free(sdk_w);
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/sdk_check.json", .data = "{bad-json" });
+    try std.testing.expectError(error.SyntaxError, validate.verifyOptionalParameter(a, sdk_w, .sdk_json, &status));
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/sdk_check.json", .data = "[{\"api_sdk_domain\":\"https://example.com\",\"game_api_domain\":\"http://127.0.0.1:20100\"}]" });
+    try std.testing.expectError(error.InvalidSdkEndpoint, validate.verifyOptionalParameter(a, sdk_w, .sdk_json, &status));
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/sdk_check.json", .data = "[{\"api_sdk_domain\":\"http://127.0.0.1:20100\",\"game_api_domain\":\"http://127.0.0.1:20100\"}]" });
+    try std.testing.expect(try validate.verifyOptionalParameter(a, sdk_w, .sdk_json, &status));
+
+    // Invalid RSAKeyValue XML is rejected during --check.
+    const key_path = try std.fs.path.join(a, &.{ root, "eous", "sdk_public_key.xml" });
+    defer a.free(key_path);
+    const key_w = try std.unicode.utf8ToUtf16LeAllocZ(a, key_path);
+    defer a.free(key_w);
+    try temp.dir.writeFile(io, .{ .sub_path = "eous/sdk_public_key.xml", .data = "<RSAKeyValue><Modulus>bad</Modulus></RSAKeyValue>" });
+    try std.testing.expectError(error.InvalidPublicKey, validate.verifyOptionalParameter(a, key_w, .public_key, &status));
 
     // Directory at override path must fail with OpenFailed instead of returning false.
     try temp.dir.createDirPath(io, "eous/server_pc.json");
@@ -181,7 +212,7 @@ test "optional eous parameter validation accepts absent files and enforces size 
     defer a.free(dir_override);
     const dir_override_w = try std.unicode.utf8ToUtf16LeAllocZ(a, dir_override);
     defer a.free(dir_override_w);
-    try std.testing.expectError(error.OpenFailed, validate.verifyOptionalParameter(dir_override_w, &status));
+    try std.testing.expectError(error.OpenFailed, validate.verifyOptionalParameter(a, dir_override_w, .sdk_json, &status));
     try std.testing.expect(status.code != 0);
 
     // version_info exact 127B (accepted) vs exact 128B (rejected).

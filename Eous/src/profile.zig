@@ -56,7 +56,71 @@ pub fn verifyImage(header: []const u8) VerifyError!void {
     return verifyImageFor(active, header);
 }
 
+fn verifyProfileComptime(comptime P: type) void {
+    comptime {
+        const hook_size: usize = 14;
+        const ptr_size: usize = @sizeOf(usize);
+        if (P.sdk_keys.len < 1) @compileError("Eous profile must define at least one sdk_keys slot");
+        if (P.device_fp_prefix.len < hook_size) @compileError("Eous profile device_fp_prefix must be at least 14 bytes");
+        if (P.server_rsa_field == 0) @compileError("Eous profile server_rsa_field must be non-zero");
+        if (P.client_sha256.len != 64 or P.assembly_sha256.len != 64) @compileError("Eous profile SHA-256 hex length must be 64");
+
+        const hook_rvas = [_]usize{
+            P.startup_gate,
+            P.set_login_json,
+            P.load_sdk_file,
+            P.device_fp,
+        };
+        const fn_rvas = [_]usize{
+            P.string_from_ansi,
+            P.rsa_create,
+            P.rsa_from_xml,
+        };
+        const scalar_slot_rvas = [_]usize{
+            P.crypto_string,
+            P.statics,
+        };
+
+        for (hook_rvas) |rva| {
+            if (rva == 0 or rva > P.image_size or P.image_size - rva < hook_size) {
+                @compileError("Eous profile hook RVA out of image_size bounds");
+            }
+        }
+        if (P.image_size - P.device_fp < P.device_fp_prefix.len) {
+            @compileError("Eous profile device_fp_prefix exceeds image_size");
+        }
+        for (fn_rvas) |rva| {
+            if (rva == 0 or rva >= P.image_size) @compileError("Eous profile function RVA out of image_size bounds");
+        }
+        for ([_][]const usize{ &scalar_slot_rvas, P.sdk_keys, P.dither_alpha_strings }) |group| {
+            for (group) |rva| {
+                if (rva == 0 or rva > P.image_size or P.image_size - rva < ptr_size) {
+                    @compileError("Eous profile pointer slot RVA out of image_size bounds");
+                }
+            }
+        }
+
+        const total = hook_rvas.len + fn_rvas.len + scalar_slot_rvas.len + P.sdk_keys.len + P.dither_alpha_strings.len;
+        var seen: [total]usize = undefined;
+        var count: usize = 0;
+        for ([_][]const usize{ &hook_rvas, &fn_rvas, &scalar_slot_rvas, P.sdk_keys, P.dither_alpha_strings }) |group| {
+            for (group) |rva| {
+                for (seen[0..count]) |prev| {
+                    if (prev == rva) @compileError("Eous profile contains duplicate RVAs");
+                }
+                seen[count] = rva;
+                count += 1;
+            }
+        }
+    }
+}
+
+comptime {
+    verifyProfileComptime(active);
+}
+
 fn verifyProfileInvariants(comptime P: type) !void {
+    comptime verifyProfileComptime(P);
     var header: [512]u8 = @splat(0);
     @memcpy(header[0..2], "MZ");
     std.mem.writeInt(u32, header[0x3c..0x40], 0x80, .little);

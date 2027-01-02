@@ -11,6 +11,7 @@ pub fn validateText(text: []const u8) !void {
 
 pub fn validateCryptoString(text: []const u8) !void {
     if (text.len != 76) return error.InvalidCryptoStringLength;
+    try validateText(text);
 }
 
 pub fn validateSdk(allocator: std.mem.Allocator, text: []const u8) !void {

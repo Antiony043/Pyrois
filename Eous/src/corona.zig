@@ -14,7 +14,9 @@ const W = std.unicode.utf8ToUtf16LeStringLiteral;
 var self_module: win32.HANDLE = undefined;
 var arena: std.heap.ArenaAllocator = undefined;
 var log_file: ?win32.HANDLE = null;
-var ready_event: ?win32.HANDLE = null;
+var ready_event: std.atomic.Value(?win32.HANDLE) = .init(null);
+var startup_gate_state: std.atomic.Value(u8) = .init(0);
+var set_login_json_state: std.atomic.Value(u8) = .init(0);
 var game_assembly: GameAssembly = undefined;
 var sdk_config: [:0]const u8 = undefined;
 var sdk_public_key: [:0]const u8 = undefined;
@@ -138,9 +140,13 @@ fn readParameter(
     if (win32.kernel32.GetFileSizeEx(file, &size) == .FALSE) return diag.fail();
     if (size <= 0 or size > parameters.max_file_bytes) return error.InvalidParameterSize;
     const bytes = try scratch.alloc(u8, @intCast(size));
-    var count: u32 = 0;
-    if (win32.kernel32.ReadFile(file, bytes.ptr, @intCast(bytes.len), &count, null) == .FALSE) return diag.fail();
-    if (count != bytes.len) return error.ParameterReadIncomplete;
+    var offset: usize = 0;
+    while (offset < bytes.len) {
+        var count: u32 = 0;
+        if (win32.kernel32.ReadFile(file, bytes.ptr + offset, @intCast(bytes.len - offset), &count, null) == .FALSE) return diag.fail();
+        if (count == 0) return error.ParameterReadIncomplete;
+        offset += count;
+    }
     const text = std.mem.trim(u8, bytes, " \t\r\n");
     try parameters.validateText(text);
     return .{ .value = try out_allocator.dupeSentinel(u8, text, 0), .from_disk = true };
@@ -201,15 +207,17 @@ fn initialize(diag: *Diagnostics) !void {
     var event_name: [96]u8 = undefined;
     const event_utf8 = try std.fmt.bufPrint(&event_name, "Local\\Pyrois.Corona.ready.{d}", .{win32.kernel32.GetCurrentProcessId()});
     const event_wide = try std.unicode.utf8ToUtf16LeAllocZ(scratch, event_utf8);
-    ready_event = win32.kernel32.OpenEventW(win32.EVENT_MODIFY_STATE, .FALSE, event_wide) orelse return diag.fail();
-    errdefer if (ready_event) |event| {
+    const opened_event = win32.kernel32.OpenEventW(win32.EVENT_MODIFY_STATE, .FALSE, event_wide) orelse return diag.fail();
+    ready_event.store(opened_event, .release);
+    errdefer if (ready_event.swap(null, .acq_rel)) |event| {
         win32.closeHandle(event);
-        ready_event = null;
     };
 
     diag.at("load GameAssembly.dll");
+    // Do not FreeLibrary(GameAssembly.dll) on initialization error: Eous immediately
+    // terminates the suspended child process, and unloading here risks crashing or
+    // deadlocking inside DLL_PROCESS_DETACH before Corona.log records the error.
     const module = win32.kernel32.LoadLibraryW(try pathAt(directory, "GameAssembly.dll", path_buffer)) orelse return diag.fail();
-    errdefer _ = win32.kernel32.FreeLibrary(module);
     game_assembly = .{ .base = @intFromPtr(module) };
 
     diag.at("verify loaded GameAssembly PE identity");
@@ -222,13 +230,17 @@ fn initialize(diag: *Diagnostics) !void {
 }
 
 const ManagedString = opaque {
+    const max_slice_units: usize = 4096;
+
     fn from(text: [:0]const u8) *ManagedString {
         return game_assembly.managedString(text);
     }
 
     fn slice(self: *const ManagedString) []const u16 {
         const address = @intFromPtr(self);
-        const length = @as(*const u32, @ptrFromInt(address + 16)).*;
+        const raw_len = @as(*const i32, @ptrFromInt(address + 16)).*;
+        if (raw_len <= 0) return &.{};
+        const length = @min(@as(usize, @intCast(raw_len)), max_slice_units);
         return @as([*]const u16, @ptrFromInt(address + 20))[0..length];
     }
 };
@@ -297,9 +309,22 @@ const GameAssembly = struct {
     }
 };
 
+fn beginOnce(state: *std.atomic.Value(u8)) bool {
+    while (true) {
+        if (state.cmpxchgWeak(0, 1, .acq_rel, .acquire)) |cur| {
+            if (cur == 2) return false;
+            win32.kernel32.Sleep(1);
+        } else {
+            return true;
+        }
+    }
+}
+
 fn startupGate() callconv(.c) bool {
+    if (!beginOnce(&startup_gate_state)) return false;
     var diag: Diagnostics = .{ .stage = "install connection hooks" };
     installConnectionPatches(&diag) catch |err| fatalAt(&diag, err);
+    startup_gate_state.store(2, .release);
     return false;
 }
 
@@ -328,16 +353,17 @@ fn installConnectionPatches(diag: *Diagnostics) !void {
 }
 
 fn setLoginJson(_: ?*const ManagedString) callconv(.c) void {
+    if (!beginOnce(&set_login_json_state)) return;
     var diag: Diagnostics = .{ .stage = "apply local dispatch settings" };
     login_hook.restore(&diag.win32) catch |err| fatalAt(&diag, err);
     game_assembly.setLoginSettingByJson(profile.login_json);
     // Short-circuit future calls (`ret`) so dispatch settings stay local.
     patch.write(login_hook.address, &.{0xc3}, &diag.win32) catch |err| fatalAt(&diag, err);
     logInfo("dispatch applied=http://127.0.0.1:12401/query_dispatch; connection adaptation ready (not login success)", .{});
-    const event = ready_event orelse fatalAt(&diag, error.ReadyEventMissing);
-    ready_event = null;
+    const event = ready_event.swap(null, .acq_rel) orelse fatalAt(&diag, error.ReadyEventMissing);
     defer win32.closeHandle(event);
     if (win32.kernel32.SetEvent(event) == .FALSE) fatalAt(&diag, diag.fail());
+    set_login_json_state.store(2, .release);
 }
 
 fn formatSdkPathPreview(out: *[256]u8, utf16: []const u16) []const u8 {
@@ -482,4 +508,31 @@ test "readParameter falls back to built-in defaults when eous/ is absent, prefer
     try tmp.dir.createDirPath(io, "eous/server_pc.json");
     try std.testing.expectError(error.WindowsApiFailed, readParameter(a, scratch.allocator(), dir_w, path_buffer, "server_pc.json", defaults.server_pc_json, &diag));
     try std.testing.expect(diag.win32.code != 0);
+}
+
+test "beginOnce runs exactly once and ManagedString.slice guards negative or oversized lengths" {
+    var gate = std.atomic.Value(u8).init(0);
+    try std.testing.expect(beginOnce(&gate));
+    gate.store(2, .release);
+    try std.testing.expect(!beginOnce(&gate));
+
+    const FakeManagedString = extern struct {
+        header: [16]u8 = @splat(0),
+        length: i32,
+        chars: [4100]u16 = @splat('A'),
+    };
+    var negative: FakeManagedString = .{ .length = -5 };
+    const neg_ptr: *const ManagedString = @ptrCast(&negative);
+    try std.testing.expectEqual(@as(usize, 0), neg_ptr.slice().len);
+
+    var normal: FakeManagedString = .{ .length = 3 };
+    normal.chars[0] = 'x';
+    normal.chars[1] = 'y';
+    normal.chars[2] = 'z';
+    const norm_ptr: *const ManagedString = @ptrCast(&normal);
+    try std.testing.expectEqualSlices(u16, &.{ 'x', 'y', 'z' }, norm_ptr.slice());
+
+    var huge: FakeManagedString = .{ .length = 4099 };
+    const huge_ptr: *const ManagedString = @ptrCast(&huge);
+    try std.testing.expectEqual(ManagedString.max_slice_units, huge_ptr.slice().len);
 }

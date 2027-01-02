@@ -49,7 +49,7 @@ pub fn jump(destination: usize) [size]u8 {
 /// Uses strict W^X transitions (RW allocation -> copy -> RX + FlushInstructionCache).
 pub fn prepareDeviceFpOriginal(entry: usize, prefix: []const u8, status: *win32.Status) TrampolineError!*anyopaque {
     status.clear();
-    if (prefix.len < size) return error.UnexpectedDeviceFpPrologue;
+    if (entry == 0 or prefix.len < size) return error.UnexpectedDeviceFpPrologue;
     const total_len = std.math.add(usize, prefix.len, size) catch return error.UnexpectedDeviceFpPrologue;
     if (!std.mem.eql(u8, @as([*]const u8, @ptrFromInt(entry))[0..prefix.len], prefix)) {
         return error.UnexpectedDeviceFpPrologue;
@@ -77,14 +77,18 @@ pub fn prepareDeviceFpOriginal(entry: usize, prefix: []const u8, status: *win32.
     return code;
 }
 
-/// Patch live executable memory by temporarily enabling write access, then
-/// restoring prior protection and flushing the instruction cache.
-pub fn write(address: usize, bytes: []const u8, status: *win32.Status) WriteError!void {
+fn patchBytes(address: usize, bytes: []const u8, save_original: ?*[size]u8, status: *win32.Status) WriteError!void {
     status.clear();
+    if (address == 0 or bytes.len == 0) {
+        return status.failWith(error.ProtectCodeFailed, 87);
+    }
     const pointer: *anyopaque = @ptrFromInt(address);
     var previous: win32.PAGE = .{};
     if (win32.kernel32.VirtualProtect(pointer, bytes.len, .{ .EXECUTE_READWRITE = true }, &previous) == .FALSE) {
         return status.fail(error.ProtectCodeFailed);
+    }
+    if (save_original) |dst| {
+        dst.* = @as(*const [size]u8, @ptrFromInt(address)).*;
     }
     @memcpy(@as([*]u8, @ptrFromInt(address))[0..bytes.len], bytes);
     var unused: win32.PAGE = .{};
@@ -96,14 +100,20 @@ pub fn write(address: usize, bytes: []const u8, status: *win32.Status) WriteErro
     if (!flushed) return status.failWith(error.FlushInstructionsFailed, flush_error);
 }
 
+/// Patch live executable memory by temporarily enabling write access, then
+/// restoring prior protection and flushing the instruction cache.
+pub fn write(address: usize, bytes: []const u8, status: *win32.Status) WriteError!void {
+    return patchBytes(address, bytes, null, status);
+}
+
 pub const Hook = struct {
     address: usize,
     original: [size]u8,
 
     pub fn install(address: usize, destination: usize, status: *win32.Status) WriteError!Hook {
-        const result: Hook = .{ .address = address, .original = @as(*const [size]u8, @ptrFromInt(address)).* };
-        try write(address, &jump(destination), status);
-        return result;
+        var original: [size]u8 = undefined;
+        try patchBytes(address, &jump(destination), &original, status);
+        return .{ .address = address, .original = original };
     }
 
     pub fn restore(self: Hook, status: *win32.Status) WriteError!void {
