@@ -31,6 +31,7 @@ pub const Outgoing = context.Outgoing;
 pub const Result = context.Result;
 pub const minimalResponseType = context.minimalResponseType;
 pub const SyncBuilder = context.SyncBuilder;
+pub const packAvatar = pack.packAvatar;
 pub const packWeapon = pack.packWeapon;
 pub const packDisc = pack.packDisc;
 pub const finishChange = pack.finishChange;
@@ -127,6 +128,9 @@ const direct_routes = [_]Route{
     route(pb.RestartHadalZoneBattleCsReq, hadal_cmd.handleHadalRetry, "challenge retry", features.hadal_restart_rsp),
     route(pb.HadalStatEndRoomCsReq, hadal_cmd.handleHadalStatEndRoom, "room summary", true),
     route(pb.EndBattleCsReq, hadal_cmd.handleEndBattle, "battle settlement", true),
+    route(pb.EndBigSceneDungeonCsReq, hadal_cmd.handleEndBigSceneDungeon, "big scene dungeon settlement", true),
+    route(pb.RestartBigSceneDungeonCsReq, hadal_cmd.handleRestartBigSceneDungeon, "big scene dungeon retry", true),
+    route(pb.LeaveBigSceneDungeonCsReq, world_cmd.handleEnterWorld(pb.LeaveBigSceneDungeonCsReq), "big scene dungeon exit", true),
     // Big Scene
     route(pb.GetFloorBlockedGroupListCsReq, big_scene_cmd.handleFloorBlockedGroups, null, true),
     route(pb.GetFloorActiveGroupListCsReq, big_scene_cmd.handleFloorActiveGroups, null, true),
@@ -302,6 +306,7 @@ pub fn handle(
     unix_ms: i64,
     calendar: *const hadal.Calendar,
     training_override: *const Training.TrainingOverride,
+    practice_override: *const hadal.PracticeOverride,
 ) !Result {
     const idx = std.sort.binarySearch(DispatchEntry, dispatch_entries, command, struct {
         fn cmp(target: u16, entry: DispatchEntry) std.math.Order {
@@ -318,6 +323,7 @@ pub fn handle(
         .unix_ms = unix_ms,
         .calendar = calendar,
         .training_override = training_override,
+        .practice_override = practice_override,
     };
     return handler(&env, body);
 }

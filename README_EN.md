@@ -8,7 +8,7 @@
   </p>
 </div>
 
-A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.3` (`-Dclient_version=cnbeta351` is also supported for `CNBetaWin3.5.1`). Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** (see [THIRD_PARTY.md](THIRD_PARTY.md) for upstream repositories and pinned commits); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
+A local single-player server emulator and native Windows x64 desktop workbench targeting client version `CNBetaWin3.5.3`. Protocol definitions, game data, and client hook offsets build on open-source research by **ReversedRooms** (see [THIRD_PARTY.md](THIRD_PARTY.md) for upstream repositories and pinned commits); Pyrois focuses on a native desktop workbench, isolated save/backup management, and out-of-the-box usability, bundling [Phaethon](https://github.com/Antiony043/Phaethon), [Eous](https://github.com/Antiony043/Eous), and [Zift](https://github.com/DynamiByte/Zift).
 
 ## Download & Quick Start
 
@@ -74,7 +74,7 @@ Built on open-source protocol research, game data schemas, and patch designs fro
 - **Upstream Server & Client Patch Research**: Live repository links, rename history, and pinned commits are maintained in [THIRD_PARTY.md](THIRD_PARTY.md)
 - **Dear ImGui**: [ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**: [DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
-- **Application Icon**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
+- **Application Icons (Pyrois / Phaethon)**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
 
 ReversedRooms channels (please report Pyrois issues in this repository):
 

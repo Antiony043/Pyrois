@@ -234,25 +234,44 @@ pub fn handleEnterFloorDone(ctx: *Context, _: pb.EnterFloorDoneCsReq) !void {
     const arena = ctx.arena();
     const assets = ctx.assets();
     const player = ctx.player();
-    if (ctx.session().view_objects != null or player.big_scene.cur_floor_id == 0) {
+    if (ctx.session().view_objects != null) {
         try ctx.fail(.scene_not_right);
         return;
     }
-    const floor = assets.world.findFloor(player.big_scene.cur_floor_id) orelse {
+    const target: struct { floor_id: u32, pos: [3]i32, control_avatar_id: u32 } = blk: {
+        if (ctx.session().activeBigSceneHadal()) |hadal_opts| {
+            const bs = hadal_opts.big_scene.?;
+            const lead = if (hadal_opts.first_room_avatars.count != 0)
+                hadal_opts.first_room_avatars.ids[0]
+            else
+                player.controlBigSceneAvatarId();
+            break :blk .{ .floor_id = bs.floor_id, .pos = bs.spawn_pos, .control_avatar_id = lead };
+        }
+        if (player.big_scene.cur_floor_id == 0) {
+            try ctx.fail(.scene_not_right);
+            return;
+        }
+        const p = player.big_scene.position;
+        break :blk .{
+            .floor_id = player.big_scene.cur_floor_id,
+            .pos = .{ p.x, p.y, p.z },
+            .control_avatar_id = player.controlBigSceneAvatarId(),
+        };
+    };
+    const floor = assets.world.findFloor(target.floor_id) orelse {
         try ctx.fail(.scene_not_right);
         return;
     };
     var vo: Session.ViewObjects = .{};
     vo.init(floor.group_ids);
-    const p = player.big_scene.position;
-    vo.activateNear(&assets.world, .{ p.x, p.y, p.z });
+    vo.activateNear(&assets.world, target.pos);
 
     var master_appear: pb.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
     try master_appear.entity_list.append(arena, .{
         .entity_id = vo.master_entity_id,
-        .position = .{ .x = p.x, .y = p.y, .z = p.z },
+        .position = .{ .x = target.pos[0], .y = target.pos[1], .z = target.pos[2] },
         .rotation = .{},
-        .entity = .{ .Avatar = .{ .avatar_id = @intCast(player.controlBigSceneAvatarId()) } },
+        .entity = .{ .Avatar = .{ .avatar_id = @intCast(target.control_avatar_id) } },
     });
     try ctx.notify(master_appear);
     try emitActivatedGroups(arena, &assets.world, &vo, &ctx.result);
@@ -278,6 +297,9 @@ pub fn handleActiveRollbackPoint(ctx: *Context, request: pb.ActiveRollbackPointC
     const next_pos: Player.IntVec3 = .{ .x = pos.x, .y = pos.y, .z = pos.z };
     const next_rot: Player.IntVec3 = .{ .x = rot.x, .y = rot.y, .z = rot.z };
     try ctx.respondMinimal();
+
+    // BigScene-Hadal floors are transient battle instances and must not overwrite exploration coordinates.
+    if (ctx.session().activeBigSceneHadal() != null) return;
 
     if (!std.meta.eql(player.big_scene.position, next_pos) or !std.meta.eql(player.big_scene.rotation, next_rot)) {
         player.big_scene.position = next_pos;
@@ -386,7 +408,7 @@ fn emitActivatedGroups(arena: Allocator, world: *const World, vo: *Session.ViewO
     const batch_limit = 128;
     var batch: pb.SceneEntityAppearScNotify = .{ .appear_type = 1, .param = 0 };
     try batch.entity_list.ensureTotalCapacity(arena, @min(total_members, batch_limit));
-    var open_type_entry = [1]pb.StringIntEntry{.{ .key = "OpenType", .value = 0 }};
+    var open_type_entry = [1]pb.KeyValue([]const u8, i32){.{ .key = "OpenType", .value = 0 }};
     for (resolved.items) |entry| {
         const gid = entry.gid;
         const group = entry.group;

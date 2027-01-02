@@ -5,18 +5,57 @@ const game = @import("game");
 const management = @import("management_console.zig");
 const windows = std.os.windows;
 const release = @import("release");
-var signal_host: ?*core.Host = null;
+
+const SignalHostGuard = struct {
+    const unattached: u32 = 1 << 31;
+
+    ptr: ?*core.Host = null,
+    state: std.atomic.Value(u32) = .init(unattached),
+
+    fn attach(self: *SignalHostGuard, host: *core.Host) void {
+        self.ptr = host;
+        self.state.store(0, .release);
+    }
+
+    fn acquire(self: *SignalHostGuard) ?*core.Host {
+        var cur = self.state.load(.acquire);
+        while ((cur & unattached) == 0) {
+            if (self.state.cmpxchgWeak(cur, cur + 1, .acquire, .acquire)) |actual| {
+                cur = actual;
+            } else {
+                return self.ptr;
+            }
+        }
+        return null;
+    }
+
+    fn release(self: *SignalHostGuard) void {
+        _ = self.state.fetchSub(1, .release);
+    }
+
+    fn detach(self: *SignalHostGuard) void {
+        _ = self.state.fetchOr(unattached, .acq_rel);
+        while ((self.state.load(.acquire) & ~unattached) != 0) Sleep(1);
+        self.ptr = null;
+    }
+};
+
+var signal_host: SignalHostGuard = .{};
+var management_io: ?std.Io = null;
 
 const logging = @import("logging");
 pub const english_server_console = true;
 pub const std_options: std.Options = .{ .logFn = logging.logFn };
 
 extern "kernel32" fn SetConsoleCtrlHandler(?*const fn (u32) callconv(.winapi) windows.BOOL, windows.BOOL) callconv(.winapi) windows.BOOL;
+extern "kernel32" fn SetConsoleOutputCP(wCodePageID: u32) callconv(.winapi) windows.BOOL;
+extern "kernel32" fn Sleep(dwMilliseconds: u32) callconv(.winapi) void;
 
 fn onConsoleSignal(signal: u32) callconv(.winapi) windows.BOOL {
     switch (signal) {
         0, 1, 2, 5, 6 => {
-            if (signal_host) |host| {
+            if (signal_host.acquire()) |host| {
+                defer signal_host.release();
                 host.requestStop();
                 // Windows terminates the process after a close/logoff handler
                 // returns. Wait for normal shutdown, subject to the OS deadline.
@@ -187,6 +226,7 @@ fn runImportZon(
 }
 
 pub fn main(init: std.process.Init) !void {
+    _ = SetConsoleOutputCP(65001);
     const io = init.io;
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
@@ -255,27 +295,41 @@ pub fn main(init: std.process.Init) !void {
         try runHotfixCli(arena, io, path, options);
         return;
     }
-    var host: core.Host = .{ .io = io, .allocator = std.heap.smp_allocator, .config_path = path, .data_override = options.data_override };
+    const host_allocator = std.heap.smp_allocator;
+    const host = try host_allocator.create(core.Host);
+    defer host_allocator.destroy(host);
+    host.* = .{ .io = io, .allocator = host_allocator, .config_path = path, .data_override = options.data_override };
     if (options.trace_game) host.on_game_trace = core.GameTrace.log;
     host.auto_backup.store(options.auto_backup, .release);
     const manage = options.mode == .manage;
-    if (manage) host.on_update = onManagementUpdate;
-    signal_host = &host;
-    defer signal_host = null;
-    if (!SetConsoleCtrlHandler(onConsoleSignal, .TRUE).toBool()) return error.ConsoleHandlerFailed;
-    defer _ = SetConsoleCtrlHandler(onConsoleSignal, .FALSE);
+    if (manage) {
+        management_io = io;
+        host.on_update = onManagementUpdate;
+    }
+    defer management_io = null;
     try host.start();
+    signal_host.attach(host);
+    defer signal_host.detach();
+    const handler_ok = SetConsoleCtrlHandler(onConsoleSignal, .TRUE).toBool();
+    defer if (handler_ok) {
+        _ = SetConsoleCtrlHandler(onConsoleSignal, .FALSE);
+    };
+    if (!handler_ok) {
+        host.requestStop();
+        host.join();
+        return error.ConsoleHandlerFailed;
+    }
+    defer {
+        host.requestStop();
+        host.join();
+    }
     // A redirected script can supply the first command before startup finishes.
     if (manage) while (true) {
         startup_update.reset();
         if (host.snapshot().state != .starting) break;
         startup_update.waitUncancelable(io);
     };
-    var input = if (manage and host.snapshot().state == .running) io.concurrent(management.run, .{&host}) catch |err| {
-        host.requestStop();
-        host.join();
-        return err;
-    } else null;
+    var input = if (manage and host.snapshot().state == .running) try io.concurrent(management.run, .{host}) else null;
     host.join();
     // Also wakes a blocked pipe/console read after Ctrl+C or worker failure.
     if (input) |*future| future.cancel(io) catch |err| if (err != error.Canceled) return err;
@@ -411,7 +465,37 @@ test {
 }
 
 fn onManagementUpdate() void {
-    startup_update.set(signal_host.?.io);
+    if (management_io) |io| startup_update.set(io);
+}
+
+test "SignalHostGuard blocks detach until in-flight callbacks release and rejects post-detach acquires" {
+    const io = std.testing.io;
+    var dummy: core.Host = .{
+        .io = io,
+        .allocator = std.testing.allocator,
+        .config_path = "",
+    };
+    var guard: SignalHostGuard = .{};
+    try std.testing.expect(guard.acquire() == null);
+
+    guard.attach(&dummy);
+    const held = guard.acquire() orelse return error.TestExpectedNonNull;
+    try std.testing.expect(held == &dummy);
+
+    var released = std.atomic.Value(bool).init(false);
+    var releaser = try io.concurrent(struct {
+        fn run(g: *SignalHostGuard, flag: *std.atomic.Value(bool), t_io: std.Io) void {
+            t_io.sleep(.fromMilliseconds(15), .awake) catch {};
+            flag.store(true, .release);
+            g.release();
+        }
+    }.run, .{ &guard, &released, io });
+    defer releaser.await(io);
+
+    guard.detach();
+    try std.testing.expect(released.load(.acquire));
+    try std.testing.expect(guard.acquire() == null);
+    try std.testing.expect(guard.ptr == null);
 }
 
 test "export validates its arguments before opening configuration, logs or account data" {

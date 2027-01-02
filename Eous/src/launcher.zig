@@ -129,16 +129,17 @@ fn run(init: std.process.Init, context: *Context, interactive: *bool) !u8 {
         context.at("Validate file", path);
         try validate.verifyFile(wide, entry[1], &context.status);
     }
-    for ([_][]const u8{
-        "eous\\server_pc.json",
-        "eous\\sdk_public_key.xml",
-        "eous\\server_public_key.xml",
-        "eous\\crypto-string.txt",
-    }) |rel| {
-        const path = try joinPath(allocator, directory, rel);
+    const OverrideSpec = struct { []const u8, validate.ParameterKind };
+    for ([_]OverrideSpec{
+        .{ "eous\\server_pc.json", .sdk_json },
+        .{ "eous\\sdk_public_key.xml", .public_key },
+        .{ "eous\\server_public_key.xml", .public_key },
+        .{ "eous\\crypto-string.txt", .crypto_string },
+    }) |entry| {
+        const path = try joinPath(allocator, directory, entry[0]);
         const wide = try std.unicode.utf8ToUtf16LeAllocZ(allocator, path);
         context.at("Validate optional override", path);
-        _ = try validate.verifyOptionalParameter(wide, &context.status);
+        _ = try validate.verifyOptionalParameter(allocator, wide, entry[1], &context.status);
     }
     const corona = try joinPath(allocator, directory, "Corona.dll");
     const corona_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, corona);
@@ -171,7 +172,7 @@ fn moduleAtPath(context: *Context, pid: u32, path: []const u16) !win32.ModuleEnt
             const handle = win32.kernel32.CreateToolhelp32Snapshot(win32.TH32CS_SNAPMODULE | win32.TH32CS_SNAPMODULE32, pid);
             if (handle != win32.INVALID_HANDLE_VALUE) break :blk handle;
             const err = win32.getLastError();
-            if (err != .BAD_LENGTH or attempt + 1 >= max_attempts) {
+            if ((err != .BAD_LENGTH and err != .PARTIAL_COPY) or attempt + 1 >= max_attempts) {
                 return context.status.failWith(error.WindowsApiFailed, @backingInt(err));
             }
             win32.kernel32.Sleep(10);
@@ -360,8 +361,10 @@ fn launch(context: *Context, directory: []const u8, client: []const u8, corona: 
     const process = try createSuspended(context, directory_w, client_w, command_w);
     var ready = false;
     defer {
-        // Clean up child process and remote allocation on failure or timeout.
+        // Terminate child process on failure or timeout (OS reclaims remote allocation).
         if (!ready) {
+            const saved_code = context.status.code;
+            defer context.status.code = saved_code;
             if (win32.kernel32.TerminateProcess(process.hProcess, 1) == .FALSE) {
                 const cleanup_error = win32.lastErrorCode();
                 if (win32.kernel32.WaitForSingleObject(process.hProcess, 0) != win32.WAIT_OBJECT_0) {

@@ -7,7 +7,7 @@ pub const AvatarField = @FieldType(@FieldType(game.Admin.Operation, "avatar"), "
 pub const Editor = struct {
     avatar_id: u32 = 0,
     // The desktop editor exposes a subset of the server operation.
-    field: enum { level, talents, skill, skin, awakening, favorite } = .level,
+    field: enum { level, talents, skill, favorite } = .level,
     skill: std.meta.FieldEnum(game.Player.AvatarSkills) = .common,
     value: u32 = 0,
     favorite: bool = false,
@@ -16,8 +16,6 @@ pub const Editor = struct {
     pub fn current(editor: Editor, item: game.Player.Avatar) u32 {
         return switch (editor.field) {
             .favorite => @intFromBool(item.favorite),
-            .skin => @backingInt(item.skin_id),
-            .awakening => @backingInt(item.awakening_id),
             .skill => switch (editor.skill) {
                 inline else => |tag| @field(item.skills, @tagName(tag)),
             },
@@ -120,20 +118,16 @@ test "selection and failed query discard old data; refresh preserves unsent draf
 test "avatar field and skill selection reads the actual values" {
     const avatar_value: game.Player.Avatar = .{
         .id = @fromBackingInt(1011),
+        .talents = 4,
         .favorite = true,
-        .skin_id = @fromBackingInt(311),
-        .awakening_id = @fromBackingInt(421),
         .skills = .{ .common = 3, .special = 7, .core = 5 },
     };
     var editor: Editor = .{ .field = .favorite };
     editor.fill(avatar_value);
     try std.testing.expect(editor.favorite);
-    editor.field = .skin;
+    editor.field = .talents;
     editor.fill(avatar_value);
-    try std.testing.expectEqual(311, editor.value);
-    editor.field = .awakening;
-    editor.fill(avatar_value);
-    try std.testing.expectEqual(421, editor.value);
+    try std.testing.expectEqual(4, editor.value);
     editor.field = .skill;
     editor.skill = .special;
     editor.fill(avatar_value);
@@ -165,5 +159,5 @@ test "picker sorts IDs without changing the player, snapshot or current selectio
 
 test "avatar attribute selector fields" {
     const Field = @FieldType(Editor, "field");
-    try std.testing.expectEqualSlices(Field, &.{ .level, .talents, .skill, .skin, .awakening, .favorite }, std.enums.values(Field));
+    try std.testing.expectEqualSlices(Field, &.{ .level, .talents, .skill, .favorite }, std.enums.values(Field));
 }

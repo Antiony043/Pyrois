@@ -18,18 +18,12 @@ comptime {
 pub fn build(b: *std.Build) void {
     const target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .cpu_model = .baseline, .os_tag = .windows, .abi = .gnu });
     const optimize = b.standardOptimizeOption(.{});
-    const ClientVersion = enum { cnbeta351, cnbeta353 };
-    const client_version = b.option(ClientVersion, "client_version", "Target client offset profile (default: cnbeta353)") orelse .cnbeta353;
-    const eous_options = b.addOptions();
-    eous_options.addOption(ClientVersion, "client_version", client_version);
-    const eous_options_mod = eous_options.createModule();
 
     const launcher = b.addExecutable(.{ .name = "Eous", .root_module = b.createModule(.{
         .root_source_file = b.path("src/launcher.zig"),
         .target = target,
         .optimize = optimize,
     }) });
-    launcher.root_module.addImport("eous_options", eous_options_mod);
     for ([_][]const u8{ "kernel32", "shell32", "user32", "advapi32", "ole32", "bcrypt", "ntdll" }) |lib| launcher.root_module.linkSystemLibrary(lib, .{ .use_pkg_config = .no });
     b.installArtifact(launcher);
 
@@ -38,7 +32,6 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     }) });
-    corona.root_module.addImport("eous_options", eous_options_mod);
     corona.root_module.linkSystemLibrary("kernel32", .{ .use_pkg_config = .no });
     b.installArtifact(corona);
 
@@ -61,7 +54,6 @@ pub fn build(b: *std.Build) void {
     const tests = b.step("test", "Run unit tests for patch and launcher");
     for ([_][]const u8{ "src/profile.zig", "src/launcher_test.zig", "src/patch_test.zig", "src/parameters_test.zig", "src/corona.zig" }) |path| {
         const unit = b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path(path), .target = target, .optimize = optimize }) });
-        unit.root_module.addImport("eous_options", eous_options_mod);
         if (std.mem.eql(u8, path, "src/launcher_test.zig")) unit.root_module.addOptions("test_paths", fixture_paths);
         for ([_][]const u8{ "kernel32", "shell32", "user32", "advapi32", "ole32", "bcrypt", "ntdll" }) |lib| unit.root_module.linkSystemLibrary(lib, .{ .use_pkg_config = .no });
         tests.dependOn(&b.addRunArtifact(unit).step);

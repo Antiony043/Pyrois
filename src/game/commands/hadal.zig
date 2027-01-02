@@ -7,12 +7,13 @@ const Assets = @import("../assets.zig");
 const Player = @import("../player.zig");
 const Session = @import("../session.zig");
 const battle = @import("../battle.zig");
+const battle_summary = @import("../battle_summary.zig");
 const hadal = @import("../hadal.zig");
+const Loadout = @import("../loadout.zig");
 const Training = @import("../training.zig");
 const pack = @import("pack.zig");
 const Context = @import("context.zig").Context;
 const pb = @import("protocol").pb.main;
-const codec = @import("protocol").pb;
 const Allocator = std.mem.Allocator;
 
 pub fn handleGetHadalZoneData(ctx: *Context, _: pb.GetHadalZoneDataCsReq) !void {
@@ -223,6 +224,7 @@ fn hadalStageRetcode(err: anyerror) i32 {
         error.UnsupportedZone, error.UnknownLayer => pb.Retcode.quest_not_found.int(),
         error.UnknownScene => pb.Retcode.scene_not_found.int(),
         error.InvalidSceneType, error.UnknownQuest => pb.Retcode.scene_not_right.int(),
+        error.InvalidPracticeBuff => pb.Retcode.invalid_request_data.int(),
         else => pb.Retcode.avatar_param_error.int(),
     };
 }
@@ -240,28 +242,108 @@ fn hasInvalidOrDuplicateParty(first: []const u32, second: []const u32) bool {
     return false;
 }
 
+fn makeBigSceneHadal(session: *const Session, st: hadal.Stage) ?Session.BigSceneHadal {
+    if (st.big_scene_id == 0) return null;
+    return .{
+        .big_scene_id = st.big_scene_id,
+        .floor_id = st.floor_id,
+        .spawn_pos = st.spawn_pos,
+        .dungeon_uid = session.peekBigSceneDungeonUid(),
+    };
+}
+
 pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !void {
     const assets = ctx.assets();
     const arena = ctx.arena();
     const player = ctx.player();
+    const is_wood_dummy = request.zone_id == hadal.wood_dummy_zone_id;
+    const options: Session.HadalOptions = if (is_wood_dummy) switch (ctx.practiceOverride()) {
+        .target => |target| blk: {
+            const first = request.first_room_avatar_id_list.items;
+            if (first.len == 0 or first.len > 3 or
+                request.second_room_avatar_id_list.items.len != 0 or
+                request.second_room_buddy_id != 0 or
+                hasInvalidOrDuplicateParty(first, &.{}))
+            {
+                try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
+                return;
+            }
+            const resolved = hadal.resolvePracticeTarget(target, assets) catch |err| {
+                std.log.warn("Practice entry rejected: zone={d}, layer={d}, buff={d}, reason={t}", .{ target.zone_id, target.layer_index, target.layer_item_id, err });
+                try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = hadalStageRetcode(err) });
+                return;
+            };
+            break :blk .{
+                .zone_id = resolved.zone_id,
+                .layer_id = resolved.stage.layer_id,
+                .layer_index = resolved.layer_index,
+                .sub_layer_index = 0,
+                .layer_item_id = resolved.layer_item_id,
+                .first_room_avatars = .fromSlice(first),
+                .second_room_avatars = .{},
+                .first_room_buddy_id = request.first_room_buddy_id,
+                .second_room_buddy_id = 0,
+                .scene_id = resolved.stage.id,
+                .quest_id = resolved.stage.quest_id,
+                .play_type_id = resolved.stage.play_type_id,
+                .local_play_type = resolved.stage.local_play_type,
+                .enemy_scale = resolved.stage.enemy_scale,
+                .from_wood_dummy = true,
+                .wood_dummy_item_id = request.layer_item_id,
+                .big_scene = makeBigSceneHadal(ctx.session(), resolved.stage),
+            };
+        },
+        .none => try buildStandardHadalOptions(ctx, request, true) orelse return,
+    } else try buildStandardHadalOptions(ctx, request, false) orelse return;
+    if (options.big_scene) |bs| {
+        const enters = buildBigSceneHadalEnters(arena, assets, player, &options) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                std.log.warn("BigScene battle entry rejected: zone={d}, layer={d}, reason={t}", .{ options.zone_id, options.layer_index, err });
+                try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = hadalStageRetcode(err) });
+                return;
+            },
+        };
+        try ctx.notify(enters.dungeon);
+        try ctx.notify(enters.floor);
+        try ctx.respondMinimal();
+        ctx.session().commitBigSceneDungeonUid(bs.dungeon_uid);
+        ctx.session().enterBattle(.{ .hadal = .init(options) });
+        return;
+    }
+    const notify = buildHadalEnterNotify(arena, assets, player, &options) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            std.log.warn("Battle entry rejected: zone={d}, layer={d}, reason={t}", .{ options.zone_id, options.layer_index, err });
+            try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
+            return;
+        },
+    };
+    try ctx.notify(notify);
+    try ctx.respondMinimal();
+    ctx.session().enterBattle(.{ .hadal = .init(options) });
+}
+
+fn buildStandardHadalOptions(ctx: *Context, request: pb.StartHadalZoneBattleCsReq, is_wood_dummy: bool) !?Session.HadalOptions {
+    const assets = ctx.assets();
     const st = hadal.stage(assets, request.zone_id, request.layer_index, request.room_index) catch |err| {
         std.log.warn("Battle entry rejected: zone={d}, layer={d}, reason={t}", .{ request.zone_id, request.layer_index, err });
         try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = hadalStageRetcode(err) });
-        return;
+        return null;
     };
     if (request.first_room_avatar_id_list.items.len == 0 and request.second_room_avatar_id_list.items.len == 0) {
         try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
-        return;
+        return null;
     }
     if (request.first_room_avatar_id_list.items.len > 3 or request.second_room_avatar_id_list.items.len > 3) {
         try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
-        return;
+        return null;
     }
     if (hasInvalidOrDuplicateParty(request.first_room_avatar_id_list.items, request.second_room_avatar_id_list.items)) {
         try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
-        return;
+        return null;
     }
-    const options: Session.HadalOptions = .{
+    return .{
         .zone_id = request.zone_id,
         .layer_id = st.layer_id,
         .layer_index = request.layer_index,
@@ -276,18 +358,117 @@ pub fn handleHadalStart(ctx: *Context, request: pb.StartHadalZoneBattleCsReq) !v
         .play_type_id = st.play_type_id,
         .local_play_type = st.local_play_type,
         .enemy_scale = st.enemy_scale,
+        .from_wood_dummy = is_wood_dummy,
+        .wood_dummy_item_id = if (is_wood_dummy) request.layer_item_id else 0,
+        .big_scene = makeBigSceneHadal(ctx.session(), st),
     };
-    const notify = buildHadalEnterNotify(arena, assets, player, &options) catch |err| switch (err) {
+}
+
+fn respondRetryError(ctx: *Context, use_hadal_rsp: bool, retcode: pb.Retcode) !void {
+    if (use_hadal_rsp) {
+        try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = retcode.int() });
+    } else {
+        try ctx.fail(retcode);
+    }
+}
+
+fn respondRetryErrorCode(ctx: *Context, use_hadal_rsp: bool, retcode: i32) !void {
+    if (use_hadal_rsp) {
+        try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = retcode });
+    } else {
+        try ctx.respond(pb.DummyScRsp{ .retcode = retcode });
+    }
+}
+
+fn retryHadalBattle(ctx: *Context, current: Session.HadalBattle, use_hadal_rsp: bool) !void {
+    var next_options: Session.HadalOptions = if (current.options.from_wood_dummy) blk: {
+        if (current.options.first_room_avatars.count == 0) {
+            try respondRetryError(ctx, use_hadal_rsp, .avatar_param_error);
+            return;
+        }
+        break :blk switch (ctx.practiceOverride()) {
+            .target => |target| inner: {
+                const resolved = hadal.resolvePracticeTarget(target, ctx.assets()) catch |err| {
+                    try respondRetryErrorCode(ctx, use_hadal_rsp, hadalStageRetcode(err));
+                    return;
+                };
+                break :inner .{
+                    .zone_id = resolved.zone_id,
+                    .layer_id = resolved.stage.layer_id,
+                    .layer_index = resolved.layer_index,
+                    .sub_layer_index = 0,
+                    .layer_item_id = resolved.layer_item_id,
+                    .first_room_avatars = current.options.first_room_avatars,
+                    .second_room_avatars = .{},
+                    .first_room_buddy_id = current.options.first_room_buddy_id,
+                    .second_room_buddy_id = 0,
+                    .scene_id = resolved.stage.id,
+                    .quest_id = resolved.stage.quest_id,
+                    .play_type_id = resolved.stage.play_type_id,
+                    .local_play_type = resolved.stage.local_play_type,
+                    .enemy_scale = resolved.stage.enemy_scale,
+                    .from_wood_dummy = true,
+                    .wood_dummy_item_id = current.options.wood_dummy_item_id,
+                    .big_scene = makeBigSceneHadal(ctx.session(), resolved.stage),
+                };
+            },
+            .none => inner: {
+                const st = hadal.stage(ctx.assets(), hadal.wood_dummy_zone_id, 1, 0) catch |err| {
+                    try respondRetryErrorCode(ctx, use_hadal_rsp, hadalStageRetcode(err));
+                    return;
+                };
+                break :inner .{
+                    .zone_id = hadal.wood_dummy_zone_id,
+                    .layer_id = st.layer_id,
+                    .layer_index = 1,
+                    .sub_layer_index = 0,
+                    .layer_item_id = current.options.wood_dummy_item_id,
+                    .first_room_avatars = current.options.first_room_avatars,
+                    .second_room_avatars = .{},
+                    .first_room_buddy_id = current.options.first_room_buddy_id,
+                    .second_room_buddy_id = 0,
+                    .scene_id = st.id,
+                    .quest_id = st.quest_id,
+                    .play_type_id = st.play_type_id,
+                    .local_play_type = st.local_play_type,
+                    .enemy_scale = st.enemy_scale,
+                    .from_wood_dummy = true,
+                    .wood_dummy_item_id = current.options.wood_dummy_item_id,
+                    .big_scene = makeBigSceneHadal(ctx.session(), st),
+                };
+            },
+        };
+    } else current.options;
+    if (next_options.big_scene) |*bs| {
+        bs.dungeon_uid = ctx.session().peekBigSceneDungeonUid();
+        const enters = buildBigSceneHadalEnters(ctx.arena(), ctx.assets(), ctx.player(), &next_options) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                try respondRetryErrorCode(ctx, use_hadal_rsp, hadalStageRetcode(err));
+                return;
+            },
+        };
+        try ctx.notify(enters.dungeon);
+        try ctx.notify(enters.floor);
+        try ctx.respondMinimal();
+        ctx.session().commitBigSceneDungeonUid(bs.dungeon_uid);
+        var next_battle = Session.HadalBattle.init(next_options);
+        next_battle.retry_count = current.retry_count +| 1;
+        ctx.session().enterBattle(.{ .hadal = next_battle });
+        return;
+    }
+    const notify = buildHadalEnterNotify(ctx.arena(), ctx.assets(), ctx.player(), &next_options) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => {
-            std.log.warn("Battle entry rejected: zone={d}, layer={d}, reason={t}", .{ request.zone_id, request.layer_index, err });
-            try ctx.respond(pb.StartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
+            try respondRetryError(ctx, use_hadal_rsp, .avatar_param_error);
             return;
         },
     };
     try ctx.notify(notify);
     try ctx.respondMinimal();
-    ctx.session().enterBattle(.{ .hadal = .init(options) });
+    var next_battle = Session.HadalBattle.init(next_options);
+    next_battle.retry_count = current.retry_count +| 1;
+    ctx.session().enterBattle(.{ .hadal = next_battle });
 }
 
 pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void {
@@ -296,18 +477,7 @@ pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void 
         return;
     };
     switch (active) {
-        .hadal => |current| {
-            const notify = buildHadalEnterNotify(ctx.arena(), ctx.assets(), ctx.player(), &current.options) catch |err| switch (err) {
-                error.OutOfMemory => return err,
-                else => {
-                    try ctx.respond(pb.RestartHadalZoneBattleScRsp{ .retcode = pb.Retcode.avatar_param_error.int() });
-                    return;
-                },
-            };
-            try ctx.notify(notify);
-            try ctx.respondMinimal();
-            ctx.session().enterBattle(.{ .hadal = .init(current.options) });
-        },
+        .hadal => |current| try retryHadalBattle(ctx, current, true),
         .training => |current| {
             // The client restarts free training / VR photo drills via RestartHadalZoneBattleCsReq as well.
             const resolved = Training.resolveTarget(ctx.trainingOverride(), ctx.assets(), current.requested_quest_id) catch |err| {
@@ -329,6 +499,7 @@ pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void 
                 .requested_quest_id = current.requested_quest_id,
                 .avatars = current.avatars,
                 .buddy_id = current.buddy_id,
+                .retry_count = current.retry_count +| 1,
             } });
         },
         .boss => {
@@ -337,29 +508,21 @@ pub fn handleHadalRetry(ctx: *Context, _: pb.RestartHadalZoneBattleCsReq) !void 
     }
 }
 
-fn summaryFromRecord(record: pb.BattleDataRecord) error{TooManyMembers}!Session.RoomSummary {
-    var summary: Session.RoomSummary = .{};
-    if (record.buddy_member_data) |buddy| if (buddy.buddy_id != 0) {
-        summary.buddy = .{
-            .id = buddy.buddy_id,
-            .damage = buddy.damage,
-            .stun = buddy.stun,
-            .anomaly = buddy.element_abnormal_accumulation,
-            .recover = buddy.recover,
-            .shield = buddy.shield,
-        };
+pub fn handleRestartBigSceneDungeon(ctx: *Context, _: pb.RestartBigSceneDungeonCsReq) !void {
+    const active = ctx.session().cur_battle orelse {
+        try ctx.fail(.dungeon_no_retry);
+        return;
     };
-    for (record.avatar_member_list.items) |member| {
-        try summary.appendAvatar(.{
-            .id = member.avatar_id,
-            .damage = member.damage,
-            .stun = member.stun,
-            .anomaly = member.element_abnormal_accumulation,
-            .recover = member.recover,
-            .shield = member.shield,
-        });
+    switch (active) {
+        .hadal => |current| {
+            if (current.options.big_scene == null) {
+                try ctx.fail(.scene_not_right);
+                return;
+            }
+            try retryHadalBattle(ctx, current, false);
+        },
+        .boss, .training => try ctx.fail(.dungeon_no_retry),
     }
-    return summary;
 }
 
 pub fn handleHadalStatEndRoom(ctx: *Context, request: pb.HadalStatEndRoomCsReq) !void {
@@ -382,7 +545,7 @@ pub fn handleHadalStatEndRoom(ctx: *Context, request: pb.HadalStatEndRoomCsReq) 
             return;
         },
     };
-    const summary = summaryFromRecord(record) catch {
+    const summary = battle_summary.summaryFromRecord(record) catch {
         try ctx.fail(.avatar_param_error);
         return;
     };
@@ -399,6 +562,97 @@ pub fn handleHadalStatEndRoom(ctx: *Context, request: pb.HadalStatEndRoomCsReq) 
     current.appendRoom(summary) catch unreachable;
 }
 
+fn buildHadalRecordMap(
+    arena: Allocator,
+    layer_info: *const Assets.LayerInfo,
+    rooms: []const Session.RoomSummary,
+    fallback_record: ?pb.BattleDataRecord,
+) !std.ArrayList(pb.KeyValue(u32, ?pb.BattleDataRecord)) {
+    var record_map: std.ArrayList(pb.KeyValue(u32, ?pb.BattleDataRecord)) = .empty;
+    if (rooms.len != 0) {
+        for (rooms, 0..) |room, room_idx| {
+            if (room_idx >= layer_info.layer_room_ids.len) return error.SceneNotRight;
+            var av_list: std.ArrayList(pb.BattleRecordMemberData) = .empty;
+            for (room.avatarSlice()) |av| {
+                try av_list.append(arena, .{
+                    .avatar_id = av.id,
+                    .damage = av.damage,
+                    .stun = av.stun,
+                    .element_abnormal_accumulation = av.anomaly,
+                    .recover = av.recover,
+                    .shield = av.shield,
+                });
+            }
+            const buddy_data: ?pb.BattleRecordMemberData = if (room.buddy) |b| .{
+                .buddy_id = b.id,
+                .damage = b.damage,
+                .stun = b.stun,
+                .element_abnormal_accumulation = b.anomaly,
+                .recover = b.recover,
+                .shield = b.shield,
+            } else null;
+            try record_map.append(arena, .{
+                .key = layer_info.layer_room_ids[room_idx],
+                .value = .{ .avatar_member_list = av_list, .buddy_member_data = buddy_data },
+            });
+        }
+    } else if (fallback_record) |record| if (layer_info.layer_room_ids.len != 0) {
+        try record_map.append(arena, .{
+            .key = layer_info.layer_room_ids[0],
+            .value = record,
+        });
+    };
+    return record_map;
+}
+
+fn buildHadalContribs(arena: Allocator, options: *const Session.HadalOptions) !std.ArrayList(pb.AvatarContributionInfo) {
+    var contribs: std.ArrayList(pb.AvatarContributionInfo) = .empty;
+    for ([_][]const u32{ options.first_room_avatars.slice(), options.second_room_avatars.slice() }) |room_ids| {
+        for (room_ids) |id| {
+            try contribs.append(arena, .{ .avatar_id = id, .contribution = 100 });
+        }
+    }
+    return contribs;
+}
+
+fn recordBattleSettlement(ctx: *Context, active_battle: ?Session.ActiveBattle, fight_result: ?pb.FightResult) void {
+    const summary = battle_summary.collectWithTrace(ctx.arena(), active_battle, fight_result, ctx.unixMs(), ctx.session().trace_enabled);
+    ctx.result.battle_summary = summary;
+    var avatar_ids: [Loadout.max_avatars]u32 = @splat(0);
+    var id_count: usize = 0;
+    for (summary.memberSlice()) |m| {
+        if (!m.is_buddy and m.id != 0 and id_count < avatar_ids.len) {
+            avatar_ids[id_count] = m.id;
+            id_count += 1;
+        }
+    }
+    if (id_count == 0) {
+        if (active_battle) |active| switch (active) {
+            .hadal => |h| {
+                for ([_][]const u32{ h.options.first_room_avatars.slice(), h.options.second_room_avatars.slice() }) |slice| {
+                    for (slice) |id| if (id != 0 and id_count < avatar_ids.len) {
+                        avatar_ids[id_count] = id;
+                        id_count += 1;
+                    };
+                }
+            },
+            .boss => |b| {
+                for (b.avatars.slice()) |id| if (id != 0 and id_count < avatar_ids.len) {
+                    avatar_ids[id_count] = id;
+                    id_count += 1;
+                };
+            },
+            .training => |tr| {
+                for (tr.avatars.slice()) |id| if (id != 0 and id_count < avatar_ids.len) {
+                    avatar_ids[id_count] = id;
+                    id_count += 1;
+                };
+            },
+        };
+    }
+    ctx.result.battle_loadout = Loadout.BattleLoadoutSnapshot.captureFromPlayer(ctx.player(), avatar_ids[0..id_count]);
+}
+
 pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
     const arena = ctx.arena();
     const active_battle = ctx.session().cur_battle;
@@ -409,42 +663,14 @@ pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
                 try ctx.fail(.scene_not_right);
                 return;
             };
-            var record_map: std.ArrayList(pb.BattleDataRecordMapEntry) = .empty;
-            for (current.roomSlice(), 0..) |room, room_idx| {
-                if (room_idx >= layer_info.layer_room_ids.len) {
+            const record_map = buildHadalRecordMap(arena, layer_info, current.roomSlice(), null) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                error.SceneNotRight => {
                     try ctx.fail(.scene_not_right);
                     return;
-                }
-                var av_list: std.ArrayList(pb.BattleRecordMemberData) = .empty;
-                for (room.avatarSlice()) |av| {
-                    try av_list.append(arena, .{
-                        .avatar_id = av.id,
-                        .damage = av.damage,
-                        .stun = av.stun,
-                        .element_abnormal_accumulation = av.anomaly,
-                        .recover = av.recover,
-                        .shield = av.shield,
-                    });
-                }
-                const buddy_data: ?pb.BattleRecordMemberData = if (room.buddy) |b| .{
-                    .buddy_id = b.id,
-                    .damage = b.damage,
-                    .stun = b.stun,
-                    .element_abnormal_accumulation = b.anomaly,
-                    .recover = b.recover,
-                    .shield = b.shield,
-                } else null;
-                try record_map.append(arena, .{
-                    .key = layer_info.layer_room_ids[room_idx],
-                    .value = .{ .avatar_member_list = av_list, .buddy_member_data = buddy_data },
-                });
-            }
-            var contribs: std.ArrayList(pb.AvatarContributionInfo) = .empty;
-            for ([_][]const u32{ current.options.first_room_avatars.slice(), current.options.second_room_avatars.slice() }) |room_ids| {
-                for (room_ids) |id| {
-                    try contribs.append(arena, .{ .avatar_id = id, .contribution = 100 });
-                }
-            }
+                },
+            };
+            const contribs = try buildHadalContribs(arena, &current.options);
             try ctx.notify(pb.DungeonQuestFinishedScNotify{
                 .quest_id = current.options.quest_id,
                 .rank = if (fight_result.result == 1) 4 else 0,
@@ -470,6 +696,58 @@ pub fn handleEndBattle(ctx: *Context, request: pb.EndBattleCsReq) !void {
     };
     try ctx.respond(pb.EndBattleScRsp{ .fight_settle = .{} });
     if (clear_ephemeral) ctx.session().cur_battle = null;
+    if (request.fight_result != null or active_battle != null) {
+        recordBattleSettlement(ctx, active_battle, request.fight_result);
+    }
+}
+
+pub fn handleEndBigSceneDungeon(ctx: *Context, request: pb.EndBigSceneDungeonCsReq) !void {
+    const arena = ctx.arena();
+    const active_battle = ctx.session().cur_battle;
+    const fight_result: ?pb.FightResult = if (request.end_info) |ei|
+        if (ei.hadal_end) |he| he.fight_result else null
+    else
+        null;
+    const result_code: u32 = blk: {
+        if (fight_result) |fr| if (fr.result != 0) break :blk @bitCast(fr.result);
+        if (request.end_info) |ei| if (ei.end_type != 0) break :blk ei.end_type;
+        break :blk 1;
+    };
+
+    var notify: pb.BigSceneDungeonEndScNotify = .{ .result = result_code };
+    if (active_battle) |active| switch (active) {
+        .hadal => |current| if (current.options.big_scene != null) {
+            const layer_info = ctx.assets().findLayerInfo(current.options.layer_id) orelse {
+                try ctx.respond(pb.EndBigSceneDungeonScRsp{ .retcode = pb.Retcode.scene_not_right.int() });
+                return;
+            };
+            const fallback_record = if (fight_result) |fr| fr.battle_data_record else null;
+            const record_map = buildHadalRecordMap(arena, layer_info, current.roomSlice(), fallback_record) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                error.SceneNotRight => {
+                    try ctx.respond(pb.EndBigSceneDungeonScRsp{ .retcode = pb.Retcode.scene_not_right.int() });
+                    return;
+                },
+            };
+            const contribs = try buildHadalContribs(arena, &current.options);
+            notify.summary = .{
+                .quest_result = .{
+                    .quest_id = current.options.quest_id,
+                    .rank = if (result_code == 1) 4 else 0,
+                    .avatar_contribution_list = contribs,
+                },
+                .hadal_summary = .{
+                    .hadal_summary = .{ .battle_data_record_map = record_map },
+                },
+            };
+        },
+        .boss, .training => {},
+    };
+    try ctx.notify(notify);
+    try ctx.respondMinimal();
+    if (fight_result != null or active_battle != null) {
+        recordBattleSettlement(ctx, active_battle, fight_result);
+    }
 }
 
 fn appendPartyMember(a: Allocator, package: *pb.DungeonPackageInfo, player: *const Player, id: u32) !*const Player.Avatar {
@@ -526,6 +804,78 @@ fn buildTrainingEnterNotify(
         },
         .dungeon = dungeon,
     };
+}
+
+const BigSceneHadalEnters = struct {
+    dungeon: pb.BigSceneDungeonEnterScNotify,
+    floor: pb.EnterFloorScNotify,
+};
+
+fn buildBigSceneHadalEnters(
+    a: Allocator,
+    assets: *const Assets,
+    player: *const Player,
+    options: *const Session.HadalOptions,
+) !BigSceneHadalEnters {
+    const bs = options.big_scene orelse return error.InvalidSceneType;
+    const party = options.first_room_avatars.slice();
+    if (party.len == 0 or party.len > 3) return error.InvalidPartySize;
+    const floor = assets.world.findFloor(bs.floor_id) orelse return error.UnknownScene;
+
+    var team: pb.BigSceneTeamData = .{};
+    for (party) |id| {
+        const avatar = player.avatar(@fromBackingInt(id)) orelse return error.AvatarNotOwned;
+        const unit = try battle.packUnit(a, assets, player, avatar);
+        try team.scene_avatar_list.append(a, .{
+            .avatar_id = id,
+            .source = 1,
+            .cur_state = 1,
+            .cur_hp = 100,
+            .operation = 0,
+        });
+        try team.cur_scene_avatar_list.append(a, .{
+            .avatar_id = id,
+            .source = 1,
+            .cur_state = 1,
+            .cur_hp = 100,
+            .operation = 0,
+            .unit = unit,
+        });
+    }
+    if (options.first_room_buddy_id != 0) {
+        if (player.buddy(@fromBackingInt(options.first_room_buddy_id)) == null) return error.BuddyNotOwned;
+        team.cur_buddy = .{
+            .buddy_id = options.first_room_buddy_id,
+            .source = 1,
+            .operation = 0,
+            .unit = .{ .buddy_id = options.first_room_buddy_id, .type = .fighting },
+        };
+    }
+
+    var floor_list: std.ArrayList(pb.BigSceneDungeonFloorInfo) = .empty;
+    try floor_list.append(a, .{ .floor_id = bs.floor_id });
+
+    const dungeon: pb.BigSceneDungeonEnterScNotify = .{
+        .dungeon_info = .{
+            .floor_list = floor_list,
+            .big_scene_id = bs.big_scene_id,
+            .dungeon_uid = bs.dungeon_uid,
+            .hadal_info = .{
+                .zone_id = options.zone_id,
+                .layer_index = options.layer_index,
+                .sub_layer_index = options.sub_layer_index,
+                .room_index = 1,
+                .layer_item_id = options.layer_item_id,
+            },
+            .seed_info = .{
+                .seed = bs.dungeon_uid,
+                .quest_id = options.quest_id,
+            },
+        },
+    };
+    const pos: pb.Vector3 = .{ .x = bs.spawn_pos[0], .y = bs.spawn_pos[1], .z = bs.spawn_pos[2] };
+    const floor_notify = pack.packEnterFloorWithTeam(player, floor, pos, .{}, party[0], team);
+    return .{ .dungeon = dungeon, .floor = floor_notify };
 }
 
 fn buildHadalEnterNotify(a: Allocator, assets: *const Assets, player: *const Player, options: *const Session.HadalOptions) !pb.EnterSceneScNotify {

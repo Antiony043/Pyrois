@@ -128,7 +128,7 @@ fn resolveActivity(assets: *const Assets, quest_id: u32) !ResolvedTarget {
     };
 }
 
-test "combat pause stages and native training quests resolve against 3.5.1 assets" {
+test "combat pause stages and native training quests resolve against active Phlegon assets" {
     const io = std.testing.io;
     var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
     defer dir.close(io);

@@ -99,16 +99,74 @@ const core_conversions = [_]CoreConversion{
     .{ .avatar_id = 1691, .dest = .SkipDefAtk, .source = .HpMax, .rates = @splat(10) },
 };
 
-pub fn packUnit(arena: std.mem.Allocator, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) !pb.AvatarUnitInfo {
-    const id = @backingInt(avatar.id);
-    const tpl = assets.findBattleAvatar(id) orelse return error.MissingBattleTemplate;
-    const adv = assets.findAdvance(id, avatar.rank) orelse return error.MissingAdvanceTemplate;
+pub const WeaponInput = struct {
+    id: u32,
+    level: u32,
+    star: u32,
+};
+
+pub const DiscInput = struct {
+    id: u32,
+    level: u32,
+    properties: []const Player.Equipment.Property,
+};
+
+pub const ActiveSet = struct {
+    suit_id: u32 = 0,
+    pieces: u8 = 0,
+};
+
+/// Single-source computed combat stats shared by server battle packing and GUI previews.
+pub const ComputedStats = struct {
+    hp_max: i64 = 0,
+    atk: i64 = 0,
+    def: i64 = 0,
+    impact: i64 = 0,
+    sheer_force: i64 = 0,
+    is_rupture_or_sheer: bool = false,
+    crit_rate: i64 = 0,
+    crit_dmg: i64 = 0,
+    anomaly_mastery: i64 = 0,
+    anomaly_proficiency: i64 = 0,
+    pen_ratio: i64 = 0,
+    pen_flat: i64 = 0,
+    energy_regen: i64 = 0,
+    dmg_all: i64 = 0,
+    dmg_physical: i64 = 0,
+    dmg_fire: i64 = 0,
+    dmg_ice: i64 = 0,
+    dmg_electric: i64 = 0,
+    dmg_ether: i64 = 0,
+    dmg_wind: i64 = 0,
+    active_sets: [3]ActiveSet = @splat(.{}),
+    active_set_count: usize = 0,
+
+    pub fn activeSets(self: *const ComputedStats) []const ActiveSet {
+        return self.active_sets[0..self.active_set_count];
+    }
+};
+
+fn computeStatTable(
+    lookup: anytype,
+    avatar_id: u32,
+    level: u32,
+    rank: u32,
+    core_level: u32,
+    weapon: ?WeaponInput,
+    discs: []const DiscInput,
+    out_sets: ?*[3]ActiveSet,
+    out_set_count: ?*usize,
+) !struct { stats: StatTable, is_rupture: bool } {
+    const safe_level = @max(level, 1);
+    const safe_core = std.math.clamp(core_level, 1, 7);
+    const tpl = lookup.findBattleAvatar(avatar_id) orelse return error.MissingBattleTemplate;
+    const adv = lookup.findAdvance(avatar_id, rank) orelse return error.MissingAdvanceTemplate;
 
     var stats: StatTable = .{};
-    loadAvatarBase(&stats, tpl, adv, avatar.level);
-    applyCorePassive(&stats, assets, id, avatar.skills.core);
-    applyEquippedWeapon(&stats, assets, player, avatar);
-    applyEquippedDiscs(&stats, assets, player, avatar);
+    loadAvatarBase(&stats, tpl, adv, safe_level);
+    applyCorePassive(&stats, lookup, avatar_id, safe_core);
+    if (weapon) |w| applyWeaponInput(&stats, lookup, w);
+    applyDiscInputs(&stats, lookup, discs, out_sets, out_set_count);
 
     // Reject oversized custom-disc modifiers before derived scaling amplifies them.
     for (stats.values) |value| {
@@ -116,17 +174,83 @@ pub fn packUnit(arena: std.mem.Allocator, assets: *const Assets, player: *const 
     }
 
     resolveDerivedStats(&stats);
-    applyCoreConversions(&stats, id, avatar.skills.core);
-    if (tpl.weapon_type == rupture_weapon_type) {
+    applyCoreConversions(&stats, avatar_id, safe_core);
+    const is_rupture = tpl.weapon_type == rupture_weapon_type;
+    if (is_rupture) {
         stats.add(.SkipDefAtk, @divFloor(stats.get(.Atk) * 30, 100));
     }
-    populateBattleStats(&stats);
+    return .{ .stats = stats, .is_rupture = is_rupture };
+}
+
+/// Computes full combat panel stats using the exact server formula without heap allocation.
+/// Works identically with `*const Assets` or `*const Assets.TemplateBin.GuiCatalog`.
+pub fn computeAvatarStats(
+    lookup: anytype,
+    avatar_id: u32,
+    level: u32,
+    rank: u32,
+    core_level: u32,
+    weapon: ?WeaponInput,
+    discs: []const DiscInput,
+) !ComputedStats {
+    var active_sets: [3]ActiveSet = @splat(.{});
+    var active_set_count: usize = 0;
+    const computed = try computeStatTable(lookup, avatar_id, level, rank, core_level, weapon, discs, &active_sets, &active_set_count);
+    const s = computed.stats;
+    const sheer = s.get(.SkipDefAtk);
+    return .{
+        .hp_max = s.get(.HpMax),
+        .atk = s.get(.Atk),
+        .def = s.get(.Def),
+        .impact = s.get(.BreakStun),
+        .sheer_force = sheer,
+        .is_rupture_or_sheer = computed.is_rupture or sheer > 0,
+        .crit_rate = s.get(.Crit),
+        .crit_dmg = s.get(.CritDmg),
+        .anomaly_mastery = s.get(.ElementAbnormalPower),
+        .anomaly_proficiency = s.get(.ElementMystery),
+        .pen_ratio = s.get(.Pen),
+        .pen_flat = s.get(.PenValue),
+        .energy_regen = s.get(.SpRecover),
+        .dmg_all = s.get(.AddedDamageRatio),
+        .dmg_physical = s.get(.AddedDamageRatioPhysics),
+        .dmg_fire = s.get(.AddedDamageRatioFire),
+        .dmg_ice = s.get(.AddedDamageRatioIce),
+        .dmg_electric = s.get(.AddedDamageRatioElec),
+        .dmg_ether = s.get(.AddedDamageRatioEther),
+        .dmg_wind = s.get(.AddedDamageRatioWind),
+        .active_sets = active_sets,
+        .active_set_count = active_set_count,
+    };
+}
+
+pub fn packUnit(arena: std.mem.Allocator, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) !pb.AvatarUnitInfo {
+    const id = @backingInt(avatar.id);
+    const weapon_input: ?WeaponInput = if (avatar.weapon_uid.get()) |uid| blk: {
+        const w = player.weapon(uid).?;
+        break :blk .{ .id = @backingInt(w.id), .level = w.level, .star = w.star };
+    } else null;
+
+    var disc_inputs: [6]DiscInput = undefined;
+    var disc_count: usize = 0;
+    for (avatar.equipment.values()) |slot_uid| {
+        const disc = player.equip(slot_uid.get() orelse continue).?;
+        disc_inputs[disc_count] = .{
+            .id = @backingInt(disc.id),
+            .level = disc.level,
+            .properties = disc.properties.constSlice(),
+        };
+        disc_count += 1;
+    }
+
+    var computed = try computeStatTable(assets, id, avatar.level, avatar.rank, avatar.skills.core, weapon_input, disc_inputs[0..disc_count], null, null);
+    populateBattleStats(&computed.stats);
 
     var unit: pb.AvatarUnitInfo = .{ .avatar_id = id };
-    try unit.properties.ensureTotalCapacity(arena, stats.present.count());
-    var iter = stats.present.iterator(.{});
+    try unit.properties.ensureTotalCapacity(arena, computed.stats.present.count());
+    var iter = computed.stats.present.iterator(.{});
     while (iter.next()) |idx| {
-        const clamped = std.math.cast(i32, stats.values[idx]) orelse return error.BattlePropertyOutOfRange;
+        const clamped = std.math.cast(i32, computed.stats.values[idx]) orelse return error.BattlePropertyOutOfRange;
         unit.properties.appendAssumeCapacity(.{ .key = StatTable.property_keys[idx], .value = clamped });
     }
     return unit;
@@ -159,24 +283,22 @@ fn loadAvatarBase(stats: *StatTable, tpl: *const Assets.BattleAvatar, adv: *cons
     stats.set(.EpRecoverBase, tpl.ep_recover);
 }
 
-fn applyCorePassive(stats: *StatTable, assets: *const Assets, avatar_id: u32, core_level: u32) void {
-    const row = assets.findPassive(avatar_id * 1000 + core_level - 1) orelse return;
+fn applyCorePassive(stats: *StatTable, lookup: anytype, avatar_id: u32, core_level: u32) void {
+    const row = lookup.findPassive(avatar_id * 1000 + core_level - 1) orelse return;
     for (row.propertys) |prop| {
         const key = std.enums.fromInt(Property, prop.property) orelse continue;
         stats.add(key, prop.value);
     }
 }
 
-fn applyEquippedWeapon(stats: *StatTable, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) void {
-    const uid = avatar.weapon_uid.get() orelse return;
-    const weapon = player.weapon(uid).?;
-    const wid = @backingInt(weapon.id);
-    const rarity = wid / 1000 % 10;
+fn applyWeaponInput(stats: *StatTable, lookup: anytype, weapon: WeaponInput) void {
+    const wid = weapon.id;
+    const rarity: u32 = if (wid >= 14000 and wid < 14100) 3 else wid / 1000 % 10;
 
-    const lvl = assets.findWeaponLevel(rarity, weapon.level) orelse return;
-    const star = assets.findWeaponStar(rarity, weapon.star) orelse return;
+    const lvl = lookup.findWeaponLevel(rarity, weapon.level) orelse return;
+    const star = lookup.findWeaponStar(rarity, weapon.star) orelse return;
 
-    const tpl = assets.findWeapon(wid).?;
+    const tpl = lookup.findWeapon(wid) orelse return;
     const lvl_rate: f32 = @floatFromInt(lvl.rate);
     const star_rate: f32 = @floatFromInt(star.star_rate);
     const rand_rate: f32 = @floatFromInt(star.rand_rate);
@@ -195,20 +317,26 @@ fn applyEquippedWeapon(stats: *StatTable, assets: *const Assets, player: *const 
     }
 }
 
-fn applyEquippedDiscs(stats: *StatTable, assets: *const Assets, player: *const Player, avatar: *const Player.Avatar) void {
+fn applyDiscInputs(
+    stats: *StatTable,
+    lookup: anytype,
+    discs: []const DiscInput,
+    out_sets: ?*[3]ActiveSet,
+    out_set_count: ?*usize,
+) void {
     var equipped_suits: [6]u32 = undefined;
     var disc_count: usize = 0;
 
-    for (avatar.equipment.values()) |slot_uid| {
-        const disc = player.equip(slot_uid.get() orelse continue).?;
-        const id = @backingInt(disc.id);
-        equipped_suits[disc_count] = id / 100 * 100;
-        disc_count += 1;
+    for (discs) |disc| {
+        if (disc_count < equipped_suits.len) {
+            equipped_suits[disc_count] = disc.id / 100 * 100;
+            disc_count += 1;
+        }
 
-        const rarity = id / 10 % 10;
-        const main_rate: f32 = if (assets.findDiscLevel(rarity, disc.level)) |row| @floatFromInt(row.property_rate) else 0;
+        const rarity = disc.id / 10 % 10;
+        const main_rate: f32 = if (lookup.findDiscLevel(rarity, disc.level)) |row| @floatFromInt(row.property_rate) else 0;
 
-        for (disc.properties.constSlice(), 0..) |prop, index| {
+        for (disc.properties, 0..) |prop, index| {
             if (prop.key == 0) continue;
             const key = std.enums.fromInt(Property, prop.key) orelse continue;
             const base: f32 = @floatFromInt(prop.base_value);
@@ -219,15 +347,35 @@ fn applyEquippedDiscs(stats: *StatTable, assets: *const Assets, player: *const P
     }
 
     const active_suits = equipped_suits[0..disc_count];
+    var set_count: usize = 0;
     for (active_suits, 0..) |suit_id, idx| {
+        if (suit_id == 0) continue;
         if (std.mem.findScalar(u32, active_suits[0..idx], suit_id) != null) continue;
-        const suit = assets.findSuit(suit_id) orelse continue;
-        if (std.mem.countScalar(u32, active_suits, suit_id) >= suit.primary_condition) {
+        const piece_count = std.mem.countScalar(u32, active_suits, suit_id);
+        if (piece_count >= 2) {
+            if (out_sets) |sets| {
+                if (set_count < sets.len) {
+                    sets[set_count] = .{ .suit_id = suit_id, .pieces = @intCast(@min(piece_count, 6)) };
+                    set_count += 1;
+                }
+            }
+        }
+        const suit = lookup.findSuit(suit_id) orelse continue;
+        if (piece_count >= suit.primary_condition) {
             for (suit.primary_suit_propertys) |prop| {
                 const key = std.enums.fromInt(Property, prop.property) orelse continue;
                 stats.add(key, prop.value);
             }
         }
+    }
+    if (out_sets) |sets| {
+        std.mem.sort(ActiveSet, sets[0..set_count], {}, struct {
+            fn lessThan(_: void, a: ActiveSet, b: ActiveSet) bool {
+                if (a.pieces != b.pieces) return a.pieces > b.pieces;
+                return a.suit_id < b.suit_id;
+            }
+        }.lessThan);
+        if (out_set_count) |cnt| cnt.* = set_count;
     }
 }
 
@@ -561,4 +709,70 @@ test "packUnit applies 21437789 hotfix CRIT Rate for Cecilia core passive and W-
     const a_unit = try packUnit(arena.allocator(), &assets, &player, &with_a);
     try std.testing.expectEqual(@as(i32, 1800), findProp(&a_unit, .CritDelta).?);
     try std.testing.expectEqual(@as(?i32, null), findProp(&a_unit, .SpRecoverRatio));
+}
+
+test "computeAvatarStats via GuiCatalog matches packUnit bit-for-bit including active 2pc/4pc sets" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    var directory = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer directory.close(io);
+    var assets = try Assets.load(a, io, directory);
+    defer assets.deinit();
+    var catalog = try Assets.TemplateBin.loadGuiCatalog(a, io, directory);
+    defer catalog.deinit();
+
+    var arena = std.heap.ArenaAllocator.init(a);
+    defer arena.deinit();
+    var player: Player = .{};
+    defer player.deinit(a);
+
+    const w_uid: Player.WeaponUid = @fromBackingInt(5101);
+    try player.weapons.append(a, .{ .uid = w_uid, .id = @fromBackingInt(14109), .level = 60, .star = 5, .refine = 1 });
+
+    const d_specs = [_]DiscInput{
+        .{ .id = 32741, .level = 15, .properties = &.{ .{ .key = 11103, .base_value = 550, .add_value = 1 }, .{ .key = 20103, .base_value = 240, .add_value = 3 } } },
+        .{ .id = 32742, .level = 15, .properties = &.{ .{ .key = 12103, .base_value = 79, .add_value = 1 }, .{ .key = 21103, .base_value = 480, .add_value = 3 } } },
+        .{ .id = 32743, .level = 15, .properties = &.{ .{ .key = 13103, .base_value = 46, .add_value = 1 }, .{ .key = 12102, .base_value = 300, .add_value = 2 } } },
+        .{ .id = 32744, .level = 15, .properties = &.{.{ .key = 21103, .base_value = 1200, .add_value = 1 }} },
+        .{ .id = 31045, .level = 15, .properties = &.{.{ .key = 31703, .base_value = 750, .add_value = 1 }} },
+        .{ .id = 31046, .level = 15, .properties = &.{.{ .key = 30502, .base_value = 1500, .add_value = 1 }} },
+    };
+
+    var av: Player.Avatar = .{
+        .id = @fromBackingInt(1091),
+        .level = 60,
+        .rank = 6,
+        .skills = .{ .core = 7 },
+        .weapon_uid = .fromUid(w_uid),
+    };
+    for (d_specs, 0..) |ds, idx| {
+        const duid: Player.DiscUid = @fromBackingInt(9200 + @as(u32, @intCast(idx)));
+        try player.equipment.append(a, .{
+            .uid = duid,
+            .id = @fromBackingInt(ds.id),
+            .level = ds.level,
+            .star = 5,
+            .properties = try Player.Equipment.Properties.fromSlice(ds.properties),
+        });
+        av.equipment.at(@fromBackingInt(@as(u32, @intCast(idx + 1)))).* = .fromUid(duid);
+    }
+
+    const packed_unit = try packUnit(arena.allocator(), &assets, &player, &av);
+    const gui_stats = try computeAvatarStats(&catalog, 1091, 60, 6, 7, .{ .id = 14109, .level = 60, .star = 5 }, &d_specs);
+
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .HpMax).?), gui_stats.hp_max);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .Atk).?), gui_stats.atk);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .Def).?), gui_stats.def);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .BreakStun).?), gui_stats.impact);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .Crit).?), gui_stats.crit_rate);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .CritDmg).?), gui_stats.crit_dmg);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .ElementAbnormalPower).?), gui_stats.anomaly_mastery);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .ElementMystery).?), gui_stats.anomaly_proficiency);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .SpRecover).?), gui_stats.energy_regen);
+    try std.testing.expectEqual(@as(i64, findProp(&packed_unit, .AddedDamageRatioIce).?), gui_stats.dmg_ice);
+    try std.testing.expectEqual(@as(usize, 2), gui_stats.activeSets().len);
+    try std.testing.expectEqual(@as(u32, 32700), gui_stats.activeSets()[0].suit_id);
+    try std.testing.expectEqual(@as(u8, 4), gui_stats.activeSets()[0].pieces);
+    try std.testing.expectEqual(@as(u32, 31000), gui_stats.activeSets()[1].suit_id);
+    try std.testing.expectEqual(@as(u8, 2), gui_stats.activeSets()[1].pieces);
 }

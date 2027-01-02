@@ -174,3 +174,59 @@ test "random discs support both random slots and fixed slots 1-6 with valid slot
     try std.testing.expectError(error.InvalidSlot, Disc.random(rng, 31000, 7, &props));
     try std.testing.expectError(error.InvalidSuitId, Disc.random(rng, 31041, 1, &props));
 }
+
+test "external catalog rules match S-rank stats, B/A/S caps, and bilingual Names lookups" {
+    const a = std.testing.allocator;
+    const io = std.testing.io;
+    const Names = @import("names.zig");
+    const i18n = @import("i18n.zig");
+    const prev_lang = i18n.current;
+    defer i18n.current = prev_lang;
+
+    const fallback = Disc.activeStats();
+    try std.testing.expectEqual(@as(usize, 20), fallback.len);
+    var expected_stats: [20]Disc.Stat = undefined;
+    @memcpy(&expected_stats, fallback);
+
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer dir.close(io);
+    try Names.loadFromDir(a, io, dir);
+    defer Names.deinit();
+
+    try std.testing.expect(Names.isLoaded());
+    const loaded_stats = Disc.activeStats();
+    try std.testing.expectEqual(expected_stats.len, loaded_stats.len);
+    for (expected_stats, loaded_stats) |exp, got| {
+        try std.testing.expectEqual(exp.key, got.key);
+        try std.testing.expectEqual(exp.main_slot_mask, got.main_slot_mask);
+        try std.testing.expectEqual(exp.main_base, got.main_base);
+        try std.testing.expectEqual(exp.sub_base, got.sub_base);
+    }
+    try std.testing.expectEqual(@as(u8, 3), Disc.maxSubUpgrades(.b));
+    try std.testing.expectEqual(@as(u8, 4), Disc.maxSubUpgrades(.a));
+    try std.testing.expectEqual(@as(u8, 5), Disc.maxSubUpgrades(.s));
+
+    // Wind DMG 32303 must be available in slot 5 main pool with base 750.
+    const wind = Disc.statByKey(32303).?;
+    try std.testing.expect(wind.acceptsMain(5));
+    try std.testing.expect(!wind.acceptsMain(4));
+    try std.testing.expectEqual(@as(u32, 750), wind.main_base);
+    try std.testing.expect(Disc.mainBaseFor(.b, 11103) != null);
+    try std.testing.expect(Disc.subBaseFor(.a, 20103) != null);
+    try std.testing.expect(Disc.mainBaseFor(.s, 11103).? == 550);
+    try std.testing.expect(Disc.subBaseFor(.s, 20103).? == 240);
+
+    // Bilingual weapon lookup + fallback for missing EN + unknown ID fallback.
+    i18n.current = .zh_cn;
+    try std.testing.expectEqualStrings("街头巨星", Names.lookup(.weapon, 13001).?);
+    i18n.current = .en;
+    try std.testing.expectEqualStrings("Street Superstar", Names.lookup(.weapon, 13001).?);
+    try std.testing.expectEqualStrings(
+        Names.lookupLocale(.weapon, 14169, .zh_cn).?,
+        Names.lookupLocale(.weapon, 14169, .en).?,
+    );
+    var id_buf: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("ID 999999", Names.lookupOrId(.weapon, 999999, &id_buf));
+    try std.testing.expectEqual(@as(usize, 32), Names.entries(.disc).len);
+    try std.testing.expectEqual(@as(usize, 45), Names.entries(.buddy).len);
+}

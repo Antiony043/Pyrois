@@ -18,187 +18,28 @@ ImVec4 status_color(PyroisStatusTone tone) {
     default: return color(0x242929, 0xecf1ed);
     }
 }
-
-ImVec4 status_fill(PyroisStatusTone tone) {
-    switch (tone) {
-    case PYROIS_STATUS_ACTIVE: return color(0xe7f1e8, 0x253c2d);
-    case PYROIS_STATUS_PENDING: return color(0xfbf0d6, 0x483c20);
-    case PYROIS_STATUS_ERROR: return color(0xfbe7e7, 0x4a2a2a);
-    default: return color(0xeae7e1, 0x303a36);
-    }
-}
-
-ImVec4 status_border(PyroisStatusTone tone) {
-    switch (tone) {
-    case PYROIS_STATUS_ACTIVE: return color(0xb7d4be, 0x3b6347);
-    case PYROIS_STATUS_PENDING: return color(0xe0c58b, 0x6f5b2e);
-    case PYROIS_STATUS_ERROR: return color(0xdfb3b3, 0x733f3f);
-    default: return color(0xcfd3ce, 0x404e48);
-    }
-}
-
-void chip(const char* label, PyroisStatusTone tone) {
-    const ImVec2 size = ImGui::CalcTextSize(label);
-    const float dot_r = pyrois_px(3.f);
-    const float pad_l = pyrois_px(8.f);
-    const float dot_gap = pyrois_px(6.f);
-    const float pad_r = pyrois_px(9.f);
-    const ImVec2 box(pad_l + dot_r * 2.f + dot_gap + size.x + pad_r, size.y + pyrois_px(6));
-    const auto p = ImGui::GetCursorScreenPos();
-    const auto fg = tone == PYROIS_STATUS_NEUTRAL ? color(0x4b5552, 0xbec9c3) : status_color(tone);
-    const auto dot = tone == PYROIS_STATUS_NEUTRAL ? color(0x7c8682, 0x7e8c85) : status_color(tone);
-    auto* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilled(p, {p.x + box.x, p.y + box.y}, ImGui::GetColorU32(status_fill(tone)), pyrois_px(3.f));
-    draw->AddRect(p, {p.x + box.x, p.y + box.y}, ImGui::GetColorU32(status_border(tone)), pyrois_px(3.f));
-    draw->AddCircleFilled({p.x + pad_l + dot_r, p.y + box.y * 0.5f}, dot_r, ImGui::GetColorU32(dot));
-    draw->AddText({p.x + pad_l + dot_r * 2.f + dot_gap, p.y + pyrois_px(3.f)}, ImGui::GetColorU32(fg), label);
-    ImGui::Dummy(box);
-}
-
-bool action_button(const char* label, PyroisFormButton kind, float width, float height) {
-    const auto& colors = ImGui::GetStyle().Colors;
-    ImVec4 fill = color(0xffffff, 0x252e2a);
-    ImVec4 hover = colors[ImGuiCol_FrameBgHovered], active = colors[ImGuiCol_FrameBgActive];
-    ImVec4 text = colors[ImGuiCol_Text], border = colors[ImGuiCol_Border];
-    switch (kind) {
-    case PYROIS_PRIMARY:
-        fill = color(0xac3d23, 0xe7a186);
-        hover = color(0x99331c, 0xf0b49c);
-        active = color(0x852b18, 0xd98b6b);
-        text = color(0xffffff, 0x2b1b15);
-        break;
-    case PYROIS_DANGER:
-        fill = status_color(PYROIS_STATUS_ERROR);
-        hover = color(0x892929, 0xfabfbd);
-        active = color(0x732323, 0xe89997);
-        text = color(0xffffff, 0x2b1b15);
-        break;
-    case PYROIS_DANGER_GHOST:
-        hover = active = status_fill(PYROIS_STATUS_ERROR);
-        text = border = status_color(PYROIS_STATUS_ERROR);
-        break;
-    default: break;
-    }
-    ImGui::PushStyleColor(ImGuiCol_Button, fill);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hover);
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, active);
-    ImGui::PushStyleColor(ImGuiCol_Border, border);
-    ImGui::PushStyleColor(ImGuiCol_Text, text);
-    const bool clicked = ImGui::Button(label, {width, height});
-    ImGui::PopStyleColor(5);
-    return clicked;
-}
 } // namespace
-
-bool pyrois_gui_action_button(const char* label, PyroisFormButton kind, float min_width, float height) {
-    const float width = min_width < 0 ? -FLT_MIN :
-        std::max(pyrois_px(min_width), ImGui::CalcTextSize(label, nullptr, true).x + pyrois_px(24));
-    const auto cursor = ImGui::GetCursorScreenPos();
-    const auto prev = ImGui::GetItemRectMax();
-    if (cursor.x >= prev.x && cursor.y < prev.y && (min_width < 0 || width > ImGui::GetContentRegionAvail().x))
-        ImGui::NewLine();
-    return action_button(label, kind, width, std::max(pyrois_px(height), ImGui::GetFrameHeight()));
-}
-
-bool pyrois_gui_run_header(const char* title, const char* server, PyroisStatusTone server_tone,
-    const char* game, PyroisStatusTone game_tone, const char* action, bool danger, bool action_disabled,
-    const char* launch_label, bool show_launch, bool launch_disabled, bool* launch_clicked,
-    const char* option, bool* with_game, bool option_disabled) {
-    if (launch_clicked) *launch_clicked = false;
-    const float pad = pyrois_px(4), gap = pyrois_px(8), group_gap = pyrois_px(12), row_gap = pyrois_px(10);
-    const float full = ImGui::GetContentRegionAvail().x;
-    const float inner = full - 2 * pad;
-    ImGui::PushFont(pyrois_heading_font(), 21);
-    const auto title_size = ImGui::CalcTextSize(title, nullptr, true);
-    ImGui::PopFont();
-    ImGui::PushFont(pyrois_caption_font(), 13);
-    const float chip_h = ImGui::GetTextLineHeight() + pyrois_px(6);
-    const float status_h = std::max(title_size.y, chip_h);
-    const float status_w = title_size.x + 2 * gap + ImGui::CalcTextSize(server).x + gap + ImGui::CalcTextSize(game).x + pyrois_px(60);
-    ImGui::PopFont();
-    const float action_h = std::max(pyrois_px(36), ImGui::GetFrameHeight());
-    const float action_w = std::max(pyrois_px(164), ImGui::CalcTextSize(action, nullptr, true).x + pyrois_px(28));
-    const float launch_w = show_launch ? std::max(pyrois_px(118), ImGui::CalcTextSize(launch_label, nullptr, true).x + pyrois_px(28)) : 0.f;
-    const float buttons_w = action_w + (show_launch ? gap + launch_w : 0.f);
-    const float cb_h = pyrois_compact_checkbox_height();
-    const float option_w = ImGui::CalcTextSize(option, nullptr, true).x + cb_h + ImGui::GetStyle().ItemInnerSpacing.x;
-    const bool adjacent = buttons_w + group_gap + option_w <= inner;
-    const bool single = status_w + 2 * gap + buttons_w + group_gap + option_w <= inner;
-    const float height = 2 * pad + action_h + (single ? 0.f : status_h + row_gap) + (adjacent ? 0.f : cb_h + pyrois_px(8));
-    bool clicked = false;
-    if (ImGui::BeginChild("RunControls", {0, height}, ImGuiChildFlags_NavFlattened,
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        const float header_top = pad + (single ? (action_h - status_h) * 0.5f : 0.f);
-        ImGui::SetCursorPos({pad, header_top + (status_h - title_size.y) * 0.5f});
-        ImGui::PushFont(pyrois_heading_font(), 21);
-        ImGui::TextUnformatted(title, std::strstr(title, "##"));
-        ImGui::PopFont();
-        ImGui::SameLine(0, 2 * gap);
-        ImGui::SetCursorPosY(header_top + (status_h - chip_h) * 0.5f);
-        ImGui::PushFont(pyrois_caption_font(), 13);
-        chip(server, server_tone);
-        ImGui::SameLine(0, gap);
-        ImGui::SetCursorPosY(header_top + (status_h - chip_h) * 0.5f);
-        chip(game, game_tone);
-        ImGui::PopFont();
-        const float action_y = single ? pad : pad + status_h + row_gap;
-        ImGui::SetCursorPos({single ? full - pad - buttons_w - group_gap - option_w : pad, action_y});
-        ImGui::BeginDisabled(action_disabled);
-        clicked = action_button(action, danger ? PYROIS_DANGER : PYROIS_PRIMARY, action_w, action_h);
-        ImGui::EndDisabled();
-        if (show_launch) {
-            ImGui::SameLine(0, gap);
-            ImGui::SetCursorPosY(action_y);
-            ImGui::BeginDisabled(launch_disabled);
-            const bool launched = action_button(launch_label, PYROIS_PRIMARY, launch_w, action_h);
-            ImGui::EndDisabled();
-            if (launch_clicked) *launch_clicked = launched;
-        }
-        if (adjacent) {
-            ImGui::SameLine(0, group_gap);
-            ImGui::SetCursorPosY(action_y + (action_h - cb_h) * 0.5f);
-        } else {
-            ImGui::SetCursorPos({pad, action_y + action_h + pyrois_px(8)});
-        }
-        ImGui::BeginDisabled(option_disabled);
-        pyrois_compact_checkbox(option, with_game);
-        ImGui::EndDisabled();
-    }
-    ImGui::EndChild();
-    return clicked;
-}
-
-bool pyrois_gui_begin_console_panel() {
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, pyrois_px(3));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pyrois_px(12), pyrois_px(10)});
-    ImGui::PushStyleColor(ImGuiCol_Border, color(0xd4d2cc, 0x3f4c46));
-    const bool visible = ImGui::BeginChild("LogCard", {0, 0},
-        ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened,
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
-    return visible;
-}
-void pyrois_gui_end_console_panel() { ImGui::EndChild(); }
-void pyrois_gui_begin_console_toolbar() { ImGui::PushFont(pyrois_caption_font(), 13); }
-void pyrois_gui_end_console_toolbar() { ImGui::PopFont(); }
 
 bool pyrois_gui_begin_console(const char* id, bool reserve_footer) {
     const float footer_h = std::max(pyrois_px(28), ImGui::GetFrameHeight());
     const float height = reserve_footer ? std::max(ImGui::GetTextLineHeight(),
         ImGui::GetContentRegionAvail().y - footer_h - pyrois_px(10)) : 0.f;
-    if (reserve_footer) ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyle().Colors[ImGuiCol_WindowBg]);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, reserve_footer ? ImGui::GetStyle().Colors[ImGuiCol_WindowBg] : ImVec4(0.f, 0.f, 0.f, 0.f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.f);
     const bool visible = ImGui::BeginChild(id, {0, height}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-    if (reserve_footer) ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
     return visible;
 }
 void pyrois_gui_end_console() { ImGui::EndChild(); }
 
 void pyrois_gui_begin_console_lines() {
-    ImGui::PushFont(pyrois_console_font(), 13.5f);
+    ImGui::PushFont(pyrois_console_font(), 12.8f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    ImGui::Dummy({0.f, pyrois_px(3.f)});
 }
 void pyrois_gui_end_console_lines() {
+    ImGui::Dummy({0.f, pyrois_px(3.f)});
     ImGui::PopStyleVar();
     ImGui::PopFont();
 }
@@ -210,14 +51,73 @@ void pyrois_gui_console_line(const char* text, size_t length, PyroisStatusTone t
     const char* end = text + length;
     const auto size = ImGui::CalcTextSize(text, end, false);
     const auto pos = ImGui::GetCursorScreenPos();
-    ImGui::Dummy({size.x, ImGui::GetTextLineHeight() + pyrois_px(3)});
+    const float line_h = ImGui::GetTextLineHeight() + pyrois_px(4.5f);
+    ImGui::Dummy({size.x, line_h});
     // Measure even clipped lines to keep the scrollable width stable.
-    if (ImGui::IsItemVisible())
-        ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(status_color(tone)), text, end);
+    if (!ImGui::IsItemVisible()) return;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float y = std::floor(pos.y + pyrois_px(2.f));
+    const float x = std::floor(pos.x);
+    // Standard live log lines start with "HH:MM:SS LEVEL " (15 bytes): subtle syntax tinting
+    // keeps ASCII art and timestamps aligned pixel-for-pixel while improving scannability.
+    const bool is_live_prefix = length >= 15 && text[2] == ':' && text[5] == ':' && text[8] == ' ' && text[14] == ' ';
+    if (is_live_prefix) {
+        const ImU32 ts_col = ImGui::GetColorU32(color(0x7d8682, 0x88968f));
+        const ImU32 body_col = ImGui::GetColorU32(
+            tone == PYROIS_STATUS_NEUTRAL
+                ? (std::memcmp(text + 9, "DEBUG", 5) == 0 ? color(0x5b6461, 0xa8b5ae) : color(0x1e2423, 0xe8efeb))
+                : status_color(tone));
+        ImU32 lvl_col = ImGui::GetColorU32(color(0x2d6e4c, 0x84cca0));
+        if (tone == PYROIS_STATUS_ERROR) {
+            lvl_col = ImGui::GetColorU32(color(0xb03025, 0xf49b96));
+        } else if (tone == PYROIS_STATUS_PENDING) {
+            lvl_col = ImGui::GetColorU32(color(0x9a620b, 0xf0cc7f));
+        } else if (std::memcmp(text + 9, "DEBUG", 5) == 0) {
+            lvl_col = ImGui::GetColorU32(color(0x4c6882, 0x90b3d4));
+        }
+        const float ts_w = ImGui::CalcTextSize(text, text + 9, false).x;
+        const float lvl_w = ImGui::CalcTextSize(text + 9, text + 15, false).x;
+        dl->AddText({x, y}, ts_col, text, text + 9);
+        dl->AddText({x + ts_w, y}, lvl_col, text + 9, text + 15);
+        dl->AddText({x + ts_w + lvl_w, y}, body_col, text + 15, end);
+        return;
+    }
+    // Persisted history lines start with "[YYYY-MM-DD HH:MM:SS.mmm ...] level: "
+    if (length > 4 && text[0] == '[') {
+        const char* bracket = static_cast<const char*>(std::memchr(text, ']', length));
+        if (bracket && static_cast<size_t>(bracket - text) + 2 < length && bracket[1] == ' ') {
+            const char* lvl_start = bracket + 2;
+            const char* colon = static_cast<const char*>(std::memchr(lvl_start, ':', static_cast<size_t>(end - lvl_start)));
+            if (colon && static_cast<size_t>(colon - lvl_start) <= 8 && colon + 1 < end && colon[1] == ' ') {
+                const char* body_start = colon + 2;
+                const bool is_debug = (colon - lvl_start == 5 && std::memcmp(lvl_start, "debug", 5) == 0);
+                const ImU32 ts_col = ImGui::GetColorU32(color(0x7d8682, 0x88968f));
+                const ImU32 body_col = ImGui::GetColorU32(
+                    tone == PYROIS_STATUS_NEUTRAL
+                        ? (is_debug ? color(0x5b6461, 0xa8b5ae) : color(0x1e2423, 0xe8efeb))
+                        : status_color(tone));
+                ImU32 lvl_col = ImGui::GetColorU32(color(0x2d6e4c, 0x84cca0));
+                if (tone == PYROIS_STATUS_ERROR) {
+                    lvl_col = ImGui::GetColorU32(color(0xb03025, 0xf49b96));
+                } else if (tone == PYROIS_STATUS_PENDING) {
+                    lvl_col = ImGui::GetColorU32(color(0x9a620b, 0xf0cc7f));
+                } else if (is_debug) {
+                    lvl_col = ImGui::GetColorU32(color(0x4c6882, 0x90b3d4));
+                }
+                const float ts_w = ImGui::CalcTextSize(text, lvl_start, false).x;
+                const float lvl_w = ImGui::CalcTextSize(lvl_start, body_start, false).x;
+                dl->AddText({x, y}, ts_col, text, lvl_start);
+                dl->AddText({x + ts_w, y}, lvl_col, lvl_start, body_start);
+                dl->AddText({x + ts_w + lvl_w, y}, body_col, body_start, end);
+                return;
+            }
+        }
+    }
+    dl->AddText({x, y}, ImGui::GetColorU32(status_color(tone)), text, end);
 }
 void pyrois_gui_console_clipped_lines(size_t count, PyroisConsoleLineFn render, void* ctx) {
     if (count == 0) return;
-    const float line_height = ImGui::GetTextLineHeight() + pyrois_px(3);
+    const float line_height = ImGui::GetTextLineHeight() + pyrois_px(4.5f);
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(count), line_height);
     while (clipper.Step()) {

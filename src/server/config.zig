@@ -15,6 +15,7 @@ audio_overlay_mode: profile.AudioOverlayMode = .off,
 audio_overlay_explicit: bool = false,
 legacy_audio_3_3_fallback: bool = false,
 training_override: game.Training.TrainingOverride = .none,
+practice_override: game.Hadal.PracticeOverride = .none,
 
 pub const Paths = struct {
     data_dir: []const u8 = "data",
@@ -24,6 +25,7 @@ pub const Paths = struct {
     hotfix_path: ?[]const u8 = null,
     audio_overlay_mode: profile.AudioOverlayMode = .off,
     training_override: game.Training.TrainingOverride = .none,
+    practice_override: game.Hadal.PracticeOverride = .none,
 
     fn validate(paths: Paths, base: []const u8) !void {
         try validatePath(base, paths.data_dir);
@@ -34,6 +36,12 @@ pub const Paths = struct {
         switch (paths.training_override) {
             .none => {},
             .combat_pause => |cp| _ = try cp.questId(),
+        }
+        switch (paths.practice_override) {
+            .none => {},
+            .target => |target| {
+                if (target.zone_id == 0 or target.layer_index == 0) return error.InvalidPracticeOverride;
+            },
         }
     }
 };
@@ -79,6 +87,7 @@ const DiskPaths = struct {
     audio_overlay: bool = false,
     audio_overlay_mode: ?DiskAudioOverlayMode = null,
     training_override: DiskTrainingOverride = .none,
+    practice_override: game.Hadal.PracticeOverride = .none,
 };
 
 const SavedPaths = struct {
@@ -90,6 +99,7 @@ const SavedPaths = struct {
     audio_overlay: bool = false,
     audio_overlay_mode: ?DiskAudioOverlayMode = null,
     training_override: game.Training.TrainingOverride = .none,
+    practice_override: game.Hadal.PracticeOverride = .none,
 };
 
 fn validatePath(base: []const u8, path: []const u8) !void {
@@ -119,7 +129,8 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
     if (path.len == 0) return error.EmptyConfigurationPath;
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
-    const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024), .of(u8), 0);
+    const source = try std.Io.Dir.cwd().readFileAllocOptions(io, path, arena.allocator(), .limited(16 * 1024 + 1), .of(u8), 0);
+    if (source.len > 16 * 1024) return error.StreamTooLong;
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const disk = try std.zon.parse.fromSlice(DiskPaths, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics });
     const audio_overlay_explicit = disk.audio_overlay_mode != null or disk.audio_overlay;
@@ -141,8 +152,9 @@ pub fn readDocument(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !Docum
             .none, .boss_duel => .none,
             .combat_pause => |cp| .{ .combat_pause = cp },
         },
+        .practice_override = disk.practice_override,
     };
-    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 default asset paths to profile.default_assets_dir.
+    // Migrate legacy 3.4.2 / 3.4.3 / 3.4.5 / 3.5.0 default asset paths to profile.default_assets_dir.
     if (profile.isLegacyAssetsDir(paths.assets_dir)) {
         paths.assets_dir = profile.default_assets_dir;
     }
@@ -196,6 +208,7 @@ pub fn savePathsWithOptions(gpa: std.mem.Allocator, io: std.Io, path: []const u8
         .audio_overlay = paths.audio_overlay_mode != .off,
         .audio_overlay_mode = disk_audio_mode,
         .training_override = paths.training_override,
+        .practice_override = paths.practice_override,
     };
     var bytes = std.Io.Writer.Allocating.init(gpa);
     defer bytes.deinit();
@@ -261,6 +274,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, path: []const u8, data_override:
         .audio_overlay_explicit = document.audio_overlay_explicit,
         .legacy_audio_3_3_fallback = document.legacy_audio_3_3_fallback,
         .training_override = value.training_override,
+        .practice_override = value.practice_override,
     };
 }
 

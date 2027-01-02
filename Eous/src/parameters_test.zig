@@ -34,4 +34,10 @@ test "fixed client crypto string requires exactly 76 bytes" {
     for ([_]usize{ 75, 77, 2768, 0 }) |length| {
         try std.testing.expectError(error.InvalidCryptoStringLength, parameters.validateCryptoString(text[0..length]));
     }
+    var with_nul: [76]u8 = @splat('a');
+    with_nul[10] = 0;
+    try std.testing.expectError(error.InvalidParameterText, parameters.validateCryptoString(&with_nul));
+    var non_ascii: [76]u8 = @splat('a');
+    non_ascii[10] = 0xff;
+    try std.testing.expectError(error.InvalidParameterText, parameters.validateCryptoString(&non_ascii));
 }

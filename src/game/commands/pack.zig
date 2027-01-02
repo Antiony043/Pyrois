@@ -182,9 +182,14 @@ pub fn wireMinutes(minutes: u32) u32 {
     return if (minutes == 0) 1440 else minutes;
 }
 
-pub fn packEnterFloor(player: *const Player, floor: *const World.Floor) pb.EnterFloorScNotify {
-    const pos: pb.Vector3 = .{ .x = player.big_scene.position.x, .y = player.big_scene.position.y, .z = player.big_scene.position.z };
-    const rot: pb.Vector3 = .{ .x = player.big_scene.rotation.x, .y = player.big_scene.rotation.y, .z = player.big_scene.rotation.z };
+pub fn packEnterFloorWithTeam(
+    player: *const Player,
+    floor: *const World.Floor,
+    pos: pb.Vector3,
+    rot: pb.Vector3,
+    control_avatar_id: u32,
+    team: ?pb.BigSceneTeamData,
+) pb.EnterFloorScNotify {
     return .{
         .pos = pos,
         .floor_position = .{ .player_position = pos, .player_rotation = rot },
@@ -196,7 +201,14 @@ pub fn packEnterFloor(player: *const Player, floor: *const World.Floor) pb.Enter
         .control_entity = .{
             .position = pos,
             .rotation = .{},
-            .entity = .{ .Avatar = .{ .avatar_id = @intCast(player.controlBigSceneAvatarId()) } },
+            .entity = .{ .Avatar = .{ .avatar_id = @intCast(control_avatar_id) } },
         },
+        .big_scene_team = team,
     };
+}
+
+pub fn packEnterFloor(player: *const Player, floor: *const World.Floor) pb.EnterFloorScNotify {
+    const pos: pb.Vector3 = .{ .x = player.big_scene.position.x, .y = player.big_scene.position.y, .z = player.big_scene.position.z };
+    const rot: pb.Vector3 = .{ .x = player.big_scene.rotation.x, .y = player.big_scene.rotation.y, .z = player.big_scene.rotation.z };
+    return packEnterFloorWithTeam(player, floor, pos, rot, player.controlBigSceneAvatarId(), null);
 }

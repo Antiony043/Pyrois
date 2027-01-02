@@ -44,11 +44,6 @@ pub const KeepAliveNotify = struct {
     pub const data_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
 };
 
-pub const PacketHead = struct {
-    pub const packet_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const ack_packet_id_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
-};
-
 pub const PlayerGetTokenCsReq = struct {
     pub const cmd_id: u16 = 6698;
     pub const client_rand_key_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
@@ -117,21 +112,8 @@ pub const ActionInfo = struct {
     pub const body_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
 };
 
-pub const ActionOpenUi = struct {
-    pub const ui_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const args_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-    pub const store_template_id_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
-    pub const npc_id_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
-};
-
 pub const ActionShowTeleportUi = struct {
     pub const black_mask_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-};
-
-pub const ActionSwitchSection = struct {
-    pub const transform_id_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-    pub const camera_x_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
-    pub const camera_y_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
 };
 
 pub const AreaGroupInfo = struct {
@@ -389,6 +371,87 @@ pub const EnterFloorScNotify = struct {
     pub const control_entity_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
     pub const scene_id_field_desc: FieldDesc = .{ .number = 14, .xor = 10686 };
     pub const pos_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const big_scene_team_field_desc: FieldDesc = .{ .number = 1685, .xor = 0 };
+};
+
+pub const BigSceneDungeonFloorInfo = struct {
+    pub const floor_id_field_desc: FieldDesc = .{ .number = 14, .xor = 4788 };
+};
+
+pub const BigSceneDungeonHadalInfo = struct {
+    pub const layer_index_field_desc: FieldDesc = .{ .number = 5, .xor = 16039 };
+    pub const room_index_field_desc: FieldDesc = .{ .number = 6, .xor = 5227 };
+    pub const layer_item_id_field_desc: FieldDesc = .{ .number = 8, .xor = 8393 };
+    pub const zone_id_field_desc: FieldDesc = .{ .number = 12, .xor = 8679 };
+    pub const sub_layer_index_field_desc: FieldDesc = .{ .number = 14, .xor = 2655 };
+};
+
+pub const BigSceneDungeonSeedInfo = struct {
+    pub const seed_field_desc: FieldDesc = .{ .number = 5, .xor = 10357 };
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 8, .xor = 7353 };
+};
+
+pub const BigSceneDungeonInfo = struct {
+    pub const floor_list_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+    pub const big_scene_id_field_desc: FieldDesc = .{ .number = 13, .xor = 337 };
+    pub const dungeon_uid_field_desc: FieldDesc = .{ .number = 644, .xor = 1172 };
+    pub const hadal_info_field_desc: FieldDesc = .{ .number = 764, .xor = 0 };
+    pub const seed_info_field_desc: FieldDesc = .{ .number = 1312, .xor = 0 };
+};
+
+pub const BigSceneDungeonEnterScNotify = struct {
+    pub const cmd_id: u16 = 976;
+    pub const dungeon_info_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
+};
+
+pub const BigSceneDungeonHadalEnd = struct {
+    pub const fight_result_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
+};
+
+pub const BigSceneDungeonEndInfo = struct {
+    pub const score_field_desc: FieldDesc = .{ .number = 8, .xor = 958 };
+    pub const param_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
+    pub const end_type_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
+    pub const hadal_end_field_desc: FieldDesc = .{ .number = 1566, .xor = 0 };
+};
+
+pub const EndBigSceneDungeonCsReq = struct {
+    pub const cmd_id: u16 = 8521;
+    pub const end_info_field_desc: FieldDesc = .{ .number = 6, .xor = 0 };
+};
+
+pub const EndBigSceneDungeonScRsp = struct {
+    pub const cmd_id: u16 = 9860;
+    pub const retcode_field_desc: FieldDesc = .{ .number = 6, .xor = 7840 };
+};
+
+pub const RestartBigSceneDungeonCsReq = struct {
+    pub const cmd_id: u16 = 3240;
+};
+
+pub const LeaveBigSceneDungeonCsReq = struct {
+    pub const cmd_id: u16 = 3809;
+};
+
+pub const BigSceneDungeonQuestResult = struct {
+    pub const quest_id_field_desc: FieldDesc = .{ .number = 8, .xor = 5322 };
+    pub const rank_field_desc: FieldDesc = .{ .number = 9, .xor = 4670 };
+    pub const avatar_contribution_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+};
+
+pub const BigSceneDungeonHadalSummary = struct {
+    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
+};
+
+pub const BigSceneDungeonEndSummary = struct {
+    pub const hadal_summary_field_desc: FieldDesc = .{ .number = 8, .xor = 0 };
+    pub const quest_result_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
+};
+
+pub const BigSceneDungeonEndScNotify = struct {
+    pub const cmd_id: u16 = 8191;
+    pub const summary_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
+    pub const result_field_desc: FieldDesc = .{ .number = 13, .xor = 3889 };
 };
 
 pub const EntityMotionInfo = struct {
@@ -513,11 +576,6 @@ pub const SceneGroupInfo = struct {
 
 pub const SceneMonsterInfo = struct {
     pub const monster_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-};
-
-pub const StringIntEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
 pub const Vector3 = struct {
@@ -895,6 +953,12 @@ pub const AvatarContributionInfo = struct {
     pub const contribution_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
+pub const BattleAnomalyStats = struct {
+    pub const anomaly_type_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
+    pub const count_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const damage_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
+};
+
 pub const BattleAvatarStats = struct {
     pub const avatar_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
     pub const alive_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
@@ -903,6 +967,8 @@ pub const BattleAvatarStats = struct {
     pub const damage_field_desc: FieldDesc = .{ .number = 7, .xor = 0 };
     pub const skill_list_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
     pub const cur_hp_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
+    pub const skill_damage_field_desc: FieldDesc = .{ .number = 25, .xor = 0 };
+    pub const anomaly_list_field_desc: FieldDesc = .{ .number = 29, .xor = 0 };
 };
 
 pub const BattleBuddyStats = struct {
@@ -913,11 +979,6 @@ pub const BattleBuddyStats = struct {
 pub const BattleDataRecord = struct {
     pub const avatar_member_list_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
     pub const buddy_member_data_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const BattleDataRecordMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
 pub const BattleInfo = struct {
@@ -956,7 +1017,7 @@ pub const BeginBossBattleCsReq = struct {
     pub const level_field_desc: FieldDesc = .{ .number = 6, .xor = 11968 };
     pub const quest_id_field_desc: FieldDesc = .{ .number = 9, .xor = 12700 };
     pub const buddy_id_list_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
-    pub const avatar_id_list_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
+    pub const avatar_id_list_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
 };
 
 pub const BossBattleDungeonInfo = struct {
@@ -1238,18 +1299,8 @@ pub const GetWishlistDataScRsp = struct {
 
 pub const HollowData = struct {};
 
-pub const InputKeyMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
 pub const InputSettings = struct {
     pub const input_key_map_field_desc: FieldDesc = .{ .number = 15, .xor = 0 };
-};
-
-pub const InputSettingsMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };
 
 pub const MiscData = struct {
@@ -1334,36 +1385,4 @@ pub const VideoGetInfoScRsp = struct {
     pub const retcode_field_desc: FieldDesc = .{ .number = 11, .xor = 3744 };
     pub const video_key_map_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
     pub const video_key_v2_map_field_desc: FieldDesc = .{ .number = 9, .xor = 0 };
-};
-
-// --- Named Protobuf Map Entries ---
-
-pub const AvatarUnitInfoPropertiesEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const BuddyUnitInfoPropertiesEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const LayerRecordBattleDataRecordMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const NpcInfoInteractsInfoEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const VideoGetInfoScRspVideoKeyMapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-};
-
-pub const VideoGetInfoScRspVideoKeyV2MapEntry = struct {
-    pub const key_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const value_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
 };

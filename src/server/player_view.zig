@@ -14,6 +14,8 @@ pub const Equipment = struct {
     level: u32,
     star: u32,
     properties: Player.Equipment.Properties,
+    locked: bool = false,
+    trashed: bool = false,
 };
 
 pub fn init(allocator: std.mem.Allocator, player: *const Player) !PlayerView {
@@ -29,6 +31,8 @@ pub fn init(allocator: std.mem.Allocator, player: *const Player) !PlayerView {
             .level = item.level,
             .star = item.star,
             .properties = item.properties,
+            .locked = item.locked,
+            .trashed = item.trashed,
         };
     }
     return .{ .uid = @backingInt(player.uid), .avatars = avatars, .weapons = weapons, .equipment = equipment };

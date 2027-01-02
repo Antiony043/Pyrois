@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Public CNBetaWin3.5.3 CDN profile from analytics.moe/analytics-server dpsv/config.zon
-// at 8cc9a92 (PR #2 / 3d719d6), CNBetaWin3.5.1 profile from CovenantOfDayat/zinni
-// defaults/cecilia.zon at cfc875dc050c1d53ab90edd3878f00e46c9853a2 (beta-3.5.1), plus
-// legacy 3.3_live overlay baseline from remielle/cecilia CNBetaWin3.5.0 for optional audio cache reuse.
+// at 8cc9a92 (PR #2 / 3d719d6), plus legacy 3.3_live overlay baseline from remielle/cecilia
+// for optional audio cache reuse.
 // License: ../../vendor/remielle/LICENSE. No private key or client secret here.
 // Copyright (c) 2026 ReversedRooms & analytics.moe contributors. Modified 2026-12 by Antiony043 (Pyrois).
 const std = @import("std");
 const protocol = @import("protocol");
 const Allocator = std.mem.Allocator;
-
-const is_351 = std.mem.eql(u8, protocol.aethon_desc.client_version, "CNBetaWin3.5.1");
 
 pub const version = protocol.aethon_desc.client_version;
 pub const default_assets_dir = "assets/phlegon";
@@ -33,12 +30,9 @@ pub fn isLegacyAssetsDir(path: []const u8) bool {
 
 pub const region = "pyrois";
 pub const cn_cdn_host = "https://autopatchcn.juequling.com";
-pub const beta_base_revision_output = if (is_351)
-    "output_21038323_0046feaab4"
-else
-    "output_21388662_755f8ad06e";
+pub const beta_base_revision_output = "output_21388662_755f8ad06e";
 /// Size of the native CN beta `audio_version` manifest (when no overseas audio overlay is enabled).
-pub const native_audio_version_size: u64 = if (is_351) 75213 else 75206;
+pub const native_audio_version_size: u64 = 75206;
 pub const default_hotfix_url = "https://raw.githubusercontent.com/Antiony043/Pyrois/main/packaging/hotfix.zon";
 
 /// Ordered mirror endpoints for the built-in Pyrois repository hotfix manifest.
@@ -105,27 +99,7 @@ pub const AudioOverlayProfile = struct {
     audio_version_md5: []const u8,
 };
 
-const cdn_351: CdnConfig = .{
-    .design_data = .{
-        .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21079778_5231708784/client/",
-        .data_revision = "21079778",
-        .md5_files = "[{\"fileName\":\"data_version\",\"fileSize\":6679,\"fileMD5\":\"11486878576670026450\"}]",
-    },
-    .game_res = .{
-        .audio_revision = "21038323",
-        .base_url = "https://autopatchcn.juequling.com/game_res/beta_live/output_21079778_5231708784/client/",
-        .branch = "beta_live",
-        .md5_files = "[{\"fileName\":\"res_version\",\"fileSize\":3276532,\"fileMD5\":\"12726716713070450326\"},{\"fileName\":\"audio_version\",\"fileSize\":75213,\"fileMD5\":\"8111092046660047255\"},{\"fileName\":\"base_revision\",\"fileSize\":19,\"fileMD5\":\"11618904765240407973\"}]",
-        .res_revision = "21079778",
-    },
-    .silence_data = .{
-        .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21079778_5231708784/client_silence/",
-        .md5_files = "[{\"fileName\":\"silence_version\",\"fileSize\":650,\"fileMD5\":\"6325591581838145012\"}]",
-        .silence_revision = "21079778",
-    },
-};
-
-const cdn_353: CdnConfig = .{
+pub const cdn: CdnConfig = .{
     .design_data = .{
         .base_url = "https://autopatchcn.juequling.com/design_data/beta_live/output_21437789_1710f3dc29/client/",
         .data_revision = "21437789",
@@ -144,8 +118,6 @@ const cdn_353: CdnConfig = .{
         .silence_revision = "21429722",
     },
 };
-
-pub const cdn: CdnConfig = if (is_351) cdn_351 else cdn_353;
 
 pub const audio_overlay_default: AudioOverlayProfile = .{
     .upstream_url_prefix_original = cn_cdn_host,

@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
@@ -263,7 +264,7 @@ pub const Journal = struct {
     fn writeEntry(self: *Journal, entry: *const Entry) !void {
         var buffer: [1700]u8 = undefined;
         var time_buffer: [40]u8 = undefined;
-        const line = try std.fmt.bufPrint(&buffer, "[{s}] {s}: {s}\n", .{ formatTime(&time_buffer, entry.milliseconds), levelText(entry.level), entry.text() });
+        const line = try std.fmt.bufPrint(&buffer, "[{s}] {s}: {s}\n", .{ formatTimeLocal(&time_buffer, entry.milliseconds), levelText(entry.level), entry.text() });
         if (line.len > self.options.max_segment_bytes) return error.LogEntryExceedsSegmentLimit;
         if (self.file == null or self.bytes + line.len > self.options.max_segment_bytes) {
             if (self.segment >= self.options.max_segments) return error.SessionLogLimitReached;
@@ -310,7 +311,7 @@ pub const Journal = struct {
         try output.writer.print("Pyrois diagnostics\nVersion: {s}\nService: {s}\nClient running: {}\nUnsaved changes: {}\nLog persistence: {s}\nDropped before persistence: {d}\nNote: current session log, sensitive lines omitted\n\n", .{ sanitized(state.version), sanitized(state.service_state), state.client_running, state.unsaved, if (health.failure) |err| @errorName(err) else "ok", health.dropped });
         for (entries) |entry| {
             var time_buffer: [40]u8 = undefined;
-            try output.writer.print("[{s}] {s}: {s}\n", .{ formatTime(&time_buffer, entry.milliseconds), levelText(entry.level), entry.text() });
+            try output.writer.print("[{s}] {s}: {s}\n", .{ formatTimeLocal(&time_buffer, entry.milliseconds), levelText(entry.level), entry.text() });
         }
         return output.toOwnedSlice();
     }
@@ -332,9 +333,26 @@ pub const Journal = struct {
         var output = try target_dir.createFileAtomic(self.io, target_name, .{ .replace = true });
         defer output.deinit(self.io);
         try output.file.writeStreamingAll(self.io, contents);
-        try output.replace(self.io);
+        try commitReplaceSynced(self.io, &output);
     }
 };
+
+const transient_commit_delays_ms = [_]u32{ 10, 20, 40, 80 };
+
+fn commitReplaceSynced(io: Io, atomic: *Io.File.Atomic) !void {
+    try atomic.file.sync(io);
+    var attempt: usize = 0;
+    while (true) {
+        atomic.replace(io) catch |err| {
+            const transient = err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
+            if (!transient or attempt >= transient_commit_delays_ms.len) return err;
+            io.sleep(Io.Duration.fromMilliseconds(transient_commit_delays_ms[attempt]), .awake) catch {};
+            attempt += 1;
+            continue;
+        };
+        return;
+    }
+}
 
 fn validSegment(name: []const u8) bool {
     if (name.len >= 80 or !std.mem.startsWith(u8, name, "session-") or !std.mem.endsWith(u8, name, ".log")) return false;
@@ -348,14 +366,129 @@ pub fn levelText(level: std.log.Level) []const u8 {
     };
 }
 
+const WinSystemTime = extern struct {
+    year: u16 = 0,
+    month: u16 = 0,
+    day_of_week: u16 = 0,
+    day: u16 = 0,
+    hour: u16 = 0,
+    minute: u16 = 0,
+    second: u16 = 0,
+    milliseconds: u16 = 0,
+};
+
+const WinTimeZoneInfo = extern struct {
+    bias: i32 = 0,
+    standard_name: [32]u16 = @splat(0),
+    standard_date: WinSystemTime = .{},
+    standard_bias: i32 = 0,
+    daylight_name: [32]u16 = @splat(0),
+    daylight_date: WinSystemTime = .{},
+    daylight_bias: i32 = 0,
+};
+
+const win_tz_fn = if (builtin.os.tag == .windows) struct {
+    extern "kernel32" fn GetTimeZoneInformation(lpTimeZoneInformation: *WinTimeZoneInfo) callconv(.winapi) u32;
+}.GetTimeZoneInformation else null;
+
+/// Returns the host's current UTC offset in minutes (e.g. `+480` for UTC+8) without heap allocation.
+pub fn localTimezoneOffsetMinutes() i32 {
+    if (builtin.os.tag == .windows) {
+        var info: WinTimeZoneInfo = .{};
+        const kind = win_tz_fn(&info);
+        if (kind == 0xFFFF_FFFF) return 0;
+        const total_bias = info.bias + switch (kind) {
+            2 => info.daylight_bias,
+            1 => info.standard_bias,
+            else => 0,
+        };
+        return -total_bias;
+    }
+    return 0;
+}
+
 pub fn formatTime(buffer: *[40]u8, milliseconds: i64) []const u8 {
-    // Max 29 bytes for either negative epoch-ms or UTC timestamp.
+    return formatTimeWithOffset(buffer, milliseconds, 0);
+}
+
+pub fn formatTimeLocal(buffer: *[40]u8, milliseconds: i64) []const u8 {
+    return formatTimeWithOffset(buffer, milliseconds, localTimezoneOffsetMinutes());
+}
+
+pub fn formatTimeWithOffset(buffer: *[40]u8, milliseconds: i64, offset_minutes: i32) []const u8 {
+    // Max 30 bytes for YYYY-MM-DD HH:MM:SS.mmm +HH:MM or negative epoch-ms.
     if (milliseconds < 0) return std.fmt.bufPrint(buffer, "epoch-ms={d}", .{milliseconds}) catch unreachable;
-    const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(milliseconds, 1000)) };
+    const adjusted: i128 = @as(i128, milliseconds) + @as(i128, offset_minutes) * 60_000;
+    if (adjusted < 0 or adjusted > 253_402_300_799_999) {
+        const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(milliseconds, 1000)) };
+        const year_day = epoch.getEpochDay().calculateYearDay();
+        const date = year_day.calculateMonthDay();
+        const time = epoch.getDaySeconds();
+        return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3} UTC", .{ year_day.year, @backingInt(date.month), @as(u8, date.day_index) + 1, time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), @as(u16, @intCast(@mod(milliseconds, 1000))) }) catch unreachable;
+    }
+    const adj_i64: i64 = @intCast(adjusted);
+    const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(adj_i64, 1000)) };
     const year_day = epoch.getEpochDay().calculateYearDay();
     const date = year_day.calculateMonthDay();
     const time = epoch.getDaySeconds();
-    return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3} UTC", .{ year_day.year, @backingInt(date.month), @as(u8, date.day_index) + 1, time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), @as(u16, @intCast(@mod(milliseconds, 1000))) }) catch unreachable;
+    const ms_part: u16 = @intCast(@mod(adj_i64, 1000));
+    if (offset_minutes == 0) {
+        return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3} UTC", .{ year_day.year, @backingInt(date.month), @as(u8, date.day_index) + 1, time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), ms_part }) catch unreachable;
+    }
+    const sign: u8 = if (offset_minutes >= 0) '+' else '-';
+    const abs_mins: u32 = @abs(offset_minutes);
+    return std.fmt.bufPrint(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}.{d:0>3} {c}{d:0>2}:{d:0>2}", .{
+        year_day.year,
+        @backingInt(date.month),
+        @as(u8, date.day_index) + 1,
+        time.getHoursIntoDay(),
+        time.getMinutesIntoHour(),
+        time.getSecondsIntoMinute(),
+        ms_part,
+        sign,
+        abs_mins / 60,
+        abs_mins % 60,
+    }) catch unreachable;
+}
+
+pub fn formatClockLocal(buffer: *[16]u8, milliseconds: i64) []const u8 {
+    return formatClockWithOffset(buffer, milliseconds, localTimezoneOffsetMinutes());
+}
+
+pub fn formatClockWithOffset(buffer: *[16]u8, milliseconds: i64, offset_minutes: i32) []const u8 {
+    const base_ms: i128 = @max(@as(i128, 0), @as(i128, milliseconds));
+    const adjusted_secs: i128 = @divFloor(base_ms + @as(i128, offset_minutes) * 60_000, 1000);
+    const day_secs: u17 = @intCast(@mod(adjusted_secs, 86_400));
+    const time: std.time.epoch.DaySeconds = .{ .secs = day_secs };
+    return std.fmt.bufPrint(buffer, "{d:0>2}:{d:0>2}:{d:0>2}", .{
+        time.getHoursIntoDay(),
+        time.getMinutesIntoHour(),
+        time.getSecondsIntoMinute(),
+    }) catch unreachable;
+}
+
+pub fn formatDateTimeLocal(buffer: *[32]u8, milliseconds: i64) [:0]const u8 {
+    return formatDateTimeWithOffset(buffer, milliseconds, localTimezoneOffsetMinutes());
+}
+
+pub fn formatDateTimeWithOffset(buffer: *[32]u8, milliseconds: i64, offset_minutes: i32) [:0]const u8 {
+    if (milliseconds < 0) {
+        return std.fmt.bufPrintSentinel(buffer, "epoch-ms={d}", .{milliseconds}, 0) catch unreachable;
+    }
+    const adjusted: i128 = @as(i128, milliseconds) + @as(i128, offset_minutes) * 60_000;
+    const clamped: i64 = if (adjusted < 0 or adjusted > 253_402_300_799_999) milliseconds else @intCast(adjusted);
+    const epoch: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(clamped, 1000)) };
+    const year_day = epoch.getEpochDay().calculateYearDay();
+    const date = year_day.calculateMonthDay();
+    const time = epoch.getDaySeconds();
+    return std.fmt.bufPrintSentinel(buffer, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}", .{
+        year_day.year,
+        @backingInt(date.month),
+        @as(u8, date.day_index) + 1,
+        time.getHoursIntoDay(),
+        time.getMinutesIntoHour(),
+        time.getSecondsIntoMinute(),
+    }, 0) catch unreachable;
 }
 
 // Install before producers start; detach only after all producers have joined.

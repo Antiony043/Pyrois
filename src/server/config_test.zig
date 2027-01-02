@@ -349,3 +349,97 @@ test "legacy audio_overlay bool and older mode names migrate cleanly to 3-option
     try std.testing.expect(!fresh_after.audio_overlay_explicit);
     try std.testing.expectEqual(@import("profile.zig").AudioOverlayMode.off, fresh_after.paths.audio_overlay_mode);
 }
+
+test "practice_override defaults to none, round-trips, preserves on unrelated saves, and rejects zero IDs" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "legacy.zon",
+        .data = ".{ .data_dir = \"data\", .assets_dir = \"assets/phlegon\" }\n",
+    });
+    const path = try tmp.dir.realPathFileAlloc(io, "legacy.zon", allocator);
+    defer allocator.free(path);
+
+    var doc = try Config.readDocument(allocator, io, path);
+    defer doc.deinit();
+    try std.testing.expect(doc.paths.practice_override == .none);
+
+    var cfg = try Config.load(allocator, io, path, null);
+    defer cfg.deinit();
+    try std.testing.expect(cfg.practice_override == .none);
+
+    // Round-trip a valid target.
+    try Config.savePaths(allocator, io, path, .{
+        .practice_override = .{ .target = .{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 69015401 } },
+    });
+    var reread = try Config.load(allocator, io, path, null);
+    defer reread.deinit();
+    try std.testing.expectEqualDeep(
+        @import("game").Hadal.PracticeOverride{ .target = .{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 69015401 } },
+        reread.practice_override,
+    );
+
+    // Unrelated save preserves practice_override when caller passes current paths.
+    var doc2 = try Config.readDocument(allocator, io, path);
+    defer doc2.deinit();
+    var next_paths = doc2.paths;
+    next_paths.training_override = .{ .combat_pause = .{ .revision = .v3_1, .stage_index = 1 } };
+    try Config.savePaths(allocator, io, path, next_paths);
+    var after_other = try Config.load(allocator, io, path, null);
+    defer after_other.deinit();
+    try std.testing.expectEqualDeep(
+        @import("game").Hadal.PracticeOverride{ .target = .{ .zone_id = 6905411, .layer_index = 1, .layer_item_id = 69015401 } },
+        after_other.practice_override,
+    );
+
+    // Zero zone_id or layer_index rejected on save and load.
+    const saved_bytes = try tmp.dir.readFileAlloc(io, "legacy.zon", allocator, .limited(4096));
+    defer allocator.free(saved_bytes);
+    try std.testing.expectError(error.InvalidPracticeOverride, Config.savePaths(allocator, io, path, .{
+        .practice_override = .{ .target = .{ .zone_id = 0, .layer_index = 1, .layer_item_id = 0 } },
+    }));
+    try std.testing.expectError(error.InvalidPracticeOverride, Config.savePaths(allocator, io, path, .{
+        .practice_override = .{ .target = .{ .zone_id = 6905411, .layer_index = 0, .layer_item_id = 0 } },
+    }));
+    const still_bytes = try tmp.dir.readFileAlloc(io, "legacy.zon", allocator, .limited(4096));
+    defer allocator.free(still_bytes);
+    try std.testing.expectEqualStrings(saved_bytes, still_bytes);
+
+    try tmp.dir.writeFile(io, .{
+        .sub_path = "bad.zon",
+        .data = ".{ .practice_override = .{ .target = .{ .zone_id = 0, .layer_index = 1, .layer_item_id = 0 } } }\n",
+    });
+    const bad_path = try tmp.dir.realPathFileAlloc(io, "bad.zon", allocator);
+    defer allocator.free(bad_path);
+    try std.testing.expectError(error.InvalidPracticeOverride, Config.load(allocator, io, bad_path, null));
+}
+
+test "readDocument accepts exact 16 KiB config file and rejects 16 KiB + 1 byte" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const prefix = ".{ .data_dir = \"data\" }";
+    const exact = try allocator.alloc(u8, 16 * 1024);
+    defer allocator.free(exact);
+    @memcpy(exact[0..prefix.len], prefix);
+    @memset(exact[prefix.len .. exact.len - 1], ' ');
+    exact[exact.len - 1] = '\n';
+    try tmp.dir.writeFile(io, .{ .sub_path = "exact16k.zon", .data = exact });
+    const exact_path = try tmp.dir.realPathFileAlloc(io, "exact16k.zon", allocator);
+    defer allocator.free(exact_path);
+
+    var doc = try Config.readDocument(allocator, io, exact_path);
+    defer doc.deinit();
+    try std.testing.expectEqualStrings("data", doc.paths.data_dir);
+
+    const over = try allocator.alloc(u8, 16 * 1024 + 1);
+    defer allocator.free(over);
+    @memcpy(over[0..prefix.len], prefix);
+    @memset(over[prefix.len .. over.len - 1], ' ');
+    over[over.len - 1] = '\n';
+    try tmp.dir.writeFile(io, .{ .sub_path = "over16k.zon", .data = over });
+    const over_path = try tmp.dir.realPathFileAlloc(io, "over16k.zon", allocator);
+    defer allocator.free(over_path);
+
+    try std.testing.expectError(error.StreamTooLong, Config.readDocument(allocator, io, over_path));
+}

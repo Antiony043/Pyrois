@@ -21,6 +21,27 @@ pub const SourceFormat = enum {
     hotfix_json,
 };
 
+pub const AssetRevisionStatus = enum {
+    aligned,
+    client_version_mismatch,
+    data_revision_mismatch,
+};
+
+pub fn checkAssetRevision(
+    asset_client_version: []const u8,
+    asset_data_revision: []const u8,
+    expected_client_version: []const u8,
+    active_data_revision: []const u8,
+) AssetRevisionStatus {
+    if (!std.mem.eql(u8, asset_client_version, expected_client_version)) {
+        return .client_version_mismatch;
+    }
+    if (!std.mem.eql(u8, asset_data_revision, active_data_revision)) {
+        return .data_revision_mismatch;
+    }
+    return .aligned;
+}
+
 pub const Data = struct {
     client_version: []const u8,
     design_data: profile.DesignData,
@@ -141,68 +162,25 @@ pub const mirror_timeouts: HttpTimeouts = .{
     .total_budget_ms = default_check_budget_ms,
 };
 
+pub const cancel_phase_timeout_ms: i32 = 2500;
+
 /// Thread-safe cancellation controller for in-flight WinHTTP hotfix fetches.
-/// Owns the active `h_request` slot under `mutex` so exactly one of `cancel()`
-/// or the worker's `defer` closes `h_request`, preventing double-close and
-/// recycled-handle hazards.
+/// Keeps synchronous WinHTTP handle ownership strictly single-threaded on the
+/// worker thread so `cancel()` never races `WinHttpCloseHandle` across threads;
+/// bounded per-phase timeouts guarantee prompt exit after cancellation.
 pub const CancelControl = struct {
-    mutex: std.Io.Mutex = .init,
-    cancelled: bool = false,
-    active_request: ?winhttp.HINTERNET = null,
+    cancelled: std.atomic.Value(bool) = .init(false),
 
-    pub fn reset(self: *CancelControl, io: std.Io) void {
-        self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        self.cancelled = false;
-        self.active_request = null;
+    pub fn reset(self: *CancelControl) void {
+        self.cancelled.store(false, .release);
     }
 
-    pub fn isCancelled(self: *CancelControl, io: std.Io) bool {
-        self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        return self.cancelled;
+    pub fn isCancelled(self: *CancelControl) bool {
+        return self.cancelled.load(.acquire);
     }
 
-    /// Marks the request cancelled and, if a WinHTTP request handle is currently
-    /// registered, takes exclusive ownership of it and closes it outside the lock
-    /// to unblock WinHttpSendRequest / WinHttpReceiveResponse / WinHttpReadData.
-    pub fn cancel(self: *CancelControl, io: std.Io) void {
-        const handle: ?winhttp.HINTERNET = blk: {
-            self.mutex.lockUncancelable(io);
-            defer self.mutex.unlock(io);
-            self.cancelled = true;
-            const h = self.active_request;
-            self.active_request = null;
-            break :blk h;
-        };
-        if (builtin.target.os.tag == .windows) {
-            if (handle) |h| _ = winhttp.WinHttpCloseHandle(h);
-        }
-    }
-
-    fn registerRequest(self: *CancelControl, io: std.Io, handle: winhttp.HINTERNET) error{Cancelled}!void {
-        self.mutex.lockUncancelable(io);
-        if (self.cancelled) {
-            self.mutex.unlock(io);
-            if (builtin.target.os.tag == .windows) _ = winhttp.WinHttpCloseHandle(handle);
-            return error.Cancelled;
-        }
-        std.debug.assert(self.active_request == null);
-        self.active_request = handle;
-        self.mutex.unlock(io);
-    }
-
-    fn releaseRequest(self: *CancelControl, io: std.Io) void {
-        const handle: ?winhttp.HINTERNET = blk: {
-            self.mutex.lockUncancelable(io);
-            defer self.mutex.unlock(io);
-            const h = self.active_request;
-            self.active_request = null;
-            break :blk h;
-        };
-        if (builtin.target.os.tag == .windows) {
-            if (handle) |h| _ = winhttp.WinHttpCloseHandle(h);
-        }
+    pub fn cancel(self: *CancelControl) void {
+        self.cancelled.store(true, .release);
     }
 };
 
@@ -570,9 +548,10 @@ pub fn loadFile(gpa: Allocator, io: std.Io, path: []const u8) !Document {
         const base = std.fs.path.basename(path);
         var dir = try std.Io.Dir.openDirAbsolute(io, parent, .{});
         defer dir.close(io);
-        break :blk try dir.readFileAlloc(io, base, gpa, .limited(max_source_bytes));
-    } else try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_source_bytes));
+        break :blk try dir.readFileAlloc(io, base, gpa, .limited(max_source_bytes + 1));
+    } else try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_source_bytes + 1));
     defer gpa.free(raw);
+    if (raw.len > max_source_bytes) return error.StreamTooLong;
     return try parseSource(gpa, raw);
 }
 
@@ -848,8 +827,8 @@ fn isLoopbackHost(host_slice: []const u8) bool {
         std.mem.eql(u8, host_slice, "[::1]");
 }
 
-fn mapWinHttpOrCancelled(io: std.Io, cancel: ?*CancelControl) anyerror {
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+fn mapWinHttpOrCancelled(cancel: ?*CancelControl) anyerror {
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     return mapWinHttpError();
 }
 
@@ -858,11 +837,14 @@ fn remainingBudgetMs(io: std.Io, deadline_ms: ?i64) ?i64 {
     return dl - std.Io.Clock.awake.now(io).toMilliseconds();
 }
 
-fn clampTimeout(orig: i32, remaining: ?i64) i32 {
-    const rem = remaining orelse return orig;
-    if (rem <= 0) return 1;
-    const capped: i32 = @intCast(@min(rem, std.math.maxInt(i32)));
-    return @max(@as(i32, 1), @min(orig, capped));
+pub fn effectivePhaseTimeout(orig: i32, remaining: ?i64, cancellable: bool) i32 {
+    var limit = if (cancellable) @min(orig, cancel_phase_timeout_ms) else orig;
+    if (remaining) |rem| {
+        if (rem <= 0) return 1;
+        const capped: i32 = @intCast(@min(rem, std.math.maxInt(i32)));
+        limit = @min(limit, capped);
+    }
+    return @max(@as(i32, 1), limit);
 }
 
 fn httpGetBytes(
@@ -876,7 +858,7 @@ fn httpGetBytes(
     cancel: ?*CancelControl,
 ) ![]u8 {
     if (diag) |d| d.* = .{};
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
     const trimmed_url = std.mem.trim(u8, url, " \t\r\n");
     if (!profile.isValidHttpUrl(trimmed_url)) return error.InvalidHotfixUrl;
@@ -924,7 +906,7 @@ fn httpGetBytes(
     const proxy_w: ?[:0]u16 = if (env_proxy) |p| try std.unicode.utf8ToUtf16LeAllocZ(gpa, p) else null;
     defer if (proxy_w) |pw| gpa.free(pw);
 
-    if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     const rem_before_open = remainingBudgetMs(io, deadline_ms);
     if (rem_before_open) |rem| if (rem <= 0) return error.HttpTimeout;
 
@@ -935,42 +917,45 @@ fn httpGetBytes(
     else
         winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_AUTOMATIC_PROXY, null, null, 0) orelse
             winhttp.WinHttpOpen(agent_w, winhttp.ACCESS_TYPE_DEFAULT_PROXY, null, null, 0);
-    const h_session = session orelse return mapWinHttpOrCancelled(io, cancel);
+    const h_session = session orelse return mapWinHttpOrCancelled(cancel);
     defer _ = winhttp.WinHttpCloseHandle(h_session);
 
+    const cancellable = cancel != null;
     _ = winhttp.WinHttpSetTimeouts(
         h_session,
-        clampTimeout(timeouts.resolve_ms, rem_before_open),
-        clampTimeout(timeouts.connect_ms, rem_before_open),
-        clampTimeout(timeouts.send_ms, rem_before_open),
-        clampTimeout(timeouts.receive_ms, rem_before_open),
+        effectivePhaseTimeout(timeouts.resolve_ms, rem_before_open, cancellable),
+        effectivePhaseTimeout(timeouts.connect_ms, rem_before_open, cancellable),
+        effectivePhaseTimeout(timeouts.send_ms, rem_before_open, cancellable),
+        effectivePhaseTimeout(timeouts.receive_ms, rem_before_open, cancellable),
     );
 
-    const h_connect = winhttp.WinHttpConnect(h_session, host_w.ptr, port, 0) orelse return mapWinHttpOrCancelled(io, cancel);
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
+    const h_connect = winhttp.WinHttpConnect(h_session, host_w.ptr, port, 0) orelse return mapWinHttpOrCancelled(cancel);
     defer _ = winhttp.WinHttpCloseHandle(h_connect);
 
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
     const flags: u32 = if (is_https) winhttp.FLAG_SECURE else 0;
-    const h_request = winhttp.WinHttpOpenRequest(h_connect, get_w, object_w.ptr, null, null, null, flags) orelse return mapWinHttpOrCancelled(io, cancel);
-    if (cancel) |c| {
-        try c.registerRequest(io, h_request);
-    }
-    defer if (cancel) |c| c.releaseRequest(io) else {
-        _ = winhttp.WinHttpCloseHandle(h_request);
-    };
+    const h_request = winhttp.WinHttpOpenRequest(h_connect, get_w, object_w.ptr, null, null, null, flags) orelse return mapWinHttpOrCancelled(cancel);
+    defer _ = winhttp.WinHttpCloseHandle(h_request);
 
     var decomp: u32 = winhttp.DECOMPRESSION_FLAG_GZIP | winhttp.DECOMPRESSION_FLAG_DEFLATE;
     _ = winhttp.WinHttpSetOption(h_request, winhttp.OPTION_DECOMPRESSION, &decomp, @sizeOf(u32));
     var redirect_policy: u32 = winhttp.OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     if (winhttp.WinHttpSetOption(h_request, winhttp.OPTION_REDIRECT_POLICY, &redirect_policy, @sizeOf(u32)) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
 
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
+    if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
     if (winhttp.WinHttpSendRequest(h_request, headers_w, @intCast(headers_w.len), null, 0, 0, 0) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
+    if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
     if (winhttp.WinHttpReceiveResponse(h_request, null) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
+    if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
 
     var status_code: u32 = 0;
     var status_size: u32 = @sizeOf(u32);
@@ -982,7 +967,7 @@ fn httpGetBytes(
         &status_size,
         null,
     ) == 0) {
-        return mapWinHttpOrCancelled(io, cancel);
+        return mapWinHttpOrCancelled(cancel);
     }
     if (diag) |d| d.http_status = @intCast(@min(status_code, std.math.maxInt(u16)));
     if (status_code != 200) return error.HttpStatusNotOk;
@@ -991,11 +976,11 @@ fn httpGetBytes(
     errdefer out.deinit(gpa);
     var chunk: [8192]u8 = undefined;
     while (true) {
-        if (cancel) |c| if (c.isCancelled(io)) return error.Cancelled;
+        if (cancel) |c| if (c.isCancelled()) return error.Cancelled;
         if (remainingBudgetMs(io, deadline_ms)) |rem| if (rem <= 0) return error.HttpTimeout;
         var read_now: u32 = 0;
         if (winhttp.WinHttpReadData(h_request, &chunk, @intCast(chunk.len), &read_now) == 0) {
-            return mapWinHttpOrCancelled(io, cancel);
+            return mapWinHttpOrCancelled(cancel);
         }
         if (read_now == 0) break;
         const slice = chunk[0..read_now];
@@ -1067,7 +1052,7 @@ pub fn checkUrlListWithCancel(
         null;
 
     for (urls) |url| {
-        if (cancel) |c| if (c.isCancelled(io)) {
+        if (cancel) |c| if (c.isCancelled()) {
             result.manifest_err = error.Cancelled;
             result.manifest_http_status = null;
             return result;

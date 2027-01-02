@@ -14,7 +14,9 @@ const W = std.unicode.utf8ToUtf16LeStringLiteral;
 var self_module: win32.HANDLE = undefined;
 var arena: std.heap.ArenaAllocator = undefined;
 var log_file: ?win32.HANDLE = null;
-var ready_event: ?win32.HANDLE = null;
+var ready_event: std.atomic.Value(?win32.HANDLE) = .init(null);
+var startup_gate_state: std.atomic.Value(u8) = .init(0);
+var set_login_json_state: std.atomic.Value(u8) = .init(0);
 var game_assembly: GameAssembly = undefined;
 var sdk_config: [:0]const u8 = undefined;
 var sdk_public_key: [:0]const u8 = undefined;
@@ -138,9 +140,13 @@ fn readParameter(
     if (win32.kernel32.GetFileSizeEx(file, &size) == .FALSE) return diag.fail();
     if (size <= 0 or size > parameters.max_file_bytes) return error.InvalidParameterSize;
     const bytes = try scratch.alloc(u8, @intCast(size));
-    var count: u32 = 0;
-    if (win32.kernel32.ReadFile(file, bytes.ptr, @intCast(bytes.len), &count, null) == .FALSE) return diag.fail();
-    if (count != bytes.len) return error.ParameterReadIncomplete;
+    var offset: usize = 0;
+    while (offset < bytes.len) {
+        var count: u32 = 0;
+        if (win32.kernel32.ReadFile(file, bytes.ptr + offset, @intCast(bytes.len - offset), &count, null) == .FALSE) return diag.fail();
+        if (count == 0) return error.ParameterReadIncomplete;
+        offset += count;
+    }
     const text = std.mem.trim(u8, bytes, " \t\r\n");
     try parameters.validateText(text);
     return .{ .value = try out_allocator.dupeSentinel(u8, text, 0), .from_disk = true };
@@ -201,15 +207,17 @@ fn initialize(diag: *Diagnostics) !void {
     var event_name: [96]u8 = undefined;
     const event_utf8 = try std.fmt.bufPrint(&event_name, "Local\\Pyrois.Corona.ready.{d}", .{win32.kernel32.GetCurrentProcessId()});
     const event_wide = try std.unicode.utf8ToUtf16LeAllocZ(scratch, event_utf8);
-    ready_event = win32.kernel32.OpenEventW(win32.EVENT_MODIFY_STATE, .FALSE, event_wide) orelse return diag.fail();
-    errdefer if (ready_event) |event| {
+    const opened_event = win32.kernel32.OpenEventW(win32.EVENT_MODIFY_STATE, .FALSE, event_wide) orelse return diag.fail();
+    ready_event.store(opened_event, .release);
+    errdefer if (ready_event.swap(null, .acq_rel)) |event| {
         win32.closeHandle(event);
-        ready_event = null;
     };
 
     diag.at("load GameAssembly.dll");
+    // Do not FreeLibrary(GameAssembly.dll) on initialization error: Eous immediately
+    // terminates the suspended child process, and unloading here risks crashing or
+    // deadlocking inside DLL_PROCESS_DETACH before Corona.log records the error.
     const module = win32.kernel32.LoadLibraryW(try pathAt(directory, "GameAssembly.dll", path_buffer)) orelse return diag.fail();
-    errdefer _ = win32.kernel32.FreeLibrary(module);
     game_assembly = .{ .base = @intFromPtr(module) };
 
     diag.at("verify loaded GameAssembly PE identity");
@@ -222,13 +230,17 @@ fn initialize(diag: *Diagnostics) !void {
 }
 
 const ManagedString = opaque {
+    const max_slice_units: usize = 4096;
+
     fn from(text: [:0]const u8) *ManagedString {
         return game_assembly.managedString(text);
     }
 
     fn slice(self: *const ManagedString) []const u16 {
         const address = @intFromPtr(self);
-        const length = @as(*const u32, @ptrFromInt(address + 16)).*;
+        const raw_len = @as(*const i32, @ptrFromInt(address + 16)).*;
+        if (raw_len <= 0) return &.{};
+        const length = @min(@as(usize, @intCast(raw_len)), max_slice_units);
         return @as([*]const u16, @ptrFromInt(address + 20))[0..length];
     }
 };
@@ -252,20 +264,8 @@ const GameAssembly = struct {
         return self.base + @field(profile, @tagName(field));
     }
 
-    fn sdkKeyAddresses(self: GameAssembly) [profile.sdk_keys.len]usize {
-        var result: [profile.sdk_keys.len]usize = undefined;
-        for (profile.sdk_keys, &result) |offset, *slot| {
-            slot.* = self.base + offset;
-        }
-        return result;
-    }
-
-    fn ditherAlphaAddresses(self: GameAssembly) [profile.dither_alpha_strings.len]usize {
-        var result: [profile.dither_alpha_strings.len]usize = undefined;
-        for (profile.dither_alpha_strings, &result) |offset, *slot| {
-            slot.* = self.base + offset;
-        }
-        return result;
+    fn resolveSlot(self: GameAssembly, offset: usize) usize {
+        return self.base + offset;
     }
 
     fn managedString(self: GameAssembly, text: [:0]const u8) *ManagedString {
@@ -280,17 +280,23 @@ const GameAssembly = struct {
 
     fn applyPublicParameters(self: GameAssembly, sdk_key_xml: [:0]const u8, crypto_str: [:0]const u8) void {
         const sdk_key = self.managedString(sdk_key_xml);
-        for (self.sdkKeyAddresses()) |slot_addr| {
-            @as(**ManagedString, @ptrFromInt(slot_addr)).* = sdk_key;
+        for (profile.sdk_keys) |offset| {
+            @as(**ManagedString, @ptrFromInt(self.resolveSlot(offset))).* = sdk_key;
         }
         @as(**ManagedString, @ptrFromInt(self.address(.crypto_string))).* = self.managedString(crypto_str);
     }
 
-    fn disableCameraDither(self: GameAssembly) void {
+    fn disableCameraDitherFor(self: GameAssembly, offsets: []const usize) bool {
+        if (offsets.len == 0) return false;
         const replacement = self.managedString(dither_replacement);
-        for (self.ditherAlphaAddresses()) |slot_addr| {
-            @as(**ManagedString, @ptrFromInt(slot_addr)).* = replacement;
+        for (offsets) |offset| {
+            @as(**ManagedString, @ptrFromInt(self.resolveSlot(offset))).* = replacement;
         }
+        return true;
+    }
+
+    fn disableCameraDither(self: GameAssembly) bool {
+        return self.disableCameraDitherFor(profile.dither_alpha_strings);
     }
 
     fn setServerRsaKey(self: GameAssembly, server_key_xml: [:0]const u8) !void {
@@ -303,9 +309,22 @@ const GameAssembly = struct {
     }
 };
 
+fn beginOnce(state: *std.atomic.Value(u8)) bool {
+    while (true) {
+        if (state.cmpxchgWeak(0, 1, .acq_rel, .acquire)) |cur| {
+            if (cur == 2) return false;
+            win32.kernel32.Sleep(1);
+        } else {
+            return true;
+        }
+    }
+}
+
 fn startupGate() callconv(.c) bool {
+    if (!beginOnce(&startup_gate_state)) return false;
     var diag: Diagnostics = .{ .stage = "install connection hooks" };
     installConnectionPatches(&diag) catch |err| fatalAt(&diag, err);
+    startup_gate_state.store(2, .release);
     return false;
 }
 
@@ -314,13 +333,16 @@ fn installConnectionPatches(diag: *Diagnostics) !void {
     login_hook = try patch.Hook.install(game_assembly.address(.set_login_json), @intFromPtr(&setLoginJson), &diag.win32);
     _ = try patch.Hook.install(game_assembly.address(.load_sdk_file), @intFromPtr(&loadSdkFile), &diag.win32);
     const device_entry = game_assembly.address(.device_fp);
-    device_original = @ptrCast(try patch.prepareDeviceFpOriginal(device_entry, &diag.win32));
+    device_original = @ptrCast(try patch.prepareDeviceFpOriginal(device_entry, profile.device_fp_prefix, &diag.win32));
     _ = try patch.Hook.install(device_entry, @intFromPtr(&deviceFingerprint), &diag.win32);
     diag.at("apply paired public parameters");
     game_assembly.applyPublicParameters(sdk_public_key, crypto_string);
     diag.at("disable camera character dither");
-    game_assembly.disableCameraDither();
-    logInfo("camera character dither disabled ({d} shader property slots)", .{profile.dither_alpha_strings.len});
+    if (game_assembly.disableCameraDither()) {
+        logInfo("camera character dither disabled ({d} shader property slots)", .{profile.dither_alpha_strings.len});
+    } else {
+        logInfo("warn: optional camera character dither offsets absent; skipped", .{});
+    }
     diag.at("set server rsa key");
     try game_assembly.setServerRsaKey(server_public_key);
     // Future calls keep the fixed false result without reinstalling hooks over
@@ -331,16 +353,17 @@ fn installConnectionPatches(diag: *Diagnostics) !void {
 }
 
 fn setLoginJson(_: ?*const ManagedString) callconv(.c) void {
+    if (!beginOnce(&set_login_json_state)) return;
     var diag: Diagnostics = .{ .stage = "apply local dispatch settings" };
     login_hook.restore(&diag.win32) catch |err| fatalAt(&diag, err);
     game_assembly.setLoginSettingByJson(profile.login_json);
     // Short-circuit future calls (`ret`) so dispatch settings stay local.
     patch.write(login_hook.address, &.{0xc3}, &diag.win32) catch |err| fatalAt(&diag, err);
     logInfo("dispatch applied=http://127.0.0.1:12401/query_dispatch; connection adaptation ready (not login success)", .{});
-    const event = ready_event orelse fatalAt(&diag, error.ReadyEventMissing);
-    ready_event = null;
+    const event = ready_event.swap(null, .acq_rel) orelse fatalAt(&diag, error.ReadyEventMissing);
     defer win32.closeHandle(event);
     if (win32.kernel32.SetEvent(event) == .FALSE) fatalAt(&diag, diag.fail());
+    set_login_json_state.store(2, .release);
 }
 
 fn formatSdkPathPreview(out: *[256]u8, utf16: []const u16) []const u8 {
@@ -383,25 +406,28 @@ fn deviceFingerprint(instance: *anyopaque, method: ?*const anyopaque) callconv(.
     return device_original(instance, method);
 }
 
-test "GameAssembly computes typed offsets and SDK key slots" {
+test "GameAssembly computes typed offsets and variable-length SDK key slots" {
     const sample: GameAssembly = .{ .base = 0x1000_0000 };
     try std.testing.expectEqual(0x1000_0000 + profile.startup_gate, sample.address(.startup_gate));
     try std.testing.expectEqual(0x1000_0000 + profile.statics, sample.address(.statics));
-    const slots = sample.sdkKeyAddresses();
-    try std.testing.expectEqual(profile.sdk_keys.len, slots.len);
-    for (profile.sdk_keys, slots) |offset, actual| {
-        try std.testing.expectEqual(0x1000_0000 + offset, actual);
+    try std.testing.expectEqual(@as(usize, 5), profile.sdk_keys.len);
+    for (profile.sdk_keys) |offset| {
+        try std.testing.expectEqual(0x1000_0000 + offset, sample.resolveSlot(offset));
+    }
+    const three_slots: []const usize = &.{ 0x1000, 0x1008, 0x1010 };
+    for (three_slots) |offset| {
+        try std.testing.expectEqual(0x1000_0000 + offset, sample.resolveSlot(offset));
     }
 }
 
-test "GameAssembly computes dither alpha string slots and default replacement" {
+test "GameAssembly optional dither alpha string slots skip cleanly when empty" {
     const sample: GameAssembly = .{ .base = 0x1000_0000 };
-    const slots = sample.ditherAlphaAddresses();
-    try std.testing.expectEqual(profile.dither_alpha_strings.len, slots.len);
+    try std.testing.expectEqual(@as(usize, 2), profile.dither_alpha_strings.len);
     try std.testing.expectEqual(@as(usize, 8), profile.dither_alpha_strings[1] - profile.dither_alpha_strings[0]);
-    for (profile.dither_alpha_strings, slots) |offset, actual| {
-        try std.testing.expectEqual(0x1000_0000 + offset, actual);
+    for (profile.dither_alpha_strings) |offset| {
+        try std.testing.expectEqual(0x1000_0000 + offset, sample.resolveSlot(offset));
     }
+    try std.testing.expect(!sample.disableCameraDitherFor(&.{}));
     try std.testing.expectEqualStrings("InvalidProperty", dither_replacement);
 }
 
@@ -464,4 +490,49 @@ test "readParameter falls back to built-in defaults when eous/ is absent, prefer
 
     try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "" });
     try std.testing.expectError(error.InvalidParameterSize, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+
+    // Oversized parameter file (> max_file_bytes) is rejected.
+    const over = try a.alloc(u8, @intCast(parameters.max_file_bytes + 1));
+    defer a.free(over);
+    @memset(over, 'A');
+    try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = over });
+    try std.testing.expectError(error.InvalidParameterSize, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+
+    // Embedded NUL and non-ASCII bytes are rejected.
+    try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "abc\x00def" });
+    try std.testing.expectError(error.InvalidParameterText, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+    try tmp.dir.writeFile(io, .{ .sub_path = "eous/crypto-string.txt", .data = "abc\xffdef" });
+    try std.testing.expectError(error.InvalidParameterText, readParameter(a, scratch.allocator(), dir_w, path_buffer, "crypto-string.txt", defaults.crypto_string, &diag));
+
+    // A directory at the override path fails with WindowsApiFailed instead of falling back to defaults.
+    try tmp.dir.createDirPath(io, "eous/server_pc.json");
+    try std.testing.expectError(error.WindowsApiFailed, readParameter(a, scratch.allocator(), dir_w, path_buffer, "server_pc.json", defaults.server_pc_json, &diag));
+    try std.testing.expect(diag.win32.code != 0);
+}
+
+test "beginOnce runs exactly once and ManagedString.slice guards negative or oversized lengths" {
+    var gate = std.atomic.Value(u8).init(0);
+    try std.testing.expect(beginOnce(&gate));
+    gate.store(2, .release);
+    try std.testing.expect(!beginOnce(&gate));
+
+    const FakeManagedString = extern struct {
+        header: [16]u8 = @splat(0),
+        length: i32,
+        chars: [4100]u16 = @splat('A'),
+    };
+    var negative: FakeManagedString = .{ .length = -5 };
+    const neg_ptr: *const ManagedString = @ptrCast(&negative);
+    try std.testing.expectEqual(@as(usize, 0), neg_ptr.slice().len);
+
+    var normal: FakeManagedString = .{ .length = 3 };
+    normal.chars[0] = 'x';
+    normal.chars[1] = 'y';
+    normal.chars[2] = 'z';
+    const norm_ptr: *const ManagedString = @ptrCast(&normal);
+    try std.testing.expectEqualSlices(u16, &.{ 'x', 'y', 'z' }, norm_ptr.slice());
+
+    var huge: FakeManagedString = .{ .length = 4099 };
+    const huge_ptr: *const ManagedString = @ptrCast(&huge);
+    try std.testing.expectEqual(ManagedString.max_slice_units, huge_ptr.slice().len);
 }

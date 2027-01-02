@@ -1,10 +1,15 @@
 pub const Assets = @import("assets.zig");
+pub const Battle = @import("battle.zig");
 pub const Player = @import("player.zig");
 pub const Admin = @import("admin.zig");
+pub const Loadout = @import("loadout.zig");
+pub const DiscCleanup = @import("disc_cleanup.zig");
+pub const LoadoutLibrary = @import("loadout_library.zig");
 pub const Messages = @import("messages.zig");
 pub const Hadal = @import("hadal.zig");
 pub const World = @import("world.zig");
 pub const Session = @import("session.zig");
+pub const BattleSummary = @import("battle_summary.zig");
 pub const Training = @import("training.zig");
 pub const Preset = @import("preset.zig");
 pub const LoadDiagnostics = @import("load_diagnostics.zig");

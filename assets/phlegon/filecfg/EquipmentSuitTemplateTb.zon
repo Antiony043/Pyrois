@@ -1,6 +1,7 @@
 .{
     .{
         .id = 31000,
+        .name = "EquipmentSuit_31000_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -9,6 +10,7 @@
     },
     .{
         .id = 31100,
+        .name = "EquipmentSuit_31100_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -17,6 +19,7 @@
     },
     .{
         .id = 31200,
+        .name = "EquipmentSuit_31200_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -25,6 +28,7 @@
     },
     .{
         .id = 31300,
+        .name = "EquipmentSuit_31300_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -33,6 +37,7 @@
     },
     .{
         .id = 31400,
+        .name = "EquipmentSuit_31400_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -41,6 +46,7 @@
     },
     .{
         .id = 31500,
+        .name = "EquipmentSuit_31500_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -49,6 +55,7 @@
     },
     .{
         .id = 31600,
+        .name = "EquipmentSuit_31600_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -57,6 +64,7 @@
     },
     .{
         .id = 31800,
+        .name = "EquipmentSuit_31800_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -65,6 +73,7 @@
     },
     .{
         .id = 31900,
+        .name = "EquipmentSuit_31900_name",
         .primary_condition = 2,
         .primary_suit_ability = 128,
         .secondary_condition = 4,
@@ -73,6 +82,7 @@
     },
     .{
         .id = 32200,
+        .name = "EquipmentSuit_32200_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -81,6 +91,7 @@
     },
     .{
         .id = 32300,
+        .name = "EquipmentSuit_32300_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -89,6 +100,7 @@
     },
     .{
         .id = 32400,
+        .name = "EquipmentSuit_32400_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -97,6 +109,7 @@
     },
     .{
         .id = 32500,
+        .name = "EquipmentSuit_32500_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -105,6 +118,7 @@
     },
     .{
         .id = 32600,
+        .name = "EquipmentSuit_32600_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -113,6 +127,7 @@
     },
     .{
         .id = 32700,
+        .name = "EquipmentSuit_32700_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -121,6 +136,7 @@
     },
     .{
         .id = 32800,
+        .name = "EquipmentSuit_32800_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -129,6 +145,7 @@
     },
     .{
         .id = 32900,
+        .name = "EquipmentSuit_32900_name",
         .primary_condition = 2,
         .primary_suit_ability = 128,
         .secondary_condition = 4,
@@ -137,6 +154,7 @@
     },
     .{
         .id = 33000,
+        .name = "EquipmentSuit_33000_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -145,6 +163,7 @@
     },
     .{
         .id = 33100,
+        .name = "EquipmentSuit_33100_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -153,6 +172,7 @@
     },
     .{
         .id = 33200,
+        .name = "EquipmentSuit_33200_name",
         .primary_condition = 2,
         .primary_suit_ability = 128,
         .secondary_condition = 4,
@@ -161,6 +181,7 @@
     },
     .{
         .id = 33300,
+        .name = "EquipmentSuit_33300_name",
         .primary_condition = 2,
         .primary_suit_ability = 128,
         .secondary_condition = 4,
@@ -169,6 +190,7 @@
     },
     .{
         .id = 33400,
+        .name = "EquipmentSuit_33400_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -177,6 +199,7 @@
     },
     .{
         .id = 33500,
+        .name = "EquipmentSuit_33500_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -185,6 +208,7 @@
     },
     .{
         .id = 33600,
+        .name = "EquipmentSuit_33600_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -193,6 +217,7 @@
     },
     .{
         .id = 33700,
+        .name = "EquipmentSuit_33700_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -201,6 +226,7 @@
     },
     .{
         .id = 33800,
+        .name = "EquipmentSuit_33800_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -209,6 +235,7 @@
     },
     .{
         .id = 33900,
+        .name = "EquipmentSuit_33900_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -217,6 +244,7 @@
     },
     .{
         .id = 34000,
+        .name = "EquipmentSuit_34000_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -225,6 +253,7 @@
     },
     .{
         .id = 34100,
+        .name = "EquipmentSuit_34100_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -233,6 +262,7 @@
     },
     .{
         .id = 34200,
+        .name = "EquipmentSuit_34200_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -241,6 +271,7 @@
     },
     .{
         .id = 34300,
+        .name = "EquipmentSuit_34300_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,
@@ -249,6 +280,7 @@
     },
     .{
         .id = 34400,
+        .name = "EquipmentSuit_34400_name",
         .primary_condition = 2,
         .primary_suit_ability = 0,
         .secondary_condition = 4,

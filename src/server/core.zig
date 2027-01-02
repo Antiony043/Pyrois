@@ -33,17 +33,27 @@ fn serverText(comptime chinese: []const u8, comptime english: []const u8) []cons
 pub const State = enum { stopped, starting, running, stopping, save_failed, failed };
 pub const default_idle_timeout_ms: u32 = 60_000;
 pub const schedule_nodes = game.Hadal.assault_nodes;
+pub const shiyu_schedule_nodes = game.Hadal.shiyu_nodes;
 pub const BackupRequest = struct { uid: ?u32 = null, label: []const u8 = "" };
 pub const ManagementCommand = union(enum) {
     inspect: u32,
     kick: u32,
     save: u32,
     edit: struct { uid: u32, source: []const u8 },
+    apply_loadout: struct { uid: u32, source: []const u8 },
+    cleanup_discs: struct { uid: u32, mode: game.DiscCleanup.Mode },
     schedule: []const u8,
     backup: BackupRequest,
     delete_account: Backups.Deletion,
     training_override: game.Training.TrainingOverride,
+    practice_override: game.Hadal.PracticeOverride,
 };
+pub const BattleHistory = @import("battle_history.zig");
+pub const BattleSummary = BattleHistory.BattleSummary;
+pub const BattleLoadoutSnapshot = BattleHistory.BattleLoadoutSnapshot;
+pub const BattleRecord = BattleHistory.BattleRecord;
+pub const battle_history_capacity: usize = BattleHistory.capacity;
+
 pub const Snapshot = struct {
     state: State = .stopped,
     player_uid: u32 = 0,
@@ -54,7 +64,11 @@ pub const Snapshot = struct {
     admin_ok: bool = false,
     admin_token: u64 = 0,
     schedule_zones: [schedule_nodes.len]u32 = (game.Hadal.Calendar{}).zones,
+    shiyu_zones: [shiyu_schedule_nodes.len]u32 = (game.Hadal.Calendar{}).shiyu_zones,
     training_override: game.Training.TrainingOverride = .none,
+    practice_override: game.Hadal.PracticeOverride = .none,
+    battle_summary_seq: u64 = 0,
+    battle_summary_count: u16 = 0,
     hotfix: Hotfix.Summary = .{},
     admin_result: [256:0]u8 = @splat(0),
     detail: [512:0]u8 = @splat(0),
@@ -79,6 +93,10 @@ pub const Host = struct {
     player_ids: std.ArrayList(u32) = .empty,
     player_view: ?PlayerView = null,
     rotations: []const game.Assets.Rotation = &.{}, // borrowed while the worker owns Assets
+    shiyu_rotations: []const game.Assets.Rotation = &.{}, // borrowed while the worker owns Assets
+    assets: ?*const game.Assets = null, // borrowed while the worker owns Assets
+    battle_history: BattleHistory = .{},
+    battle_monitor: std.atomic.Value(u8) = .init(@bitCast(BattleHistory.MonitorConfig{})),
     on_update: ?*const fn () void = null,
     mutex: Io.Mutex = .init,
     view: Snapshot = .{},
@@ -110,10 +128,7 @@ pub const Host = struct {
         host.stop_requested.store(false, .release);
         host.wake.reset();
         host.mutex.lockUncancelable(host.io);
-        host.view.admin_pending = false;
-        host.view.admin_ok = false;
-        host.view.admin_token = 0;
-        host.view.admin_result[0] = 0;
+        host.resetTransientStateLocked();
         host.mutex.unlock(host.io);
         host.publish(.starting, 0, false, false, serverText("正在加载配置与版本输入", "Loading configuration and version data"), .{});
         host.finished.reset();
@@ -123,6 +138,17 @@ pub const Host = struct {
             host.publish(.failed, 0, false, false, serverText("启动后台服务失败：{t}", "Could not start the service worker ({t})"), .{err});
             return err;
         };
+    }
+
+    fn resetTransientStateLocked(host: *Host) void {
+        host.view.save_pending = false;
+        host.view.admin_pending = false;
+        host.view.admin_ok = false;
+        host.view.admin_token = 0;
+        host.view.admin_result[0] = 0;
+        host.battle_history = .{};
+        host.view.battle_summary_seq = 0;
+        host.view.battle_summary_count = 0;
     }
 
     /// Owns the stopped data directory until endStoppedOperation. No service
@@ -199,6 +225,85 @@ pub const Host = struct {
         return host.view.admin_token;
     }
 
+    pub fn submitPracticeOverride(host: *Host, override: game.Hadal.PracticeOverride) !u64 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .practice_override = override });
+        return host.view.admin_token;
+    }
+
+    pub fn submitSchedule(host: *Host, changes: []const game.Hadal.Change) !u64 {
+        if (changes.len == 0) return error.EmptyScheduleChange;
+        var bytes = std.Io.Writer.Allocating.init(host.allocator);
+        defer bytes.deinit();
+        std.zon.stringify.serialize(changes, .{ .whitespace = false }, &bytes.writer) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+        };
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .schedule = bytes.written() });
+        return host.view.admin_token;
+    }
+
+    pub fn submitCleanupDiscs(host: *Host, uid: u32, mode: game.DiscCleanup.Mode) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .cleanup_discs = .{ .uid = uid, .mode = mode } });
+        return host.view.admin_token;
+    }
+
+    pub fn submitApplyLoadout(host: *Host, uid: u32, source: []const u8) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .apply_loadout = .{ .uid = uid, .source = source } });
+        return host.view.admin_token;
+    }
+
+    pub fn submitEdit(host: *Host, uid: u32, source: []const u8) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .edit = .{ .uid = uid, .source = source } });
+        return host.view.admin_token;
+    }
+
+    pub fn submitInspect(host: *Host, uid: u32) !u64 {
+        if (uid == 0) return error.InvalidUid;
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        try host.submitLocked(.{ .inspect = uid });
+        return host.view.admin_token;
+    }
+
+    pub const LoadoutPlanSummary = struct {
+        counts: game.Loadout.PlanCounts = .{},
+        create_weapons: usize = 0,
+        create_discs: usize = 0,
+    };
+
+    /// Computes a read-only loadout diff preview while holding `host.mutex` so
+    /// the worker-owned `Assets` pointer cannot be invalidated mid-plan.
+    pub fn planLoadoutFromView(
+        host: *Host,
+        allocator: std.mem.Allocator,
+        view: *const PlayerView,
+        spec: game.Loadout.Spec,
+    ) !?LoadoutPlanSummary {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const assets_ptr = host.assets orelse return null;
+        var arena: std.heap.ArenaAllocator = .init(allocator);
+        defer arena.deinit();
+        const planned = try game.Loadout.planFromView(arena.allocator(), view, assets_ptr, spec);
+        return .{
+            .counts = planned.counts,
+            .create_weapons = planned.create_weapons,
+            .create_discs = planned.create_discs,
+        };
+    }
+
     pub fn submitBackupForDirectory(host: *Host, uid: ?u32, label: []const u8, expected_data: []const u8) !void {
         try host.submitForDirectory(.{ .backup = .{ .uid = uid, .label = label } }, expected_data);
     }
@@ -221,11 +326,19 @@ pub const Host = struct {
         host.running_data_dir = directory;
     }
 
+    pub fn copyRunningDataDir(host: *Host, allocator: std.mem.Allocator) !?[]u8 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const dir = host.running_data_dir orelse return null;
+        return try allocator.dupe(u8, dir);
+    }
+
     fn submitLocked(host: *Host, command: ManagementCommand) !void {
         if (host.view.state != .running or host.stop_requested.load(.acquire)) return error.ServiceNotRunning;
         if (host.view.admin_pending) return error.ManagementBusy;
         const input: ?[]const u8 = switch (command) {
             .edit => |edit| edit.source,
+            .apply_loadout => |req| req.source,
             .schedule => |source| source,
             .backup => |req| blk: {
                 if (req.label.len > 128) return error.OperationTooLarge;
@@ -235,19 +348,22 @@ pub const Host = struct {
                 if (host.view.online and host.view.player_uid == selection.account.uid) return error.AccountOnline;
                 break :blk null;
             },
-            .kick, .save, .inspect, .training_override => null,
+            .kick, .save, .inspect, .cleanup_discs, .training_override, .practice_override => null,
         };
         if (input) |source| if (source.len > 128 * 1024) return error.OperationTooLarge;
         host.pending_command = switch (command) {
             .edit => |edit| .{ .edit = .{ .uid = edit.uid, .source = try host.allocator.dupe(u8, edit.source) } },
+            .apply_loadout => |req| .{ .apply_loadout = .{ .uid = req.uid, .source = try host.allocator.dupe(u8, req.source) } },
             .schedule => |source| .{ .schedule = try host.allocator.dupe(u8, source) },
             .backup => |req| .{ .backup = .{ .uid = req.uid, .label = if (req.label.len != 0) try host.allocator.dupe(u8, req.label) else "" } },
             else => command,
         };
         host.admin_target = switch (command) {
             .edit => |edit| edit.uid,
+            .apply_loadout => |req| req.uid,
+            .cleanup_discs => |req| req.uid,
             .save, .kick, .inspect => |uid| uid,
-            .schedule, .training_override => 0,
+            .schedule, .training_override, .practice_override => 0,
             .backup => |req| req.uid orelse 0,
             .delete_account => |selection| selection.account.uid,
         };
@@ -292,6 +408,18 @@ pub const Host = struct {
         host.rotations = rotations;
     }
 
+    pub fn shiyuRotationOptions(host: *Host, allocator: std.mem.Allocator) ![]game.Assets.Rotation {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return allocator.dupe(game.Assets.Rotation, host.shiyu_rotations);
+    }
+
+    fn setShiyuRotationOptions(host: *Host, rotations: []const game.Assets.Rotation) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.shiyu_rotations = rotations;
+    }
+
     fn registerPlayer(host: *Host, uid: u32) !void {
         host.mutex.lockUncancelable(host.io);
         defer host.mutex.unlock(host.io);
@@ -312,6 +440,7 @@ pub const Host = struct {
         host.mutex.lockUncancelable(host.io);
         defer host.mutex.unlock(host.io);
         host.view.schedule_zones = calendar.zones;
+        host.view.shiyu_zones = calendar.shiyu_zones;
     }
 
     fn publishTrainingOverride(host: *Host, override: game.Training.TrainingOverride) void {
@@ -321,6 +450,98 @@ pub const Host = struct {
         if (host.on_update) |notify| notify();
     }
 
+    fn publishPracticeOverride(host: *Host, override: game.Hadal.PracticeOverride) void {
+        host.mutex.lockUncancelable(host.io);
+        host.view.practice_override = override;
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+    }
+
+    fn setAssets(host: *Host, assets_ptr: ?*const game.Assets) void {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        host.assets = assets_ptr;
+    }
+
+    pub fn resolveAvatarName(host: *Host, avatar_id: u32, buf: []u8) ?[]const u8 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const locale: game.Assets.Locale = if (isEnglishConsole()) .en else .zh_cn;
+        return BattleHistory.resolveAvatarName(host.assets, locale, avatar_id, buf);
+    }
+
+    pub fn resolveSkillName(host: *Host, skill_id: u32, skill_type: u32, buf: []u8) []const u8 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        const locale: game.Assets.Locale = if (isEnglishConsole()) .en else .zh_cn;
+        return BattleHistory.resolveSkillName(host.assets, locale, skill_id, skill_type, buf);
+    }
+
+    pub fn battleNameLookup(host: *Host) BattleHistory.NameLookup {
+        const Callbacks = struct {
+            fn avatarName(ctx: *anyopaque, avatar_id: u32, buf: []u8) ?[]const u8 {
+                const h: *Host = @ptrCast(@alignCast(ctx));
+                return h.resolveAvatarName(avatar_id, buf);
+            }
+
+            fn skillName(ctx: *anyopaque, skill_id: u32, skill_type: u32, buf: []u8) []const u8 {
+                const h: *Host = @ptrCast(@alignCast(ctx));
+                return h.resolveSkillName(skill_id, skill_type, buf);
+            }
+        };
+        return .{
+            .context = @ptrCast(host),
+            .avatar_name = Callbacks.avatarName,
+            .skill_name = Callbacks.skillName,
+        };
+    }
+
+    pub fn setBattleMonitor(host: *Host, cfg: BattleHistory.MonitorConfig) void {
+        host.battle_monitor.store(@bitCast(cfg), .release);
+    }
+
+    pub fn battleMonitor(host: *const Host) BattleHistory.MonitorConfig {
+        return @bitCast(host.battle_monitor.load(.acquire));
+    }
+
+    fn peekNextBattleSeq(host: *Host) u64 {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.next_seq;
+    }
+
+    pub fn recordBattleSummary(host: *Host, summary: BattleSummary) u64 {
+        return host.recordBattleRecord(summary, .{});
+    }
+
+    pub fn recordBattleRecord(host: *Host, summary: BattleSummary, loadout: BattleLoadoutSnapshot) u64 {
+        host.mutex.lockUncancelable(host.io);
+        const seq = host.battle_history.append(summary, loadout);
+        host.view.battle_summary_seq = seq;
+        host.view.battle_summary_count = @intCast(host.battle_history.count);
+        host.mutex.unlock(host.io);
+        if (host.on_update) |notify| notify();
+        return seq;
+    }
+
+    pub fn latestBattleSummary(host: *Host) ?BattleSummary {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.latest();
+    }
+
+    pub fn copyBattleSummaries(host: *Host, out: []BattleSummary) usize {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.copyNewestFirst(out);
+    }
+
+    pub fn copyBattleRecord(host: *Host, index_from_latest: usize) ?BattleRecord {
+        host.mutex.lockUncancelable(host.io);
+        defer host.mutex.unlock(host.io);
+        return host.battle_history.recordAtNewest(index_from_latest);
+    }
+
     fn publishHotfixSummary(host: *Host, summary: Hotfix.Summary) void {
         host.mutex.lockUncancelable(host.io);
         host.view.hotfix = summary;
@@ -328,26 +549,38 @@ pub const Host = struct {
         if (host.on_update) |notify| notify();
     }
 
+    fn zoneOwnerLabel(owner: game.Hadal.ZoneOwner, english: bool) []const u8 {
+        return switch (owner) {
+            .assault_trial => if (english) "Deadly Assault Trial" else "危局试炼",
+            .assault_extreme => if (english) "Deadly Assault Extreme" else "危局绝境",
+            .shiyu_critical => if (english) "Shiyu Critical Node" else "式舆剧变节点",
+            .fixed_hadal => if (english) "a fixed Shiyu or training entrance" else "常驻式舆或训练入口",
+            .unknown => if (english) "another rotation group" else "其他日程分组",
+        };
+    }
+
     fn finishScheduleIssue(host: *Host, issue: game.Hadal.UpdateIssue) void {
         switch (issue.kind) {
-            .not_assault_entrance => host.finishAdmin(false, serverText("危局日程未修改：仅支持修改危局试炼 1 与危局绝境 1（入口 {d} 使用固定默认期号）。", "Schedule unchanged: only entrances 9 and 16 are editable (entrance {d} is fixed)."), .{issue.entrance_id}),
+            .not_editable_entrance => host.finishAdmin(false, serverText(
+                "日程未修改：仅支持修改式舆剧变节点（1）、危局试炼 1（9）与危局绝境 1（16）（入口 {d} 使用固定默认期号）。",
+                "Schedule unchanged: only entrances 1 (Shiyu), 9 (Trial 1), and 16 (Extreme 1) are editable (entrance {d} is fixed).",
+            ), .{issue.entrance_id}),
             .wrong_group => {
-                const entrance_name = game.Hadal.assaultNodeName(issue.entrance_id) orelse "危局入口";
-                const is_trial = game.Hadal.entranceGroup(issue.entrance_id) == 1001;
+                const entrance_name = game.Hadal.scheduleNodeName(issue.entrance_id) orelse "日程入口";
                 if (isEnglishConsole()) {
-                    const other = if (is_trial) "Deadly Assault Extreme" else "Deadly Assault Trial";
+                    const other = zoneOwnerLabel(issue.zone_owner, true);
                     host.finishAdmin(false, "Schedule unchanged: entrance {d} cannot use zone {d} (belongs to {s}). Use status to list available zones.", .{ issue.entrance_id, issue.zone_id, other });
                 } else {
-                    const other = if (is_trial) "危局绝境" else "危局试炼";
-                    host.finishAdmin(false, "危局日程未修改：{s} 不能使用期号 {d}（属于{s}）。", .{ entrance_name, issue.zone_id, other });
+                    const other = zoneOwnerLabel(issue.zone_owner, false);
+                    host.finishAdmin(false, "日程未修改：{s} 不能使用期号 {d}（属于{s}）。", .{ entrance_name, issue.zone_id, other });
                 }
             },
             .unknown_zone => {
-                const entrance_name = game.Hadal.assaultNodeName(issue.entrance_id) orelse "危局入口";
+                const entrance_name = game.Hadal.scheduleNodeName(issue.entrance_id) orelse "日程入口";
                 if (isEnglishConsole()) {
                     host.finishAdmin(false, "Schedule unchanged: entrance {d} zone {d} does not exist in current templates. Use status to list available zones.", .{ issue.entrance_id, issue.zone_id });
                 } else {
-                    host.finishAdmin(false, "危局日程未修改：{s} 的期号 {d} 不存在于当前版本模板中。", .{ entrance_name, issue.zone_id });
+                    host.finishAdmin(false, "日程未修改：{s} 的期号 {d} 不存在于当前版本模板中。", .{ entrance_name, issue.zone_id });
                 }
             },
         }
@@ -364,9 +597,10 @@ pub const Host = struct {
         };
         if (host.pending_command) |command| switch (command) {
             .edit => |edit| host.allocator.free(edit.source),
+            .apply_loadout => |req| host.allocator.free(req.source),
             .schedule => |source| host.allocator.free(source),
             .backup => |req| if (req.label.len != 0) host.allocator.free(req.label),
-            .kick, .save, .inspect, .delete_account, .training_override => {},
+            .kick, .save, .inspect, .cleanup_discs, .delete_account, .training_override, .practice_override => {},
         };
         host.pending_command = null;
         host.management_done.set(host.io);
@@ -406,6 +640,7 @@ pub const Host = struct {
         defer {
             if (host.snapshot().admin_pending) host.finishAdmin(false, serverText("服务已停止，管理操作未执行。", "The service stopped before the management operation ran."), .{});
             host.mutex.lockUncancelable(host.io);
+            host.view.save_pending = false;
             host.player_ids.deinit(host.allocator);
             host.player_ids = .empty;
             if (host.player_view) |*view| view.deinit(host.allocator);
@@ -461,43 +696,6 @@ const Connection = struct {
     }
 };
 
-test "repeated packets only wake the desktop on a visible status change" {
-    const Observer = struct {
-        var count: usize = 0;
-        fn notify() void {
-            count += 1;
-        }
-    };
-    Observer.count = 0;
-    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused", .on_update = Observer.notify };
-    for (0..100) |_| host.publish(.running, 7, false, true, "ready", .{});
-    try std.testing.expectEqual(1, Observer.count);
-    host.publish(.running, 7, true, true, "ready", .{});
-    host.publish(.running, 7, true, true, "save failed", .{});
-    host.publish(.running, 7, false, false, "offline", .{});
-    try std.testing.expectEqual(4, Observer.count);
-}
-
-test "queued edits keep their submitted online session or offline target" {
-    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
-    host.publish(.running, 7, false, true, "online", .{});
-    {
-        try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
-        defer host.finishAdmin(false, "test complete", .{});
-        try host.verifySubmittedSession(true);
-        host.publish(.running, 7, false, false, "disconnected", .{});
-        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(false));
-        host.publish(.running, 7, false, true, "new session, same UID", .{});
-        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
-    }
-    host.publish(.running, 7, false, false, "offline", .{});
-    try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
-    defer host.finishAdmin(false, "test complete", .{});
-    try host.verifySubmittedSession(false);
-    host.publish(.running, 7, false, true, "now online", .{});
-    try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
-}
-
 const Runtime = struct {
     host: *Host,
     keys: protocol.crypto.Keys,
@@ -507,6 +705,7 @@ const Runtime = struct {
     dispatch: *const http.Dispatch,
     calendar: game.Hadal.Calendar,
     training_override: game.Training.TrainingOverride = .none,
+    practice_override: game.Hadal.PracticeOverride = .none,
     connection: ?Connection = null,
     // Retained across failed saves; accepting another account is forbidden.
     unsaved: ?*Store.Record = null,
@@ -637,7 +836,7 @@ const Runtime = struct {
                 .login => |credentials| runtime.store.createOrLogin(credentials.account, credentials.password) catch |err| switch (err) {
                     error.WrongPassword => break :blk http.sdkFailure(.wrong_password),
                     error.NameTooLong => break :blk http.sdkFailure(.name_too_long),
-                    error.InvalidAccountName => break :blk http.bad_request,
+                    error.InvalidAccountName, error.InvalidPassword => break :blk http.bad_request,
                     else => return err,
                 },
                 .verify, .combo => |credentials| runtime.store.verifyToken(credentials.account_id, credentials.token) orelse
@@ -677,6 +876,7 @@ const Runtime = struct {
                         .address = incoming.from,
                         .transport = .init(runtime.host.allocator, conv, token),
                         .last_rx_ms = now,
+                        .session = .{ .trace_enabled = runtime.host.on_game_trace != null },
                         .on_trace = runtime.host.on_game_trace,
                     };
                     runtime.connection.?.trace(.{ .kind = .begin });
@@ -786,7 +986,7 @@ const Runtime = struct {
         const head = try pb.decodeBorrowed(.stable, pb.stable.PacketHead, a, decoded.head);
         connection.trace(.{ .kind = .rx, .cmd = decoded.command, .packet = head.packet_id, .ack = head.ack_packet_id });
         const account = connection.account.?;
-        const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar, &runtime.training_override) catch |err| switch (err) {
+        const result = game.Messages.handle(a, runtime.assets, account.editPlayer(), &connection.session, decoded.command, decoded.body, head.packet_id, @intCast(@divTrunc(Io.Timestamp.now(io, .real).nanoseconds, std.time.ns_per_ms)), &runtime.calendar, &runtime.training_override, &runtime.practice_override) catch |err| switch (err) {
             error.UnsupportedCommand => {
                 if (!runtime.unhandled_ids.isSet(decoded.command)) {
                     if (runtime.host.on_game_trace != null) {
@@ -822,6 +1022,33 @@ const Runtime = struct {
         if (account.dirty and runtime.unsaved != account and runtime.game_save_due == null)
             runtime.game_save_due = now +% 1000;
         try runtime.queueMessages(connection, result);
+        if (result.battle_summary) |summary| {
+            const mon = runtime.host.battleMonitor();
+            if (mon.enabled and (!mon.filter_test_stages or BattleHistory.shouldRecordMonitored(summary, runtime.assets, mon.include_vr))) {
+                var published = summary;
+                published.uid = if (account.data.player) |p| @backingInt(p.uid) else account.data.id;
+                const ended_ms = Io.Clock.real.now(runtime.host.io).toMilliseconds();
+                published.ended_unix_ms = ended_ms;
+                published.started_unix_ms = ended_ms -| @as(i64, @intCast(@min(published.duration_ms, @as(u64, @intCast(std.math.maxInt(i64))))));
+                const loadout: BattleHistory.BattleLoadoutSnapshot = result.battle_loadout orelse .{};
+                published.seq = runtime.host.peekNextBattleSeq();
+                if (mon.auto_save_reports) {
+                    if (runtime.host.copyRunningDataDir(runtime.host.allocator) catch null) |data_dir| {
+                        defer runtime.host.allocator.free(data_dir);
+                        if (std.fs.path.join(runtime.host.allocator, &.{ data_dir, "battle-reports" }) catch null) |reports_dir| {
+                            defer runtime.host.allocator.free(reports_dir);
+                            _ = BattleHistory.saveStoredReport(runtime.host.allocator, runtime.host.io, reports_dir, .{
+                                .summary = published,
+                                .loadout = loadout,
+                            }, "") catch |err| {
+                                std.log.warn("Auto-save battle report failed ({t})", .{err});
+                            };
+                        }
+                    }
+                }
+                _ = runtime.host.recordBattleRecord(published, loadout);
+            }
+        }
         return if (result.logout_requested) .logout else .handled;
     }
 
@@ -832,16 +1059,21 @@ const Runtime = struct {
 
     fn manage(runtime: *Runtime) !void {
         const host = runtime.host;
-        const command = host.pending_command.?;
         const target = host.admin_target;
         const active = runtime.online();
         const matches = if (active) |c| c.account.?.data.id == target else false;
-        if (command == .edit or command == .kick) try host.verifySubmittedSession(matches);
+        const command = host.pending_command.?;
+        if (command == .edit or command == .apply_loadout or command == .cleanup_discs or command == .kick) try host.verifySubmittedSession(matches);
         if (command == .edit) {
             if (matches) return runtime.applyEdit(active);
             return runtime.applyEdit(null);
         }
+        if (command == .apply_loadout) {
+            if (matches) return runtime.applyLoadout(active);
+            return runtime.applyLoadout(null);
+        }
         switch (command) {
+            .cleanup_discs => |req| return runtime.applyCleanupDiscs(if (matches) active else null, req.mode),
             .delete_account => |selection| {
                 if (matches) return error.AccountOnline;
                 const record = runtime.store.getById(target) orelse return error.AccountNotFound;
@@ -918,10 +1150,10 @@ const Runtime = struct {
                 runtime.calendar = next;
                 host.publishCalendar(&next);
                 if (active) |c| runtime.queueMessages(c, result) catch |err| {
-                    host.finishAdmin(false, serverText("危局期号已保存，通知入队失败（{t}）。请退出账号重登后核对。", "Rotation saved. Notification could not be queued ({t}). Sign out and back in to check."), .{err});
+                    host.finishAdmin(false, serverText("日程期号已保存，通知入队失败（{t}）。请退出账号重登后核对。", "Schedule saved. Notification could not be queued ({t}). Sign out and back in to check."), .{err});
                     return;
                 };
-                host.finishAdmin(true, serverText("危局期号已保存，提交 {d} 项。请退出账号重登后生效。", "Saved {d} rotation changes. Sign out and back in to apply them."), .{changes.len});
+                host.finishAdmin(true, serverText("日程期号已保存，提交 {d} 项。请退出账号重登后生效。", "Saved {d} schedule change(s). Sign out and back in to apply them."), .{changes.len});
             },
             .training_override => |override| {
                 try game.Training.validateOverride(override, runtime.assets);
@@ -937,7 +1169,24 @@ const Runtime = struct {
                 host.publishTrainingOverride(override);
                 host.finishAdmin(true, serverText("VR 训练覆写已更新，下次进入 VR 训练生效。", "VR training override updated; takes effect on next VR training entry."), .{});
             },
-            .edit => unreachable,
+            .practice_override => |override| {
+                try game.Hadal.validatePracticeOverride(override, runtime.assets);
+                var doc: ?Config.Document = Config.readDocument(host.allocator, host.io, host.config_path) catch |err| switch (err) {
+                    error.FileNotFound => null,
+                    else => return err,
+                };
+                defer if (doc) |*d| d.deinit();
+                var paths = if (doc) |d| d.paths else Config.Paths{};
+                paths.practice_override = override;
+                try Config.savePaths(host.allocator, host.io, host.config_path, paths);
+                runtime.practice_override = override;
+                host.publishPracticeOverride(override);
+                switch (override) {
+                    .none => host.finishAdmin(true, serverText("木桩本 Boss 练习覆写已关闭。", "Wood dummy Boss practice override disabled."), .{}),
+                    .target => |t| host.finishAdmin(true, serverText("木桩本练习目标已更新（zone {d} / layer {d} / buff {d}），下次进本或重开生效。", "Practice target updated (zone {d} / layer {d} / buff {d}); applies on next entry or retry."), .{ t.zone_id, t.layer_index, t.layer_item_id }),
+                }
+            },
+            .edit, .apply_loadout => unreachable,
         }
     }
 
@@ -1008,8 +1257,103 @@ const Runtime = struct {
             .avatar => .{ serverText("角色", "agents"), 1 },
             .weapons => |items| .{ serverText("音擎", "W-Engines"), items.len },
             .discs => |items| .{ serverText("驱动盘", "Drive Discs"), items.len },
+            .equipped_weapon => .{ serverText("已装音擎", "equipped W-Engine"), 1 },
+            .equipped_disc => .{ serverText("已装驱动盘", "equipped Drive Disc"), 1 },
         };
         host.finishAdmin(true, serverText("UID {d}：已处理 {s} x {d}（{s}）", "UID {d}: {s} x {d} ({s})"), .{ request.uid, action, count, if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline") });
+    }
+
+    fn applyLoadout(runtime: *Runtime, connection: ?*Connection) !void {
+        const host = runtime.host;
+        const uid = host.admin_target;
+        const account = try runtime.findPlayer(uid);
+        if (connection) |c| {
+            if (c.account != account) return error.PlayerNotOnline;
+        }
+        if (runtime.unsaved == account or (connection == null and account.dirty)) return error.RetrySaveFirst;
+        var arena: std.heap.ArenaAllocator = .init(host.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const source = host.pending_command.?.apply_loadout.source;
+        var diag: std.zon.parse.Diagnostics = undefined;
+        const spec = game.Loadout.parseWithDiagnostics(host.allocator, a, source, &diag) catch |err| {
+            if (err == error.ParseZon and diag.errors.len != 0) {
+                const loc = diag.errors[0].loc;
+                host.finishAdmin(false, serverText("UID {d}：配装文件第 {d} 行第 {d} 列格式错误。", "UID {d}: invalid loadout file at line {d}, column {d}."), .{ uid, loc.line + 1, loc.column + 1 });
+                return;
+            }
+            return err;
+        };
+        const outcome = try game.Loadout.apply(a, runtime.assets, account.editPlayer(), spec);
+        if (account.dirty) runtime.store.saveSynced(account) catch |err| {
+            if (runtime.current == account) runtime.unsaved = account;
+            runtime.report(.running, serverText("账号保存失败：{t}，请重试保存", "Account save failed ({t}). Retry saving."), .{err});
+            host.finishAdmin(false, serverText("UID {d}：配装已应用但保存失败（{t}），未同步到客户端。请重试保存后重新登录。", "UID {d}: loadout applied in memory but save failed ({t}). Retry saving and sign in again."), .{ uid, err });
+            return;
+        };
+        if (connection) |c| {
+            runtime.report(.running, serverText("在线账号已保存", "Online account saved"), .{});
+            runtime.queueMessages(c, outcome.result) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：配装已保存，但在线同步发送失败（{t}），请重新登录查看。", "UID {d}: loadout saved, but online sync failed to queue ({t}). Sign in again to refresh."), .{ uid, err });
+                return;
+            };
+            runtime.flush(milliseconds(host.io)) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：配装已保存，同步包发送失败（{t}），请重登确认。", "UID {d}: loadout saved, but sync send failed ({t}). Check in game."), .{ uid, err });
+                return;
+            };
+        }
+        host.finishAdmin(true, serverText("UID {d}：配装完成（保留 {d} / 复用 {d} / 新建 {d} / 卸下 {d}，{s}）", "UID {d}: loadout applied (kept {d}, reused {d}, created {d}, unequipped {d}, {s})"), .{
+            uid,
+            outcome.counts.kept,
+            outcome.counts.reused,
+            outcome.counts.created,
+            outcome.counts.unequipped,
+            if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline"),
+        });
+    }
+
+    fn applyCleanupDiscs(runtime: *Runtime, connection: ?*Connection, mode: game.DiscCleanup.Mode) !void {
+        const host = runtime.host;
+        const uid = host.admin_target;
+        const account = try runtime.findPlayer(uid);
+        if (connection) |c| {
+            if (c.account != account) return error.PlayerNotOnline;
+        }
+        if (runtime.unsaved == account or (connection == null and account.dirty)) return error.RetrySaveFirst;
+        var arena: std.heap.ArenaAllocator = .init(host.allocator);
+        defer arena.deinit();
+        const outcome = try game.DiscCleanup.apply(arena.allocator(), runtime.assets, account.editPlayer(), mode);
+        if (outcome.deleted_count == 0) {
+            host.finishAdmin(true, serverText("UID {d}：没有符合条件的闲置驱动盘，未做改动（保留已装备 {d} / 已锁定 {d} / 其余 {d}）。", "UID {d}: no matching idle Drive Discs to remove (kept equipped {d}, locked {d}, other {d})."), .{
+                uid, outcome.preview.equipped_kept, outcome.preview.locked_kept, outcome.preview.other_kept,
+            });
+            return;
+        }
+        if (account.dirty) runtime.store.saveSynced(account) catch |err| {
+            if (runtime.current == account) runtime.unsaved = account;
+            runtime.report(.running, serverText("账号保存失败：{t}，请重试保存", "Account save failed ({t}). Retry saving."), .{err});
+            host.finishAdmin(false, serverText("UID {d}：驱动盘已清理但保存失败（{t}），未同步到客户端。请重试保存后重新登录。", "UID {d}: Drive Discs cleaned in memory but save failed ({t}). Retry saving and sign in again."), .{ uid, err });
+            return;
+        };
+        if (connection) |c| {
+            runtime.report(.running, serverText("在线账号已保存", "Online account saved"), .{});
+            runtime.queueMessages(c, outcome.result) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：驱动盘清理已保存，但在线同步发送失败（{t}），请重新登录查看。", "UID {d}: Drive Disc cleanup saved, but online sync failed to queue ({t}). Sign in again to refresh."), .{ uid, err });
+                return;
+            };
+            runtime.flush(milliseconds(host.io)) catch |err| {
+                host.finishAdmin(false, serverText("UID {d}：驱动盘清理已保存，同步包发送失败（{t}），请重登确认。", "UID {d}: Drive Disc cleanup saved, but sync send failed ({t}). Check in game."), .{ uid, err });
+                return;
+            };
+        }
+        host.finishAdmin(true, serverText("UID {d}：已清理闲置驱动盘 {d} 件（保留已装备 {d} / 已锁定 {d} / 其余 {d}，{s}）", "UID {d}: removed {d} idle Drive Disc(s) (kept equipped {d}, locked {d}, other {d}, {s})"), .{
+            uid,
+            outcome.deleted_count,
+            outcome.preview.equipped_kept,
+            outcome.preview.locked_kept,
+            outcome.preview.other_kept,
+            if (connection != null) @as([]const u8, serverText("已保存并同步", "saved and synced")) else serverText("离线已保存", "saved offline"),
+        });
     }
 
     fn flush(runtime: *Runtime, now: u32) !void {
@@ -1091,11 +1435,12 @@ fn run(host: *Host) !void {
     const io = host.io;
     const gpa = host.allocator;
     const wordmark = [_][]const u8{
-        "    ____   __                   __    __",
-        "   / __ \\ / /_   ____ _  ___   / /_  / /_   ____   ____",
-        "  / /_/ // __ \\ / __ `/ / _ \\ / __/ / __ \\ / __ \\ / __ \\",
-        " / ____// / / // /_/ / /  __// /_  / / / // /_/ // / / /",
-        "/_/    /_/ /_/ \\__,_/  \\___/ \\__/ /_/ /_/ \\____//_/ /_/",
+        "██████╗  ██╗  ██╗  █████╗  ███████╗ ██████╗ ██╗  ██╗  █████╗  ███╗   ██╗",
+        "██╔══██╗ ██║  ██║ ██╔══██╗ ██╔════╝ ╚═██╔═╝ ██║  ██║ ██╔══██╗ ████╗  ██║",
+        "██████╔╝ ███████║ ███████║ █████╗     ██║   ███████║ ██║  ██║ ██╔██╗ ██║",
+        "██╔═══╝  ██╔══██║ ██╔══██║ ██╔══╝     ██║   ██╔══██║ ██║  ██║ ██║╚██╗██║",
+        "██║      ██║  ██║ ██║  ██║ ███████╗   ██║   ██║  ██║ ╚█████╔╝ ██║ ╚████║",
+        "╚═╝      ╚═╝  ╚═╝ ╚═╝  ╚═╝ ╚══════╝   ╚═╝   ╚═╝  ╚═╝  ╚════╝  ╚═╝  ╚═══╝",
     };
     for (wordmark) |row| std.log.info("{s}", .{row});
     std.log.info("Phaethon " ++ @import("release").version ++ " / " ++ client_version, .{});
@@ -1163,10 +1508,35 @@ fn run(host: *Host) !void {
         return err;
     };
     defer assets.deinit();
+    switch (Hotfix.checkAssetRevision(
+        assets.metadata.client_version,
+        assets.metadata.data_revision,
+        client_version,
+        effective_hotfix.cdn.design_data.data_revision,
+    )) {
+        .aligned => std.log.info(
+            "Assets loaded: client={s} data_revision={s}",
+            .{ assets.metadata.client_version, assets.metadata.data_revision },
+        ),
+        .client_version_mismatch => std.log.warn(
+            "Asset client_version mismatch: assets={s} (data_revision={s}), server={s}",
+            .{ assets.metadata.client_version, assets.metadata.data_revision, client_version },
+        ),
+        .data_revision_mismatch => std.log.warn(
+            "Asset data_revision mismatch: assets={s}, active hotfix={s} (template stats may drift from live hotfix)",
+            .{ assets.metadata.data_revision, effective_hotfix.cdn.design_data.data_revision },
+        ),
+    }
     try game.Training.validateOverride(config.training_override, &assets);
     host.publishTrainingOverride(config.training_override);
+    try game.Hadal.validatePracticeOverride(config.practice_override, &assets);
+    host.publishPracticeOverride(config.practice_override);
     host.setRotationOptions(assets.rotations);
     defer host.setRotationOptions(&.{});
+    host.setShiyuRotationOptions(assets.shiyu_rotations);
+    defer host.setShiyuRotationOptions(&.{});
+    host.setAssets(&assets);
+    defer host.setAssets(null);
     var data_dir = try Io.Dir.cwd().createDirPathOpen(io, config.data_dir, .{ .open_options = .{ .iterate = true } });
     defer data_dir.close(io);
     var lease = Store.Lease.acquire(io, data_dir) catch |err| {
@@ -1218,6 +1588,7 @@ fn run(host: *Host) !void {
         .dispatch = &dispatch,
         .calendar = calendar,
         .training_override = config.training_override,
+        .practice_override = config.practice_override,
         .packet_arena = .init(gpa),
         .kcp_output = .init(gpa),
     };
@@ -1342,6 +1713,8 @@ fn serve(runtime: *Runtime) !void {
                             }
                         } else if (host.pending_command != null and host.pending_command.? == .training_override) {
                             host.finishAdmin(false, serverText("VR 训练覆写保存失败（{t}）。", "Could not save VR training override ({t})."), .{err});
+                        } else if (host.pending_command != null and host.pending_command.? == .practice_override) {
+                            host.finishAdmin(false, serverText("木桩本练习覆写未更新（{t}）。", "Practice override unchanged ({t})."), .{err});
                         } else if (err == error.TargetSessionChanged) {
                             host.finishAdmin(false, serverText("UID {d}：登录状态已变化，操作未执行。请刷新后重试。", "UID {d}: session changed. Refresh and retry."), .{host.admin_target});
                         } else host.finishAdmin(false, serverText("UID {d}：操作失败（{t}）。", "UID {d}: operation failed ({t})."), .{ host.admin_target, err });
@@ -1417,7 +1790,7 @@ fn milliseconds(io: Io) u32 {
 test "schedule rejection messages identify entrance, zone ID and mismatch kind" {
     var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
 
-    host.finishScheduleIssue(.{ .entrance_id = 16, .zone_id = 690531, .kind = .wrong_group });
+    host.finishScheduleIssue(.{ .entrance_id = 16, .zone_id = 690531, .kind = .wrong_group, .zone_owner = .assault_trial });
     const wrong_group = std.mem.sliceTo(&host.view.admin_result, 0);
     try std.testing.expect(!host.view.admin_ok);
     try std.testing.expect(std.mem.find(u8, wrong_group, "危局绝境 1") != null);
@@ -1425,12 +1798,177 @@ test "schedule rejection messages identify entrance, zone ID and mismatch kind" 
     try std.testing.expect(std.mem.find(u8, wrong_group, "危局试炼") != null);
     try std.testing.expect(std.mem.find(u8, wrong_group, "status") == null);
 
+    host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 6905411, .kind = .wrong_group, .zone_owner = .assault_trial });
+    const shiyu_da = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(std.mem.find(u8, shiyu_da, "式舆剧变节点") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_da, "6905411") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_da, "危局试炼") != null);
+
+    host.finishScheduleIssue(.{ .entrance_id = 9, .zone_id = 62001, .kind = .wrong_group, .zone_owner = .shiyu_critical });
+    const da_shiyu = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(std.mem.find(u8, da_shiyu, "危局试炼 1") != null);
+    try std.testing.expect(std.mem.find(u8, da_shiyu, "62001") != null);
+    try std.testing.expect(std.mem.find(u8, da_shiyu, "式舆剧变节点") != null);
+
+    host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 61001, .kind = .wrong_group, .zone_owner = .fixed_hadal });
+    const shiyu_perm = std.mem.sliceTo(&host.view.admin_result, 0);
+    try std.testing.expect(std.mem.find(u8, shiyu_perm, "式舆剧变节点") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_perm, "61001") != null);
+    try std.testing.expect(std.mem.find(u8, shiyu_perm, "常驻式舆") != null);
+
     host.finishScheduleIssue(.{ .entrance_id = 9, .zone_id = 690571, .kind = .unknown_zone });
     const unknown_zone = std.mem.sliceTo(&host.view.admin_result, 0);
     try std.testing.expect(std.mem.find(u8, unknown_zone, "危局试炼 1") != null);
     try std.testing.expect(std.mem.find(u8, unknown_zone, "690571") != null);
     try std.testing.expect(std.mem.find(u8, unknown_zone, "不存在") != null);
 
-    host.finishScheduleIssue(.{ .entrance_id = 1, .zone_id = 620661, .kind = .not_assault_entrance });
-    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&host.view.admin_result, 0), "入口 1") != null);
+    host.finishScheduleIssue(.{ .entrance_id = 13, .zone_id = 620671, .kind = .not_editable_entrance });
+    try std.testing.expect(std.mem.find(u8, std.mem.sliceTo(&host.view.admin_result, 0), "入口 13") != null);
+
+    try std.testing.expectError(error.EmptyScheduleChange, host.submitSchedule(&.{}));
+    try std.testing.expectError(error.ServiceNotRunning, host.submitSchedule(&.{.{ .entrance_id = 1, .zone_id = 62001 }}));
+}
+
+test "battle summary ring buffer wraps oldest entries, returns newest-first and notifies observers" {
+    const Observer = struct {
+        var count: usize = 0;
+        fn notify() void {
+            count += 1;
+        }
+    };
+    Observer.count = 0;
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused", .on_update = Observer.notify };
+    try std.testing.expectEqual(@as(?BattleSummary, null), host.latestBattleSummary());
+
+    for (1..21) |i| {
+        const seq = host.recordBattleSummary(.{
+            .uid = 7,
+            .scene_id = @intCast(19800100 + i),
+            .duration_ms = 10_000,
+            .total_damage = i * 1000,
+            .total_dps = i * 100,
+        });
+        try std.testing.expectEqual(@as(u64, i), seq);
+    }
+
+    const snap = host.snapshot();
+    try std.testing.expectEqual(@as(u64, 20), snap.battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, battle_history_capacity), snap.battle_summary_count);
+    try std.testing.expectEqual(@as(usize, 20), Observer.count);
+
+    const latest = host.latestBattleSummary().?;
+    try std.testing.expectEqual(@as(u64, 20), latest.seq);
+    try std.testing.expectEqual(@as(u32, 19800120), latest.scene_id);
+
+    var buf: [battle_history_capacity]BattleSummary = undefined;
+    const copied = host.copyBattleSummaries(&buf);
+    try std.testing.expectEqual(battle_history_capacity, copied);
+    for (0..copied) |i| {
+        try std.testing.expectEqual(@as(u64, 20 - i), buf[i].seq);
+    }
+}
+
+test "battle summary concurrent snapshots remain monotonic and bounded" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+    const Writer = struct {
+        fn run(h: *Host) void {
+            for (1..201) |i| {
+                _ = h.recordBattleSummary(.{
+                    .uid = 9,
+                    .duration_ms = 1000,
+                    .total_damage = i * 10,
+                    .total_dps = i * 10,
+                });
+            }
+        }
+    };
+    const Reader = struct {
+        fn run(h: *Host) void {
+            var prev_seq: u64 = 0;
+            var out: [battle_history_capacity]BattleSummary = undefined;
+            for (0..200) |_| {
+                const snap = h.snapshot();
+                std.debug.assert(snap.battle_summary_seq >= prev_seq);
+                std.debug.assert(snap.battle_summary_count <= battle_history_capacity);
+                prev_seq = snap.battle_summary_seq;
+                const n = h.copyBattleSummaries(&out);
+                std.debug.assert(n <= battle_history_capacity);
+                if (n > 1) for (1..n) |j| {
+                    std.debug.assert(out[j - 1].seq == out[j].seq + 1);
+                };
+                if (h.latestBattleSummary()) |latest| {
+                    std.debug.assert(latest.uid == 9);
+                    std.debug.assert(latest.seq >= prev_seq);
+                }
+            }
+        }
+    };
+    var wf = try std.testing.io.concurrent(Writer.run, .{&host});
+    var rf = try std.testing.io.concurrent(Reader.run, .{&host});
+    wf.await(std.testing.io);
+    rf.await(std.testing.io);
+    try std.testing.expectEqual(@as(u64, 200), host.snapshot().battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, battle_history_capacity), host.snapshot().battle_summary_count);
+}
+
+test "Host startup reset clears stale save_pending and battle history" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+    host.requestSave();
+    _ = host.recordBattleSummary(.{
+        .uid = 5,
+        .duration_ms = 2_000,
+        .total_damage = 10_000,
+        .total_dps = 5_000,
+    });
+    try std.testing.expect(host.snapshot().save_pending);
+    try std.testing.expect(host.latestBattleSummary() != null);
+    try std.testing.expect(host.copyBattleRecord(0) != null);
+
+    host.mutex.lockUncancelable(host.io);
+    host.resetTransientStateLocked();
+    host.mutex.unlock(host.io);
+
+    const snap = host.snapshot();
+    try std.testing.expect(!snap.save_pending);
+    try std.testing.expectEqual(@as(u64, 0), snap.battle_summary_seq);
+    try std.testing.expectEqual(@as(u16, 0), snap.battle_summary_count);
+    try std.testing.expectEqual(@as(?BattleSummary, null), host.latestBattleSummary());
+    try std.testing.expectEqual(@as(?BattleRecord, null), host.copyBattleRecord(0));
+}
+
+test "repeated packets only wake the desktop on a visible status change" {
+    const Observer = struct {
+        var count: usize = 0;
+        fn notify() void {
+            count += 1;
+        }
+    };
+    Observer.count = 0;
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused", .on_update = Observer.notify };
+    for (0..100) |_| host.publish(.running, 7, false, true, "ready", .{});
+    try std.testing.expectEqual(1, Observer.count);
+    host.publish(.running, 7, true, true, "ready", .{});
+    host.publish(.running, 7, true, true, "save failed", .{});
+    host.publish(.running, 7, false, false, "offline", .{});
+    try std.testing.expectEqual(4, Observer.count);
+}
+
+test "queued edits keep their submitted online session or offline target" {
+    var host: Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
+    host.publish(.running, 7, false, true, "online", .{});
+    {
+        try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
+        defer host.finishAdmin(false, "test complete", .{});
+        try host.verifySubmittedSession(true);
+        host.publish(.running, 7, false, false, "disconnected", .{});
+        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(false));
+        host.publish(.running, 7, false, true, "new session, same UID", .{});
+        try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
+    }
+    host.publish(.running, 7, false, false, "offline", .{});
+    try host.submit(.{ .edit = .{ .uid = 7, .source = "test" } });
+    defer host.finishAdmin(false, "test complete", .{});
+    try host.verifySubmittedSession(false);
+    host.publish(.running, 7, false, true, "now online", .{});
+    try std.testing.expectError(error.TargetSessionChanged, host.verifySubmittedSession(true));
 }

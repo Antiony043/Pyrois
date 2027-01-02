@@ -123,12 +123,16 @@ fn isWeaponEquipped(avatars: []const Player.Avatar, uid: Player.WeaponUid) bool 
 pub fn applyGraduation(allocator: Allocator, player: *Player, assets: *const Assets, entries: []const Entry) !void {
     var next_weapon_offset: u32 = 0;
     for (player.weapons.items) |w| {
-        const idx = @backingInt(w.uid) - 0x10000;
+        const raw = @backingInt(w.uid);
+        if (raw < 0x10000 or raw > 0x1ffff) return error.InvalidPlayerState;
+        const idx = raw - 0x10000;
         if (idx >= next_weapon_offset) next_weapon_offset = idx + 1;
     }
     var next_disc_offset: u32 = 0;
     for (player.equipment.items) |d| {
-        const idx = @backingInt(d.uid) - 0x20000;
+        const raw = @backingInt(d.uid);
+        if (raw < 0x20000 or raw > 0x2ffff) return error.InvalidPlayerState;
+        const idx = raw - 0x20000;
         if (idx >= next_disc_offset) next_disc_offset = idx + 1;
     }
 
@@ -309,4 +313,20 @@ test "preset validateEntries diagnoses drift and applyGraduation degrades safely
     for (anby.equipment.values()) |slot_ref| {
         try std.testing.expectEqual(Player.DiscRef.none, slot_ref);
     }
+
+    // applyGraduation rejects out-of-range weapon or disc UIDs without unsigned underflow.
+    var bad_weapon_player = try Player.initNew(a, &assets, @fromBackingInt(3));
+    defer bad_weapon_player.deinit(a);
+    bad_weapon_player.weapons.items[0].uid = @fromBackingInt(@as(u32, 0x0ffff));
+    try std.testing.expectError(error.InvalidPlayerState, applyGraduation(a, &bad_weapon_player, &assets, &.{}));
+
+    var bad_disc_player = try Player.initNew(a, &assets, @fromBackingInt(4));
+    defer bad_disc_player.deinit(a);
+    try bad_disc_player.equipment.append(a, .{
+        .uid = @fromBackingInt(@as(u32, 0x1ffff)),
+        .id = @fromBackingInt(valid_disc_id),
+        .level = 1,
+        .star = 5,
+    });
+    try std.testing.expectError(error.InvalidPlayerState, applyGraduation(a, &bad_disc_player, &assets, &.{}));
 }

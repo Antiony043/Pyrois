@@ -5,6 +5,7 @@
 //! and are selected at compile time through `desc.zig`. Cross-version stable
 //! packet headers and save schema 1 definitions live in `aethon_stable.zig`.
 const std = @import("std");
+pub const KeyValue = @import("protobuf.zig").KeyValue;
 
 // ============================================================================
 // Wire Enums (non-exhaustive enum(i32) tolerating client additions)
@@ -907,7 +908,7 @@ pub const NpcInfo = struct {
     pub const pb_desc_name = "NpcInfo";
     is_active: bool = false,
     npc_id: u32 = 0,
-    interacts_info: std.ArrayList(NpcInfoInteractsInfoEntry) = .empty,
+    interacts_info: std.ArrayList(KeyValue(u32, ?InteractInfo)) = .empty,
 
     pub const init: @This() = .{};
 };
@@ -1089,6 +1090,126 @@ pub const EnterFloorScNotify = struct {
     control_entity: ?SceneEntityInfo = null,
     scene_id: u32 = 0,
     pos: ?Vector3 = null,
+    big_scene_team: ?BigSceneTeamData = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonFloorInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonFloorInfo";
+    floor_id: u32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonHadalInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonHadalInfo";
+    layer_index: u32 = 0,
+    room_index: u32 = 0,
+    layer_item_id: u32 = 0,
+    zone_id: u32 = 0,
+    sub_layer_index: u32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonSeedInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonSeedInfo";
+    seed: u32 = 0,
+    quest_id: u32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonInfo";
+    floor_list: std.ArrayList(BigSceneDungeonFloorInfo) = .empty,
+    big_scene_id: u32 = 0,
+    dungeon_uid: u32 = 0,
+    hadal_info: ?BigSceneDungeonHadalInfo = null,
+    seed_info: ?BigSceneDungeonSeedInfo = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEnterScNotify = struct {
+    pub const pb_desc_name = "BigSceneDungeonEnterScNotify";
+    dungeon_info: ?BigSceneDungeonInfo = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonHadalEnd = struct {
+    pub const pb_desc_name = "BigSceneDungeonHadalEnd";
+    fight_result: ?FightResult = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEndInfo = struct {
+    pub const pb_desc_name = "BigSceneDungeonEndInfo";
+    score: u32 = 0,
+    param: u32 = 0,
+    end_type: u32 = 0,
+    hadal_end: ?BigSceneDungeonHadalEnd = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const EndBigSceneDungeonCsReq = struct {
+    pub const pb_desc_name = "EndBigSceneDungeonCsReq";
+    end_info: ?BigSceneDungeonEndInfo = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const EndBigSceneDungeonScRsp = struct {
+    pub const pb_desc_name = "EndBigSceneDungeonScRsp";
+    retcode: i32 = 0,
+
+    pub const init: @This() = .{};
+};
+
+pub const RestartBigSceneDungeonCsReq = struct {
+    pub const pb_desc_name = "RestartBigSceneDungeonCsReq";
+
+    pub const init: @This() = .{};
+};
+
+pub const LeaveBigSceneDungeonCsReq = struct {
+    pub const pb_desc_name = "LeaveBigSceneDungeonCsReq";
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonQuestResult = struct {
+    pub const pb_desc_name = "BigSceneDungeonQuestResult";
+    quest_id: u32 = 0,
+    rank: u32 = 0,
+    avatar_contribution_list: std.ArrayList(AvatarContributionInfo) = .empty,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonHadalSummary = struct {
+    pub const pb_desc_name = "BigSceneDungeonHadalSummary";
+    hadal_summary: ?HadalDungeonSummary = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEndSummary = struct {
+    pub const pb_desc_name = "BigSceneDungeonEndSummary";
+    hadal_summary: ?BigSceneDungeonHadalSummary = null,
+    quest_result: ?BigSceneDungeonQuestResult = null,
+
+    pub const init: @This() = .{};
+};
+
+pub const BigSceneDungeonEndScNotify = struct {
+    pub const pb_desc_name = "BigSceneDungeonEndScNotify";
+    summary: ?BigSceneDungeonEndSummary = null,
+    result: u32 = 0,
 
     pub const init: @This() = .{};
 };
@@ -1231,7 +1352,7 @@ pub const SceneEntityInfo = struct {
     config_id: u32 = 0,
     position: ?Vector3 = null,
     rotation: ?Vector3 = null,
-    member_variables: std.ArrayList(StringIntEntry) = .empty,
+    member_variables: std.ArrayList(KeyValue([]const u8, i32)) = .empty,
     entity: ?union(enum) {
         Avatar: SceneAvatarInfo,
         Monster: SceneMonsterInfo,
@@ -1269,14 +1390,6 @@ pub const SceneGroupInfo = struct {
 pub const SceneMonsterInfo = struct {
     pub const pb_desc_name = "SceneMonsterInfo";
     monster_id: i32 = 0,
-
-    pub const init: @This() = .{};
-};
-
-pub const StringIntEntry = struct {
-    pub const pb_desc_name = "StringIntEntry";
-    key: []const u8 = "",
-    value: i32 = 0,
 
     pub const init: @This() = .{};
 };
@@ -1391,7 +1504,7 @@ pub const AvatarSync = struct {
 pub const AvatarUnitInfo = struct {
     pub const pb_desc_name = "AvatarUnitInfo";
     avatar_id: u32 = 0,
-    properties: std.ArrayList(AvatarUnitInfoPropertiesEntry) = .empty,
+    properties: std.ArrayList(KeyValue(u32, i32)) = .empty,
 
     pub const init: @This() = .{};
 };
@@ -1434,7 +1547,7 @@ pub const BuddySync = struct {
 pub const BuddyUnitInfo = struct {
     pub const pb_desc_name = "BuddyUnitInfo";
     buddy_id: u32 = 0,
-    properties: std.ArrayList(BuddyUnitInfoPropertiesEntry) = .empty,
+    properties: std.ArrayList(KeyValue(u32, i32)) = .empty,
     type: ?BuddyUnitType = null,
 
     pub const init: @This() = .{};
@@ -1813,6 +1926,15 @@ pub const AvatarContributionInfo = struct {
     pub const init: @This() = .{};
 };
 
+pub const BattleAnomalyStats = struct {
+    pub const pb_desc_name = "BattleAnomalyStats";
+    anomaly_type: u32 = 0,
+    count: u32 = 0,
+    damage: i64 = 0,
+
+    pub const init: @This() = .{};
+};
+
 pub const BattleAvatarStats = struct {
     pub const pb_desc_name = "BattleAvatarStats";
     avatar_id: u32 = 0,
@@ -1822,6 +1944,8 @@ pub const BattleAvatarStats = struct {
     damage: i64 = 0,
     skill_list: std.ArrayList(BattleSkillStats) = .empty,
     cur_hp: i32 = 0,
+    skill_damage: i64 = 0,
+    anomaly_list: std.ArrayList(BattleAnomalyStats) = .empty,
 
     pub const init: @This() = .{};
 };
@@ -1838,14 +1962,6 @@ pub const BattleDataRecord = struct {
     pub const pb_desc_name = "BattleDataRecord";
     avatar_member_list: std.ArrayList(BattleRecordMemberData) = .empty,
     buddy_member_data: ?BattleRecordMemberData = null,
-
-    pub const init: @This() = .{};
-};
-
-pub const BattleDataRecordMapEntry = struct {
-    pub const pb_desc_name = "BattleDataRecordMapEntry";
-    key: u32 = 0,
-    value: ?BattleDataRecord = null,
 
     pub const init: @This() = .{};
 };
@@ -2063,7 +2179,7 @@ pub const GetHadalZoneDataScRsp = struct {
 
 pub const HadalDungeonSummary = struct {
     pub const pb_desc_name = "HadalDungeonSummary";
-    battle_data_record_map: std.ArrayList(BattleDataRecordMapEntry) = .empty,
+    battle_data_record_map: std.ArrayList(KeyValue(u32, ?BattleDataRecord)) = .empty,
 
     pub const init: @This() = .{};
 };
@@ -2124,7 +2240,7 @@ pub const LayerRecord = struct {
     avatar_id_list: std.ArrayList(u32) = .empty,
     layer_item_id: u32 = 0,
     room_index: u32 = 0,
-    battle_data_record_map: std.ArrayList(LayerRecordBattleDataRecordMapEntry) = .empty,
+    battle_data_record_map: std.ArrayList(KeyValue(u32, ?BattleDataRecord)) = .empty,
 
     pub const init: @This() = .{};
 };
@@ -2312,25 +2428,9 @@ pub const HollowData = struct {
     pub const init: @This() = .{};
 };
 
-pub const InputKeyMapEntry = struct {
-    pub const pb_desc_name = "InputKeyMapEntry";
-    key: u32 = 0,
-    value: i32 = 0,
-
-    pub const init: @This() = .{};
-};
-
 pub const InputSettings = struct {
     pub const pb_desc_name = "InputSettings";
-    input_key_map: std.ArrayList(InputKeyMapEntry) = .empty,
-
-    pub const init: @This() = .{};
-};
-
-pub const InputSettingsMapEntry = struct {
-    pub const pb_desc_name = "InputSettingsMapEntry";
-    key: u32 = 0,
-    value: ?InputSettings = null,
+    input_key_map: std.ArrayList(KeyValue(u32, i32)) = .empty,
 
     pub const init: @This() = .{};
 };
@@ -2431,7 +2531,7 @@ pub const QuestInfo = struct {
 
 pub const SystemSettings = struct {
     pub const pb_desc_name = "SystemSettings";
-    input_settings_map: std.ArrayList(InputSettingsMapEntry) = .empty,
+    input_settings_map: std.ArrayList(KeyValue(u32, ?InputSettings)) = .empty,
 
     pub const init: @This() = .{};
 };
@@ -2452,60 +2552,8 @@ pub const VideoGetInfoCsReq = struct {
 pub const VideoGetInfoScRsp = struct {
     pub const pb_desc_name = "VideoGetInfoScRsp";
     retcode: i32 = 0,
-    video_key_map: std.ArrayList(VideoGetInfoScRspVideoKeyMapEntry) = .empty,
-    video_key_v2_map: std.ArrayList(VideoGetInfoScRspVideoKeyV2MapEntry) = .empty,
-
-    pub const init: @This() = .{};
-};
-
-// ============================================================================
-// Named Protobuf Map Entries (<Owner><Field>Entry)
-// ============================================================================
-
-pub const AvatarUnitInfoPropertiesEntry = struct {
-    pub const pb_desc_name = "AvatarUnitInfoPropertiesEntry";
-    key: u32 = 0,
-    value: i32 = 0,
-
-    pub const init: @This() = .{};
-};
-
-pub const BuddyUnitInfoPropertiesEntry = struct {
-    pub const pb_desc_name = "BuddyUnitInfoPropertiesEntry";
-    key: u32 = 0,
-    value: i32 = 0,
-
-    pub const init: @This() = .{};
-};
-
-pub const LayerRecordBattleDataRecordMapEntry = struct {
-    pub const pb_desc_name = "LayerRecordBattleDataRecordMapEntry";
-    key: u32 = 0,
-    value: ?BattleDataRecord = null,
-
-    pub const init: @This() = .{};
-};
-
-pub const NpcInfoInteractsInfoEntry = struct {
-    pub const pb_desc_name = "NpcInfoInteractsInfoEntry";
-    key: u32 = 0,
-    value: ?InteractInfo = null,
-
-    pub const init: @This() = .{};
-};
-
-pub const VideoGetInfoScRspVideoKeyMapEntry = struct {
-    pub const pb_desc_name = "VideoGetInfoScRspVideoKeyMapEntry";
-    key: u32 = 0,
-    value: u64 = 0,
-
-    pub const init: @This() = .{};
-};
-
-pub const VideoGetInfoScRspVideoKeyV2MapEntry = struct {
-    pub const pb_desc_name = "VideoGetInfoScRspVideoKeyV2MapEntry";
-    key: u32 = 0,
-    value: []const u8 = "",
+    video_key_map: std.ArrayList(KeyValue(u32, u64)) = .empty,
+    video_key_v2_map: std.ArrayList(KeyValue(u32, []const u8)) = .empty,
 
     pub const init: @This() = .{};
 };

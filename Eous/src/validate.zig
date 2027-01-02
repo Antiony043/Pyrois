@@ -24,6 +24,12 @@ pub const FileCheck = union(enum) {
     non_empty_binary,
 };
 
+pub const ParameterKind = enum {
+    sdk_json,
+    public_key,
+    crypto_string,
+};
+
 pub const VerifyFileError = error{
     OpenFailed,
     ReadFailed,
@@ -136,8 +142,13 @@ pub fn verifyFile(path: [:0]const u16, check: FileCheck, status: *win32.Status) 
 }
 
 /// Optional external overrides in eous/ may be omitted cleanly; when present,
-/// enforce the same readability and parameter size bounds.
-pub fn verifyOptionalParameter(path: [:0]const u16, status: *win32.Status) VerifyFileError!bool {
+/// enforce readability, size bounds, and the same content validation Corona runs.
+pub fn verifyOptionalParameter(
+    allocator: std.mem.Allocator,
+    path: [:0]const u16,
+    kind: ParameterKind,
+    status: *win32.Status,
+) !bool {
     status.clear();
     const file = win32.kernel32.CreateFileW(
         path,
@@ -157,5 +168,22 @@ pub fn verifyOptionalParameter(path: [:0]const u16, status: *win32.Status) Verif
     var size: i64 = 0;
     if (win32.kernel32.GetFileSizeEx(file, &size) == .FALSE) return status.fail(error.ReadFailed);
     if (size <= 0 or size > parameters.max_file_bytes) return error.InvalidParameterSize;
+    const bytes = try allocator.alloc(u8, @intCast(size));
+    defer allocator.free(bytes);
+    var offset: usize = 0;
+    while (offset < bytes.len) {
+        var count: u32 = 0;
+        if (win32.kernel32.ReadFile(file, bytes.ptr + offset, @intCast(bytes.len - offset), &count, null) == .FALSE) {
+            return status.fail(error.ReadFailed);
+        }
+        if (count == 0) return error.ReadFailed;
+        offset += count;
+    }
+    const text = std.mem.trim(u8, bytes, " \t\r\n");
+    switch (kind) {
+        .sdk_json => try parameters.validateSdk(allocator, text),
+        .public_key => try parameters.validatePublicKey(allocator, text),
+        .crypto_string => try parameters.validateCryptoString(text),
+    }
     return true;
 }

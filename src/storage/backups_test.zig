@@ -695,3 +695,114 @@ test "exportBytes writes absolute paths and preserves existing files without ove
     defer a.free(preserved);
     try std.testing.expectEqualStrings("backup-payload-v1", preserved);
 }
+
+fn loadAndListBackupOomCase(allocator: std.mem.Allocator, backups_dir: std.Io.Dir, assets: *const game.Assets) !void {
+    var pkg = try Backups.load(allocator, io, backups_dir, "current-1.pbackup", assets);
+    defer pkg.deinit(allocator);
+    try std.testing.expectEqual(@as(u32, 1), pkg.summary.uid);
+
+    var listing = try Backups.list(allocator, io, backups_dir, assets);
+    defer listing.deinit();
+    try std.testing.expectEqual(@as(usize, 2), listing.entries.len);
+}
+
+test "pbackup rejects truncated envelopes, illegal lengths, checksum/inner tampering, and leaks nothing on OOM" {
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try assetsLoad();
+    defer assets.deinit();
+
+    var store = try Store.open(a, io, tmp.dir, &assets);
+    defer store.deinit();
+    const record = try store.createOrLogin("backup-stress", "pass-stress");
+    _ = try store.ensurePlayer(record);
+    try store.saveSynced(record);
+    _ = try Backups.create(&store, 1, true);
+
+    const dir = try tmp.dir.openDir(io, "backups", .{ .iterate = true });
+    defer dir.close(io);
+    const valid = try dir.readFileAlloc(io, "current-1.pbackup", a, .unlimited);
+    defer a.free(valid);
+
+    // 1. Truncated headers (0..header_size-1), header-only (60B), truncated payload, extra trailing byte.
+    for ([_]usize{ 0, 1, 7, 8, 12, 20, 28, Backups.header_size - 1 }) |cut| {
+        try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = valid[0..cut] });
+        try std.testing.expectError(error.InvalidBackupHeader, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+    }
+    try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = valid[0..Backups.header_size] });
+    try std.testing.expectError(error.InvalidBackupLength, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+    try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = valid[0 .. valid.len - 1] });
+    try std.testing.expectError(error.InvalidBackupLength, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+
+    const with_extra = try std.mem.concat(a, u8, &.{ valid, "\x00" });
+    defer a.free(with_extra);
+    try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = with_extra });
+    try std.testing.expectError(error.InvalidBackupLength, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+
+    // 2. Bad magic, bad version (0, 2, maxInt(u32)), illegal payload_len (0, -1, +1, maxInt(u64)).
+    const mutated = try a.dupe(u8, valid);
+    defer a.free(mutated);
+    @memcpy(mutated[0..8], "PYBACK00");
+    try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = mutated });
+    try std.testing.expectError(error.InvalidBackupHeader, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+
+    for ([_]u32{ 0, 2, std.math.maxInt(u32) }) |bad_ver| {
+        @memcpy(mutated, valid);
+        std.mem.writeInt(u32, mutated[8..12], bad_ver, .little);
+        try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = mutated });
+        try std.testing.expectError(error.UnsupportedBackupVersion, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+    }
+
+    const payload_len: u64 = valid.len - Backups.header_size;
+    for ([_]u64{ 0, payload_len - 1, payload_len + 1, std.math.maxInt(u64) }) |bad_len| {
+        @memcpy(mutated, valid);
+        std.mem.writeInt(u64, mutated[12..20], bad_len, .little);
+        try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = mutated });
+        try std.testing.expectError(error.InvalidBackupLength, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+    }
+
+    // 3. Bad SHA-256 checksum (flip first payload byte, last payload byte, and digest byte).
+    for ([_]usize{ Backups.header_size, valid.len - 1, 28, 59 }) |pos| {
+        @memcpy(mutated, valid);
+        mutated[pos] ^= 0x80;
+        try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = mutated });
+        try std.testing.expectError(error.BackupHashMismatch, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+    }
+
+    // 4. Valid SHA-256 wrapping a corrupt inner .pyrois header -> fails with InvalidSaveHeader.
+    {
+        var header_only: [Backups.header_size]u8 = undefined;
+        @memcpy(header_only[0..8], Backups.magic);
+        std.mem.writeInt(u32, header_only[8..12], Backups.version, .little);
+        std.mem.writeInt(u64, header_only[12..20], 0, .little);
+        std.mem.writeInt(u64, header_only[20..28], 1, .little);
+        std.crypto.hash.sha2.Sha256.hash("", header_only[28..60], .{});
+        try dir.writeFile(io, .{ .sub_path = "malformed.pbackup", .data = &header_only });
+        try std.testing.expectError(error.InvalidSaveHeader, Backups.load(a, io, dir, "malformed.pbackup", &assets));
+    }
+
+    // 5. Incremental FailingAllocator injection across Backups.load and Backups.list (with valid + corrupt files).
+    try std.testing.checkAllAllocationFailures(a, loadAndListBackupOomCase, .{ dir, &assets });
+}
+
+test "deleteBackupFile rejects NTFS ADS colons, traversal, separators, NUL, and non-pbackup extensions" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "valid-1.pbackup", .data = "payload" });
+
+    for ([_][]const u8{
+        "",
+        "valid-1.txt",
+        "foo:bar.pbackup",
+        "C:valid-1.pbackup",
+        "../valid-1.pbackup",
+        "a/b.pbackup",
+        "a\\b.pbackup",
+        "a\x00b.pbackup",
+    }) |bad| {
+        try std.testing.expectError(error.InvalidBackupPath, Backups.deleteBackupFile(io, tmp.dir, bad));
+    }
+
+    try Backups.deleteBackupFile(io, tmp.dir, "valid-1.pbackup");
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile(io, "valid-1.pbackup", .{}));
+}

@@ -1,6 +1,7 @@
 const std = @import("std");
 const core = @import("phaethon");
 const game = @import("game");
+const logging = @import("logging");
 const gui = @import("native.zig");
 const i18n = @import("i18n.zig");
 const tr = i18n.tr;
@@ -124,7 +125,7 @@ fn writeMessage(buffer: *[2048:0]u8, comptime fmt: []const u8, args: anytype, fa
 const format = i18n.formatTruncate;
 
 /// Called independently of visibility; completion cannot be lost on page change.
-pub fn poll(panel: *Panel, host: *core.Host) void {
+pub fn poll(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
     if (panel.future != null and panel.done.load(.acquire)) {
         panel.future.?.await(host.io);
         panel.future = null;
@@ -132,7 +133,6 @@ pub fn poll(panel: *Panel, host: *core.Host) void {
         panel.refresh_after_write = panel.ok and (panel.job == .backup or panel.job == .restore or panel.job == .import_as_new or panel.job == .create_preset or panel.job == .delete_account or panel.job == .delete_backup);
     }
     if (panel.pending_host) {
-        const snapshot = host.snapshot();
         if (!snapshot.admin_pending) {
             panel.pending_host = false;
             panel.report(snapshot.admin_ok, "服务原始结果：{s}", "Original service result: {s}", .{std.mem.sliceTo(&snapshot.admin_result, 0)});
@@ -683,19 +683,15 @@ fn choosePath(panel: *Panel, host: *core.Host, path: []const u8, save: bool) voi
 
 fn timestamp(ms: u64, buffer: *[32]u8) [:0]const u8 {
     if (ms > 253402300799999) return tr("时间未知", "Unknown time");
-    const epoch: std.time.epoch.EpochSeconds = .{ .secs = ms / 1000 };
-    const year = epoch.getEpochDay().calculateYearDay();
-    const date = year.calculateMonthDay();
-    const time = epoch.getDaySeconds();
-    return i18n.bufPrintTruncateZ(buffer, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
-        year.year,              date.month.numeric(),      @as(u8, date.day_index) + 1,
-        time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(),
-    });
+    return logging.formatDateTimeLocal(buffer, @intCast(ms));
 }
 
-pub fn draw(panel: *Panel, host: *core.Host) void {
-    gui.pyrois_gui_muted(tr("恢复或导入账号包需先停止服务器。", "Stop the server before restoring or importing a package."));
-    gui.pyrois_gui_control_gap(6);
+const account_col_fracs = [_]f32{ 0.31, 0.26, 0.23, 0.20 };
+const account_col_rights = [_]bool{ false, false, false, true };
+const file_col_fracs = [_]f32{ 0.37, 0.35, 0.28 };
+const file_col_rights = [_]bool{ false, false, true };
+
+pub fn draw(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
     if (panel.dialog) |dialog| {
         if (gui.pyrois_gui_other_popup_open(dialogTitle(dialog))) panel.dismissDialog();
     }
@@ -704,56 +700,137 @@ pub fn draw(panel: *Panel, host: *core.Host) void {
         panel.start(host, .refresh);
         if (!panel.busy()) panel.refresh_after_write = false;
     }
-    if (panel.busy()) {
-        gui.pyrois_gui_text(tr("正在处理账号文件…", "Processing account files..."));
-        return;
-    }
+
     const entries = if (panel.listing) |listing| listing.entries else &.{};
     var tab_buf: [64]u8 = undefined;
     const files_tab = format(&tab_buf, "备份文件 ({d})", "Backup files ({d})", .{entries.len});
-    if (gui.pyrois_gui_tab_button(tr("账号列表", "Accounts"), !panel.more_files, false)) panel.more_files = false;
-    if (gui.pyrois_gui_tab_button(files_tab, panel.more_files, true)) panel.more_files = true;
-    gui.pyrois_gui_control_gap(2);
-    gui.pyrois_gui_separator();
-    gui.pyrois_gui_control_gap(4);
-    if (gui.pyrois_gui_form_button(tr("备份全部", "Back up all"), 84, .primary, false)) {
-        panel.uid = 0;
-        panel.backup_name[0] = 0;
-        panel.requestDialog(.create_backup);
-    }
-    if (gui.pyrois_gui_form_button(tr("导入…", "Import..."), 84, .ghost, true)) {
-        panel.requestDialog(.import_file);
-        panel.choose(host, false);
-        if (!panel.busy()) panel.dismissDialog();
-        return;
-    }
-    if (gui.pyrois_gui_form_button(tr("预制满配账号…", "Starter account..."), 116, .ghost, true)) {
-        @memset(&panel.preset_name, 0);
-        std.crypto.secureZero(u8, &panel.preset_password);
-        panel.requestDialog(.create_preset);
-    }
-    if (gui.pyrois_gui_form_button(tr("刷新", "Refresh"), 84, .ghost, true)) {
-        panel.start(host, .refresh);
-        return;
-    }
-    if (panel.message[0] != 0 and (!panel.ok or panel.job != .refresh or panel.retain_write_result))
-        gui.pyrois_gui_text(if (i18n.current == .en) &panel.message_en else &panel.message);
 
-    list: {
-        const visible = gui.pyrois_gui_begin_backup_list();
-        defer gui.pyrois_gui_end_child();
-        if (!visible) break :list;
-        if (panel.more_files) {
-            for (entries) |entry| if (panel.drawFileRow(host, entry)) return;
-            if (entries.len == 0) gui.pyrois_gui_muted(tr("暂无备份文件。", "No backup files yet."));
-        } else {
-            for (panel.accounts) |account| {
-                if (panel.drawRow(host, account, latestForUid(entries, account.uid), false)) return;
-            }
-            if (panel.accounts.len == 0) gui.pyrois_gui_muted(tr("暂无账号。登录游戏后自动创建，或通过上方「导入…」添加。", "No accounts yet. Sign in once or use Import above."));
+    const is_busy = panel.busy();
+    const busy_reason: ?[*:0]const u8 = if (is_busy) tr("正在处理账号文件", "Processing account files") else null;
+
+    if (gui.pyrois_gui_v9_begin_topbar("accounts_topbar", tr("账号", "Accounts"))) {
+        const seg_labels = [_][*:0]const u8{ tr("账号列表", "Accounts"), files_tab };
+        var tab_idx: c_int = if (panel.more_files) 1 else 0;
+        if (gui.pyrois_gui_v9_segmented("accounts_tab_seg", &seg_labels, 2, &tab_idx, 30, 0, is_busy, busy_reason)) {
+            panel.more_files = (tab_idx == 1);
+        }
+
+        const refresh_lbl = tr("刷新", "Refresh");
+        const import_lbl = tr("导入…", "Import...");
+        const preset_lbl = tr("新建满配号", "Starter account");
+        const backup_all_lbl = tr("备份全部", "Back up all");
+        const gap_px = gui.pyrois_gui_v9_px(8);
+        const total_w =
+            gui.pyrois_gui_v9_measure_button_w(refresh_lbl, 62, 30) + gap_px +
+            gui.pyrois_gui_v9_measure_button_w(import_lbl, 72, 30) + gap_px +
+            gui.pyrois_gui_v9_measure_button_w(preset_lbl, 98, 30) + gap_px +
+            gui.pyrois_gui_v9_measure_button_w(backup_all_lbl, 86, 30);
+        gui.pyrois_gui_v9_align_right_px(total_w, 30);
+
+        if (gui.pyrois_gui_v9_button("acc_refresh", refresh_lbl, if (is_busy) .disabled else .subtle, 62, 30, busy_reason)) {
+            panel.start(host, .refresh);
+        }
+        gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button("acc_import", import_lbl, if (is_busy) .disabled else .secondary, 72, 30, busy_reason)) {
+            panel.requestDialog(.import_file);
+            panel.choose(host, false);
+            if (!panel.busy()) panel.dismissDialog();
+            gui.pyrois_gui_v9_end_topbar();
+            return;
+        }
+        gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button("acc_preset", preset_lbl, if (is_busy) .disabled else .secondary, 98, 30, busy_reason)) {
+            @memset(&panel.preset_name, 0);
+            std.crypto.secureZero(u8, &panel.preset_password);
+            panel.requestDialog(.create_preset);
+        }
+        gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button("acc_backup_all", backup_all_lbl, if (is_busy) .disabled else .primary, 86, 30, busy_reason)) {
+            panel.uid = 0;
+            panel.backup_name[0] = 0;
+            panel.requestDialog(.create_backup);
         }
     }
-    panel.drawDialog(host);
+    gui.pyrois_gui_v9_end_topbar();
+
+    const stopped = host.done.load(.acquire);
+    var early_return = false;
+    {
+        const visible = gui.pyrois_gui_v9_begin_body("accounts_body", 48.0, true);
+        defer gui.pyrois_gui_v9_end_body();
+        if (visible) {
+            if (is_busy) {
+                gui.pyrois_gui_v9_muted_text(tr("正在处理账号文件…", "Processing account files..."));
+            } else {
+                const avail_w = gui.pyrois_gui_v9_avail_width();
+                if (panel.more_files) {
+                    const titles = [_][*:0]const u8{
+                        tr("备份文件 / 账号", "Backup / Account"),
+                        tr("内容与时间", "Contents & Time"),
+                        tr("操作", "Actions"),
+                    };
+                    gui.pyrois_gui_v9_table_header(&titles, &file_col_fracs, &file_col_rights, 3, avail_w);
+                    for (entries) |entry| {
+                        if (panel.drawFileRow(host, entry, snapshot, stopped)) {
+                            early_return = true;
+                            break;
+                        }
+                    }
+                    if (!early_return and entries.len == 0) {
+                        gui.pyrois_gui_v9_vgap(14);
+                        const empty_w = gui.pyrois_gui_v9_begin_soft_well("acc_empty_files", 16, 14, 0);
+                        defer gui.pyrois_gui_v9_end_soft_well();
+                        if (empty_w) gui.pyrois_gui_v9_muted_text(tr("暂无备份文件。停服自动备份或点击右上角「备份全部」后会在此处列出。", "No backup files yet. Auto-backups on stop or manual backups appear here."));
+                    }
+                } else {
+                    const titles = [_][*:0]const u8{
+                        tr("账号 / UID", "Account / UID"),
+                        tr("资产概览", "Contents"),
+                        tr("最近备份", "Latest backup"),
+                        tr("操作", "Actions"),
+                    };
+                    gui.pyrois_gui_v9_table_header(&titles, &account_col_fracs, &account_col_rights, 4, avail_w);
+                    for (panel.accounts) |account| {
+                        if (panel.drawRow(host, account, latestForUid(entries, account.uid), false, snapshot, stopped)) {
+                            early_return = true;
+                            break;
+                        }
+                    }
+                    if (!early_return and panel.accounts.len == 0) {
+                        gui.pyrois_gui_v9_vgap(14);
+                        const empty_w = gui.pyrois_gui_v9_begin_soft_well("acc_empty_list", 16, 14, 0);
+                        defer gui.pyrois_gui_v9_end_soft_well();
+                        if (empty_w) gui.pyrois_gui_v9_muted_text(tr("暂无账号。登录游戏后自动创建，或通过右上角「新建满配号」/「导入…」快速添加。", "No accounts yet. Sign in once, create a starter account, or import a package above."));
+                    }
+                }
+            }
+        }
+    }
+
+    {
+        const footer_open = gui.pyrois_gui_v9_begin_sticky_footer("accounts_footer", 48.0);
+        defer gui.pyrois_gui_v9_end_sticky_footer();
+        if (footer_open) {
+            var sum_buf: [160]u8 = undefined;
+            const summary = format(&sum_buf, "{d} 个账号 · {d} 份备份文件", "{d} accounts · {d} backup files", .{ panel.accounts.len, entries.len });
+            gui.pyrois_gui_v9_muted_text_vc(summary, 28);
+            if (panel.message[0] != 0 and (!panel.ok or panel.job != .refresh or panel.retain_write_result)) {
+                gui.pyrois_gui_v9_same_line_gap(12);
+                const msg_txt = if (i18n.current == .en) &panel.message_en else &panel.message;
+                gui.pyrois_gui_v9_status_dot_text_vc(msg_txt, if (panel.ok) .active else .failure, true, 28);
+            }
+            if (!stopped) {
+                const note = tr("恢复或导入需先停止服务器", "Stop the server before restoring or importing");
+                const note_w = gui.pyrois_gui_v9_measure_button_w(note, 80, 24);
+                gui.pyrois_gui_same_line();
+                gui.pyrois_gui_v9_align_right_px(note_w, 28);
+                gui.pyrois_gui_v9_muted_text_vc(note, 28);
+            }
+        }
+    }
+
+    if (early_return) return;
+    panel.drawDialog(host, snapshot);
 }
 
 fn latestForUid(entries: []const Backups.Entry, uid: u32) ?Backups.Entry {
@@ -775,8 +852,8 @@ fn backupKindLabel(filename: []const u8) [:0]const u8 {
     return tr("备份文件", "Backup file");
 }
 
-fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry) bool {
-    if (entry.summary) |summary| return panel.drawRow(host, summary, entry, true);
+fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry, snapshot: core.Snapshot, stopped: bool) bool {
+    if (entry.summary) |summary| return panel.drawRow(host, summary, entry, true, snapshot, stopped);
     var id_buffer: [32]u8 = undefined;
     const id = i18n.bufPrintTruncateZ(&id_buffer, "bad-{x}", .{std.hash.Wyhash.hash(0, entry.filename)});
     var title_buffer: [Io.Dir.max_name_bytes + 1]u8 = undefined;
@@ -787,65 +864,123 @@ fn drawFileRow(panel: *Panel, host: *core.Host, entry: Backups.Entry) bool {
         format(&detail_buffer, "备份文件损坏（{t} · {s}）", "Corrupted backup ({t} · {s})", .{ entry.failure.?, diag_text })
     else
         format(&detail_buffer, "备份文件损坏（{t}）", "Corrupted backup ({t})", .{entry.failure.?});
-    const action = gui.pyrois_gui_backup_row(id, title, detail, "", "", tr("导出", "Export"), tr("恢复", "Restore"), tr("删除", "Delete"), false, false, host.done.load(.acquire));
-    if (action == .delete_item) {
+    const avail_w = gui.pyrois_gui_v9_avail_width();
+    _ = gui.pyrois_gui_v9_badge_vc(tr("已损坏", "Corrupted"), .err, 30);
+    gui.pyrois_gui_v9_same_line_gap(8);
+    _ = gui.pyrois_gui_v9_elided_text_vc(title, @max(gui.pyrois_gui_v9_px(120), avail_w * 0.45), 30, .end, null, null);
+    const del_lbl = tr("删除", "Delete");
+    const del_w = gui.pyrois_gui_v9_measure_button_w(del_lbl, 62, 30);
+    gui.pyrois_gui_same_line();
+    gui.pyrois_gui_v9_align_right_px(del_w, 0);
+    if (gui.pyrois_gui_v9_button(id, del_lbl, .danger_ghost, 62, 30, null)) {
         @memcpy(panel.delete_filename[0..entry.filename.len], entry.filename);
         panel.delete_filename[entry.filename.len] = 0;
         panel.requestDialog(.delete_backup);
     }
+    gui.pyrois_gui_v9_muted_text(detail);
+    gui.pyrois_gui_v9_row_rule(avail_w);
     return false;
 }
 
-fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Backups.Entry, file_row: bool) bool {
+fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Backups.Entry, file_row: bool, snapshot: core.Snapshot, stopped: bool) bool {
     var id_buffer: [32]u8 = undefined;
-    const id = if (file_row)
-        i18n.bufPrintTruncateZ(&id_buffer, "file-{x}", .{std.hash.Wyhash.hash(0, entry.?.filename)})
+    const id_base = if (file_row)
+        i18n.bufPrintTruncateZ(&id_buffer, "f{x}", .{std.hash.Wyhash.hash(0, entry.?.filename)})
     else
-        i18n.bufPrintTruncateZ(&id_buffer, "account-{d}", .{account.uid});
+        i18n.bufPrintTruncateZ(&id_buffer, "a{d}", .{account.uid});
+
+    const is_online = !file_row and snapshot.online and snapshot.player_uid == account.uid;
+
     var title_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     const title = if (file_row) (if (Backups.extractLabel(entry.?.filename)) |label|
-        format(&title_buffer, "手动备份 [{s}] · {s} (UID {d})", "Manual [{s}] · {s} (UID {d})", .{ label, std.mem.sliceTo(&account.name, 0), account.uid })
+        format(&title_buffer, "[{s}] · {s} (UID {d})", "[{s}] · {s} (UID {d})", .{ label, std.mem.sliceTo(&account.name, 0), account.uid })
     else
         format(&title_buffer, "{s} · {s} (UID {d})", "{s} · {s} (UID {d})", .{ backupKindLabel(entry.?.filename), std.mem.sliceTo(&account.name, 0), account.uid })) else format(&title_buffer, "{s}  (UID {d})", "{s}  (UID {d})", .{ std.mem.sliceTo(&account.name, 0), account.uid });
+
     var detail_buffer: [Io.Dir.max_name_bytes + 128]u8 = undefined;
     const detail = if (file_row) (if (account.has_player)
-        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 驱动盘 · {s}", "{d} agents · {d} W-Engines · {d} Drive Discs · {s}", .{ account.avatars, account.weapons, account.discs, entry.?.filename })
+        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 盘 · {s}", "{d} agents · {d} W-E · {d} discs · {s}", .{ account.avatars, account.weapons, account.discs, entry.?.filename })
     else
         format(&detail_buffer, "尚未进入游戏 · {s}", "Not in game yet · {s}", .{entry.?.filename})) else (if (account.has_player)
-        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 驱动盘", "{d} agents · {d} W-Engines · {d} Drive Discs", .{ account.avatars, account.weapons, account.discs })
+        format(&detail_buffer, "{d} 角色 · {d} 音擎 · {d} 盘", "{d} / {d} / {d}", .{ account.avatars, account.weapons, account.discs })
     else
-        tr("尚未进入游戏", "Not in game yet"));
+        tr("尚未进入游戏", "Not in game"));
+
     var time_buffer: [32]u8 = undefined;
     var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     const date = if (entry) |file| (if (file_row)
-        format(&date_buffer, "备份时间 (UTC)：{s}", "Backed up (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)})
+        timestamp(file.summary.?.created_ms, &time_buffer)
     else if (Backups.extractLabel(file.filename)) |label|
-        format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{ timestamp(file.summary.?.created_ms, &time_buffer), label })
+        format(&date_buffer, "{s} · {s}", "{s} · {s}", .{ timestamp(file.summary.?.created_ms, &time_buffer), label })
     else
-        format(&date_buffer, "最近备份 (UTC)：{s}", "Latest backup (UTC): {s}", .{timestamp(file.summary.?.created_ms, &time_buffer)})) else tr("尚未备份", "No backup yet");
-    const action = gui.pyrois_gui_backup_row(id, title, detail, date, tr("立即备份", "Back up"), tr("导出", "Export"), tr("恢复", "Restore"), if (file_row) tr("删除", "Delete") else tr("删除账号", "Delete"), entry != null, !file_row, host.done.load(.acquire));
-    switch (action) {
-        .none => return false,
-        .backup => {
+        timestamp(file.summary.?.created_ms, &time_buffer)) else tr("尚未备份", "No backup yet");
+
+    const gap_px = gui.pyrois_gui_v9_px(8);
+    var b1_id: [48]u8 = undefined;
+    var b2_id: [48]u8 = undefined;
+    var b3_id: [48]u8 = undefined;
+
+    const avail_w = gui.pyrois_gui_v9_avail_width();
+    const row_h: f32 = 34;
+    const title_max_w = @max(
+        gui.pyrois_gui_v9_px(110),
+        avail_w * (if (file_row) file_col_fracs[0] else account_col_fracs[0]) - gui.pyrois_gui_v9_px(if (is_online) 28 else 12),
+    );
+    gui.pyrois_gui_v9_set_cursor_x_rel(gui.pyrois_gui_v9_px(4));
+    if (is_online) {
+        gui.pyrois_gui_v9_status_dot_text_vc("", .active, true, row_h);
+        gui.pyrois_gui_v9_same_line_gap(0);
+    }
+    _ = gui.pyrois_gui_v9_elided_text_sized_vc(title, title_max_w, row_h, if (file_row) 15.8 else 17.0, true, false, .end);
+
+    if (!file_row) {
+        const col2_w = @max(gui.pyrois_gui_v9_px(90), avail_w * account_col_fracs[1] - gui.pyrois_gui_v9_px(14));
+        const col3_w = @max(gui.pyrois_gui_v9_px(90), avail_w * account_col_fracs[2] - gui.pyrois_gui_v9_px(14));
+        gui.pyrois_gui_same_line();
+        gui.pyrois_gui_v9_set_cursor_x_rel(avail_w * account_col_fracs[0] + gui.pyrois_gui_v9_px(8));
+        _ = gui.pyrois_gui_v9_elided_text_sized_vc(detail, col2_w, row_h, 15.8, false, false, .end);
+        gui.pyrois_gui_same_line();
+        gui.pyrois_gui_v9_set_cursor_x_rel(avail_w * (account_col_fracs[0] + account_col_fracs[1]) + gui.pyrois_gui_v9_px(8));
+        _ = gui.pyrois_gui_v9_elided_text_sized_vc(date, col3_w, row_h, 15.2, false, true, .end);
+    } else {
+        gui.pyrois_gui_same_line();
+        gui.pyrois_gui_v9_set_cursor_x_rel(avail_w * file_col_fracs[0] + gui.pyrois_gui_v9_px(8));
+        _ = gui.pyrois_gui_v9_elided_text_sized_vc(detail, @max(gui.pyrois_gui_v9_px(80), avail_w * file_col_fracs[1] - gui.pyrois_gui_v9_px(16)), row_h, 15.0, false, false, .middle_path);
+    }
+
+    if (!file_row) {
+        const bak_lbl = tr("备份", "Back up");
+        const del_lbl = tr("删除", "Delete");
+        const btns_w = gui.pyrois_gui_v9_measure_button_w(bak_lbl, 64, 34) + gap_px + gui.pyrois_gui_v9_measure_button_w(del_lbl, 64, 34);
+        gui.pyrois_gui_same_line();
+        gui.pyrois_gui_v9_align_right_in_px(avail_w - gui.pyrois_gui_v9_px(4), btns_w);
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b1_id, "bak_{s}", .{id_base}), bak_lbl, .secondary, 64, 34, null)) {
             panel.uid = account.uid;
             panel.backup_name[0] = 0;
             panel.requestDialog(.create_backup);
             return false;
-        },
-        .delete_item => {
-            if (file_row) {
-                const selected = entry orelse return false;
-                @memcpy(panel.delete_filename[0..selected.filename.len], selected.filename);
-                panel.delete_filename[selected.filename.len] = 0;
-                panel.requestDialog(.delete_backup);
-                return false;
-            } else {
-                panel.uid = account.uid;
-                panel.requestDialog(.delete_account);
-                panel.start(host, .inspect_deletion);
-            }
-        },
-        .export_file => {
+        }
+        gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b2_id, "del_{s}", .{id_base}), del_lbl, .danger_ghost, 64, 34, null)) {
+            panel.uid = account.uid;
+            panel.requestDialog(.delete_account);
+            panel.start(host, .inspect_deletion);
+            return true;
+        }
+    } else {
+        const exp_lbl = tr("导出", "Export");
+        const res_lbl = tr("恢复", "Restore");
+        const del_lbl = tr("删除", "Delete");
+        const has_pkg = entry != null;
+        const restore_disabled = !has_pkg or !stopped;
+        const restore_reason: ?[*:0]const u8 = if (!has_pkg) tr("无有效备份包", "No valid package") else if (!stopped) tr("请先停止服务器再恢复备份", "Stop the server before restoring a backup") else null;
+        const btns_w =
+            gui.pyrois_gui_v9_measure_button_w(exp_lbl, 58, 34) + gap_px +
+            gui.pyrois_gui_v9_measure_button_w(res_lbl, 58, 34) + gap_px +
+            gui.pyrois_gui_v9_measure_button_w(del_lbl, 58, 34);
+        gui.pyrois_gui_same_line();
+        gui.pyrois_gui_v9_align_right_in_px(avail_w - gui.pyrois_gui_v9_px(4), btns_w);
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b1_id, "exp_{s}", .{id_base}), exp_lbl, if (!has_pkg) .disabled else .secondary, 58, 34, if (!has_pkg) tr("无有效备份包", "No valid package") else null)) {
             const selected = entry orelse return false;
             panel.clearSelection(host.allocator);
             _ = std.fmt.bufPrintSentinel(&panel.path, "{s}{c}{s}", .{ panel.backup_dir.?, std.fs.path.sep, selected.filename }, 0) catch {
@@ -853,8 +988,10 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
                 return true;
             };
             panel.choose(host, true);
-        },
-        .restore => {
+            return true;
+        }
+        gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b2_id, "res_{s}", .{id_base}), res_lbl, if (restore_disabled) .disabled else .danger_ghost, 58, 34, restore_reason)) {
             const selected = entry orelse return false;
             _ = std.fmt.bufPrintSentinel(&panel.path, "{s}{c}{s}", .{ panel.backup_dir.?, std.fs.path.sep, selected.filename }, 0) catch {
                 panel.report(false, "备份路径过长。", "Backup path too long.", .{});
@@ -862,39 +999,54 @@ fn drawRow(panel: *Panel, host: *core.Host, account: Backups.Summary, entry: ?Ba
             };
             panel.requestDialog(.restore);
             panel.start(host, .preview);
-        },
+            return true;
+        }
+        gui.pyrois_gui_v9_same_line_gap(8);
+        if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&b3_id, "fdel_{s}", .{id_base}), del_lbl, .danger_ghost, 58, 34, null)) {
+            const selected = entry orelse return false;
+            @memcpy(panel.delete_filename[0..selected.filename.len], selected.filename);
+            panel.delete_filename[selected.filename.len] = 0;
+            panel.requestDialog(.delete_backup);
+            return false;
+        }
+        gui.pyrois_gui_v9_muted_text(date);
     }
-    return true;
+
+    gui.pyrois_gui_v9_row_rule(avail_w);
+    return false;
 }
 
 fn drawDetails(package: *const Backups.Package) void {
     var buffer: [512]u8 = undefined;
     const summary = package.summary;
-    gui.pyrois_gui_heading(&summary.name);
+    gui.pyrois_gui_v9_section_label(&summary.name);
     gui.pyrois_gui_muted(if (summary.has_player)
         format(&buffer, "UID {d} · 已有玩家存档", "UID {d} · player save included", .{summary.uid})
     else
         format(&buffer, "账号 ID {d} · 尚无玩家存档", "Account ID {d} · no player save yet", .{summary.uid}));
     var time_buffer: [32]u8 = undefined;
-    gui.pyrois_gui_muted(format(&buffer, "备份时间（UTC）  {s}", "Backed up (UTC)  {s}", .{timestamp(summary.created_ms, &time_buffer)}));
-    gui.pyrois_gui_success_text(tr("完整性校验通过", "Integrity check passed"));
-    gui.pyrois_gui_control_gap(4);
-    gui.pyrois_gui_separator();
-    gui.pyrois_gui_section_title(tr("账号资产", "Account contents"));
+    gui.pyrois_gui_muted(format(&buffer, "备份时间  {s}", "Backed up  {s}", .{timestamp(summary.created_ms, &time_buffer)}));
+    gui.pyrois_gui_v9_status_dot_text(tr("完整性校验通过", "Integrity check passed"), .active, true);
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_section_label(tr("账号资产", "Account contents"));
+    gui.pyrois_gui_v9_vgap(4);
     const labels = [_][:0]const u8{ tr("角色", "Agents"), tr("音擎", "W-Engines"), tr("驱动盘", "Drive Discs"), tr("邦布", "Bangboo"), tr("快速配队", "Quick teams") };
     const counts = [_]usize{ summary.avatars, summary.weapons, summary.discs, summary.buddies, summary.teams };
+    const cell_w = gui.pyrois_gui_v9_px(96);
     for (labels, counts, 0..) |label, count, i| {
+        if (i != 0) gui.pyrois_gui_v9_same_line_gap(10);
         const value = i18n.bufPrintTruncateZ(&buffer, "{d}", .{count});
-        gui.pyrois_gui_control_value(label, value, 82, i != 0, .neutral);
+        gui.pyrois_gui_v9_hero_metric(label, value, null, cell_w);
     }
-    gui.pyrois_gui_separator();
-    gui.pyrois_gui_section_title(tr("文件信息", "File information"));
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_section_label(tr("文件信息", "File information"));
     gui.pyrois_gui_muted(format(&buffer, "账号包  ·  Pyrois v{d}  ·  {d} 字节", "Package  ·  Pyrois v{d}  ·  {d} bytes", .{ Backups.version, package.bytes.len }));
     var name_buffer: [32]u8 = undefined;
     gui.pyrois_gui_muted(format(&buffer, "存档  ·  {s}  ·  v{d}  ·  {d} 字节", "Save  ·  {s}  ·  v{d}  ·  {d} bytes", .{ core.Store.filename(summary.uid, &name_buffer), core.Store.schema_version, package.bytes.len - Backups.header_size }));
 }
 
-fn drawDialog(panel: *Panel, host: *core.Host) void {
+fn drawDialog(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
     const dialog = panel.dialog orelse return;
     const missing = switch (dialog) {
         .create_backup, .create_preset => false,
@@ -926,11 +1078,21 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
                 };
                 gui.pyrois_gui_text(format(&target_buf, "备份目标：{s} (UID {d})", "Target: {s} (UID {d})", .{ acc_name, panel.uid }));
             }
-            gui.pyrois_gui_control_gap(4);
+            gui.pyrois_gui_v9_vgap(4);
             _ = gui.pyrois_gui_input_text(tr("备份名称（可选）", "Backup name (optional)"), &panel.backup_name, panel.backup_name.len + 1);
             gui.pyrois_gui_muted(tr("例如：抽卡前、深渊配装；留空则仅按时间自动命名。", "Example: before-pulls, spiral-team; leave blank for timestamp only."));
-            gui.pyrois_gui_control_gap(4);
-            if (gui.pyrois_gui_form_button(tr("确认备份", "Start backup"), 84, .primary, false)) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
+            const cancel_lbl = tr("取消", "Cancel");
+            const ok_lbl = tr("确认备份", "Start backup");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(ok_lbl, 96, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("bak_modal_confirm", ok_lbl, .primary, 96, 32, null)) {
                 panel.job_label = panel.backup_name;
                 panel.backup_name[0] = 0;
                 panel.dismissDialog();
@@ -941,7 +1103,7 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
         } else if (dialog == .create_preset) {
             const desc = tr("新建一个预制满配账号：解锁全部 66 名可游玩角色（全员 60 级 / 核心 F / 技能满级），并为全员配置对应专武（限定 S 与佩洛伊斯 0+1、常驻 S 2+1、A 级 6+5）及 396 张 15 级 S 级已锁定定制驱动盘。", "Creates a pre-built starter account with all 66 playable agents (Lv.60 / Core F / Max skills), signature W-Engines & Mindscapes (Limited S & Pelois 0+1, Standard S 2+1, A-rank 6+5), and 396 locked custom S+15 Drive Discs.");
             gui.pyrois_gui_text_wrapped(desc.ptr, desc.len);
-            gui.pyrois_gui_control_gap(4);
+            gui.pyrois_gui_v9_vgap(4);
             _ = gui.pyrois_gui_input_text(tr("登录账号名", "Login name"), &panel.preset_name, panel.preset_name.len + 1);
             _ = gui.pyrois_gui_input_password(tr("登录密码", "Password"), &panel.preset_password, panel.preset_password.len + 1);
             const name_slice = std.mem.sliceTo(&panel.preset_name, 0);
@@ -975,11 +1137,20 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
                 .password_invalid_utf8 => gui.pyrois_gui_text(tr("密码须为有效 UTF-8 文本。", "Password must be valid UTF-8.")),
                 .name_conflict_requires_new => unreachable,
             }
-            if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
-            gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or issue != .none);
-            const create = gui.pyrois_gui_form_button(tr("立即创建###confirm_create_preset", "Create###confirm_create_preset"), 96, .primary, false);
-            gui.pyrois_gui_end_disabled();
-            if (create) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
+            const create_disabled = !host.done.load(.acquire) or issue != .none;
+            const create_reason: ?[*:0]const u8 = if (!host.done.load(.acquire)) tr("请先停止服务并等待保存完成", "Stop the service first") else if (issue != .none) tr("请先修正账号名或密码", "Fix the login name or password first") else null;
+            const cancel_lbl = tr("取消", "Cancel");
+            const create_lbl = tr("立即创建###confirm_create_preset", "Create###confirm_create_preset");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(create_lbl, 96, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("preset_modal_create", create_lbl, if (create_disabled) .disabled else .primary, 96, 32, create_reason)) {
                 panel.dismissDialog();
                 gui.pyrois_gui_close_popup();
                 panel.start(host, .create_preset);
@@ -995,7 +1166,18 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
             }
             const warning = tr("将从磁盘永久删除此备份文件，此操作不可撤销。", "Permanently delete this backup file from disk. This cannot be undone.");
             gui.pyrois_gui_text_wrapped(warning.ptr, warning.len);
-            if (gui.pyrois_gui_form_button(tr("确认删除", "Delete backup"), 84, .danger, false)) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
+            const cancel_lbl = tr("取消", "Cancel");
+            const del_lbl = tr("确认删除", "Delete backup");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(del_lbl, 96, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("del_bak_confirm", del_lbl, .danger, 96, 32, null)) {
                 panel.start(host, .delete_backup);
                 panel.delete_filename[0] = 0;
                 panel.dismissDialog();
@@ -1011,7 +1193,6 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
             gui.pyrois_gui_text_wrapped(directory.ptr, directory.len);
             const impact = tr("将移除此账号的登录记录和全部进度。删除前会自动生成安全备份，可随时在「备份文件」中恢复。", "Removes the account's login record and progress. A safety backup is created first and can be restored from Backup files.");
             gui.pyrois_gui_text_wrapped(impact.ptr, impact.len);
-            const snapshot = host.snapshot();
             const unavailable = if (snapshot.online and snapshot.player_uid == account.uid)
                 tr("此账号正在游戏中，请退出该账号并等待保存后再删除。", "This account is online. Sign out and wait for saving to finish before deleting.")
             else if (!host.done.load(.acquire) and snapshot.state != .running)
@@ -1019,10 +1200,19 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
             else
                 null;
             if (unavailable) |reason| gui.pyrois_gui_text(reason);
-            gui.pyrois_gui_begin_disabled(unavailable != null);
-            const confirmed = gui.pyrois_gui_form_button(tr("确认删除账号", "Confirm deletion"), 84, .danger, false);
-            gui.pyrois_gui_end_disabled();
-            if (confirmed) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
+            const unavailable_ptr: ?[*:0]const u8 = if (unavailable) |r| r.ptr else null;
+            const cancel_lbl = tr("取消", "Cancel");
+            const del_lbl = tr("确认删除账号", "Confirm deletion");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(del_lbl, 108, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("del_acc_confirm", del_lbl, if (unavailable != null) .disabled else .danger, 108, 32, unavailable_ptr)) {
                 panel.dismissDialog();
                 gui.pyrois_gui_close_popup();
                 panel.start(host, .delete_account);
@@ -1031,10 +1221,11 @@ fn drawDialog(panel: *Panel, host: *core.Host) void {
         } else {
             panel.drawConfirmation(host, &panel.package.?);
             if (panel.busy()) return;
-        }
-        if (gui.pyrois_gui_form_button(tr("取消", "Cancel"), 84, .ghost, true)) {
-            open = false;
-            gui.pyrois_gui_close_popup();
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", tr("取消", "Cancel"), .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
         }
     } else if (open) {
         open = false;
@@ -1052,7 +1243,8 @@ fn drawConfirmation(panel: *Panel, host: *core.Host, package: *const Backups.Pac
     gui.pyrois_gui_text_wrapped(source.ptr, source.len);
     if (gui.pyrois_gui_disclosure(tr("账号包详情", "Package details"))) {
         drawDetails(package);
-        if (gui.pyrois_gui_form_button(tr("导出此包…", "Export package..."), 84, .ghost, false)) {
+        gui.pyrois_gui_v9_vgap(6);
+        if (gui.pyrois_gui_v9_button("bak_export_pkg", tr("导出此包…", "Export package..."), .subtle, 84, 28, null)) {
             panel.choose(host, true);
             if (panel.busy()) panel.open_requested = true;
             return;
@@ -1100,10 +1292,10 @@ fn drawConfirmation(panel: *Panel, host: *core.Host, package: *const Backups.Pac
                             tr("仅替换角色与背包进度，保留当前密码。覆盖前会自动保存一份安全备份。", "Replaces progress while keeping current credentials, and saves a safety copy first."));
                     } else gui.pyrois_gui_text(tr("将导入为新账号，使用包内账号名与密码。", "Imports as a new account with the package's login and credentials."));
                     if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
-                    gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or (preview.target_damaged != null and !panel.restore_credentials));
-                    const confirm = gui.pyrois_gui_form_button(if (panel.dialog == .import_file) tr("导入", "Import") else tr("恢复", "Restore"), 84, .danger, false);
-                    gui.pyrois_gui_end_disabled();
-                    if (confirm) {
+                    const restore_disabled = !host.done.load(.acquire) or (preview.target_damaged != null and !panel.restore_credentials);
+                    const restore_reason: ?[*:0]const u8 = if (!host.done.load(.acquire)) tr("请先停止服务并等待保存完成", "Stop the service and wait for saving to finish") else if (preview.target_damaged != null and !panel.restore_credentials) tr("目标凭据已损坏，请先勾选恢复包内凭据", "Target credentials are damaged; check the option above") else null;
+                    const confirm_lbl = if (panel.dialog == .import_file) tr("导入", "Import") else tr("恢复", "Restore");
+                    if (gui.pyrois_gui_v9_button("bak_restore_confirm", confirm_lbl, if (restore_disabled) .disabled else .danger, 84, 30, restore_reason)) {
                         panel.dismissDialog();
                         gui.pyrois_gui_close_popup();
                         panel.start(host, .restore);
@@ -1174,10 +1366,9 @@ fn drawImportAsNewSection(panel: *Panel, host: *core.Host, package: *const Backu
         .password_invalid_utf8 => gui.pyrois_gui_text(tr("密码须为有效 UTF-8 文本。", "Password must be valid UTF-8.")),
     }
     if (!host.done.load(.acquire)) gui.pyrois_gui_text(tr("请先停止服务并等待保存完成。", "Stop the service and wait for saving to finish."));
-    gui.pyrois_gui_begin_disabled(!host.done.load(.acquire) or issue != .none);
-    const confirm = gui.pyrois_gui_form_button(tr("作为新账号导入###confirm_import_new", "Import as new account###confirm_import_new"), 120, .primary, false);
-    gui.pyrois_gui_end_disabled();
-    if (confirm) {
+    const imp_disabled = !host.done.load(.acquire) or issue != .none;
+    const imp_reason: ?[*:0]const u8 = if (!host.done.load(.acquire)) tr("请先停止服务并等待保存完成", "Stop the service and wait for saving to finish") else if (issue != .none) tr("请先修正账号名或密码", "Fix the login name or password first") else null;
+    if (gui.pyrois_gui_v9_button("confirm_import_new", tr("作为新账号导入###confirm_import_new", "Import as new account###confirm_import_new"), if (imp_disabled) .disabled else .primary, 120, 30, imp_reason)) {
         panel.dismissDialog();
         gui.pyrois_gui_close_popup();
         panel.start(host, .import_as_new);
@@ -1198,7 +1389,7 @@ test "backup results retain both languages and original service messages" {
     @memcpy(host.view.admin_result[0..original.len], original);
     host.view.admin_ok = true;
     panel.pending_host = true;
-    panel.poll(&host);
+    panel.poll(&host, host.snapshot());
     try std.testing.expect(!panel.busy());
     try std.testing.expect(panel.refresh_after_write);
     try std.testing.expect(panel.ok);
@@ -1252,7 +1443,7 @@ fn runTestJob(panel: *Panel, host: *core.Host, job: Job) !void {
     panel.start(host, job);
     try std.testing.expect(panel.future != null);
     panel.future.?.await(host.io);
-    panel.poll(host);
+    panel.poll(host, host.snapshot());
 }
 
 test "a backup row cannot write to the same UID in a different data directory" {
@@ -1504,7 +1695,7 @@ test "long pbackup label formats latest backup date line without buffer overflow
     var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     for ([_]i18n.Language{ .zh_cn, .en }) |lang| {
         i18n.current = lang;
-        const formatted = try i18n.format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{
+        const formatted = try i18n.format(&date_buffer, "最近备份：{s} · {s}", "Latest backup: {s} · {s}", .{
             timestamp(1764288000000, &time_buffer),
             extracted,
         });

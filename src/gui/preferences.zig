@@ -1,11 +1,12 @@
 const std = @import("std");
+const core = @import("phaethon");
 const i18n = @import("i18n.zig");
 
 pub const Geometry = extern struct {
     x: i32 = 0,
     y: i32 = 0,
-    width: i32 = 1280,
-    height: i32 = 800,
+    width: i32 = 981,
+    height: i32 = 696,
     maximized: bool = false,
     valid: bool = false,
 };
@@ -18,6 +19,9 @@ pub const Values = struct {
     language: i18n.Language = .auto,
     auto_backup: bool = true,
     launch_with_service: bool = false,
+    reduced_motion: bool = false,
+    battle_monitor_enabled: bool = false,
+    battle_monitor_vr: bool = false,
     wizard_completed: bool = false,
     window: Geometry = .{},
 
@@ -65,19 +69,7 @@ pub fn save(allocator: std.mem.Allocator, io: std.Io, path: []const u8, value: V
     defer atomic.deinit(io);
     const replace = existing != null;
     try atomic.file.writePositionalAll(io, bytes.written(), 0);
-    try atomic.file.sync(io);
-    const delays_ms = [_]u32{ 10, 20, 40, 80 };
-    var attempt: usize = 0;
-    while (true) {
-        (if (replace) atomic.replace(io) else atomic.link(io)) catch |err| {
-            const transient = err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
-            if (!transient or attempt >= delays_ms.len) return err;
-            io.sleep(std.Io.Duration.fromMilliseconds(delays_ms[attempt]), .awake) catch {};
-            attempt += 1;
-            continue;
-        };
-        break;
-    }
+    try core.Store.commitAtomic(io, &atomic, .{ .replace = replace, .sync = true });
 }
 
 test "UI preferences roundtrip independently from server configuration" {
@@ -91,7 +83,7 @@ test "UI preferences roundtrip independently from server configuration" {
     var initial = try load(std.testing.allocator, std.testing.io, path);
     defer initial.deinit();
     try std.testing.expectEqual(Theme.light, initial.value.theme);
-    const value: Values = .{ .launcher_path = "C:\\游戏 目录\\Eous.exe", .config_path = "C:\\配置\\phaethon.zon", .theme = .dark, .language = .en, .auto_backup = false, .launch_with_service = true, .wizard_completed = true, .window = .{ .x = -1200, .width = 1000, .height = 700, .maximized = true, .valid = true } };
+    const value: Values = .{ .launcher_path = "C:\\游戏 目录\\Eous.exe", .config_path = "C:\\配置\\phaethon.zon", .theme = .dark, .language = .en, .auto_backup = false, .launch_with_service = true, .reduced_motion = true, .wizard_completed = true, .window = .{ .x = -1200, .width = 1000, .height = 700, .maximized = true, .valid = true } };
     try save(std.testing.allocator, std.testing.io, path, value);
     var document = try load(std.testing.allocator, std.testing.io, path);
     defer document.deinit();

@@ -24,15 +24,9 @@ pub fn build(b: *std.Build) void {
     });
     const optimize = b.standardOptimizeOption(.{});
     const default_assets_subdir = "assets/phlegon";
-    const ClientVersion = enum { cnbeta351, cnbeta353 };
-    const client_version = b.option(ClientVersion, "client_version", "Target client protocol & offset version (default: cnbeta353)") orelse .cnbeta353;
-    const protocol_options = b.addOptions();
-    protocol_options.addOption(ClientVersion, "client_version", client_version);
-    const protocol_options_module = protocol_options.createModule();
     const logging = b.createModule(.{ .root_source_file = b.path("src/logging.zig"), .target = target, .optimize = optimize });
     const client_process = b.createModule(.{ .root_source_file = b.path("src/client/process.zig"), .target = target, .optimize = optimize });
     const client_profile = b.createModule(.{ .root_source_file = b.path("Eous/src/profile.zig"), .target = target, .optimize = optimize });
-    client_profile.addImport("eous_options", protocol_options_module);
     const client_files = b.createModule(.{ .root_source_file = b.path("src/client/files.zig"), .target = target, .optimize = optimize });
     const client_patch = b.createModule(.{ .root_source_file = b.path("src/client/patch.zig"), .target = target, .optimize = optimize });
     client_patch.addImport("client_profile", client_profile);
@@ -86,7 +80,6 @@ pub fn build(b: *std.Build) void {
     tests.dependOn(unit_tests);
     tests.dependOn(integration_tests);
     const protocol = b.createModule(.{ .root_source_file = b.path("src/protocol/root.zig"), .target = target, .optimize = optimize });
-    protocol.addImport("protocol_options", protocol_options_module);
     protocol.addAnonymousImport("initial_xorpad", .{ .root_source_file = b.path(default_assets_subdir ++ "/initial_xorpad.bytes") });
     unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = protocol })).step);
     const game = b.createModule(.{ .root_source_file = b.path("src/game/root.zig"), .target = target, .optimize = optimize });
@@ -109,8 +102,15 @@ pub fn build(b: *std.Build) void {
     server_module.addImport("store", store);
     server_module.addImport("release", release_module);
     server_module.addImport("logging", logging);
+    configurePhaethonResources(b, server_module);
     const server = b.addExecutable(.{ .name = "Phaethon", .root_module = server_module });
-    unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_module })).step);
+    const server_test_module = b.createModule(.{ .root_source_file = b.path("src/server/main.zig"), .target = target, .optimize = optimize });
+    server_test_module.addImport("phaethon", phaethon);
+    server_test_module.addImport("game", game);
+    server_test_module.addImport("store", store);
+    server_test_module.addImport("release", release_module);
+    server_test_module.addImport("logging", logging);
+    unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_test_module })).step);
     const install_server = b.addInstallArtifact(server, .{});
     const install_assets_bincfg = b.addInstallDirectory(.{ .source_dir = b.path(default_assets_subdir ++ "/bincfg"), .install_dir = .bin, .install_subdir = default_assets_subdir ++ "/bincfg" });
     const install_assets_graphs = b.addInstallDirectory(.{ .source_dir = b.path(default_assets_subdir ++ "/graphs"), .install_dir = .bin, .install_subdir = default_assets_subdir ++ "/graphs" });
@@ -162,6 +162,23 @@ pub fn build(b: *std.Build) void {
     const run_bench = b.addRunArtifact(packet_head_bench);
     run_bench.has_side_effects = true;
     b.step("bench-packet-head", "Run PacketHead protobuf round-trip microbenchmark").dependOn(&run_bench.step);
+    const core_hotpaths_bench = b.addExecutable(.{
+        .name = "bench-core",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/benchmarks/core_hotpaths.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "protocol", .module = protocol },
+                .{ .name = "game", .module = game },
+                .{ .name = "store", .module = store },
+            },
+        }),
+    });
+    core_hotpaths_bench.root_module.linkSystemLibrary("kernel32", .{ .use_pkg_config = .no });
+    const run_bench_core = b.addRunArtifact(core_hotpaths_bench);
+    run_bench_core.has_side_effects = true;
+    b.step("bench-core", "Run core offline hotpath microbenchmarks").dependOn(&run_bench_core.step);
     const client_test_fixtures = buildClientTestFixtures(b, target, optimize);
     const patch_test_paths = blk: {
         const current_corona = b.addLibrary(.{
@@ -173,7 +190,6 @@ pub fn build(b: *std.Build) void {
                 .optimize = optimize,
             }),
         });
-        current_corona.root_module.addImport("eous_options", protocol_options_module);
         current_corona.root_module.linkSystemLibrary("kernel32", .{ .use_pkg_config = .no });
         const previous_corona = b.addLibrary(.{
             .name = "patch-previous-corona-fixture",
@@ -268,10 +284,10 @@ fn configureNativeGui(b: *std.Build, module: *std.Build.Module) void {
     module.addIncludePath(b.path("vendor/imgui/backends"));
     module.addCSourceFiles(.{
         .files = &.{
+            "src/gui/platform_win32.cpp",
+            "src/gui/ui_primitives.cpp",
             "src/gui/native.cpp",
             "src/gui/console_widgets.cpp",
-            "src/gui/form_widgets.cpp",
-            "src/gui/control_widgets.cpp",
             "vendor/imgui/imgui.cpp",
             "vendor/imgui/imgui_draw.cpp",
             "vendor/imgui/imgui_tables.cpp",
@@ -313,6 +329,22 @@ fn configureNativeGui(b: *std.Build, module: *std.Build.Module) void {
     module.addWin32ResourceFile(.{
         .file = b.path("src/gui/app.rc"),
         .include_paths = &.{ version_files.getDirectory(), b.path("src/gui"), b.path("assets/branding") },
+    });
+}
+
+fn configurePhaethonResources(b: *std.Build, module: *std.Build.Module) void {
+    const version_str = @import("build.zig.zon").version;
+    const semver = comptime std.SemanticVersion.parse(version_str) catch @compileError("invalid build.zig.zon version");
+    const version_files = b.addWriteFiles();
+    _ = version_files.add("phaethon_version.h", b.fmt(
+        \\#define PHAETHON_VERSION_CSV {d},{d},{d},0
+        \\#define PHAETHON_VERSION_NUL "{s}\0"
+        \\#define PHAETHON_FILE_VERSION_NUL "{d}.{d}.{d}.0\0"
+        \\
+    , .{ semver.major, semver.minor, semver.patch, version_str, semver.major, semver.minor, semver.patch }));
+    module.addWin32ResourceFile(.{
+        .file = b.path("src/server/phaethon.rc"),
+        .include_paths = &.{ version_files.getDirectory(), b.path("assets/branding") },
     });
 }
 

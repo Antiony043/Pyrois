@@ -1,4 +1,5 @@
 const std = @import("std");
+const game = @import("game");
 const Hotfix = @import("hotfix.zig");
 const profile = @import("profile.zig");
 const allocator = std.testing.allocator;
@@ -131,7 +132,7 @@ test "saveFile, resolveEffective version fallback, and removeFile work cleanly" 
     try std.testing.expectEqual(Hotfix.Source.builtin, implicit.source);
     try std.testing.expectError(error.FileNotFound, Hotfix.resolveEffective(allocator, io, hotfix_path, true));
 
-    // Save valid 3.5.1 hotfix and verify external load.
+    // Save valid active-version hotfix and verify external load.
     var up = try Hotfix.parseSource(allocator, sample_upstream_zon);
     defer up.deinit();
     const merged = Hotfix.mergeForApply(up.data, null, true, true);
@@ -576,7 +577,7 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
     // 1. Pre-cancelled controller returns error.Cancelled immediately without touching the network.
     {
         var cancel: Hotfix.CancelControl = .{};
-        cancel.cancel(io);
+        cancel.cancel();
         var res = Hotfix.checkUrlListWithCancel(
             allocator,
             io,
@@ -657,7 +658,7 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
                     io.sleep(.fromMilliseconds(10), .awake) catch {};
                 }
                 io.sleep(.fromMilliseconds(20), .awake) catch {};
-                self.ctrl.cancel(io);
+                self.ctrl.cancel();
             }
         };
         var cancel_task = try io.concurrent(Canceller.run, .{Canceller{ .accepted = &slow.accepted, .ctrl = &cancel }});
@@ -669,6 +670,70 @@ test "cancel controller and wall-clock budget abort hotfix checks promptly" {
         defer res.deinit();
         try std.testing.expect(res.manifest == null);
         try std.testing.expectEqual(@as(?anyerror, error.Cancelled), res.manifest_err);
+    }
+
+    // 4. effectivePhaseTimeout bounds cancellable phases and remaining budgets; repeated cancel/reset is race-free.
+    try std.testing.expectEqual(@as(i32, 10_000), Hotfix.effectivePhaseTimeout(10_000, null, false));
+    try std.testing.expectEqual(Hotfix.cancel_phase_timeout_ms, Hotfix.effectivePhaseTimeout(10_000, null, true));
+    try std.testing.expectEqual(@as(i32, 600), Hotfix.effectivePhaseTimeout(10_000, 600, true));
+    try std.testing.expectEqual(@as(i32, 1), Hotfix.effectivePhaseTimeout(10_000, 0, true));
+
+    // 5. Hung socket with cancellable bounded receive timeout unblocks without cross-thread handle close.
+    {
+        const HungServer = struct {
+            server: std.Io.net.Server,
+            accepted: std.atomic.Value(bool) = .init(false),
+            release: std.atomic.Value(bool) = .init(false),
+
+            fn serve(self: *@This()) void {
+                var stream = self.server.accept(io) catch return;
+                defer stream.close(io);
+                self.accepted.store(true, .release);
+                var waited: u32 = 0;
+                while (!self.release.load(.acquire) and waited < 2000) : (waited += 10) {
+                    io.sleep(.fromMilliseconds(10), .awake) catch {};
+                }
+            }
+        };
+        var hung: HungServer = .{ .server = try addr.listen(io, .{ .reuse_address = true }) };
+        defer hung.server.deinit(io);
+        var srv_task = try io.concurrent(HungServer.serve, .{&hung});
+        defer {
+            hung.release.store(true, .release);
+            srv_task.await(io);
+        }
+
+        var cancel: Hotfix.CancelControl = .{};
+        const Canceller = struct {
+            accepted: *std.atomic.Value(bool),
+            ctrl: *Hotfix.CancelControl,
+            fn run(self: @This()) void {
+                var waited: u32 = 0;
+                while (!self.accepted.load(.acquire) and waited < 500) : (waited += 10) {
+                    io.sleep(.fromMilliseconds(10), .awake) catch {};
+                }
+                self.ctrl.cancel();
+                self.ctrl.cancel(); // repeated cancel stays idempotent
+            }
+        };
+        var cancel_task = try io.concurrent(Canceller.run, .{Canceller{ .accepted = &hung.accepted, .ctrl = &cancel }});
+        defer cancel_task.await(io);
+
+        var url_buf: [96]u8 = undefined;
+        const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/hung", .{hung.server.socket.address.getPort()});
+        const bounded: Hotfix.HttpTimeouts = .{
+            .resolve_ms = 500,
+            .connect_ms = 500,
+            .send_ms = 500,
+            .receive_ms = 120,
+            .total_budget_ms = 2000,
+        };
+        var res = Hotfix.checkUrlListWithCancel(allocator, io, &.{ url, "http://127.0.0.1:1/never-reached" }, false, bounded, null, &cancel);
+        defer res.deinit();
+        try std.testing.expect(res.manifest == null);
+        try std.testing.expectEqual(@as(?anyerror, error.Cancelled), res.manifest_err);
+        cancel.reset();
+        try std.testing.expect(!cancel.isCancelled());
     }
 }
 
@@ -785,4 +850,91 @@ test "mirror fallback handles version mismatch, inferred versions, URL output bo
         try std.testing.expectEqualStrings("CNBetaWin3.5.0", res.manifest.?.data.client_version);
         try std.testing.expectEqualStrings(url1, res.source_url.?);
     }
+}
+
+test "assets metadata data_revision aligns with built-in profile and packaging/hotfix.zon" {
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.aligned,
+        Hotfix.checkAssetRevision("CNBetaWin3.5.3", "21437789", "CNBetaWin3.5.3", "21437789"),
+    );
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.client_version_mismatch,
+        Hotfix.checkAssetRevision("CNBetaWin3.5.3", "21437789", "CNBetaWin3.5.1", "21079778"),
+    );
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.data_revision_mismatch,
+        Hotfix.checkAssetRevision("CNBetaWin3.5.3", "21388662", "CNBetaWin3.5.3", "21437789"),
+    );
+
+    var dir = try std.Io.Dir.cwd().openDir(io, "assets/phlegon", .{});
+    defer dir.close(io);
+    var assets = try game.Assets.loadForSaveValidation(allocator, io, dir);
+    defer assets.deinit();
+    try std.testing.expect(assets.metadata.isValid());
+
+    var pkg_doc = try Hotfix.loadFile(allocator, io, "packaging/hotfix.zon");
+    defer pkg_doc.deinit();
+    try std.testing.expectEqual(
+        Hotfix.AssetRevisionStatus.aligned,
+        Hotfix.checkAssetRevision(
+            assets.metadata.client_version,
+            assets.metadata.data_revision,
+            pkg_doc.data.client_version,
+            pkg_doc.data.design_data.data_revision,
+        ),
+    );
+
+    if (std.mem.eql(u8, profile.version, assets.metadata.client_version)) {
+        try std.testing.expectEqual(
+            Hotfix.AssetRevisionStatus.aligned,
+            Hotfix.checkAssetRevision(
+                assets.metadata.client_version,
+                assets.metadata.data_revision,
+                profile.version,
+                profile.cdn.design_data.data_revision,
+            ),
+        );
+    } else {
+        try std.testing.expectEqual(
+            Hotfix.AssetRevisionStatus.client_version_mismatch,
+            Hotfix.checkAssetRevision(
+                assets.metadata.client_version,
+                assets.metadata.data_revision,
+                profile.version,
+                profile.cdn.design_data.data_revision,
+            ),
+        );
+    }
+}
+
+test "loadFile accepts exact max_source_bytes and rejects max_source_bytes + 1" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", allocator);
+    defer allocator.free(root);
+
+    const base = try std.Io.Dir.cwd().readFileAlloc(io, "packaging/hotfix.zon", allocator, .limited(Hotfix.max_source_bytes));
+    defer allocator.free(base);
+
+    const exact = try allocator.alloc(u8, Hotfix.max_source_bytes);
+    defer allocator.free(exact);
+    @memcpy(exact[0..base.len], base);
+    @memset(exact[base.len..], ' ');
+    try tmp.dir.writeFile(io, .{ .sub_path = "exact.zon", .data = exact });
+    const exact_path = try std.fs.path.join(allocator, &.{ root, "exact.zon" });
+    defer allocator.free(exact_path);
+
+    var doc = try Hotfix.loadFile(allocator, io, exact_path);
+    defer doc.deinit();
+    try std.testing.expect(doc.data.versionMatches());
+
+    const over = try allocator.alloc(u8, Hotfix.max_source_bytes + 1);
+    defer allocator.free(over);
+    @memcpy(over[0..base.len], base);
+    @memset(over[base.len..], ' ');
+    try tmp.dir.writeFile(io, .{ .sub_path = "over.zon", .data = over });
+    const over_path = try std.fs.path.join(allocator, &.{ root, "over.zon" });
+    defer allocator.free(over_path);
+
+    try std.testing.expectError(error.StreamTooLong, Hotfix.loadFile(allocator, io, over_path));
 }

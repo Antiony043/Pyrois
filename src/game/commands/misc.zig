@@ -147,9 +147,9 @@ pub fn handleCameraMasterMode(ctx: *Context, request: pb.CameraMasterModeToggleC
 pub fn handleGetSystemSettings(ctx: *Context, request: pb.GetSystemSettingsCsReq) !void {
     const arena = ctx.arena();
     const player = ctx.player();
-    var map: std.ArrayList(pb.InputSettingsMapEntry) = .empty;
+    var map: std.ArrayList(pb.KeyValue(u32, ?pb.InputSettings)) = .empty;
     for ([_]input_keys.SettingsType{ .keyboard, .mouse }) |kind| {
-        var entries: std.ArrayList(pb.InputKeyMapEntry) = .empty;
+        var entries: std.ArrayList(pb.KeyValue(u32, i32)) = .empty;
         for (player.system_settings.list(kind)) |binding| {
             try entries.append(arena, .{ .key = binding.input, .value = binding.key });
         }

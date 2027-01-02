@@ -1,6 +1,5 @@
 const std = @import("std");
 const i18n = @import("i18n.zig");
-const Notifications = @import("notifications.zig");
 const profile = @import("client_profile");
 const win = std.os.windows;
 const Launcher = @This();
@@ -43,7 +42,7 @@ launcher_state: ClientState = .not_configured,
 last_scan: u64 = 0,
 message: [384:0]u8 = @splat(0),
 message_en: [384:0]u8 = @splat(0),
-pending_result: ?bool = null,
+last_failed: bool = false,
 
 pub fn setPath(self: *Launcher, allocator: std.mem.Allocator, path: []const u8) !void {
     if (self.hasRun()) return error.LaunchInProgress;
@@ -82,7 +81,19 @@ fn report(self: *Launcher, completed: ?bool, comptime chinese: []const u8, compt
     // Only static messages, error names and Win32 status codes are formatted here.
     _ = i18n.bufPrintTruncateZ(&self.message, chinese, args);
     _ = i18n.bufPrintTruncateZ(&self.message_en, english, args);
-    self.pending_result = completed;
+    self.last_failed = (completed == false);
+}
+
+fn clearNotice(self: *Launcher) void {
+    self.message[0] = 0;
+    self.message_en[0] = 0;
+    self.last_failed = false;
+}
+
+/// Only errors or active stop-wait states need an inline banner on the Run page;
+/// routine launches and clean exits are already reflected by the status indicator.
+pub fn showInlineMessage(self: *const Launcher) bool {
+    return self.message[0] != 0 and (self.last_failed or self.stop != .idle);
 }
 
 pub fn messageText(self: *const Launcher) [:0]const u8 {
@@ -96,12 +107,6 @@ pub fn reportStartError(self: *Launcher, err: anyerror) void {
         return;
     }
     self.report(false, "无法启动游戏（{t}）。请检查运行状态及所选启动器。", "Cannot launch the game ({t}). Check the service status and selected launcher.", .{err});
-}
-
-pub fn flushNotification(self: *Launcher, notifications: *Notifications, now_ms: i64) void {
-    const ok = self.pending_result orelse return;
-    self.pending_result = null;
-    notifications.publish(.client, ok, std.mem.sliceTo(&self.message, 0), std.mem.sliceTo(&self.message_en, 0), now_ms);
 }
 
 pub fn start(self: *Launcher, allocator: std.mem.Allocator) !void {
@@ -315,11 +320,8 @@ fn pollRun(self: *Launcher, now: u64, io: std.Io, comptime closeWindows: anytype
     if (!root_alive and !bridge_alive and !game_alive and self.process == null) {
         if (self.game != null or (self.client_state == .stopped and self.launcher_state == .stopped)) {
             if (self.stop != .idle) {
-                if (self.game != null) {
-                    self.report(true, "本次启动的客户端与启动器已退出。", "The client and launcher from this launch have exited.", .{});
-                } else {
-                    self.report(true, "启动器已退出，所选目录没有运行中的游戏。", "The launcher exited. No game is running from the selected folder.", .{});
-                }
+                // Routine client/launcher exits are reflected by the status dot; avoid noisy banners/toasts.
+                self.clearNotice();
             }
             self.releaseRun();
             return;
@@ -472,7 +474,7 @@ test "external Eous before game startup prevents a duplicate launch only in its 
     try std.testing.expect(!other.modificationBlocked());
     try other.start(a);
     try std.testing.expect(other.process != null);
-    try std.testing.expect(other.pending_result == null);
+    try std.testing.expect(!other.last_failed);
     try std.testing.expectEqual(ClientState.running, other.launcher_state);
     try std.testing.expectEqual(ClientState.stopped, other.client_state);
     try std.testing.expectEqual(0, WaitForSingleObject(other.process.?, 10000));
@@ -480,7 +482,8 @@ test "external Eous before game startup prevents a duplicate launch only in its 
     other.refreshState(a);
     try std.testing.expect(other.process == null);
     try std.testing.expect(!other.modificationBlocked());
-    try std.testing.expectEqual(true, other.pending_result.?);
+    try std.testing.expect(!other.last_failed);
+    try std.testing.expect(other.message[0] != 0);
 }
 
 test "an in-flight linked stop closes only the verified hidden game, including via a child launcher" {
@@ -569,7 +572,7 @@ test "an in-flight linked stop closes only the verified hidden game, including v
     Denied.requests = 0;
     try launcher.pollRun(launcher.stop_since, io, Denied.close, Denied.elevate);
     try std.testing.expectEqual(1, Denied.requests);
-    try std.testing.expect(launcher.stop == .elevation and launcher.pending_result == false);
+    try std.testing.expect(launcher.stop == .elevation and launcher.last_failed);
     try launcher.pollRun(launcher.stop_since + 200, io, Denied.close, Denied.elevate);
     try std.testing.expectEqual(1, Denied.requests);
     try std.testing.expect(launcher.stop == .elevation and launcher.close_helper == null and try tracking.alive(launcher.game.?));
@@ -578,7 +581,7 @@ test "an in-flight linked stop closes only the verified hidden game, including v
     try std.testing.expect(launcher.stop == .elevation and Denied.requests == 1);
     launcher.beginStop();
     try launcher.pollRun(launcher.stop_since, io, Denied.close, Denied.consent);
-    try std.testing.expect(launcher.stop == .waiting and launcher.close_helper != null and launcher.pending_result == null);
+    try std.testing.expect(launcher.stop == .waiting and launcher.close_helper != null and !launcher.last_failed);
     const end = tracking.GetTickCount64() + 5000;
     while (launcher.hasRun() and tracking.GetTickCount64() < end) {
         launcher.poll(io);
@@ -647,14 +650,10 @@ test "a missing launcher returns a failure and preserves the Win32 result in bot
     try launcher.setPath(a, missing);
     try std.testing.expectError(error.LauncherCreateFailed, launcher.start(a));
     launcher.reportStartError(error.LauncherCreateFailed);
-    var notices: Notifications = .{};
-    launcher.flushNotification(&notices, 10);
-    try std.testing.expect(!notices.current.?.ok);
-    try std.testing.expect(std.mem.indexOf(u8, &notices.current.?.chinese, "Win32 2") != null);
-    try std.testing.expect(std.mem.indexOf(u8, &notices.current.?.english, "Cannot start Eous (Win32 2)") != null);
-    notices.dismiss();
-    launcher.flushNotification(&notices, 11);
-    try std.testing.expect(notices.current == null);
+    try std.testing.expect(launcher.last_failed);
+    try std.testing.expect(launcher.showInlineMessage());
+    try std.testing.expect(std.mem.indexOf(u8, &launcher.message, "Win32 2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, &launcher.message_en, "Cannot start Eous (Win32 2)") != null);
 }
 
 test "inaccessible Eous status is unknown and is rechecked before launch" {
@@ -722,7 +721,7 @@ test "stdout bridge PID handoff resolves a reparented Eous bridge and stops its 
 test "previous launcher error feedback matches current server profile version" {
     var launcher: Launcher = .{};
     launcher.reportStartError(error.PreviousLauncherVersion);
-    try std.testing.expectEqual(false, launcher.pending_result.?);
+    try std.testing.expect(launcher.last_failed);
     const zh = std.mem.sliceTo(&launcher.message, 0);
     const en = std.mem.sliceTo(&launcher.message_en, 0);
     try std.testing.expect(std.mem.indexOf(u8, zh, profile.version) != null);
