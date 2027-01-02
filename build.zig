@@ -102,8 +102,15 @@ pub fn build(b: *std.Build) void {
     server_module.addImport("store", store);
     server_module.addImport("release", release_module);
     server_module.addImport("logging", logging);
+    configurePhaethonResources(b, server_module);
     const server = b.addExecutable(.{ .name = "Phaethon", .root_module = server_module });
-    unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_module })).step);
+    const server_test_module = b.createModule(.{ .root_source_file = b.path("src/server/main.zig"), .target = target, .optimize = optimize });
+    server_test_module.addImport("phaethon", phaethon);
+    server_test_module.addImport("game", game);
+    server_test_module.addImport("store", store);
+    server_test_module.addImport("release", release_module);
+    server_test_module.addImport("logging", logging);
+    unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = server_test_module })).step);
     const install_server = b.addInstallArtifact(server, .{});
     const install_assets_bincfg = b.addInstallDirectory(.{ .source_dir = b.path(default_assets_subdir ++ "/bincfg"), .install_dir = .bin, .install_subdir = default_assets_subdir ++ "/bincfg" });
     const install_assets_graphs = b.addInstallDirectory(.{ .source_dir = b.path(default_assets_subdir ++ "/graphs"), .install_dir = .bin, .install_subdir = default_assets_subdir ++ "/graphs" });
@@ -322,6 +329,22 @@ fn configureNativeGui(b: *std.Build, module: *std.Build.Module) void {
     module.addWin32ResourceFile(.{
         .file = b.path("src/gui/app.rc"),
         .include_paths = &.{ version_files.getDirectory(), b.path("src/gui"), b.path("assets/branding") },
+    });
+}
+
+fn configurePhaethonResources(b: *std.Build, module: *std.Build.Module) void {
+    const version_str = @import("build.zig.zon").version;
+    const semver = comptime std.SemanticVersion.parse(version_str) catch @compileError("invalid build.zig.zon version");
+    const version_files = b.addWriteFiles();
+    _ = version_files.add("phaethon_version.h", b.fmt(
+        \\#define PHAETHON_VERSION_CSV {d},{d},{d},0
+        \\#define PHAETHON_VERSION_NUL "{s}\0"
+        \\#define PHAETHON_FILE_VERSION_NUL "{d}.{d}.{d}.0\0"
+        \\
+    , .{ semver.major, semver.minor, semver.patch, version_str, semver.major, semver.minor, semver.patch }));
+    module.addWin32ResourceFile(.{
+        .file = b.path("src/server/phaethon.rc"),
+        .include_paths = &.{ version_files.getDirectory(), b.path("assets/branding") },
     });
 }
 
