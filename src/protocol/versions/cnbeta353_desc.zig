@@ -44,11 +44,6 @@ pub const KeepAliveNotify = struct {
     pub const data_field_desc: FieldDesc = .{ .number = 12, .xor = 0 };
 };
 
-pub const PacketHead = struct {
-    pub const packet_id_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const ack_packet_id_field_desc: FieldDesc = .{ .number = 11, .xor = 0 };
-};
-
 pub const PlayerGetTokenCsReq = struct {
     pub const cmd_id: u16 = 6698;
     pub const client_rand_key_field_desc: FieldDesc = .{ .number = 10, .xor = 0 };
@@ -117,21 +112,8 @@ pub const ActionInfo = struct {
     pub const body_field_desc: FieldDesc = .{ .number = 14, .xor = 0 };
 };
 
-pub const ActionOpenUi = struct {
-    pub const ui_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-    pub const args_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-    pub const store_template_id_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
-    pub const npc_id_field_desc: FieldDesc = .{ .number = 5, .xor = 0 };
-};
-
 pub const ActionShowTeleportUi = struct {
     pub const black_mask_field_desc: FieldDesc = .{ .number = 1, .xor = 0 };
-};
-
-pub const ActionSwitchSection = struct {
-    pub const transform_id_field_desc: FieldDesc = .{ .number = 2, .xor = 0 };
-    pub const camera_x_field_desc: FieldDesc = .{ .number = 3, .xor = 0 };
-    pub const camera_y_field_desc: FieldDesc = .{ .number = 4, .xor = 0 };
 };
 
 pub const AreaGroupInfo = struct {

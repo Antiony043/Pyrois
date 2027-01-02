@@ -995,3 +995,34 @@ test "Store.validateName rejects embedded NUL and ASCII control characters" {
         try std.testing.expectError(error.InvalidAccountName, Store.validateName(bad));
     }
 }
+
+test "Store enforces password contract on creation, symmetric 64 MiB payload cap, and empty-store watermark guard" {
+    const gpa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var assets = try loadAssets();
+    defer assets.deinit();
+
+    var store = try Store.open(gpa, io, tmp.dir, &assets);
+    defer store.deinit();
+
+    // Empty store preserveAllocatedUids must be a safe no-op (must not emit a zero watermark).
+    try store.preserveAllocatedUids();
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, Store.uid_watermark, .{}));
+
+    // New account creation rejects empty, embedded-NUL, and invalid-UTF-8 passwords.
+    for ([_][]const u8{ "", "abc\x00def", "\xff\xfe" }) |bad_pw| {
+        try std.testing.expectError(error.InvalidPassword, store.createOrLogin("pw-check-user", bad_pw));
+    }
+    try std.testing.expectEqual(@as(usize, 0), store.records.items.len);
+
+    // Valid creation succeeds, and wrong password on existing account still yields WrongPassword.
+    const rec = try store.createOrLogin("pw-check-user", "valid-pass");
+    try std.testing.expectEqual(@as(u32, 1), rec.data.id);
+    try std.testing.expectError(error.WrongPassword, store.createOrLogin("pw-check-user", ""));
+
+    // Symmetric write payload limit matches max_file_bytes - header_size.
+    const limit = Store.max_file_bytes - Store.header_size;
+    try std.testing.expectEqual(@as(u32, limit), try Store.checkedPayloadLength(limit));
+    try std.testing.expectError(error.SaveTooLarge, Store.checkedPayloadLength(limit + 1));
+}

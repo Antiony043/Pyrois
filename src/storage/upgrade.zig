@@ -6,7 +6,10 @@ const Io = std.Io;
 pub const marker = ".phaethon-version";
 pub const snapshots_dir = "upgrade-snapshots";
 
-/// Called under the data-directory lease, before parsing either save format.
+/// Called under the data-directory lease, before parsing either binary save format.
+/// Snapshots only binary account/calendar/watermark files migrated in place at startup;
+/// self-describing text directories (`battle-reports/` and `loadouts/`) are never
+/// auto-mutated on startup and are intentionally left outside upgrade snapshots.
 pub fn protect(io: Io, dir: Io.Dir, comptime identity: []const u8) !void {
     // One extra byte lets readFile distinguish an exact marker from a longer file with the same prefix.
     var buffer: [identity.len + 1]u8 = undefined;

@@ -520,11 +520,7 @@ pub fn importAsNew(store: *Store, package: *const Package, options: ImportAsNewO
     for (store.records.items) |existing| {
         if (std.mem.eql(u8, existing.data.name, target_name)) return error.AccountNameConflict;
     }
-    if (options.password) |password| {
-        if (password.len == 0 or std.mem.indexOfScalar(u8, password, 0) != null or !std.unicode.utf8ValidateSlice(password)) {
-            return error.InvalidPassword;
-        }
-    }
+    if (options.password) |password| try Store.validatePassword(password);
     if (store.next_id > std.math.maxInt(u32)) return error.AccountIdsExhausted;
     const new_uid: u32 = @intCast(store.next_id);
 

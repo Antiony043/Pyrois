@@ -109,6 +109,7 @@ pub fn commitAtomic(io: Io, atomic: *Io.File.Atomic, options: AtomicCommitOption
 /// The caller holds the data-directory lease. Persist the maximum allocated UID
 /// before unlinking a save, including when that save is the highest remaining UID.
 pub fn preserveAllocatedUids(store: *const Store) !void {
+    if (store.next_id <= 1) return;
     var bytes: [4]u8 = undefined;
     std.mem.writeInt(u32, &bytes, @intCast(store.next_id - 1), .little);
     var atomic = try store.dir.createFileAtomic(store.io, uid_watermark, .{ .replace = true });
@@ -217,15 +218,23 @@ pub fn deriveCredentials(gpa: Allocator, io: Io, password: []const u8) !Credenti
     return credentials;
 }
 
+pub fn validatePassword(password: []const u8) error{InvalidPassword}!void {
+    if (password.len == 0 or std.mem.indexOfScalar(u8, password, 0) != null or !std.unicode.utf8ValidateSlice(password)) {
+        return error.InvalidPassword;
+    }
+}
+
 pub fn createOrLogin(store: *Store, name: []const u8, password: []const u8) !*Record {
     try validateName(name);
     for (store.records.items) |record| {
         if (!std.mem.eql(u8, record.data.name, name)) continue;
         var hash: [32]u8 = undefined;
+        defer std.crypto.secureZero(u8, &hash);
         try argon2.kdf(store.gpa, &hash, password, record.data.salt, .owasp_2id, .argon2id, store.io);
         if (!std.crypto.timing_safe.eql([32]u8, hash, record.data.password_hash[0..32].*)) return error.WrongPassword;
         return record;
     }
+    try validatePassword(password);
     if (store.next_id > std.math.maxInt(u32)) return error.AccountIdsExhausted;
     try store.records.ensureUnusedCapacity(store.gpa, 1);
     const record = try store.gpa.create(Record);
@@ -249,7 +258,7 @@ pub fn createOrLogin(store: *Store, name: []const u8, password: []const u8) !*Re
 
 pub fn createPresetAccount(store: *Store, name: []const u8, password: []const u8, entries: []const game.Preset.Entry) !*Record {
     try validateName(name);
-    if (password.len == 0 or std.mem.indexOfScalar(u8, password, 0) != null or !std.unicode.utf8ValidateSlice(password)) return error.InvalidPassword;
+    try validatePassword(password);
     for (store.records.items) |existing| {
         if (std.mem.eql(u8, existing.data.name, name)) return error.AccountNameConflict;
     }
@@ -332,11 +341,16 @@ pub fn writeHeaderAndPayload(io: Io, file: Io.File, header: []const u8, payload:
     };
 }
 
+pub fn checkedPayloadLength(len: usize) error{SaveTooLarge}!u32 {
+    if (len > max_file_bytes - header_size) return error.SaveTooLarge;
+    return @intCast(len);
+}
+
 fn writeRecord(store: *Store, record: *Record, replace: bool, sync: bool) !void {
     record.dirty = true;
     const payload = try pb.encodeAlloc(.stable, store.gpa, record.data);
     defer store.gpa.free(payload);
-    const length = std.math.cast(u32, payload.len) orelse return error.SaveTooLarge;
+    const length = try checkedPayloadLength(payload.len);
     var header: [header_size]u8 = undefined;
     @memcpy(header[0..8], magic);
     std.mem.writeInt(u32, header[8..12], schema_version, .little);

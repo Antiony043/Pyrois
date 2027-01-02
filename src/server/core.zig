@@ -836,7 +836,7 @@ const Runtime = struct {
                 .login => |credentials| runtime.store.createOrLogin(credentials.account, credentials.password) catch |err| switch (err) {
                     error.WrongPassword => break :blk http.sdkFailure(.wrong_password),
                     error.NameTooLong => break :blk http.sdkFailure(.name_too_long),
-                    error.InvalidAccountName => break :blk http.bad_request,
+                    error.InvalidAccountName, error.InvalidPassword => break :blk http.bad_request,
                     else => return err,
                 },
                 .verify, .combo => |credentials| runtime.store.verifyToken(credentials.account_id, credentials.token) orelse

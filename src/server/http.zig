@@ -83,6 +83,7 @@ fn decryptCredential(arena: Allocator, key: *const crypto.PrivateKey, encoded: [
     var ciphertext: [crypto.block_size]u8 = undefined;
     decoder.decode(&ciphertext, encoded) catch return error.BadRequest;
     var plaintext: [crypto.block_size]u8 = undefined;
+    defer std.crypto.secureZero(u8, &plaintext);
     const decrypted = key.decrypt(&ciphertext, &plaintext) catch return error.UnsupportedClientPatch;
     return arena.dupe(u8, decrypted);
 }
