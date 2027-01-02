@@ -8,6 +8,12 @@ const processes = @import("client_process");
 const Panel = @This();
 const Job = enum { review_update, update };
 
+const WorkerResult = struct {
+    preview: ?update.Preview = null,
+    ok: bool = false,
+    message: [4096:0]u8 = @splat(0),
+};
+
 future: ?std.Io.Future(void) = null,
 done: std.atomic.Value(bool) = .init(false),
 mutex: std.Io.Mutex = .init,
@@ -16,10 +22,11 @@ package: [4096:0]u8 = @splat(0),
 target: [4096:0]u8 = @splat(0),
 source: [4096:0]u8 = @splat(0),
 message: [4096:0]u8 = @splat(0),
-message_seq: u32 = 0,
 progress: [16384]u8 = undefined,
 progress_len: usize = 0,
 preview: ?update.Preview = null,
+job_preview: ?update.Preview = null,
+worker_result: WorkerResult = .{},
 confirmation_ready: bool = false,
 show_confirmation: bool = false,
 ok: bool = false,
@@ -39,32 +46,49 @@ pub fn deinit(self: *Panel, host: *core.Host) void {
     if (self.future) |*future| future.await(host.io);
 }
 
-pub fn poll(self: *Panel, host: *core.Host) void {
-    if (self.future != null and self.done.load(.acquire)) {
-        self.future.?.await(host.io);
-        self.future = null;
-        if (self.ok and self.job == .review_update) {
+pub fn commitWorkerResult(self: *Panel) void {
+    self.ok = self.worker_result.ok;
+    self.message = self.worker_result.message;
+    if (self.job == .review_update) {
+        self.preview = self.worker_result.preview;
+        if (self.ok) {
             self.confirmation_ready = true;
             self.show_confirmation = true;
         }
     }
 }
 
-fn report(self: *Panel, ok: bool, comptime zh: []const u8, comptime en: []const u8, args: anytype) void {
-    self.ok = ok;
-    const formatted = if (self.english)
-        std.fmt.bufPrintSentinel(&self.message, en, args, 0)
+pub fn poll(self: *Panel, host: *core.Host) void {
+    if (self.future != null and self.done.load(.acquire)) {
+        self.future.?.await(host.io);
+        self.future = null;
+        self.commitWorkerResult();
+    }
+}
+
+fn formatMessage(dest: *[4096:0]u8, english: bool, comptime zh: []const u8, comptime en: []const u8, args: anytype) void {
+    const formatted = if (english)
+        std.fmt.bufPrintSentinel(dest, en, args, 0)
     else
-        std.fmt.bufPrintSentinel(&self.message, zh, args, 0);
+        std.fmt.bufPrintSentinel(dest, zh, args, 0);
     _ = formatted catch {
-        const text = if (self.english)
+        const text = if (english)
             "The result is too long to display. Check the paths and output below."
         else
             "结果过长，请在下方核对路径和输出。";
-        @memcpy(self.message[0..text.len], text);
-        self.message[text.len] = 0;
+        @memcpy(dest[0..text.len], text);
+        dest[text.len] = 0;
     };
-    self.message_seq +%= 1;
+}
+
+fn report(self: *Panel, ok: bool, comptime zh: []const u8, comptime en: []const u8, args: anytype) void {
+    self.ok = ok;
+    formatMessage(&self.message, self.english, zh, en, args);
+}
+
+fn reportWorker(self: *Panel, ok: bool, comptime zh: []const u8, comptime en: []const u8, args: anytype) void {
+    self.worker_result.ok = ok;
+    formatMessage(&self.worker_result.message, self.english, zh, en, args);
 }
 
 pub fn copy(buffer: []u8, text: []const u8) !void {
@@ -83,7 +107,13 @@ fn pick(self: *Panel, a: std.mem.Allocator) !void {
     const path = try std.unicode.utf16LeToUtf8Alloc(a, std.mem.sliceTo(wide, 0));
     defer a.free(path);
     try copy(&self.package, path);
+    self.resetPackageSelection();
+}
+
+fn resetPackageSelection(self: *Panel) void {
     self.dismissConfirmation();
+    self.preview = null;
+    self.ok = false;
     self.message[0] = 0;
     self.progress_len = 0;
 }
@@ -99,8 +129,10 @@ fn begin(self: *Panel, host: *core.Host, launcher: *Launcher, job: Job) !void {
     const target = std.fs.path.dirname(launcher_path) orelse return error.InvalidClientDirectory;
     launcher.refreshState(host.allocator);
     if (launcher.modificationBlocked()) return error.ClientNotConfirmedStopped;
+    var frozen_preview: ?update.Preview = null;
     if (job == .update) {
         if (!self.confirmation_ready or !std.mem.eql(u8, target, std.mem.sliceTo(&self.target, 0))) return error.ReviewRequired;
+        frozen_preview = self.preview orelse return error.ReviewRequired;
     } else {
         try copy(&self.target, target);
         const selected = std.mem.sliceTo(&self.package, 0);
@@ -111,8 +143,9 @@ fn begin(self: *Panel, host: *core.Host, launcher: *Launcher, job: Job) !void {
     errdefer host.endStoppedOperation();
     self.dismissConfirmation();
     self.job = job;
+    self.job_preview = frozen_preview;
+    self.worker_result = .{};
     self.io = host.io;
-    self.ok = false;
     self.progress_len = 0;
     self.done.store(false, .release);
     self.future = try host.io.concurrent(work, .{ self, host });
@@ -134,8 +167,8 @@ fn work(self: *Panel, host: *core.Host) void {
 
 pub fn reportFailure(self: *Panel, err: anyerror) void {
     switch (self.job) {
-        .review_update => self.report(false, "更新包检查失败（{t}）。请核对所选 .ziff 文件与游戏目录。", "Update package check failed ({t}). Check the .ziff file and game folder.", .{err}),
-        .update => self.report(false, "客户端更新未完成（{t}）。请查看下方日志；若途中中断，可保留原更新包重试。", "Client update incomplete ({t}). See log output below; if interrupted, retry with the same package.", .{err}),
+        .review_update => self.reportWorker(false, "更新包检查失败（{t}）。请核对所选 .ziff 文件与游戏目录。", "Update package check failed ({t}). Check the .ziff file and game folder.", .{err}),
+        .update => self.reportWorker(false, "客户端更新未完成（{t}）。请查看下方日志；若途中中断，可保留原更新包重试。", "Client update incomplete ({t}). See log output below; if interrupted, retry with the same package.", .{err}),
     }
 }
 
@@ -147,29 +180,31 @@ fn execute(self: *Panel, host: *core.Host) !void {
     try processes.requireStopped(a, target);
     switch (self.job) {
         .review_update => {
-            self.preview = try update.inspect(a, io, source, target);
-            self.report(
+            const inspected = try update.inspect(a, io, source, target);
+            self.worker_result.preview = inspected;
+            self.reportWorker(
                 true,
-                "更新包检查通过：{s} → {s}（{d} 字节）\n目标目录：{s}{s}",
+                "更新包检查通过：{s} 至 {s}（{d} 字节）\n目标目录：{s}{s}",
                 "Package checked: {s} -> {s} ({d} bytes)\nTarget folder: {s}{s}",
                 .{
-                    self.preview.?.from(),
-                    self.preview.?.to(),
-                    self.preview.?.package_size,
+                    inspected.from(),
+                    inspected.to(),
+                    inspected.package_size,
                     target,
-                    if (self.preview.?.resuming) (if (self.english) "\nInterrupted update state found; Zift will resume and verify." else "\n检测到未完成的更新记录，Zift 将继续并校验完整性。") else "",
+                    if (inspected.resuming) (if (self.english) "\nInterrupted update state found; Zift will resume and verify." else "\n检测到未完成的更新记录，Zift 将继续并校验完整性。") else "",
                 },
             );
         },
         .update => {
+            const preview = self.job_preview orelse return error.ReviewRequired;
             const self_exe = try std.process.executablePathAlloc(io, a);
             defer a.free(self_exe);
             const exe_dir = std.fs.path.dirname(self_exe) orelse return error.InvalidExecutablePath;
             const logs = try std.fs.path.join(a, &.{ exe_dir, "logs" });
             defer a.free(logs);
             try std.Io.Dir.cwd().createDirPath(io, logs);
-            try update.run(a, io, self_exe, source, target, self.preview orelse return error.ReviewRequired, line, self);
-            self.report(true, "更新已完成，当前游戏目录版本为 {s}。", "Update complete. Installed client version: {s}.", .{self.preview.?.to()});
+            try update.run(a, io, self_exe, source, target, preview, line, self);
+            self.reportWorker(true, "更新已完成，当前游戏目录版本为 {s}。", "Update complete. Installed client version: {s}.", .{preview.to()});
         },
     }
 }
@@ -339,7 +374,7 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
                             var size_buf: [64]u8 = undefined;
                             var sum_buf: [192]u8 = undefined;
                             const size_str = i18n.formatBytesLadder(&size_buf, pv.package_size);
-                            const sum_txt = i18n.bufPrintTruncateZ(&sum_buf, "{s} → {s} · {s}", .{ pv.from(), pv.to(), size_str });
+                            const sum_txt = i18n.formatTruncate(&sum_buf, "{s} 至 {s} · {s}", "{s} -> {s} · {s}", .{ pv.from(), pv.to(), size_str });
                             _ = gui.pyrois_gui_v9_elided_text_sized_vc(sum_txt, s2_text_w, 36, 16.6, true, false, .end);
                         } else {
                             _ = gui.pyrois_gui_v9_elided_text_sized_vc(
@@ -383,7 +418,7 @@ pub fn draw(self: *Panel, host: *core.Host, launcher: *Launcher, blocked: bool, 
                                 var size_buf: [64]u8 = undefined;
                                 var ready_buf: [192]u8 = undefined;
                                 const size_str = i18n.formatBytesLadder(&size_buf, pv.package_size);
-                                const ready_txt = i18n.bufPrintTruncateZ(&ready_buf, "{s} → {s}（{s}）", .{ pv.from(), pv.to(), size_str });
+                                const ready_txt = i18n.formatTruncate(&ready_buf, "{s} 至 {s}（{s}）", "{s} -> {s} ({s})", .{ pv.from(), pv.to(), size_str });
                                 _ = gui.pyrois_gui_v9_elided_text_sized_vc(ready_txt, s3_text_w, 36, 16.6, true, false, .end);
                             } else {
                                 _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("预检通过，请在确认弹窗中开始更新。", "Package verified. Confirm in the dialog to start."), s3_text_w, 36, 16.4, false, false, .end);
@@ -496,4 +531,65 @@ test "client update confirmation popup state arms once and clears on dismiss" {
     panel.dismissConfirmation();
     try std.testing.expect(!panel.confirmation_ready);
     try std.testing.expect(!panel.show_confirmation);
+}
+
+test "client update worker results stay isolated until poll commits and reselecting clears stale preview" {
+    var panel: Panel = .{};
+    var pv: update.Preview = .{
+        .package_size = 4096,
+        .header_hash = @splat(0),
+        .resuming = false,
+    };
+    @memcpy(pv.source[0..5], "3.5.1");
+    pv.source_len = 5;
+    @memcpy(pv.target[0..5], "3.5.3");
+    pv.target_len = 5;
+
+    // Review worker writes only to worker_result; UI fields stay untouched until commitWorkerResult.
+    panel.job = .review_update;
+    panel.worker_result.preview = pv;
+    panel.reportWorker(true, "检查通过", "Checked", .{});
+    try std.testing.expect(panel.preview == null);
+    try std.testing.expect(!panel.ok);
+    try std.testing.expectEqual(@as(u8, 0), panel.message[0]);
+
+    panel.commitWorkerResult();
+    try std.testing.expect(panel.preview != null);
+    try std.testing.expect(panel.ok);
+    try std.testing.expect(panel.confirmation_ready);
+    try std.testing.expect(panel.show_confirmation);
+
+    // Starting an update keeps Step 2 preview and ok intact while worker_result holds fresh state.
+    panel.job = .update;
+    panel.job_preview = panel.preview;
+    panel.worker_result = .{};
+    panel.dismissConfirmation();
+    try std.testing.expect(panel.preview != null);
+    try std.testing.expect(panel.ok);
+
+    // Failed update commits ok=false and error message while retaining the verified preview.
+    panel.reportFailure(error.UpdateFailed);
+    try std.testing.expect(panel.ok);
+    panel.commitWorkerResult();
+    try std.testing.expect(!panel.ok);
+    try std.testing.expect(panel.preview != null);
+    try std.testing.expect(panel.message[0] != 0);
+
+    // Failed review clears stale preview on commit.
+    panel.job = .review_update;
+    panel.worker_result = .{};
+    panel.reportFailure(error.InvalidPackage);
+    panel.commitWorkerResult();
+    try std.testing.expect(panel.preview == null);
+    try std.testing.expect(!panel.ok);
+
+    // Re-selecting a package clears preview, ok, confirmation, and message.
+    panel.preview = pv;
+    panel.ok = true;
+    panel.confirmation_ready = true;
+    panel.resetPackageSelection();
+    try std.testing.expect(panel.preview == null);
+    try std.testing.expect(!panel.ok);
+    try std.testing.expect(!panel.confirmation_ready);
+    try std.testing.expectEqual(@as(u8, 0), panel.message[0]);
 }

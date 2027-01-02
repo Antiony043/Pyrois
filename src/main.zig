@@ -618,7 +618,7 @@ pub const Workspace = struct {
 
     fn drawGlobalBanners(w: *Workspace, snapshot: phaethon.Snapshot, closing: bool) void {
         if (w.settings.load_error != null) {
-            gui.pyrois_gui_v9_status_dot_text(tr("桌面设置读取失败，当前使用临时默认值；原文件保留。请在「设置 → 偏好与备份」查看原因。", "Preferences could not be loaded. Temporary defaults are active and the original file is preserved. See Settings for details."), .pending, true);
+            gui.pyrois_gui_v9_status_dot_text(tr("桌面设置读取失败，当前使用临时默认值；原文件保留。请在「设置」的「偏好与备份」查看原因。", "Preferences could not be loaded. Temporary defaults are active and the original file is preserved. See Settings for details."), .pending, true);
             gui.pyrois_gui_v9_vgap(4);
         }
         if (closing) {
@@ -1182,6 +1182,8 @@ test "a stop requests normal service shutdown and blocks a late automatic client
 test "client failure feedback" {
     var panel: ClientPanel = .{ .english = true, .job = .update };
     panel.reportFailure(error.PackageChangedReviewAgain);
+    try std.testing.expectEqual(@as(u8, 0), panel.message[0]);
+    panel.commitWorkerResult();
     try std.testing.expect(!panel.ok);
     const text = std.mem.sliceTo(&panel.message, 0);
     try std.testing.expect(std.mem.indexOf(u8, text, "PackageChangedReviewAgain") != null);

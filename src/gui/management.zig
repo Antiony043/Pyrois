@@ -1040,15 +1040,16 @@ fn ensureSlot5Grouping(panel: *Panel) *const DiscState.Slot5Grouping {
     return &panel.slot5_grouping.?;
 }
 
+fn formatDiscSetPreview(buf: []u8, suit: u32, name: ?[]const u8) [:0]const u8 {
+    if (suit == 0) return tr("请选择驱动盘套装…", "Choose a Drive Disc set...");
+    if (name) |nm| return i18n.bufPrintTruncateZ(buf, "{s} · ID {d}", .{ nm, suit });
+    return i18n.bufPrintTruncateZ(buf, "ID {d}", .{suit});
+}
+
 fn drawDiscSetCombo(panel: *Panel, suit: *u32, width_px: f32) void {
     const locale = Names.currentLocale();
     var preview_buf: [200]u8 = undefined;
-    const preview: [:0]const u8 = if (suit.* == 0)
-        tr("请选择驱动盘套装…", "Choose a Drive Disc set...")
-    else blk: {
-        const nm = Names.lookupLocale(.disc, suit.*, locale) orelse i18n.bufPrintTruncateZ(&preview_buf, "ID {d}", .{suit.*});
-        break :blk i18n.bufPrintTruncateZ(&preview_buf, "{s} · ID {d}", .{ nm, suit.* });
-    };
+    const preview = formatDiscSetPreview(&preview_buf, suit.*, if (suit.* == 0) null else Names.lookupLocale(.disc, suit.*, locale));
     if (gui.pyrois_gui_v9_combo_trigger("disc_set_combo", preview, width_px, 34, false, null)) {
         gui.pyrois_gui_open_popup("disc_set_popup");
     }
@@ -3042,4 +3043,11 @@ test "agent draft does not snap back to stale Mindscape while post-edit inspect 
     try std.testing.expectEqual(@as(u32, 0), panel.agent_draft_reload_avatar_id);
     try std.testing.expectEqual(@as(u8, 6), panel.agent_draft.talents);
     try std.testing.expectEqual(@as(usize, 0), panel.agent_draft.dirtyCount(panel.data.avatar().?));
+}
+
+test "formatDiscSetPreview avoids self-aliasing on missing set name" {
+    var buf: [200]u8 = undefined;
+    try std.testing.expectEqualStrings("ID 31000", formatDiscSetPreview(&buf, 31000, null));
+    try std.testing.expectEqualStrings("啄木鸟电音 · ID 31000", formatDiscSetPreview(&buf, 31000, "啄木鸟电音"));
+    try std.testing.expect(formatDiscSetPreview(&buf, 0, null).len > 0);
 }

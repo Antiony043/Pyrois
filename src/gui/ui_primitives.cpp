@@ -36,11 +36,6 @@ inline const char* visible_end(const char* text) noexcept {
     return hash ? hash : (text + std::strlen(text));
 }
 
-inline size_t utf8_prev_boundary(const char* s, size_t idx) noexcept {
-    while (idx > 0 && (static_cast<unsigned char>(s[idx - 1]) & 0xC0u) == 0x80u) --idx;
-    return idx > 0 ? idx - 1 : 0;
-}
-
 inline size_t utf8_next_boundary(const char* s, size_t len, size_t idx) noexcept {
     if (idx >= len) return len;
     ++idx;
@@ -436,7 +431,6 @@ ElideResult draw_text_elided(ImDrawList* dl, ImFont* font, float logical_sz, ImV
         cut = next;
         cur = next;
     }
-    if (cut == 0 && len > 0) cut = utf8_prev_boundary(text, 0);
     size_t pos_out = 0;
     append_slice(out, sizeof(out), &pos_out, text, cut);
     append_slice(out, sizeof(out), &pos_out, ellipsis, ell_len);
@@ -2347,7 +2341,7 @@ bool pyrois_gui_v9_weapon_picker_item(const char* id, char rank, const char* nam
     const char* n = name ? name : "";
     const ImVec2 nts = pyrois::ui::measure_text(nf, m.fs_body, n);
     (void)pyrois::ui::draw_text_elided(dl, nf, m.fs_body, {tx, a.y + (h - nts.y) * 0.5f}, max_tw,
-                                       selected ? pal.text_primary : pal.text_primary, n, pyrois::ui::ElideMode::End);
+                                       pal.text_primary, n, pyrois::ui::ElideMode::End);
     return clicked;
 }
 

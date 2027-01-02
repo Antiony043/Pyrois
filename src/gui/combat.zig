@@ -2296,7 +2296,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                     defer gui.pyrois_gui_v9_end_alert_well();
                     if (open_err) {
                         var ebuf: [160]u8 = undefined;
-                        gui.pyrois_gui_text(i18n.bufPrintTruncateZ(&ebuf, "无法读取所选方案（{t}）。", .{err}));
+                        gui.pyrois_gui_text(i18n.formatTruncate(&ebuf, "无法读取所选方案（{t}）。", "Could not read the selected loadout ({t}).", .{err}));
                     }
                 } else if (active_spec) |spec| {
                     var hdr_buf: [160]u8 = undefined;
@@ -2326,7 +2326,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                         defer gui.pyrois_gui_v9_end_alert_well();
                         if (open_pe) {
                             var pbuf: [160]u8 = undefined;
-                            gui.pyrois_gui_text(i18n.bufPrintTruncateZ(&pbuf, "方案无法应用到当前账号（{t}）。", .{perr}));
+                            gui.pyrois_gui_text(i18n.formatTruncate(&pbuf, "方案无法应用到当前账号（{t}）。", "This loadout cannot be applied to the current account ({t}).", .{perr}));
                         }
                         gui.pyrois_gui_v9_vgap(8);
                     }

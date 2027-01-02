@@ -1193,8 +1193,7 @@ fn drawAssetsSections(self: *Settings, host: *core.Host, snapshot: core.Snapshot
                 .external => tr("已更新", "Updated"),
                 .fallback_version_mismatch => tr("旧配置已自动忽略", "Outdated file ignored"),
             };
-            const status_line = i18n.bufPrintTruncateZ(&status_buf, "{s}：{s}（{s}）", .{
-                tr("当前资源版本", "Resource version"),
+            const status_line = i18n.formatTruncate(&status_buf, "当前资源版本：{s}（{s}）", "Resource version: {s} ({s})", .{
                 std.mem.sliceTo(&active_summary.res_revision, 0),
                 source_tag,
             });
@@ -1208,8 +1207,7 @@ fn drawAssetsSections(self: *Settings, host: *core.Host, snapshot: core.Snapshot
 
             if (self.hotfix_available_doc) |avail| {
                 var avail_buf: [256]u8 = undefined;
-                const avail_line = i18n.bufPrintTruncateZ(&avail_buf, "{s}：{s} → {s}", .{
-                    tr("发现可用热更", "Update available"),
+                const avail_line = i18n.formatTruncate(&avail_buf, "发现可用热更：{s} 至 {s}", "Update available: {s} -> {s}", .{
                     std.mem.sliceTo(&active_summary.res_revision, 0),
                     avail.data.game_res.res_revision,
                 });
