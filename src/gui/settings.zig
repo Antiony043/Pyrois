@@ -33,6 +33,10 @@ message: [1024:0]u8 = @splat(0),
 message_en: [1024:0]u8 = @splat(0),
 result_revision: u64 = 0,
 result_ok: bool = false,
+training_message: [512:0]u8 = @splat(0),
+training_message_en: [512:0]u8 = @splat(0),
+training_result_revision: u64 = 0,
+training_result_ok: bool = false,
 load_error: ?anyerror = null,
 wizard: bool = false,
 saved_client_check: setup.ClientStatus = .{},
@@ -154,13 +158,13 @@ fn pollTrainingOverride(self: *Settings, snapshot: core.Snapshot) void {
                 self.server_training_saved = snapshot.training_override;
                 self.server_training_draft = snapshot.training_override;
                 if (snapshot.admin_ok) {
-                    self.setResult(true, .{
+                    self.setTrainingResult(true, .{
                         "VR 训练覆写已更新，下次进入 VR 训练生效。",
                         "VR training override updated; takes effect on next VR training entry.",
                     }, .{});
                 } else {
                     const raw = std.mem.sliceTo(&snapshot.admin_result, 0);
-                    self.setRawResult(false, raw, raw);
+                    self.setTrainingRawResult(false, raw, raw);
                 }
             }
         }
@@ -253,6 +257,32 @@ fn setRawResult(self: *Settings, ok: bool, zh: []const u8, en: []const u8) void 
     _ = i18n.copyTruncate(&self.message_en, en);
     self.result_ok = ok;
     self.result_revision += 1;
+}
+
+fn setTrainingMessage(self: *Settings, comptime translations: struct { []const u8, []const u8 }, args: anytype) void {
+    self.setTrainingResult(false, translations, args);
+}
+
+fn setTrainingResult(self: *Settings, ok: bool, comptime translations: struct { []const u8, []const u8 }, args: anytype) void {
+    _ = std.fmt.bufPrintSentinel(&self.training_message, translations[0], args, 0) catch {
+        _ = i18n.copyTruncate(&self.training_message, "VR 训练覆写结果过长。");
+    };
+    _ = std.fmt.bufPrintSentinel(&self.training_message_en, translations[1], args, 0) catch {
+        _ = i18n.copyTruncate(&self.training_message_en, "VR training override result is too long.");
+    };
+    self.training_result_ok = ok;
+    self.training_result_revision += 1;
+}
+
+fn setTrainingRawResult(self: *Settings, ok: bool, zh: []const u8, en: []const u8) void {
+    _ = i18n.copyTruncate(&self.training_message, zh);
+    _ = i18n.copyTruncate(&self.training_message_en, en);
+    self.training_result_ok = ok;
+    self.training_result_revision += 1;
+}
+
+pub fn trainingMessageText(self: *const Settings) [:0]const u8 {
+    return std.mem.sliceTo(if (i18n.current == .en) &self.training_message_en else &self.training_message, 0);
 }
 
 pub fn refreshClientCheck(self: *Settings, allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
@@ -601,16 +631,16 @@ pub fn applyTrainingOverride(self: *Settings, host: *core.Host, snapshot: core.S
     if (!can_apply) return;
     if (snapshot.state == .running) {
         const token = host.submitTrainingOverride(self.server_training_draft) catch |err| {
-            self.setMessage(.{ "提交训练覆写失败（{t}）。", "Could not submit training override ({t})." }, .{err});
+            self.setTrainingMessage(.{ "提交训练覆写失败（{t}）。", "Could not submit training override ({t})." }, .{err});
             return;
         };
         self.server_pending_training_token = token;
     } else {
         self.saveServerConfig(host, .{ .training_override = self.server_training_draft }) catch |err| {
-            self.setMessage(.{ "保存训练覆写失败（{t}）。请检查 phaethon.zon。", "Could not save training override ({t}). Check phaethon.zon." }, .{err});
+            self.setTrainingMessage(.{ "保存训练覆写失败（{t}）。请检查 phaethon.zon。", "Could not save training override ({t}). Check phaethon.zon." }, .{err});
             return;
         };
-        self.setResult(true, .{ "VR 训练覆写已保存，下次启动服务后生效。", "VR training override saved; applies on next server start." }, .{});
+        self.setTrainingResult(true, .{ "VR 训练覆写已保存，下次启动服务后生效。", "VR training override saved; applies on next server start." }, .{});
     }
 }
 
@@ -2183,6 +2213,10 @@ test "poll settles training_override across page switches with token guard and b
     s.poll(&host, .{ .state = .running, .admin_pending = true, .admin_token = 7 });
     try std.testing.expect(s.trainingPending());
 
+    // General settings feedback must remain isolated from VR training feedback.
+    s.setResult(true, .{ "外观设置已保存。", "Appearance saved." }, .{});
+    try std.testing.expectEqual(@as(u8, 0), s.training_message[0]);
+
     // When admin completes with matching token, poll settles without draw() and emits proper bilingual text.
     var completed: core.Snapshot = .{
         .state = .running,
@@ -2194,16 +2228,17 @@ test "poll settles training_override across page switches with token guard and b
     _ = std.fmt.bufPrintSentinel(&completed.admin_result, "仅中文服务端原文", .{}, 0) catch unreachable;
     s.poll(&host, completed);
     try std.testing.expect(!s.trainingPending());
-    try std.testing.expect(s.result_ok);
+    try std.testing.expect(s.training_result_ok);
     try std.testing.expectEqualDeep(target, s.server_training_saved);
-    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&s.message_en, 0), "VR training override updated") != null);
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.sliceTo(&s.training_message_en, 0), "VR training override updated") != null);
+    try std.testing.expectEqualStrings("Appearance saved.", std.mem.sliceTo(&s.message_en, 0));
 
     // Mismatched newer token clears stale pending without adopting another panel's result.
-    const prev_rev = s.result_revision;
+    const prev_rev = s.training_result_revision;
     s.server_pending_training_token = 8;
     s.poll(&host, .{ .state = .running, .admin_pending = false, .admin_ok = false, .admin_token = 9 });
     try std.testing.expect(!s.trainingPending());
-    try std.testing.expectEqual(prev_rev, s.result_revision);
+    try std.testing.expectEqual(prev_rev, s.training_result_revision);
 }
 
 test "rejects corrupt hotfix.zon without overwriting and rolls back hotfix.zon if phaethon.zon save fails" {
