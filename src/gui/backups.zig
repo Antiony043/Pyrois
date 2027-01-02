@@ -39,7 +39,6 @@ job_data: ?[]u8 = null,
 preview_list_target: bool = false,
 message: [2048:0]u8 = @splat(0),
 message_en: [2048:0]u8 = @splat(0),
-message_seq: u32 = 0,
 ok: bool = false,
 accounts: []Backups.Summary = &.{},
 listing: ?Backups.Listing = null,
@@ -112,7 +111,6 @@ fn report(panel: *Panel, ok: bool, comptime chinese: []const u8, comptime englis
     panel.ok = ok;
     writeMessage(&panel.message, chinese, args, "操作结果过长，请使用较短的文件路径后重试。");
     writeMessage(&panel.message_en, english, args, "The result is too long. Use a shorter file path and retry.");
-    panel.message_seq +%= 1;
 }
 
 fn writeMessage(buffer: *[2048:0]u8, comptime fmt: []const u8, args: anytype, fallback: []const u8) void {

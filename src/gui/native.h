@@ -57,7 +57,6 @@ bool pyrois_gui_hide_to_tray(void);
 bool pyrois_gui_take_exit_request(void);
 void pyrois_gui_text(const char* text);
 void pyrois_gui_text_wrapped(const char* text, size_t length);
-void pyrois_gui_separator(void);
 void pyrois_gui_same_line(void);
 void pyrois_gui_begin_disabled(bool disabled);
 void pyrois_gui_end_disabled(void);
@@ -137,7 +136,6 @@ bool pyrois_gui_v9_stepper(const char* id, int* value, int min_v, int max_v, int
     int step_fast, float width_px, bool disabled, const char* disabled_reason);
 float pyrois_gui_v9_badge(const char* label, int kind);
 void pyrois_gui_v9_rank_badge(char rank, float logical_sz);
-void pyrois_gui_v9_dual_bar(const char* id, float direct_ratio, float width_px, float logical_h);
 void pyrois_gui_v9_dual_bar_tip(const char* id, float direct_ratio, float width_px, float logical_h, const char* tooltip);
 void pyrois_gui_v9_split_legend(const char* left_label, const char* right_label, float row_h_logical);
 void pyrois_gui_v9_row_rule(float width_px);
@@ -145,7 +143,6 @@ void pyrois_gui_v9_compare_metric(const char* label, const char* pair_text, cons
     int delta_tone, const char* tooltip, float width_px);
 bool pyrois_gui_v9_elided_text(const char* text, float max_w, int mode,
     const char* short_form, const char* pin_suffix);
-void pyrois_gui_v9_disabled_hint(const char* reason);
 float pyrois_gui_v9_readable_width(float available_width, float max_logical_width);
 bool pyrois_gui_v9_begin_topbar(const char* id, const char* title);
 bool pyrois_gui_v9_begin_topbar_tagged(const char* id, const char* title, const char* tag, const char* tag_hint);
@@ -161,7 +158,6 @@ void pyrois_gui_v9_end_alert_well(void);
 void pyrois_gui_v9_hairline(bool subtle);
 void pyrois_gui_v9_section_label(const char* text);
 void pyrois_gui_v9_status_dot_text(const char* label, int tone, bool show_dot);
-void pyrois_gui_v9_step_header(int step_number, const char* title, bool active, bool completed);
 void pyrois_gui_v9_table_header(const char* const* titles, const float* fracs, const bool* align_right,
     int col_count, float width_px);
 bool pyrois_gui_v9_combo_trigger(const char* id, const char* preview_text, float width_px, float logical_h,

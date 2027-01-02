@@ -130,7 +130,6 @@ secret_path: [1024:0]u8 = @splat(0),
 feedback: [512:0]u8 = @splat(0),
 feedback_en: [512:0]u8 = @splat(0),
 feedback_ok: bool = false,
-feedback_seq: u32 = 0,
 
 pub fn inspectClientDir(allocator: std.mem.Allocator, io: Io, launcher_path: []const u8) ClientStatus {
     const source_dir = findPatchSourceDir(allocator, io) catch null;
@@ -259,7 +258,6 @@ fn setFeedback(self: *Setup, ok: bool, comptime zh: []const u8, comptime en: []c
     self.feedback_ok = ok;
     _ = std.fmt.bufPrintSentinel(&self.feedback, zh, args, 0) catch copyBounded(&self.feedback, "操作完成。");
     _ = std.fmt.bufPrintSentinel(&self.feedback_en, en, args, 0) catch copyBounded(&self.feedback_en, "Operation finished.");
-    self.feedback_seq +%= 1;
 }
 
 fn pathExists(io: Io, path: []const u8) !bool {
@@ -654,7 +652,6 @@ pub fn draw(self: *Setup, host: *core.Host, settings: *Settings, launcher: *Laun
                     self.feedback_ok = false;
                     copyBounded(&self.feedback, pair.zh);
                     copyBounded(&self.feedback_en, pair.en);
-                    self.feedback_seq +%= 1;
                 } else {
                     self.setFeedback(
                         false,

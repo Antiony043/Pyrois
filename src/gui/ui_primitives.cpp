@@ -6,6 +6,86 @@
 
 namespace pyrois::ui {
 
+enum class ElideMode : uint8_t {
+    End = 0,
+    MiddlePath = 1,
+    PinSuffix = 2,
+    EdgeFade = 3,
+};
+
+struct ElideResult {
+    bool truncated = false;
+    float drawn_width = 0.0f;
+};
+
+enum class ButtonKind : uint8_t {
+    Secondary = 0,
+    Primary = 1,
+    Selected = 2,
+    Subtle = 3,
+    Danger = 4,
+    DangerGhost = 5,
+    Disabled = 6,
+};
+
+enum class BadgeKind : uint8_t {
+    Focus = 0,
+    Warn = 1,
+    Error = 2,
+    Muted = 3,
+    Outline = 4,
+};
+
+struct TableCol {
+    const char* title;
+    float frac;
+    bool align_right;
+};
+
+// Internal-only declarations kept out of ui_primitives.h (preserve default arguments).
+float readable_content_width(float available_width, float max_logical_width = 840.0f) noexcept;
+ImVec2 measure_text(ImFont* font, float logical_sz, const char* text, const char* text_end = nullptr) noexcept;
+void draw_text(ImDrawList* dl, ImFont* font, float logical_sz, ImVec2 pos, ImU32 col, const char* text, const char* text_end = nullptr) noexcept;
+void draw_text_right_vc(ImDrawList* dl, ImFont* font, float logical_sz, float x_right, float y0, float y1, ImU32 col, const char* text) noexcept;
+void draw_text_center(ImDrawList* dl, ImFont* font, float logical_sz, ImVec2 p0, ImVec2 p1, ImU32 col, const char* text) noexcept;
+ElideResult draw_text_elided(ImDrawList* dl, ImFont* font, float logical_sz, ImVec2 pos, float max_w,
+                             ImU32 col, const char* text, ElideMode mode,
+                             const char* short_form = nullptr, const char* pin_suffix = nullptr,
+                             ImU32 fade_bg_col = 0) noexcept;
+void attach_truncated_tooltip(bool truncated, const char* full_text) noexcept;
+void attach_disabled_tooltip(const char* reason) noexcept;
+bool button(const char* id, const char* label, ButtonKind kind,
+            float min_logical_w = 0.0f, float logical_h = 30.0f,
+            const char* disabled_reason = nullptr) noexcept;
+bool segmented_control(const char* id, const char* const* labels, int count, int* active_idx,
+                       float logical_h = 28.0f, float fixed_width_px = 0.0f,
+                       bool disabled = false, const char* disabled_reason = nullptr) noexcept;
+bool toggle_switch(const char* id, const char* label, bool* value,
+                   bool disabled = false, const char* disabled_reason = nullptr,
+                   float row_h_logical = 22.0f) noexcept;
+bool direct_select_bar(const char* id, const char* const* labels, int count, int* active_idx,
+                       bool dirty, float logical_h = 28.0f) noexcept;
+bool mindscape_rail(const char* id, int* value, int base_value, float width_px) noexcept;
+bool number_stepper(const char* id, int* value, int min_v, int max_v, int base_v,
+                    int step_fast, float width_px, bool disabled = false,
+                    const char* disabled_reason = nullptr) noexcept;
+float badge(const char* label, BadgeKind kind) noexcept;
+void rank_badge(char rank, float logical_sz = 24.0f) noexcept;
+bool combo_trigger(const char* id, const char* preview_text, float width_px, float logical_h = 30.0f,
+                   bool disabled = false, const char* disabled_reason = nullptr) noexcept;
+void skill_bar_card(const char* id, const char* skill_name, int* level, int base_level,
+                    ImVec2 p0, ImVec2 p1, bool disabled = false) noexcept;
+void dual_proportion_bar(const char* id, float direct_ratio, float width_px, float logical_h = 10.0f,
+                         const char* tooltip = nullptr) noexcept;
+float table_header(ImDrawList* dl, ImVec2 p0, float width_px, const TableCol* cols, int col_count) noexcept;
+float table_row(ImDrawList* dl, ImVec2 p0, float width_px, float logical_h,
+                const TableCol* cols, const char* const* cells, int col_count,
+                bool active, bool mono_numeric = true) noexcept;
+bool begin_sticky_footer(const char* id, float logical_h = 56.0f) noexcept;
+void end_sticky_footer() noexcept;
+void stat_pill(const char* label, const char* roll_tag, const char* value,
+               bool highlighted, float width_px, float logical_h = 34.0f) noexcept;
+
 namespace {
 struct StepBlockState {
     bool open = false;
@@ -440,65 +520,6 @@ ElideResult draw_text_elided(ImDrawList* dl, ImFont* font, float logical_sz, ImV
     return result;
 }
 
-ElideResult draw_list_elided(ImDrawList* dl, ImFont* font, float logical_sz, ImVec2 pos, float max_w,
-                             ImU32 col, const char* const* items, int count, bool english) noexcept {
-    ElideResult result{};
-    if (!dl || !items || count <= 0) return result;
-    ImFont* active = font ? font : (g_ui.f.body ? g_ui.f.body : ImGui::GetFont());
-    const float px = g_ui.m.font_px(logical_sz);
-    const char* sep = english ? ", " : "\xE3\x80\x81";
-    const size_t sep_len = std::strlen(sep);
-
-    char full[512]{};
-    size_t fpos = 0;
-    for (int i = 0; i < count; ++i) {
-        if (i > 0) append_slice(full, sizeof(full), &fpos, sep, sep_len);
-        append_slice(full, sizeof(full), &fpos, items[i], std::strlen(items[i]));
-    }
-    const float full_w = calc_width(active, px, full, full + fpos);
-    if (full_w <= max_w) {
-        dl->AddText(active, px, snap(pos), col, full, full + fpos);
-        result.drawn_width = full_w;
-        return result;
-    }
-
-    char out[512]{};
-    for (int keep = count - 1; keep >= 1; --keep) {
-        size_t opos = 0;
-        for (int i = 0; i < keep; ++i) {
-            if (i > 0) append_slice(out, sizeof(out), &opos, sep, sep_len);
-            append_slice(out, sizeof(out), &opos, items[i], std::strlen(items[i]));
-        }
-        char tail[48]{};
-        const int hidden = count - keep;
-        if (english) {
-            std::snprintf(tail, sizeof(tail), " +%d", hidden);
-        } else {
-            std::snprintf(tail, sizeof(tail), " \xE7\xAD\x89 %d \xE4\xBA\xBA", hidden);
-        }
-        append_slice(out, sizeof(out), &opos, tail, std::strlen(tail));
-        const float w = calc_width(active, px, out, out + opos);
-        if (w <= max_w) {
-            dl->AddText(active, px, snap(pos), col, out, out + opos);
-            result.truncated = true;
-            result.drawn_width = w;
-            return result;
-        }
-    }
-
-    char fallback[48]{};
-    if (english) {
-        std::snprintf(fallback, sizeof(fallback), "%d items", count);
-    } else {
-        std::snprintf(fallback, sizeof(fallback), "%d \xE9\xA1\xB9", count);
-    }
-    copy_slice(out, sizeof(out), fallback, std::strlen(fallback));
-    dl->AddText(active, px, snap(pos), col, out, out + std::strlen(out));
-    result.truncated = true;
-    result.drawn_width = calc_width(active, px, out, out + std::strlen(out));
-    return result;
-}
-
 void attach_truncated_tooltip(bool truncated, const char* full_text) noexcept {
     if (!truncated || !full_text || full_text[0] == '\0') return;
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal)) {
@@ -521,19 +542,6 @@ void attach_disabled_tooltip(const char* reason) noexcept {
     }
 }
 
-void draw_hairline_card(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float logical_r, bool elevated) noexcept {
-    const ImVec2 a = snap(p0), b = snap(p1);
-    const float r = g_ui.m.px(logical_r);
-    dl->AddRectFilled({a.x, a.y + 1.0f}, {b.x, b.y + 1.0f}, g_ui.pal.shadow_lift, r);
-    dl->AddRectFilled(a, b, elevated ? g_ui.pal.bg_elevated : g_ui.pal.bg_card, r);
-    dl->AddRect(a, b, g_ui.pal.border, r, 0, 1.0f);
-}
-
-void draw_soft_well(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float logical_r) noexcept {
-    const ImVec2 a = snap(p0), b = snap(p1);
-    dl->AddRectFilled(a, b, g_ui.pal.bg_well, g_ui.m.px(logical_r));
-}
-
 void draw_hairline_h(ImDrawList* dl, float x0, float x1, float y, bool subtle) noexcept {
     const float yy = std::floor(y) + 0.5f;
     dl->AddLine({std::floor(x0), yy}, {std::floor(x1), yy},
@@ -544,10 +552,6 @@ void draw_hairline_v(ImDrawList* dl, float x, float y0, float y1, bool subtle) n
     const float xx = std::floor(x) + 0.5f;
     dl->AddLine({xx, std::floor(y0)}, {xx, std::floor(y1)},
                 subtle ? g_ui.pal.border_subtle : g_ui.pal.border, 1.0f);
-}
-
-void draw_chevron_icon(ImDrawList* dl, ImVec2 center, float logical_size, ImU32 col, bool open) noexcept {
-    draw_chevron_lines(dl, center, g_ui.m.px(logical_size), g_ui.m.dpi_scale, col, open);
 }
 
 bool button(const char* id, const char* label, ButtonKind kind,
@@ -1435,10 +1439,6 @@ void pyrois_gui_v9_rank_badge(char rank, float logical_sz) {
     pyrois::ui::rank_badge(rank, logical_sz);
 }
 
-void pyrois_gui_v9_dual_bar(const char* id, float direct_ratio, float width_px, float logical_h) {
-    pyrois::ui::dual_proportion_bar(id, direct_ratio, width_px, logical_h, nullptr);
-}
-
 void pyrois_gui_v9_dual_bar_tip(const char* id, float direct_ratio, float width_px, float logical_h,
                                 const char* tooltip) {
     pyrois::ui::dual_proportion_bar(id, direct_ratio, width_px, logical_h, tooltip);
@@ -1522,10 +1522,6 @@ bool pyrois_gui_v9_elided_text(const char* text, float max_w, int mode,
     ImGui::Dummy({res.drawn_width, ts.y});
     pyrois::ui::attach_truncated_tooltip(res.truncated, text);
     return res.truncated;
-}
-
-void pyrois_gui_v9_disabled_hint(const char* reason) {
-    pyrois::ui::attach_disabled_tooltip(reason);
 }
 
 float pyrois_gui_v9_readable_width(float available_width, float max_logical_width) {
@@ -1712,30 +1708,6 @@ void pyrois_gui_v9_status_dot_text(const char* label, int tone, bool show_dot) {
     pyrois::ui::draw_text_vc(dl, f.body, m.fs_body, p.x + dot_space, p.y, p.y + h, txt_col, t);
     const float tw = pyrois::ui::measure_text(f.body, m.fs_body, t).x;
     ImGui::Dummy({dot_space + tw, h});
-}
-
-void pyrois_gui_v9_step_header(int step_number, const char* title, bool active, bool completed) {
-    const auto& m = pyrois::ui::metrics();
-    const auto& pal = pyrois::ui::palette();
-    const auto& f = pyrois::ui::fonts();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float d = m.px(26.0f);
-    const float h = m.px(28.0f);
-    const float r = d * 0.5f;
-    const ImVec2 c{p.x + r, p.y + h * 0.5f};
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImU32 bg = active ? pal.ink : (completed ? pal.sel_bg : pal.bg_well);
-    const ImU32 fg = active ? pal.ink_fg : (completed ? pal.sel_fg : pal.text_muted);
-    dl->AddCircleFilled(c, r, bg, 20);
-    char num[12]{};
-    std::snprintf(num, sizeof(num), "%d", step_number);
-    pyrois::ui::draw_text_center(dl, f.mono, m.fs_meta, {c.x - r, c.y - r}, {c.x + r, c.y + r}, fg, num);
-    const char* t = title ? title : "";
-    const float tx = p.x + d + m.px(10.0f);
-    pyrois::ui::draw_text_vc(dl, f.semi, m.fs_title, tx, p.y, p.y + h,
-                             (active || completed) ? pal.text_primary : pal.text_secondary, t);
-    const float tw = pyrois::ui::measure_text(f.semi, m.fs_title, t).x;
-    ImGui::Dummy({d + m.px(10.0f) + tw, h + m.px(2.0f)});
 }
 
 void pyrois_gui_v9_table_header(const char* const* titles, const float* fracs, const bool* align_right,

@@ -30,7 +30,6 @@ pages: []usize = &.{},
 page: usize = 0,
 previous_y: f32 = 0,
 feedback: [512:0]u8 = @splat(0),
-feedback_seq: u32 = 0,
 task: ?std.Io.Future(void) = null,
 done: std.atomic.Value(bool) = .init(false),
 request: enum { list, load, export_report } = .list,
@@ -59,7 +58,6 @@ pub fn deinit(self: *Self) void {
 
 fn fail(self: *Self, err: anyerror) void {
     _ = i18n.bufPrintTruncateZ(&self.feedback, "{s}: {t}", .{ tr("日志操作失败", "Log operation failed"), err });
-    self.feedback_seq +%= 1;
 }
 
 fn begin(self: *Self) void {
@@ -135,7 +133,6 @@ pub fn poll(self: *Self) void {
             const message = tr("诊断已导出（仅含当前会话，敏感行已省略）", "Diagnostics exported (current session only; sensitive lines omitted)");
             @memcpy(self.feedback[0..message.len], message);
             self.feedback[message.len] = 0;
-            self.feedback_seq +%= 1;
         },
     }
 }

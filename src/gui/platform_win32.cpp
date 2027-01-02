@@ -487,7 +487,6 @@ void pyrois_platform_set_animating(bool active) {
     platform.animating = active;
     if (active) platform.idle_frames = 0;
 }
-void pyrois_platform_request_close() { platform.close_requested = true; }
 void pyrois_platform_mark_dpi_dirty() { platform.dpi_changed = true; }
 void pyrois_platform_clear_dpi_dirty() { platform.dpi_changed = false; }
 

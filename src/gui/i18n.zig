@@ -14,7 +14,7 @@ pub fn format(buffer: []u8, comptime chinese: []const u8, comptime english: []co
         std.fmt.bufPrintSentinel(buffer, chinese, args, 0);
 }
 
-pub fn truncateUtf8Boundary(bytes: []const u8) usize {
+fn truncateUtf8Boundary(bytes: []const u8) usize {
     if (bytes.len == 0) return 0;
     var i = bytes.len;
     while (i > 0 and (bytes[i - 1] & 0xc0) == 0x80) : (i -= 1) {}
@@ -111,103 +111,6 @@ pub fn formatDamageCompact(buffer: []u8, value: u64) [:0]u8 {
     return bufPrintTruncateZ(buffer, "{d:.2}亿", .{fval / 100_000_000.0});
 }
 
-fn isAsciiVowel(ch: u8) bool {
-    return switch (ch) {
-        'a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U' => true,
-        else => false,
-    };
-}
-
-/// Generates an expanded pseudo-localized string (`[!! ... !!]`) preserving
-/// `{...}` placeholders and ImGui `###...` ID suffixes verbatim.
-pub fn formatPseudoEnXa(buffer: []u8, source: []const u8) [:0]u8 {
-    std.debug.assert(buffer.len >= 1);
-    const id_split = std.mem.indexOf(u8, source, "###");
-    const visible = if (id_split) |pos| source[0..pos] else source;
-    const suffix = if (id_split) |pos| source[pos..] else "";
-
-    var w: std.Io.Writer = .fixed(buffer[0 .. buffer.len - 1]);
-    w.writeAll("[!! ") catch return finishTruncateZ(buffer, w.end);
-
-    var i: usize = 0;
-    while (i < visible.len) {
-        const ch = visible[i];
-        if (ch == '{') {
-            const close = std.mem.indexOfScalarPos(u8, visible, i + 1, '}') orelse {
-                w.writeByte(ch) catch break;
-                i += 1;
-                continue;
-            };
-            w.writeAll(visible[i .. close + 1]) catch break;
-            i = close + 1;
-            continue;
-        }
-        w.writeByte(ch) catch break;
-        if (isAsciiVowel(ch)) {
-            w.writeByte(ch) catch break;
-        }
-        i += 1;
-    }
-
-    w.writeAll(" !!]") catch return finishTruncateZ(buffer, w.end);
-    if (suffix.len != 0) {
-        w.writeAll(suffix) catch return finishTruncateZ(buffer, w.end);
-    }
-    return finishTruncateZ(buffer, w.end);
-}
-
-/// Checks that Chinese and English templates share the exact same `{...}`
-/// placeholder sequence (ignoring escaped `{{` and `}}`).
-pub fn validatePlaceholderParity(chinese: []const u8, english: []const u8) bool {
-    var ci: usize = 0;
-    var ei: usize = 0;
-    while (true) {
-        const ctok = nextPlaceholder(chinese, &ci);
-        const etok = nextPlaceholder(english, &ei);
-        if (ctok == null and etok == null) return true;
-        if (ctok == null or etok == null) return false;
-        if (!std.mem.eql(u8, ctok.?, etok.?)) return false;
-    }
-}
-
-fn nextPlaceholder(text: []const u8, index: *usize) ?[]const u8 {
-    var i = index.*;
-    while (i < text.len) {
-        if (text[i] == '{') {
-            if (i + 1 < text.len and text[i + 1] == '{') {
-                i += 2;
-                continue;
-            }
-            const close = std.mem.indexOfScalarPos(u8, text, i + 1, '}') orelse {
-                index.* = text.len;
-                return null;
-            };
-            index.* = close + 1;
-            return text[i .. close + 1];
-        } else if (text[i] == '}' and i + 1 < text.len and text[i + 1] == '}') {
-            i += 2;
-            continue;
-        }
-        i += 1;
-    }
-    index.* = text.len;
-    return null;
-}
-
-/// Rejects banned internal jargon or decorative arrows in user-facing UI copy.
-pub fn containsForbiddenUiCopy(text: []const u8) bool {
-    const banned = [_][]const u8{
-        "Schema 1",
-        "schema 1",
-        "→",
-        "一键配装",
-    };
-    for (banned) |needle| {
-        if (std.mem.indexOf(u8, text, needle) != null) return true;
-    }
-    return false;
-}
-
 test "automatic UI language follows the OS while explicit choices remain stable" {
     try std.testing.expectEqual(Language.zh_cn, resolve(.auto, true));
     try std.testing.expectEqual(Language.en, resolve(.auto, false));
@@ -270,7 +173,7 @@ test "bufPrintTruncateZ and formatTruncate preserve UTF-8 boundaries and NUL ter
     }
 }
 
-test "copy lint helpers format ladders, pseudo-localize, and verify parity" {
+test "formatting helpers format byte/damage ladders and copyTruncate safely" {
     const prev = current;
     defer current = prev;
     var buf: [128]u8 = undefined;
@@ -289,25 +192,6 @@ test "copy lint helpers format ladders, pseudo-localize, and verify parity" {
     try std.testing.expectEqualStrings("12.3K", formatDamageCompact(&buf, 12_345));
     try std.testing.expectEqualStrings("1.25M", formatDamageCompact(&buf, 1_250_000));
     try std.testing.expectEqualStrings("2.50B", formatDamageCompact(&buf, 2_500_000_000));
-
-    // Pseudo-localization expands text while keeping placeholders and ImGui IDs verbatim.
-    const xa = formatPseudoEnXa(&buf, "Save {d} items###save_btn");
-    try std.testing.expectEqualStrings("[!! Saavee {d} iiteems !!]###save_btn", xa);
-    try std.testing.expect(std.mem.endsWith(u8, xa, "###save_btn"));
-
-    // Placeholder parity checks exact sequence and ignores escaped braces.
-    try std.testing.expect(validatePlaceholderParity("保存 {d} 项 ({s})", "Save {d} items ({s})"));
-    try std.testing.expect(validatePlaceholderParity("{{literal}} {d}", "{{x}} {d}"));
-    try std.testing.expect(!validatePlaceholderParity("保存 {d} 项", "Save {s} items"));
-    try std.testing.expect(!validatePlaceholderParity("保存 {d} 项", "Save items"));
-
-    // Forbidden UI copy detection.
-    try std.testing.expect(containsForbiddenUiCopy("Archive uses Schema 1"));
-    try std.testing.expect(containsForbiddenUiCopy("schema 1 format"));
-    try std.testing.expect(containsForbiddenUiCopy("Next →"));
-    try std.testing.expect(containsForbiddenUiCopy("一键配装"));
-    try std.testing.expect(!containsForbiddenUiCopy("配装方案"));
-    try std.testing.expect(!containsForbiddenUiCopy("发放 1 件音擎"));
 
     // copyTruncate preserves UTF-8 codepoint boundaries and appends ellipsis on overflow.
     var small: [9]u8 = undefined;

@@ -132,8 +132,6 @@ void end_form_row() {
 }
 } // namespace
 
-ImFont* pyrois_display_font() { return ui.display_font ? ui.display_font : pyrois_heading_font(); }
-ImFont* pyrois_heading_font() { return ui.heading_font ? ui.heading_font : ui.body_font; }
 ImFont* pyrois_caption_font() { return ui.body_font; }
 ImFont* pyrois_console_font() { return ui.console_font ? ui.console_font : ui.body_font; }
 
@@ -426,7 +424,6 @@ void pyrois_gui_text_wrapped(const char* text, size_t length) {
     ImGui::PopTextWrapPos();
 }
 
-void pyrois_gui_separator() { ImGui::Separator(); }
 void pyrois_gui_same_line() { ImGui::SameLine(); }
 void pyrois_gui_begin_disabled(bool disabled) { ImGui::BeginDisabled(disabled); }
 void pyrois_gui_end_disabled() { ImGui::EndDisabled(); }

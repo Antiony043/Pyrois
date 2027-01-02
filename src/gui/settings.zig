@@ -1065,14 +1065,6 @@ fn applyAvailableHotfix(self: *Settings, host: *core.Host) void {
     }
 }
 
-fn audioOverlayModeLabel(mode: core.Profile.AudioOverlayMode) [:0]const u8 {
-    return switch (mode) {
-        .keep_current => tr("保持当前语音包", "Keep current voice pack"),
-        .latest => tr("保持获取最新语音包", "Always get latest voice pack"),
-        .off => tr("不启用语音包覆盖", "Disable voice pack overlay"),
-    };
-}
-
 fn audioOverlayModeHint(mode: core.Profile.AudioOverlayMode) [:0]const u8 {
     return switch (mode) {
         .keep_current => tr("沿用当前语音包，升级游戏热更时不会重复下载 7-8 GB 语音包；仅停服可修改。", "Keeps your current voice pack across game hotfixes without redownloading 7-8 GB; change only while stopped."),

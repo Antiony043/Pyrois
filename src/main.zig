@@ -10,9 +10,7 @@ const Setup = @import("gui/setup.zig");
 const Backups = @import("gui/backups.zig");
 pub const i18n = @import("gui/i18n.zig");
 const tr = i18n.tr;
-const ScheduleState = @import("gui/schedule_state.zig");
 const Combat = @import("gui/combat.zig");
-const DiscState = @import("gui/disc_state.zig");
 const logging = @import("logging");
 const Logs = @import("gui/logs.zig");
 const phaethon = @import("phaethon");
@@ -240,9 +238,7 @@ const AppState = struct {
     logs: Logs,
     pending: LeavePrompt = .{},
     audio_guard: AudioGuardPrompt = .{},
-    schedule_state: ScheduleState = ScheduleState.init(),
     combat: Combat,
-    disc_cleanup: DiscState.CleanupState = .{},
 
     fn deinit(self: *AppState, host: *phaethon.Host) void {
         self.combat.deinit(host.allocator);
@@ -984,6 +980,12 @@ pub const Workspace = struct {
         if (detail.len != 0 and (snapshot.state == .failed or snapshot.state == .save_failed)) {
             gui.pyrois_gui_v9_vgap(4);
             gui.pyrois_gui_status_text(detail.ptr, detail.len, .failure);
+            if (snapshot.state == .failed) {
+                if (w.setup.runtimeFailureHint(detail, i18n.current == .en)) |hint| {
+                    gui.pyrois_gui_v9_vgap(2);
+                    gui.pyrois_gui_status_text(hint.ptr, hint.len, .pending);
+                }
+            }
         }
         if (files_busy) {
             gui.pyrois_gui_v9_vgap(4);
