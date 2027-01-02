@@ -12,6 +12,7 @@ pub const english_server_console = true;
 pub const std_options: std.Options = .{ .logFn = logging.logFn };
 
 extern "kernel32" fn SetConsoleCtrlHandler(?*const fn (u32) callconv(.winapi) windows.BOOL, windows.BOOL) callconv(.winapi) windows.BOOL;
+extern "kernel32" fn SetConsoleOutputCP(wCodePageID: u32) callconv(.winapi) windows.BOOL;
 
 fn onConsoleSignal(signal: u32) callconv(.winapi) windows.BOOL {
     switch (signal) {
@@ -187,6 +188,7 @@ fn runImportZon(
 }
 
 pub fn main(init: std.process.Init) !void {
+    _ = SetConsoleOutputCP(65001);
     const io = init.io;
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);

@@ -1024,7 +1024,7 @@ const Runtime = struct {
         try runtime.queueMessages(connection, result);
         if (result.battle_summary) |summary| {
             const mon = runtime.host.battleMonitor();
-            if (mon.enabled and (!mon.filter_test_stages or BattleHistory.matchesMonitorScope(summary, runtime.assets, mon.include_vr))) {
+            if (mon.enabled and (!mon.filter_test_stages or BattleHistory.shouldRecordMonitored(summary, runtime.assets, mon.include_vr))) {
                 var published = summary;
                 published.uid = if (account.data.player) |p| @backingInt(p.uid) else account.data.id;
                 const ended_ms = Io.Clock.real.now(runtime.host.io).toMilliseconds();
@@ -1435,11 +1435,12 @@ fn run(host: *Host) !void {
     const io = host.io;
     const gpa = host.allocator;
     const wordmark = [_][]const u8{
-        "    ____   __                   __    __",
-        "   / __ \\ / /_   ____ _  ___   / /_  / /_   ____   ____",
-        "  / /_/ // __ \\ / __ `/ / _ \\ / __/ / __ \\ / __ \\ / __ \\",
-        " / ____// / / // /_/ / /  __// /_  / / / // /_/ // / / /",
-        "/_/    /_/ /_/ \\__,_/  \\___/ \\__/ /_/ /_/ \\____//_/ /_/",
+        "██████╗  ██╗  ██╗  █████╗  ███████╗ ██████╗ ██╗  ██╗  █████╗  ███╗   ██╗",
+        "██╔══██╗ ██║  ██║ ██╔══██╗ ██╔════╝ ╚═██╔═╝ ██║  ██║ ██╔══██╗ ████╗  ██║",
+        "██████╔╝ ███████║ ███████║ █████╗     ██║   ███████║ ██║  ██║ ██╔██╗ ██║",
+        "██╔═══╝  ██╔══██║ ██╔══██║ ██╔══╝     ██║   ██╔══██║ ██║  ██║ ██║╚██╗██║",
+        "██║      ██║  ██║ ██║  ██║ ███████╗   ██║   ██║  ██║ ╚█████╔╝ ██║ ╚████║",
+        "╚═╝      ╚═╝  ╚═╝ ╚═╝  ╚═╝ ╚══════╝   ╚═╝   ╚═╝  ╚═╝  ╚════╝  ╚═╝  ╚═══╝",
     };
     for (wordmark) |row| std.log.info("{s}", .{row});
     std.log.info("Phaethon " ++ @import("release").version ++ " / " ++ client_version, .{});

@@ -46,6 +46,15 @@ pub fn matchesMonitorScope(summary: BattleSummary, assets: ?*const game.Assets, 
     return false;
 }
 
+/// Returns true when a battle settlement should be recorded under desktop DPS monitoring.
+/// Requires non-empty damage telemetry (`source != .none` and `total_damage > 0`) in addition
+/// to matching the monitored test-stage scope, preventing instant-restart or zero-damage
+/// settlements from polluting persisted reports.
+pub fn shouldRecordMonitored(summary: BattleSummary, assets: ?*const game.Assets, include_vr: bool) bool {
+    if (summary.source == .none or summary.total_damage == 0) return false;
+    return matchesMonitorScope(summary, assets, include_vr);
+}
+
 pub const StoredReport = struct {
     filename: [max_filename_bytes + 1:0]u8 = @splat(0),
     title: [max_title_bytes + 1:0]u8 = @splat(0),
@@ -873,6 +882,63 @@ test "matchesMonitorScope filters wood dummy, Deadly Assault Trial/Extreme, and 
     try std.testing.expect(!matchesMonitorScope(.{ .mode = .double_elite }, null, true));
     try std.testing.expect(!matchesMonitorScope(.{ .mode = .training }, null, false));
     try std.testing.expect(matchesMonitorScope(.{ .mode = .training }, null, true));
+}
+
+test "shouldRecordMonitored skips empty or zero-damage settlements while keeping real parses" {
+    // Instant ESC restart / empty EndBigSceneDungeonCsReq produces source=.none or total_damage=0.
+    try std.testing.expect(!shouldRecordMonitored(.{
+        .mode = .hadal,
+        .zone_id = 6905511,
+        .source = .none,
+        .total_damage = 0,
+    }, null, false));
+    try std.testing.expect(!shouldRecordMonitored(.{
+        .mode = .hadal,
+        .zone_id = 6905511,
+        .source = .battle_stats,
+        .total_damage = 0,
+    }, null, false));
+    try std.testing.expect(!shouldRecordMonitored(.{
+        .mode = .hadal,
+        .from_wood_dummy = true,
+        .zone_id = 890011,
+        .source = .battle_stats,
+        .total_damage = 0,
+    }, null, false));
+
+    // Real damage parses (including early ESC exit on infinite-HP wood dummy) are preserved.
+    try std.testing.expect(shouldRecordMonitored(.{
+        .mode = .hadal,
+        .from_wood_dummy = true,
+        .zone_id = 890011,
+        .source = .battle_stats,
+        .result = 3,
+        .total_damage = 1_250_000,
+    }, null, false));
+    try std.testing.expect(shouldRecordMonitored(.{
+        .mode = .hadal,
+        .zone_id = 6905411,
+        .source = .battle_stats,
+        .result = 1,
+        .total_damage = 18_420_500,
+    }, null, false));
+    try std.testing.expect(!shouldRecordMonitored(.{
+        .mode = .hadal,
+        .zone_id = 620661,
+        .source = .battle_stats,
+        .result = 1,
+        .total_damage = 5_000_000,
+    }, null, true));
+    try std.testing.expect(!shouldRecordMonitored(.{
+        .mode = .training,
+        .source = .battle_stats,
+        .total_damage = 500_000,
+    }, null, false));
+    try std.testing.expect(shouldRecordMonitored(.{
+        .mode = .training,
+        .source = .battle_stats,
+        .total_damage = 500_000,
+    }, null, true));
 }
 
 test "stored battle report store saves, lists newest-first, renames, deletes, and rejects invalid names" {
