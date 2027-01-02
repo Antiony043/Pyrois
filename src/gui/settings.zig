@@ -1296,11 +1296,18 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
                 };
             }
 
-            gui.pyrois_gui_v9_vgap(2);
+            gui.pyrois_gui_v9_vgap(4);
             gui.pyrois_gui_v9_hairline(true);
             gui.pyrois_gui_v9_vgap(2);
-            _ = gui.pyrois_gui_v9_toggle_vc("settings_reduced_motion", tr("减弱界面动态效果", "Reduce interface motion"), &reduced_motion, 28, false, null);
-            gui.pyrois_gui_v9_muted_text(tr("开启后跳过过渡动画并立即切换状态；同时自动尊重 Windows 系统的动画偏好。", "Skips transition animations for instant updates; also respects Windows system animation preferences."));
+            _ = gui.pyrois_gui_v9_setting_toggle_row(
+                "settings_reduced_motion",
+                tr("减弱界面动态效果", "Reduce interface motion"),
+                tr("开启后跳过过渡动画并立即切换状态；同时自动尊重 Windows 系统的动画偏好。", "Skips transition animations for instant updates; also respects Windows system animation preferences."),
+                &reduced_motion,
+                inner_w,
+                false,
+                null,
+            );
         }
     }
 
@@ -1313,6 +1320,7 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
         const lc_open = gui.pyrois_gui_v9_begin_hairline_card("settings_lifecycle_card", false, 20, 16, max_w, 0);
         defer gui.pyrois_gui_v9_end_hairline_card();
         if (lc_open) {
+            const lc_inner_w = @max(gui.pyrois_gui_v9_px(240), gui.pyrois_gui_v9_avail_width());
             gui.pyrois_gui_v9_section_label(tr("启停与自动备份", "Lifecycle & automatic backups"));
             gui.pyrois_gui_v9_vgap(4);
 
@@ -1324,18 +1332,32 @@ fn drawPreferencesSections(self: *Settings, host: *core.Host, snapshot: core.Sna
             else
                 null;
             var with_game = self.saved.launch_with_service;
-            if (gui.pyrois_gui_v9_toggle_vc("settings_launch_with_service", tr("随服务启停客户端", "Start and stop client with server"), &with_game, 28, link_disabled, link_reason)) {
+            if (gui.pyrois_gui_v9_setting_toggle_row(
+                "settings_launch_with_service",
+                tr("随服务启停客户端", "Start and stop client with server"),
+                tr("启动服务器时自动拉起游戏客户端，停服时尝试联动关闭客户端。", "Automatically starts the game client with the server and attempts to close it on stop."),
+                &with_game,
+                lc_inner_w,
+                link_disabled,
+                link_reason,
+            )) {
                 self.setLaunchWithService(host, with_game) catch |err|
                     self.setMessage(.{ "未能保存启动选项（{t}）。", "Could not save the launch option ({t})." }, .{err});
             }
-            gui.pyrois_gui_v9_muted_text(tr("启动服务器时自动拉起游戏客户端，停服时尝试联动关闭客户端。", "Automatically starts the game client with the server and attempts to close it on stop."));
 
             gui.pyrois_gui_v9_vgap(2);
             gui.pyrois_gui_v9_hairline(true);
             gui.pyrois_gui_v9_vgap(2);
 
-            _ = gui.pyrois_gui_v9_toggle_vc("settings_auto_backup", tr("开启自动账号备份", "Enable automatic account backups"), &self.draft.auto_backup, 28, false, null);
-            gui.pyrois_gui_v9_muted_text(tr("正常停服后自动更新当前备份。", "Updates each account's current backup after a normal stop."));
+            _ = gui.pyrois_gui_v9_setting_toggle_row(
+                "settings_auto_backup",
+                tr("开启自动账号备份", "Enable automatic account backups"),
+                tr("正常停服后自动更新当前备份。", "Updates each account's current backup after a normal stop."),
+                &self.draft.auto_backup,
+                lc_inner_w,
+                false,
+                null,
+            );
         }
     }
 
