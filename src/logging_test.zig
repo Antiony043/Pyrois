@@ -225,6 +225,26 @@ test "timestamps expose readable UTC milliseconds" {
     try std.testing.expectEqualStrings("2021-06-05 20:28:26.123 UTC", logging.formatTime(&buffer, 1622924906123));
 }
 
+test "timezone offset timestamp helpers format positive, negative, fractional and midnight rollover accurately" {
+    var full: [40]u8 = undefined;
+    // 2021-06-05 20:28:26.123 UTC => 2021-06-06 04:28:26.123 +08:00 (crosses midnight)
+    try std.testing.expectEqualStrings("2021-06-06 04:28:26.123 +08:00", logging.formatTimeWithOffset(&full, 1622924906123, 480));
+    try std.testing.expectEqualStrings("2021-06-05 15:28:26.123 -05:00", logging.formatTimeWithOffset(&full, 1622924906123, -300));
+    try std.testing.expectEqualStrings("2021-06-06 01:58:26.123 +05:30", logging.formatTimeWithOffset(&full, 1622924906123, 330));
+    try std.testing.expectEqualStrings("2021-06-05 20:28:26.123 UTC", logging.formatTimeWithOffset(&full, 1622924906123, 0));
+    try std.testing.expectEqualStrings("epoch-ms=-5", logging.formatTimeWithOffset(&full, -5, 480));
+
+    var clock: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("04:28:26", logging.formatClockWithOffset(&clock, 1622924906123, 480));
+    try std.testing.expectEqualStrings("15:28:26", logging.formatClockWithOffset(&clock, 1622924906123, -300));
+    // Epoch 0 at UTC-5 wraps cleanly without underflow to 19:00:00.
+    try std.testing.expectEqualStrings("19:00:00", logging.formatClockWithOffset(&clock, 0, -300));
+
+    var dt: [32]u8 = undefined;
+    try std.testing.expectEqualStrings("2021-06-06 04:28:26", logging.formatDateTimeWithOffset(&dt, 1622924906123, 480));
+    try std.testing.expectEqualStrings("2021-06-05 15:28:26", logging.formatDateTimeWithOffset(&dt, 1622924906123, -300));
+}
+
 test "production directory initializer creates nested session storage and owns its handle" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();

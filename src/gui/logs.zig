@@ -380,15 +380,15 @@ fn observeScroll(self: *Self, y: f32, at_bottom: bool) void {
 }
 
 fn formatLiveLine(buffer: *[1700]u8, entry: *const logging.Entry) []const u8 {
-    const stamp: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@divFloor(@max(0, entry.milliseconds), 1000)) };
-    const time = stamp.getDaySeconds();
+    var clock_buf: [16]u8 = undefined;
+    const clock = logging.formatClockLocal(&clock_buf, entry.milliseconds);
     const kind = switch (entry.level) {
         .info => "INFO ",
         .warn => "WARN ",
         .err => "ERR  ",
         .debug => "DEBUG",
     };
-    return i18n.bufPrintTruncate(buffer, "{d:0>2}:{d:0>2}:{d:0>2} {s} {s}", .{ time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(), kind, entry.text() });
+    return i18n.bufPrintTruncate(buffer, "{s} {s} {s}", .{ clock, kind, entry.text() });
 }
 
 fn copySlice(dest: *[64]u8, src: []const u8) []const u8 {
@@ -559,8 +559,8 @@ fn segmentLabel(buffer: *[192]u8, name: [:0]const u8) [:0]const u8 {
     _ = parts.next() orelse return name;
     const part = parts.next() orelse return name;
     if (parts.next() != null or milliseconds < 0 or milliseconds > 253_402_300_799_999) return name;
-    var time: [40]u8 = undefined;
-    return i18n.bufPrintTruncateZ(buffer, "{s}  ({s})###{s}", .{ logging.formatTime(&time, milliseconds), part, name });
+    var time: [32]u8 = undefined;
+    return i18n.bufPrintTruncateZ(buffer, "{s}  ({s})###{s}", .{ logging.formatDateTimeLocal(&time, milliseconds), part, name });
 }
 
 pub fn triggerExport(self: *Self, state: logging.Diagnostics) void {

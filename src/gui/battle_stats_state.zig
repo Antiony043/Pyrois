@@ -6,9 +6,9 @@
 //! export pre-state management.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const core = @import("phaethon");
 const game = @import("game");
+const logging = @import("logging");
 const i18n = @import("i18n.zig");
 
 const State = @This();
@@ -136,45 +136,9 @@ pub fn computeComparison(a: *const BattleSummary, b: *const BattleSummary) Compa
     return out;
 }
 
-const WinSystemTime = extern struct {
-    year: u16 = 0,
-    month: u16 = 0,
-    day_of_week: u16 = 0,
-    day: u16 = 0,
-    hour: u16 = 0,
-    minute: u16 = 0,
-    second: u16 = 0,
-    milliseconds: u16 = 0,
-};
-
-const WinTimeZoneInfo = extern struct {
-    bias: i32 = 0,
-    standard_name: [32]u16 = @splat(0),
-    standard_date: WinSystemTime = .{},
-    standard_bias: i32 = 0,
-    daylight_name: [32]u16 = @splat(0),
-    daylight_date: WinSystemTime = .{},
-    daylight_bias: i32 = 0,
-};
-
-const win_tz_fn = if (builtin.os.tag == .windows) struct {
-    extern "kernel32" fn GetTimeZoneInformation(lpTimeZoneInformation: *WinTimeZoneInfo) callconv(.winapi) u32;
-}.GetTimeZoneInformation else null;
-
 /// Returns local UTC offset in minutes (e.g. `+480` for UTC+8) without heap allocation.
 pub fn localTimezoneOffsetMinutes() i32 {
-    if (builtin.os.tag == .windows) {
-        var info: WinTimeZoneInfo = .{};
-        const kind = win_tz_fn(&info);
-        if (kind == 0xFFFF_FFFF) return 0;
-        const total_bias = info.bias + switch (kind) {
-            2 => info.daylight_bias,
-            1 => info.standard_bias,
-            else => 0,
-        };
-        return -total_bias;
-    }
-    return 0;
+    return logging.localTimezoneOffsetMinutes();
 }
 
 /// Formats `[started_unix_ms, ended_unix_ms]` using `offset_minutes` from UTC.
