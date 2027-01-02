@@ -2704,39 +2704,133 @@ fn drawCreateLoadoutModal(self: *Combat, host: *core.Host) void {
         self.create_modal_requested = false;
         gui.pyrois_gui_open_popup(popup_id);
     }
-    var open = true;
-    if (!gui.pyrois_gui_begin_sized_popup(popup_id, 540, 480, &open)) return;
-    defer gui.pyrois_gui_end_popup();
+    if (!gui.pyrois_gui_v9_begin_clean_modal(popup_id, 620)) return;
+    defer gui.pyrois_gui_v9_end_clean_modal();
+
+    const full_w = gui.pyrois_gui_v9_avail_width();
+    const pad_x = gui.pyrois_gui_v9_px(24);
+    const inner_w = @max(gui.pyrois_gui_v9_px(260), full_w - pad_x * 2);
+
+    if (gui.pyrois_gui_v9_clean_modal_header(
+        tr("新建配装方案", "New Loadout Preset"),
+        tr("固定选择 3 名角色，抓拍当前已装备的音擎与驱动盘", "Select 3 agents to snapshot their equipped W-Engines and Drive Discs"),
+        full_w,
+    )) {
+        gui.pyrois_gui_close_popup();
+        return;
+    }
 
     const view = if (self.player_view) |*pv| pv else {
+        gui.pyrois_gui_v9_vgap(18);
+        gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
         gui.pyrois_gui_v9_muted_text(tr("未加载账号配装。", "Account view unavailable."));
-        if (gui.pyrois_gui_v9_button("clo_close_empty", tr("关闭", "Close"), .secondary, 80, 30, null)) gui.pyrois_gui_close_popup();
+        gui.pyrois_gui_v9_vgap(16);
+        gui.pyrois_gui_about_full_divider(full_w);
+        gui.pyrois_gui_v9_vgap(12);
+        const close_lbl = tr("关闭", "Close");
+        const close_w = gui.pyrois_gui_v9_measure_button_w(close_lbl, 86, 34);
+        gui.pyrois_gui_v9_set_cursor_x_rel(full_w - pad_x - close_w);
+        if (gui.pyrois_gui_v9_button("clo_close_empty", close_lbl, .secondary, 86, 34, null)) gui.pyrois_gui_close_popup();
+        gui.pyrois_gui_v9_vgap(14);
         return;
     };
 
-    const body_open = gui.pyrois_gui_begin_details_body();
-    if (body_open) {
-        const row_w = @max(gui.pyrois_gui_v9_px(180), gui.pyrois_gui_v9_avail_width());
-        _ = gui.pyrois_gui_input_text(tr("方案名称", "Preset name"), &self.loadout.create_draft.name, self.loadout.create_draft.name.len + 1);
-        if (self.loadout.create_draft.nameSlice().len != 0 and self.loadout.create_draft.nameError() != null) {
-            gui.pyrois_gui_v9_status_dot_text(tr("名称不合法（不含路径符号或保留设备名，最多 64 字节）。", "Invalid name (no path chars or reserved device names, max 64 bytes)."), .failure, false);
-        }
-        gui.pyrois_gui_v9_vgap(8);
-        _ = gui.pyrois_gui_v9_inline_input_text(
-            "##clo_avatar_search",
-            tr("搜索角色名称或 ID…", "Search agent name or ID..."),
-            &self.loadout.create_draft.search,
-            self.loadout.create_draft.search.len + 1,
-            row_w,
-            32,
-            false,
-        );
-        gui.pyrois_gui_v9_vgap(6);
-        var hdr_buf: [96]u8 = undefined;
-        gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&hdr_buf, "勾选 1–6 名角色抓拍当前装备（已选 {d}/6 · 按角色 ID 倒序）", "Select 1–6 agents ({d}/6 selected · newest ID first)", .{self.loadout.create_draft.selected_count}));
-        gui.pyrois_gui_v9_vgap(6);
+    const draft = &self.loadout.create_draft;
+    const locale = Names.currentLocale();
+    const req_count = LoadoutState.CreateDraft.required_avatars;
+    const name_invalid = draft.nameSlice().len != 0 and draft.nameError() != null;
 
-        // Sort owned avatars descending by ID, matching the Character workbench roster.
+    // Section 1: Preset name (clean full-width input, zero stray outer scrollbar).
+    gui.pyrois_gui_v9_vgap(14);
+    gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
+    gui.pyrois_gui_v9_text_vc(tr("方案名称", "Preset Name"), 22, true);
+    if (name_invalid) {
+        gui.pyrois_gui_v9_same_line_gap(10);
+        gui.pyrois_gui_v9_status_dot_text_sized_vc(
+            tr("名称不含路径符号或保留名，最多 64 字节", "No path chars or reserved names, max 64 bytes"),
+            .failure,
+            false,
+            13.2,
+            22,
+        );
+    }
+    gui.pyrois_gui_v9_vgap(6);
+    gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
+    _ = gui.pyrois_gui_v9_inline_input_text(
+        "##clo_preset_name",
+        tr("输入方案名称，例如：危局异常一队…", "Enter preset name..."),
+        &draft.name,
+        draft.name.len + 1,
+        inner_w,
+        36,
+        false,
+    );
+
+    // Section 2: Fixed 3-agent squad picker + live count hint + 3-slot selected strip.
+    gui.pyrois_gui_v9_vgap(14);
+    gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
+    gui.pyrois_gui_v9_text_vc(tr("选择出战队伍", "Select Squad (3 Agents)"), 24, true);
+    var count_buf: [64]u8 = undefined;
+    const count_lbl = i18n.formatTruncate(
+        &count_buf,
+        "目前已选 {d}/{d} 名角色",
+        "Selected {d}/{d} agents",
+        .{ draft.selected_count, req_count },
+    );
+    const count_badge_w = gui.pyrois_gui_v9_measure_badge_w(count_lbl);
+    gui.pyrois_gui_same_line();
+    gui.pyrois_gui_v9_set_cursor_x_rel(@max(pad_x, full_w - pad_x - count_badge_w));
+    _ = gui.pyrois_gui_v9_badge_vc(count_lbl, if (draft.selected_count == req_count) .focus else .muted, 24);
+
+    // 3-slot selected squad strip (click any filled chip to remove directly).
+    gui.pyrois_gui_v9_vgap(8);
+    const chip_gap = gui.pyrois_gui_v9_px(8);
+    const chip_w = @max(gui.pyrois_gui_v9_px(90), (inner_w - chip_gap * 2) / 3.0);
+    var remove_id: ?u32 = null;
+    for (0..req_count) |slot_i| {
+        if (slot_i == 0) {
+            gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
+        } else {
+            gui.pyrois_gui_v9_same_line_gap(8);
+        }
+        var cid_buf: [24]u8 = undefined;
+        var cname_buf: [64]u8 = undefined;
+        var emp_buf: [32]u8 = undefined;
+        const cid = i18n.bufPrintTruncateZ(&cid_buf, "clo_slot_{d}", .{slot_i});
+        const emp = i18n.formatTruncate(&emp_buf, "空位 {d}", "Slot {d}", .{slot_i + 1});
+        if (slot_i < draft.selected_count) {
+            const sid = draft.selected_avatars[slot_i];
+            const sname = Names.lookupLocale(.avatar, sid, locale) orelse i18n.bufPrintTruncateZ(&cname_buf, "#{d}", .{sid});
+            if (gui.pyrois_gui_v9_squad_slot_chip(cid, @intCast(slot_i + 1), sname.ptr, emp, chip_w)) {
+                remove_id = sid;
+            }
+        } else {
+            _ = gui.pyrois_gui_v9_squad_slot_chip(cid, @intCast(slot_i + 1), null, emp, chip_w);
+        }
+    }
+    if (remove_id) |rid| {
+        _ = draft.toggleAvatar(view, rid) catch {};
+    }
+
+    // Search filter input.
+    gui.pyrois_gui_v9_vgap(10);
+    gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
+    _ = gui.pyrois_gui_v9_inline_input_text(
+        "##clo_avatar_search",
+        tr("搜索角色名称或 ID（按 ID 倒序）…", "Search agent name or ID (newest first)..."),
+        &draft.search,
+        draft.search.len + 1,
+        inner_w,
+        34,
+        false,
+    );
+
+    // 2-column scrollable roster inside framed well (fits 4 complete rows = 8 cards without bottom clipping).
+    gui.pyrois_gui_v9_vgap(8);
+    gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
+    const grid_h = gui.pyrois_gui_v9_px(256);
+    const grid_open = gui.pyrois_gui_v9_begin_hairline_card("clo_roster_well", false, 10, 10, inner_w, grid_h);
+    if (grid_open) {
         const sorted = host.allocator.alloc(*const game.Player.Avatar, view.avatars.len) catch null;
         defer if (sorted) |s| host.allocator.free(s);
         if (sorted) |s| {
@@ -2748,8 +2842,12 @@ fn drawCreateLoadoutModal(self: *Combat, host: *core.Host) void {
             }.newer);
         }
 
-        const locale = Names.currentLocale();
-        const search = self.loadout.create_draft.searchSlice();
+        const grid_inner_w = @max(gui.pyrois_gui_v9_px(200), gui.pyrois_gui_v9_avail_width());
+        const col_gap = gui.pyrois_gui_v9_px(8);
+        const card_w = @max(gui.pyrois_gui_v9_px(120), (grid_inner_w - col_gap) * 0.5);
+        const search = draft.searchSlice();
+        const squad_full = draft.selected_count >= req_count;
+        const full_reason = tr("已选满 3 名角色，取消已选角色后可更换", "3 agents selected; deselect one to swap");
         var shown: usize = 0;
         const count = view.avatars.len;
         for (0..count) |i| {
@@ -2757,9 +2855,16 @@ fn drawCreateLoadoutModal(self: *Combat, host: *core.Host) void {
             const aid: u32 = @backingInt(av.id);
             const entry = Names.lookupEntry(.avatar, aid);
             if (!matchesSearchQuery(search, if (entry) |e| e.chs else null, if (entry) |e| e.en else null, aid)) continue;
+
+            if (shown % 2 == 1) {
+                gui.pyrois_gui_v9_same_line_gap(8);
+            } else if (shown > 0) {
+                gui.pyrois_gui_v9_vgap(6);
+            }
             shown += 1;
 
-            const selected = self.loadout.create_draft.isSelected(aid);
+            const selected = draft.isSelected(aid);
+            const card_disabled = !selected and squad_full;
             var n_buf: [64]u8 = undefined;
             var s_buf: [96]u8 = undefined;
             var id_buf: [32]u8 = undefined;
@@ -2773,28 +2878,82 @@ fn drawCreateLoadoutModal(self: *Combat, host: *core.Host) void {
             }
             const sub = i18n.formatTruncate(&s_buf, "ID {d} · {s} · {d}/6 盘", "ID {d} · {s} · {d}/6 discs", .{
                 aid,
-                if (av.weapon_uid.get() != null) tr("已装音擎", "W-Engine equipped") else tr("无音擎", "No W-Engine"),
+                if (av.weapon_uid.get() != null) tr("已装音擎", "W-Engine") else tr("无音擎", "No W-Engine"),
                 disc_count,
             });
-            if (gui.pyrois_gui_v9_selectable_card(i18n.bufPrintTruncateZ(&id_buf, "clo_av_{d}", .{aid}), aname, sub, selected, row_w, false, null)) {
-                _ = self.loadout.create_draft.toggleAvatar(view, aid) catch {};
+            if (gui.pyrois_gui_v9_selectable_card_compact(
+                i18n.bufPrintTruncateZ(&id_buf, "clo_av_{d}", .{aid}),
+                aname,
+                sub,
+                selected,
+                card_w,
+                card_disabled,
+                if (card_disabled) full_reason else null,
+            )) {
+                _ = draft.toggleAvatar(view, aid) catch {};
             }
-            gui.pyrois_gui_v9_vgap(4);
         }
         if (shown == 0) {
             gui.pyrois_gui_v9_muted_text(tr("没有匹配的角色。", "No matching agents."));
         }
     }
-    gui.pyrois_gui_end_child();
+    gui.pyrois_gui_v9_end_hairline_card();
 
-    if (gui.pyrois_gui_v9_button("clo_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+    // Footer bar: count/validation status on left, Cancel + primary Save on right.
+    gui.pyrois_gui_v9_vgap(14);
+    gui.pyrois_gui_about_full_divider(full_w);
+    gui.pyrois_gui_v9_vgap(12);
+
+    const can_save = draft.canSave();
+    const cancel_lbl = tr("取消", "Cancel");
+    const save_lbl = tr("保存方案", "Save Preset");
+    const btn_gap = gui.pyrois_gui_v9_px(8);
+    const cancel_w = gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 84, 34);
+    const save_w = gui.pyrois_gui_v9_measure_button_w(save_lbl, 108, 34);
+
+    gui.pyrois_gui_v9_set_cursor_x_rel(pad_x);
+    if (name_invalid) {
+        gui.pyrois_gui_v9_status_dot_text_sized_vc(tr("方案名称不合法", "Invalid preset name"), .failure, true, 13.6, 34);
+    } else if (draft.selected_count < req_count) {
+        var hint_buf: [96]u8 = undefined;
+        gui.pyrois_gui_v9_status_dot_text_sized_vc(
+            i18n.formatTruncate(&hint_buf, "目前已选 {d}/{d} 名角色 · 需固定选满 3 名", "Selected {d}/{d} agents · pick 3 to save", .{ draft.selected_count, req_count }),
+            .neutral,
+            false,
+            13.6,
+            34,
+        );
+    } else if (draft.nameSlice().len == 0) {
+        gui.pyrois_gui_v9_status_dot_text_sized_vc(
+            tr("目前已选 3/3 名角色 · 请填写方案名称", "3/3 agents selected · enter a preset name"),
+            .neutral,
+            false,
+            13.6,
+            34,
+        );
+    } else {
+        gui.pyrois_gui_v9_status_dot_text_sized_vc(
+            tr("目前已选 3/3 名角色 · 就绪", "3/3 agents selected · ready"),
+            .active,
+            true,
+            13.6,
+            34,
+        );
+    }
+
+    gui.pyrois_gui_same_line();
+    gui.pyrois_gui_v9_set_cursor_x_rel(@max(pad_x, full_w - pad_x - cancel_w - btn_gap - save_w));
+    if (gui.pyrois_gui_v9_button("clo_cancel", cancel_lbl, .secondary, 84, 34, null)) {
         gui.pyrois_gui_close_popup();
     }
     gui.pyrois_gui_v9_same_line_gap(8);
-    const can_save = self.loadout.create_draft.canSave();
-    var save_buf: [64]u8 = undefined;
-    const save_lbl = i18n.formatTruncate(&save_buf, "保存方案 ({d}/6)", "Save ({d}/6)", .{self.loadout.create_draft.selected_count});
-    if (gui.pyrois_gui_v9_button("clo_save", save_lbl, if (can_save) .primary else .disabled, 114, 32, if (!can_save) tr("请填写合法名称并至少勾选 1 名角色", "Enter a valid name and select at least 1 agent") else null)) {
+    const save_reason: ?[*:0]const u8 = if (can_save)
+        null
+    else if (draft.selected_count != req_count)
+        tr("请固定选择 3 名角色后再保存方案", "Select exactly 3 agents before saving")
+    else
+        tr("请填写合法的方案名称", "Enter a valid preset name");
+    if (gui.pyrois_gui_v9_button("clo_save", save_lbl, if (can_save) .primary else .disabled, 108, 34, save_reason)) {
         self.ensureDirs(host);
         if (self.loadouts_dir) |dir| {
             self.loadout.exportTeamWithHost(host.allocator, host.io, dir, host, view) catch |err| {
@@ -2809,6 +2968,7 @@ fn drawCreateLoadoutModal(self: *Combat, host: *core.Host) void {
             gui.pyrois_gui_close_popup();
         }
     }
+    gui.pyrois_gui_v9_vgap(14);
 }
 
 fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocked: bool) void {

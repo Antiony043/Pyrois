@@ -2,8 +2,9 @@
 
 //! Zero-draw pure Zig state controller for named `.zon` team loadouts.
 //! Integrates `game.LoadoutLibrary` and `game.Loadout.planFromView`, supporting
-//! preset search, read-only diff preview, selecting 1-6 account avatars to export
-//! a new team preset, and saving a battle loadout snapshot directly into the library.
+//! preset search, read-only diff preview, selecting a fixed 3-agent squad to
+//! export a new team preset, and saving a battle loadout snapshot directly into
+//! the library.
 
 const std = @import("std");
 const core = @import("phaethon");
@@ -35,9 +36,11 @@ pub const ApplyPayload = struct {
 };
 
 pub const CreateDraft = struct {
+    pub const required_avatars: usize = 3;
+
     name: [LoadoutLibrary.max_name_bytes + 2:0]u8 = @splat(0),
     search: [96:0]u8 = @splat(0),
-    selected_avatars: [Loadout.max_avatars]u32 = @splat(0),
+    selected_avatars: [required_avatars]u32 = @splat(0),
     selected_count: usize = 0,
 
     pub fn reset(self: *CreateDraft) void {
@@ -72,7 +75,7 @@ pub const CreateDraft = struct {
         return std.mem.findScalar(u32, self.selectedSlice(), avatar_id) != null;
     }
 
-    /// Toggles `avatar_id` in the 1-6 avatar creation list. Returns `true` if now selected.
+    /// Toggles `avatar_id` in the fixed 3-avatar squad creation list. Returns `true` if now selected.
     pub fn toggleAvatar(
         self: *CreateDraft,
         view: *const core.PlayerView,
@@ -88,7 +91,7 @@ pub const CreateDraft = struct {
             return false;
         }
         if (!viewOwnsAvatar(view, avatar_id)) return error.AvatarNotOwned;
-        if (self.selected_count >= Loadout.max_avatars) return error.TooManyAvatars;
+        if (self.selected_count >= required_avatars) return error.TooManyAvatars;
         self.selected_avatars[self.selected_count] = avatar_id;
         self.selected_count += 1;
         return true;
@@ -108,13 +111,13 @@ pub const CreateDraft = struct {
                 write_idx += 1;
             }
         }
-        for (write_idx..Loadout.max_avatars) |i| self.selected_avatars[i] = 0;
+        for (write_idx..required_avatars) |i| self.selected_avatars[i] = 0;
         self.selected_count = write_idx;
     }
 
-    pub fn validate(self: *const CreateDraft) (LoadoutLibrary.NameError || error{NoAvatarsSelected})!void {
+    pub fn validate(self: *const CreateDraft) (LoadoutLibrary.NameError || error{InvalidAvatarCount})!void {
         try LoadoutLibrary.validateName(self.nameSlice());
-        if (self.selected_count == 0) return error.NoAvatarsSelected;
+        if (self.selected_count != required_avatars) return error.InvalidAvatarCount;
     }
 
     pub fn canSave(self: *const CreateDraft) bool {
@@ -1177,7 +1180,7 @@ test "loadout state integrates library search, read-only diff summary, team pres
     try std.testing.expectEqual(@as(usize, 0), state.filteredIndices().len);
     try std.testing.expectError(error.NoPresetSelected, state.buildApplyPayload(42));
 
-    // 2. Create-from-team draft validation: empty name, reserved name, 0 avatars, unowned avatar, >6 avatars.
+    // 2. Create-from-team draft validation: empty name, reserved name, exact 3 avatars required, unowned avatar, >3 avatars.
     try std.testing.expect(!state.create_draft.canSave());
     try std.testing.expectError(error.EmptyName, state.create_draft.validate());
     state.create_draft.setName("CON");
@@ -1190,28 +1193,33 @@ test "loadout state integrates library search, read-only diff summary, team pres
     try std.testing.expectEqual(@as(?LoadoutLibrary.NameError, null), state.create_draft.nameError());
     try std.testing.expectEqualStrings(&exact64, state.create_draft.nameSlice());
     state.create_draft.setName("alpha-team");
-    try std.testing.expectError(error.NoAvatarsSelected, state.create_draft.validate());
+    try std.testing.expectError(error.InvalidAvatarCount, state.create_draft.validate());
     try std.testing.expectError(error.AvatarNotOwned, state.create_draft.toggleAvatar(&view, 999999));
 
-    // Toggle up to 6 owned avatars -> 7th fails with TooManyAvatars.
-    try std.testing.expect(view.avatars.len >= 7);
-    for (view.avatars[0..Loadout.max_avatars]) |av| {
-        try std.testing.expect(try state.create_draft.toggleAvatar(&view, @backingInt(av.id)));
-    }
-    try std.testing.expectError(error.TooManyAvatars, state.create_draft.toggleAvatar(&view, @backingInt(view.avatars[Loadout.max_avatars].id)));
+    // Selecting 1 or 2 avatars is still incomplete; 3rd enables save; 4th fails with TooManyAvatars.
+    try std.testing.expect(view.avatars.len >= 4);
+    try std.testing.expect(try state.create_draft.toggleAvatar(&view, @backingInt(view.avatars[0].id)));
+    try std.testing.expectError(error.InvalidAvatarCount, state.create_draft.validate());
+    try std.testing.expect(try state.create_draft.toggleAvatar(&view, @backingInt(view.avatars[1].id)));
+    try std.testing.expectError(error.InvalidAvatarCount, state.create_draft.validate());
+    try std.testing.expect(try state.create_draft.toggleAvatar(&view, @backingInt(view.avatars[2].id)));
+    try std.testing.expect(state.create_draft.canSave());
+    try std.testing.expectError(error.TooManyAvatars, state.create_draft.toggleAvatar(&view, @backingInt(view.avatars[3].id)));
 
-    // Untoggle all and select 1011 + 1021 to export as a team preset.
+    // Untoggle all and select 3 owned agents (1011, 1021, 1031) to export as a team preset.
     state.create_draft.reset();
     state.create_draft.setName("主队配装-1");
     try std.testing.expect(try state.create_draft.toggleAvatar(&view, 1011));
     try std.testing.expect(try state.create_draft.toggleAvatar(&view, 1021));
+    try std.testing.expect(!state.create_draft.canSave());
+    try std.testing.expect(try state.create_draft.toggleAvatar(&view, 1031));
     try std.testing.expect(state.create_draft.canSave());
 
     try state.exportTeam(a, io, lib_dir, &view, &assets);
     try std.testing.expectEqualStrings("主队配装-1", state.selectedName().?);
     try std.testing.expect(state.diff.ready_to_apply);
     try std.testing.expect(state.diff.no_changes);
-    try std.testing.expectEqual(@as(usize, 2), state.diff.avatar_count);
+    try std.testing.expectEqual(@as(usize, 3), state.diff.avatar_count);
     try std.testing.expectEqual(@as(usize, 1), state.diff.weapon_count);
     try std.testing.expectEqual(@as(usize, 1), state.diff.disc_count);
     try std.testing.expectEqual(@as(usize, 2), state.diff.counts.kept);
@@ -1493,11 +1501,15 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
 
     state.create_draft.setName("team-a");
     _ = try state.create_draft.toggleAvatar(&view, 1011);
+    _ = try state.create_draft.toggleAvatar(&view, 1021);
+    _ = try state.create_draft.toggleAvatar(&view, 1031);
     try state.exportTeamWithHost(a, io, lib_dir, &host, &view);
 
     state.create_draft.reset();
     state.create_draft.setName("team-b");
     _ = try state.create_draft.toggleAvatar(&view, 1011);
+    _ = try state.create_draft.toggleAvatar(&view, 1021);
+    _ = try state.create_draft.toggleAvatar(&view, 1031);
     try state.exportTeamWithHost(a, io, lib_dir, &host, &view);
     try std.testing.expectEqualStrings("team-b", state.selectedName().?);
 
