@@ -2840,4 +2840,307 @@ bool pyrois_gui_about_star_banner(const char* message, const char* button_label,
     return clicked;
 }
 
+bool pyrois_gui_v9_setting_toggle_row(const char* id, const char* title, const char* description,
+                                      bool* value, float width_px,
+                                      bool disabled, const char* disabled_reason) {
+    if (!value) return false;
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+
+    const char* t = title ? title : "";
+    const char* t_end = std::strstr(t, "##");
+    const char* desc = (description && description[0] != '\0') ? description : nullptr;
+
+    const float sw = m.px(44.0f);
+    const float sh = m.px(24.0f);
+    const float text_max_w = std::max(m.px(120.0f), w - sw - m.px(24.0f));
+
+    ImFont* title_font = f.semi ? f.semi : (f.body ? f.body : ImGui::GetFont());
+    ImFont* desc_font = f.body ? f.body : ImGui::GetFont();
+    const float title_fsz = 16.5f;
+    const float desc_fsz = 14.2f;
+    const float title_px = m.font_px(title_fsz);
+    const float desc_px = m.font_px(desc_fsz);
+
+    const ImVec2 t_ts = title_font->CalcTextSizeA(title_px, text_max_w, text_max_w, t, t_end);
+    const ImVec2 d_ts = desc ? desc_font->CalcTextSizeA(desc_px, text_max_w, text_max_w, desc) : ImVec2{0.0f, 0.0f};
+    const float gap_y = desc ? m.px(4.0f) : 0.0f;
+    const float text_block_h = t_ts.y + gap_y + d_ts.y;
+    const float pad_y = m.px(5.0f);
+    const float h = std::max(sh + pad_y * 2.0f, text_block_h + pad_y * 2.0f);
+
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImGuiID gid = ImGui::GetID(id && id[0] ? id : t);
+
+    ImGui::PushID(gid);
+    bool toggled = false;
+    if (!disabled) {
+        toggled = ImGui::InvisibleButton("##stoggle", {w, h});
+        if (ImGui::IsItemFocused() && (ImGui::IsKeyPressed(ImGuiKey_Space) || ImGui::IsKeyPressed(ImGuiKey_Enter))) {
+            toggled = true;
+        }
+    } else {
+        ImGui::Dummy({w, h});
+    }
+    const bool hovered = !disabled && ImGui::IsItemHovered();
+    ImGui::PopID();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (disabled && disabled_reason) {
+        pyrois::ui::attach_disabled_tooltip(disabled_reason);
+    }
+    if (toggled) *value = !(*value);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float ty0 = std::floor(a.y + (h - text_block_h) * 0.5f);
+    const ImU32 title_col = disabled ? pal.disabled_fg : pal.text_primary;
+    const ImU32 desc_col = disabled ? pal.disabled_fg : pal.text_secondary;
+    dl->AddText(title_font, title_px, {a.x, ty0}, title_col, t, t_end, text_max_w);
+    if (desc) {
+        dl->AddText(desc_font, desc_px, {a.x, std::floor(ty0 + t_ts.y + gap_y)}, desc_col, desc, nullptr, text_max_w);
+    }
+
+    const float anim_t = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), gid ^ 0x33u, *value ? 1.0f : 0.0f, 25.0f);
+    const float hov_t = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), gid ^ 0x34u, hovered ? 1.0f : 0.0f, 28.0f);
+    const ImVec2 sa{std::floor(a.x + w - sw), std::floor(a.y + (h - sh) * 0.5f)};
+    const ImVec2 sb{sa.x + sw, sa.y + sh};
+    const ImU32 track_base = disabled ? pal.disabled_bg : pyrois::ui::lerp_col(pal.toggle_off, pal.ink, anim_t);
+    const ImU32 track = (!disabled && hov_t > 0.01f)
+                            ? pyrois::ui::lerp_col(track_base, *value ? pal.ink_hover : pal.border_strong, hov_t * 0.55f)
+                            : track_base;
+    dl->AddRectFilled(sa, sb, track, sh * 0.5f);
+    const float kpad = m.px(3.0f);
+    const float knob_r = (sh - kpad * 2.0f) * 0.5f;
+    const float cx = (sa.x + kpad + knob_r) + anim_t * (sw - kpad * 2.0f - knob_r * 2.0f);
+    const float cy = sa.y + sh * 0.5f;
+    const ImU32 knob_col = disabled ? pal.disabled_fg : ((pal.dark && anim_t > 0.5f) ? pal.ink_fg : pyrois::ui::rgb(0xFFFFFF));
+    dl->AddCircleFilled({cx, cy + 0.5f}, knob_r, pal.shadow_lift, 20);
+    dl->AddCircleFilled({cx, cy}, knob_r, knob_col, 20);
+    return toggled;
+}
+
+bool pyrois_gui_v9_begin_clean_modal(const char* id, float width_logical) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto* viewport = ImGui::GetMainViewport();
+    const float w = std::max(m.px(340.0f), std::min(m.px(width_logical), viewport->WorkSize.x - m.px(32.0f)));
+    const float max_h = std::max(m.px(240.0f), viewport->WorkSize.y - m.px(28.0f));
+    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::SetNextWindowSizeConstraints({w, 0.0f}, {w, max_h});
+    ImGui::SetNextWindowSize({w, 0.0f}, ImGuiCond_Always);
+
+    const ImU32 dim_col = pal.dark ? pyrois::ui::rgb(0x050706, 152) : pyrois::ui::rgb(0x161B1A, 82);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, pal.bg_card);
+    ImGui::PushStyleColor(ImGuiCol_Border, pal.border_strong);
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, dim_col);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, m.px(m.r_window));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    const bool visible = ImGui::BeginPopupModal(
+        id, nullptr,
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
+            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(3);
+    if (visible) {
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(m.px(8.0f), 0.0f));
+        ImGui::PushTextWrapPos(0.0f);
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            ImGui::CloseCurrentPopup();
+        }
+    }
+    return visible;
+}
+
+void pyrois_gui_v9_end_clean_modal() {
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleVar();
+    ImGui::EndPopup();
+}
+
+bool pyrois_gui_v9_clean_modal_header(const char* title, const char* subtitle, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const float pad_x = m.px(24.0f);
+    const float pad_y = m.px(16.0f);
+    const float close_sz = m.px(28.0f);
+
+    const char* t = (title && title[0] != '\0') ? title : "";
+    const char* sub = (subtitle && subtitle[0] != '\0') ? subtitle : nullptr;
+    const float title_fsz = 19.5f;
+    const float sub_fsz = 13.6f;
+    const ImVec2 t_ts = pyrois::ui::measure_text(f.semi, title_fsz, t);
+    const ImVec2 s_ts = sub ? pyrois::ui::measure_text(f.body, sub_fsz, sub) : ImVec2{0.0f, 0.0f};
+    const float block_h = t_ts.y + (sub ? (m.px(3.0f) + s_ts.y) : 0.0f);
+    const float h = std::max(close_sz + pad_y * 2.0f, block_h + pad_y * 2.0f);
+
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float text_max_w = std::max(m.px(100.0f), w - pad_x * 2.0f - close_sz - m.px(12.0f));
+    const float ty0 = std::floor(a.y + (h - block_h) * 0.5f);
+
+    (void)pyrois::ui::draw_text_elided(dl, f.semi, title_fsz, {a.x + pad_x, ty0}, text_max_w,
+                                       pal.text_primary, t, pyrois::ui::ElideMode::End);
+    if (sub) {
+        (void)pyrois::ui::draw_text_elided(dl, f.body, sub_fsz, {a.x + pad_x, std::floor(ty0 + t_ts.y + m.px(3.0f))},
+                                           text_max_w, pal.text_muted, sub, pyrois::ui::ElideMode::End);
+    }
+
+    const ImVec2 ca{std::floor(a.x + w - pad_x - close_sz + m.px(4.0f)), std::floor(a.y + (h - close_sz) * 0.5f)};
+    const ImVec2 cb{ca.x + close_sz, ca.y + close_sz};
+    ImGui::SetCursorScreenPos(ca);
+    const ImGuiID close_gid = ImGui::GetID("##clean_modal_close_x");
+    const bool close_clicked = ImGui::InvisibleButton("##clean_modal_close_x", {close_sz, close_sz});
+    const bool close_hov = ImGui::IsItemHovered();
+    const bool close_held = ImGui::IsItemActive();
+    if (close_hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const float ct = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), close_gid ^ 0x92u, close_hov ? 1.0f : 0.0f, 28.0f);
+    if (ct > 0.01f || close_held) {
+        const ImU32 cbg = close_held ? pal.bg_active : pyrois::ui::lerp_col(pal.bg_card, pal.bg_hover, ct);
+        dl->AddRectFilled(ca, cb, cbg, m.px(6.0f));
+    }
+    const ImU32 x_col = pyrois::ui::lerp_col(pal.text_muted, pal.text_primary, ct);
+    const float arm = m.px(5.0f);
+    const ImVec2 cc{(ca.x + cb.x) * 0.5f, (ca.y + cb.y) * 0.5f};
+    const float xth = std::max(1.35f, 1.5f * m.dpi_scale);
+    dl->AddLine({cc.x - arm, cc.y - arm}, {cc.x + arm, cc.y + arm}, x_col, xth);
+    dl->AddLine({cc.x + arm, cc.y - arm}, {cc.x - arm, cc.y + arm}, x_col, xth);
+
+    pyrois::ui::draw_hairline_h(dl, a.x, a.x + w, a.y + h - 1.0f, false);
+    ImGui::SetCursorScreenPos({a.x, a.y + h - 1.0f});
+    ImGui::Dummy({w, 1.0f});
+    return close_clicked;
+}
+
+bool pyrois_gui_v9_squad_slot_chip(const char* id, int slot_index, const char* agent_name,
+                                   const char* empty_label, float width_px) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const float w = std::max(1.0f, width_px);
+    const float h = m.px(36.0f);
+    const bool filled = (agent_name && agent_name[0] != '\0');
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImVec2 b{a.x + w, a.y + h};
+    const ImGuiID gid = ImGui::GetID(id && id[0] ? id : "slot_chip");
+
+    bool clicked = false;
+    ImGui::PushID(gid);
+    if (filled) {
+        clicked = ImGui::InvisibleButton("##schip", {w, h});
+    } else {
+        ImGui::Dummy({w, h});
+    }
+    const bool hovered = filled && ImGui::IsItemHovered();
+    ImGui::PopID();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    const float ht = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), gid ^ 0x73u, hovered ? 1.0f : 0.0f, 28.0f);
+    const float r = m.px(8.0f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+
+    const ImU32 fill = filled ? pyrois::ui::lerp_col(pal.sel_bg, pal.bg_hover, ht * 0.35f) : pal.bg_well;
+    const ImU32 bd = filled ? pyrois::ui::lerp_col(pal.sel_bd, pal.ink, ht * 0.45f) : pal.border;
+    dl->AddRectFilled(a, b, fill, r);
+    dl->AddRect(a, b, bd, r, 0, 1.0f);
+
+    // Circular slot index marker ("1", "2", "3").
+    const float pill_d = m.px(19.0f);
+    const float pill_r = pill_d * 0.5f;
+    const ImVec2 pc{a.x + m.px(10.0f) + pill_r, a.y + h * 0.5f};
+    dl->AddCircleFilled(pc, pill_r, filled ? pal.ink : pal.border, 18);
+    char idx_buf[8]{};
+    std::snprintf(idx_buf, sizeof(idx_buf), "%d", slot_index);
+    pyrois::ui::draw_text_center(dl, f.mono, 12.2f, {pc.x - pill_r, pc.y - pill_r}, {pc.x + pill_r, pc.y + pill_r},
+                                 filled ? pal.ink_fg : pal.text_muted, idx_buf);
+
+    const float text_x = pc.x + pill_r + m.px(8.0f);
+    const float x_reserve = filled ? m.px(24.0f) : m.px(10.0f);
+    const float text_max_w = std::max(8.0f, (b.x - x_reserve) - text_x);
+    if (filled) {
+        const ImVec2 ts = pyrois::ui::measure_text(f.semi, 14.5f, agent_name);
+        (void)pyrois::ui::draw_text_elided(dl, f.semi, 14.5f, {text_x, std::floor(a.y + (h - ts.y) * 0.5f)},
+                                           text_max_w, pal.sel_fg, agent_name, pyrois::ui::ElideMode::End);
+        const ImU32 x_col = pyrois::ui::lerp_col(pal.text_muted, pal.sel_fg, ht);
+        const float arm = m.px(3.6f);
+        const ImVec2 xc{b.x - m.px(13.0f), a.y + h * 0.5f};
+        const float xth = std::max(1.25f, 1.35f * m.dpi_scale);
+        dl->AddLine({xc.x - arm, xc.y - arm}, {xc.x + arm, xc.y + arm}, x_col, xth);
+        dl->AddLine({xc.x + arm, xc.y - arm}, {xc.x - arm, xc.y + arm}, x_col, xth);
+    } else {
+        const char* emp = (empty_label && empty_label[0] != '\0') ? empty_label : "";
+        const ImVec2 ts = pyrois::ui::measure_text(f.body, 13.6f, emp);
+        (void)pyrois::ui::draw_text_elided(dl, f.body, 13.6f, {text_x, std::floor(a.y + (h - ts.y) * 0.5f)},
+                                           text_max_w, pal.text_muted, emp, pyrois::ui::ElideMode::End);
+    }
+    return clicked;
+}
+
+bool pyrois_gui_v9_selectable_card_compact(const char* id, const char* title, const char* subtitle,
+                                           bool selected, float width_px,
+                                           bool disabled, const char* disabled_reason) {
+    const auto& m = pyrois::ui::metrics();
+    const auto& pal = pyrois::ui::palette();
+    const auto& f = pyrois::ui::fonts();
+    const bool has_sub = (subtitle && subtitle[0] != '\0');
+    const float h = m.px(has_sub ? 54.0f : 40.0f);
+    const float w = std::max(1.0f, width_px);
+    const ImVec2 a{std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y)};
+    const ImVec2 b{a.x + w, a.y + h};
+    const ImGuiID gid = ImGui::GetID(id && id[0] ? id : (title ? title : "scard_c"));
+    bool clicked = false;
+    ImGui::PushID(gid);
+    if (!disabled) {
+        clicked = ImGui::InvisibleButton("##scard_c", {w, h});
+    } else {
+        ImGui::Dummy({w, h});
+    }
+    const bool hovered = !disabled && ImGui::IsItemHovered();
+    ImGui::PopID();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (disabled && disabled_reason) {
+        pyrois::ui::attach_disabled_tooltip(disabled_reason);
+    }
+
+    const float ht = pyrois::ui::anim_pool().damp(pyrois::ui::motion(), gid ^ 0x89u, (hovered && !selected) ? 1.0f : 0.0f, 28.0f);
+    const ImU32 base_card = pal.dark ? pyrois::ui::rgb(0x232B28) : pyrois::ui::rgb(0xFFFFFF);
+    const ImU32 fill = disabled ? pal.disabled_bg : (selected ? pal.sel_bg : pyrois::ui::lerp_col(base_card, pal.bg_hover, ht));
+    const ImU32 bd = disabled ? pal.disabled_bd : (selected ? pal.sel_bd : pal.border);
+    const float r = m.px(8.0f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, fill, r);
+    dl->AddRect(a, b, bd, r, 0, selected ? 1.25f : 1.0f);
+
+    if (selected) {
+        const float bar_w = m.px(3.0f);
+        dl->AddRectFilled({a.x + m.px(4.0f), a.y + m.px(9.0f)}, {a.x + m.px(4.0f) + bar_w, b.y - m.px(9.0f)}, pal.ink, bar_w * 0.5f);
+    }
+
+    const float check_reserve = selected ? m.px(24.0f) : m.px(10.0f);
+    const float tx = a.x + m.px(selected ? 14.0f : 12.0f);
+    const float max_tw = std::max(8.0f, (b.x - check_reserve) - tx);
+    const ImU32 tc = disabled ? pal.disabled_fg : (selected ? pal.sel_fg : pal.text_primary);
+    if (has_sub) {
+        (void)pyrois::ui::draw_text_elided(dl, f.semi, 15.2f, {tx, a.y + m.px(8.0f)}, max_tw, tc, title ? title : "", pyrois::ui::ElideMode::End);
+        (void)pyrois::ui::draw_text_elided(dl, f.body, 13.0f, {tx, a.y + m.px(30.0f)}, max_tw, disabled ? pal.disabled_fg : pal.text_secondary, subtitle, pyrois::ui::ElideMode::End);
+    } else {
+        const ImVec2 ts = pyrois::ui::measure_text(selected ? f.semi : f.body, 14.8f, title ? title : "");
+        (void)pyrois::ui::draw_text_elided(dl, selected ? f.semi : f.body, 14.8f, {tx, a.y + (h - ts.y) * 0.5f}, max_tw, tc, title ? title : "", pyrois::ui::ElideMode::End);
+    }
+
+    if (selected) {
+        const ImVec2 ck{b.x - m.px(14.0f), a.y + h * 0.5f};
+        const float u = m.px(4.0f);
+        const float th = std::max(1.6f, 1.8f * m.dpi_scale);
+        dl->AddLine({ck.x - u * 1.0f, ck.y + u * 0.1f}, {ck.x - u * 0.2f, ck.y + u * 0.9f}, pal.ink, th);
+        dl->AddLine({ck.x - u * 0.2f, ck.y + u * 0.9f}, {ck.x + u * 1.2f, ck.y - u * 0.9f}, pal.ink, th);
+    }
+    return clicked;
+}
+
 } // extern "C"

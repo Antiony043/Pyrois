@@ -228,6 +228,15 @@ void pyrois_gui_v9_status_dot_text_sized_vc(const char* label, int tone, bool sh
 void pyrois_gui_v9_muted_text_sized(const char* text, float font_sz_logical);
 void pyrois_gui_v9_stat_cell(const char* label, const char* value, const char* delta_text,
     int delta_tone, float width_px);
+bool pyrois_gui_v9_setting_toggle_row(const char* id, const char* title, const char* description,
+    bool* value, float width_px, bool disabled, const char* disabled_reason);
+bool pyrois_gui_v9_begin_clean_modal(const char* id, float width_logical);
+void pyrois_gui_v9_end_clean_modal(void);
+bool pyrois_gui_v9_clean_modal_header(const char* title, const char* subtitle, float width_px);
+bool pyrois_gui_v9_squad_slot_chip(const char* id, int slot_index, const char* agent_name,
+    const char* empty_label, float width_px);
+bool pyrois_gui_v9_selectable_card_compact(const char* id, const char* title, const char* subtitle,
+    bool selected, float width_px, bool disabled, const char* disabled_reason);
 
 #ifdef __cplusplus
 }
