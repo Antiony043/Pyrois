@@ -35,6 +35,13 @@ pub const ApplyPayload = struct {
     source: []const u8,
 };
 
+/// Selects how read-only loadout diff planning acquires template assets:
+/// directly from an offline `Assets` table or through a running `core.Host`.
+pub const PlanSource = union(enum) {
+    assets: ?*const Assets,
+    host: *core.Host,
+};
+
 pub const CreateDraft = struct {
     pub const required_avatars: usize = 3;
 
@@ -650,7 +657,7 @@ pub fn selectedName(self: *const State) ?[]const u8 {
 }
 
 /// Loads `<dir_path>/<name>.zon` into read-only preview state and computes the diff summary
-/// against `view` and `assets` when both are available. Invalid ZON files record `load_error`
+/// against `view` and `source` when available. Invalid ZON files record `load_error`
 /// without throwing out of the UI selection path (allocation errors still propagate).
 pub fn selectPreset(
     self: *State,
@@ -659,7 +666,7 @@ pub fn selectPreset(
     dir_path: []const u8,
     name: []const u8,
     view: ?*const core.PlayerView,
-    assets: ?*const Assets,
+    source: PlanSource,
 ) !void {
     try LoadoutLibrary.validateName(name);
     self.clearSelectedPreview(allocator);
@@ -669,27 +676,27 @@ pub fn selectPreset(
         self.selected_name[0] = 0;
     }
 
-    const source = LoadoutLibrary.readSource(allocator, io, dir_path, name) catch |err| switch (err) {
+    const zon_source = LoadoutLibrary.readSource(allocator, io, dir_path, name) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
             self.load_error = err;
             return;
         },
     };
-    errdefer allocator.free(source);
+    errdefer allocator.free(zon_source);
 
-    const spec = Loadout.parse(allocator, self.preview_arena.allocator(), source) catch |err| switch (err) {
+    const spec = Loadout.parse(allocator, self.preview_arena.allocator(), zon_source) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            allocator.free(source);
+            allocator.free(zon_source);
             _ = self.preview_arena.reset(.free_all);
             self.load_error = err;
             return;
         },
     };
-    const next_diff = try computeDiff(allocator, spec, view, assets);
+    const next_diff = try computeDiff(allocator, spec, view, source);
     // Point of no return: transfer ownership without risking errdefer double-free.
-    self.selected_source = source;
+    self.selected_source = zon_source;
     self.selected_spec = spec;
     self.load_error = null;
     self.diff = next_diff;
@@ -704,20 +711,28 @@ pub fn recomputeDiff(
     self: *State,
     allocator: std.mem.Allocator,
     maybe_view: ?*const core.PlayerView,
-    maybe_assets: ?*const Assets,
+    source: PlanSource,
 ) !void {
     const spec = self.selected_spec orelse {
         self.diff = .{};
         return;
     };
-    self.diff = try computeDiff(allocator, spec, maybe_view, maybe_assets);
+    self.diff = try computeDiff(allocator, spec, maybe_view, source);
+}
+
+fn applyPlanCounts(summary: *DiffSummary, counts: Loadout.PlanCounts, create_weapons: usize, create_discs: usize) void {
+    summary.counts = counts;
+    summary.create_weapons = create_weapons;
+    summary.create_discs = create_discs;
+    summary.no_changes = counts.reused == 0 and counts.created == 0 and counts.unequipped == 0;
+    summary.ready_to_apply = true;
 }
 
 fn computeDiff(
     allocator: std.mem.Allocator,
     spec: Loadout.Spec,
     maybe_view: ?*const core.PlayerView,
-    maybe_assets: ?*const Assets,
+    source: PlanSource,
 ) !DiffSummary {
     var summary: DiffSummary = .{
         .avatar_count = spec.avatars.len,
@@ -728,166 +743,45 @@ fn computeDiff(
     }
 
     const view = maybe_view orelse return summary;
-    const assets = maybe_assets orelse return summary;
-
-    var plan_arena: std.heap.ArenaAllocator = .init(allocator);
-    defer plan_arena.deinit();
-
-    const planned = Loadout.planFromView(plan_arena.allocator(), view, assets, spec) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            summary.plan_error = err;
-            summary.ready_to_apply = false;
-            return summary;
+    switch (source) {
+        .assets => |maybe_assets| {
+            const assets = maybe_assets orelse return summary;
+            var plan_arena: std.heap.ArenaAllocator = .init(allocator);
+            defer plan_arena.deinit();
+            const planned = Loadout.planFromView(plan_arena.allocator(), view, assets, spec) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    summary.plan_error = err;
+                    summary.ready_to_apply = false;
+                    return summary;
+                },
+            };
+            applyPlanCounts(&summary, planned.counts, planned.create_weapons, planned.create_discs);
         },
-    };
-    summary.counts = planned.counts;
-    summary.create_weapons = planned.create_weapons;
-    summary.create_discs = planned.create_discs;
-    summary.no_changes = planned.counts.reused == 0 and planned.counts.created == 0 and planned.counts.unequipped == 0;
-    summary.ready_to_apply = true;
-    return summary;
-}
-
-pub fn selectPresetWithHost(
-    self: *State,
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    dir_path: []const u8,
-    name: []const u8,
-    host: *core.Host,
-    maybe_view: ?*const core.PlayerView,
-) !void {
-    try LoadoutLibrary.validateName(name);
-    self.clearSelectedPreview(allocator);
-    _ = i18n.bufPrintTruncateZ(&self.selected_name, "{s}", .{name});
-    errdefer {
-        _ = self.preview_arena.reset(.free_all);
-        self.selected_name[0] = 0;
+        .host => |host| {
+            const planned = host.planLoadoutFromView(allocator, view, spec) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => {
+                    summary.plan_error = err;
+                    summary.ready_to_apply = false;
+                    return summary;
+                },
+            } orelse return summary;
+            applyPlanCounts(&summary, planned.counts, planned.create_weapons, planned.create_discs);
+        },
     }
-
-    const source = LoadoutLibrary.readSource(allocator, io, dir_path, name) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            self.load_error = err;
-            return;
-        },
-    };
-    errdefer allocator.free(source);
-
-    const spec = Loadout.parse(allocator, self.preview_arena.allocator(), source) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            allocator.free(source);
-            _ = self.preview_arena.reset(.free_all);
-            self.load_error = err;
-            return;
-        },
-    };
-    const next_diff = try computeDiffWithHost(allocator, spec, host, maybe_view);
-    self.selected_source = source;
-    self.selected_spec = spec;
-    self.load_error = null;
-    self.diff = next_diff;
-}
-
-pub fn recomputeDiffWithHost(
-    self: *State,
-    allocator: std.mem.Allocator,
-    host: *core.Host,
-    maybe_view: ?*const core.PlayerView,
-) !void {
-    const spec = self.selected_spec orelse {
-        self.diff = .{};
-        return;
-    };
-    self.diff = try computeDiffWithHost(allocator, spec, host, maybe_view);
-}
-
-fn computeDiffWithHost(
-    allocator: std.mem.Allocator,
-    spec: Loadout.Spec,
-    host: *core.Host,
-    maybe_view: ?*const core.PlayerView,
-) !DiffSummary {
-    var summary: DiffSummary = .{
-        .avatar_count = spec.avatars.len,
-    };
-    for (spec.avatars) |av| {
-        if (av.weapon != null) summary.weapon_count += 1;
-        summary.disc_count += av.discs.len;
-    }
-
-    const view = maybe_view orelse return summary;
-    const planned = host.planLoadoutFromView(allocator, view, spec) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            summary.plan_error = err;
-            summary.ready_to_apply = false;
-            return summary;
-        },
-    } orelse return summary;
-
-    summary.counts = planned.counts;
-    summary.create_weapons = planned.create_weapons;
-    summary.create_discs = planned.create_discs;
-    summary.no_changes = planned.counts.reused == 0 and planned.counts.created == 0 and planned.counts.unequipped == 0;
-    summary.ready_to_apply = true;
     return summary;
-}
-
-pub fn exportTeamWithHost(
-    self: *State,
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    dir_path: []const u8,
-    host: *core.Host,
-    view: *const core.PlayerView,
-) !void {
-    try self.create_draft.validate();
-    const name = self.create_draft.nameSlice();
-
-    var export_arena: std.heap.ArenaAllocator = .init(allocator);
-    defer export_arena.deinit();
-    const spec = try Loadout.exportFromView(export_arena.allocator(), view, self.create_draft.selectedSlice());
-    try LoadoutLibrary.writeSpec(allocator, io, dir_path, name, spec);
-
-    var saved_name_buf: [LoadoutLibrary.max_name_bytes + 1:0]u8 = @splat(0);
-    const saved_name = i18n.bufPrintTruncateZ(&saved_name_buf, "{s}", .{name});
-    try self.refreshLibrary(allocator, io, dir_path);
-    try self.selectPresetWithHost(allocator, io, dir_path, saved_name, host, view);
-}
-
-pub fn saveFromBattleSnapshotWithHost(
-    self: *State,
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    dir_path: []const u8,
-    name: []const u8,
-    snapshot: *const Loadout.BattleLoadoutSnapshot,
-    host: *core.Host,
-    view: ?*const core.PlayerView,
-) !void {
-    try LoadoutLibrary.validateName(name);
-    if (snapshot.avatar_count == 0) return error.EmptyBattleLoadout;
-
-    const zon_bytes = try formatZon(allocator, snapshot);
-    defer allocator.free(zon_bytes);
-    try LoadoutLibrary.writeSource(allocator, io, dir_path, name, zon_bytes);
-
-    try self.refreshLibrary(allocator, io, dir_path);
-    try self.selectPresetWithHost(allocator, io, dir_path, name, host, view);
 }
 
 /// Deletes the currently selected `.zon` preset from `dir_path`, refreshes the library,
 /// and selects the first remaining preset when available.
-pub fn deleteSelectedPresetWithHost(
+pub fn deleteSelectedPreset(
     self: *State,
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_path: []const u8,
-    host: *core.Host,
     view: ?*const core.PlayerView,
+    source: PlanSource,
 ) !void {
     const name_slice = self.selectedName() orelse return error.NoPresetSelected;
     var name_buf: [LoadoutLibrary.max_name_bytes + 1]u8 = undefined;
@@ -897,19 +791,19 @@ pub fn deleteSelectedPresetWithHost(
     self.clearSelection(allocator);
     try self.refreshLibrary(allocator, io, dir_path);
     if (self.library.names.len > 0) {
-        try self.selectPresetWithHost(allocator, io, dir_path, self.library.names[0], host, view);
+        try self.selectPreset(allocator, io, dir_path, self.library.names[0], view, source);
     }
 }
 
 /// Updates an avatar's W-Engine (model ID + refine, keeping level/star) inside the named
 /// `.zon` preset file on disk, refreshing preview/diff only if that preset is still selected.
-pub fn updateAvatarWeaponInNamedPresetWithHost(
+pub fn updateAvatarWeaponInNamedPreset(
     self: *State,
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_path: []const u8,
-    host: *core.Host,
     view: ?*const core.PlayerView,
+    source: PlanSource,
     target_name: []const u8,
     avatar_id: u32,
     new_weapon: Loadout.WeaponSpec,
@@ -921,8 +815,8 @@ pub fn updateAvatarWeaponInNamedPresetWithHost(
     defer arena.deinit();
     const a = arena.allocator();
 
-    const source = try LoadoutLibrary.readSource(a, io, dir_path, name_copy);
-    const spec = try Loadout.parse(allocator, a, source);
+    const zon_source = try LoadoutLibrary.readSource(a, io, dir_path, name_copy);
+    const spec = try Loadout.parse(allocator, a, zon_source);
 
     const next_avatars = try a.alloc(Loadout.AvatarSpec, spec.avatars.len);
     var found = false;
@@ -940,35 +834,35 @@ pub fn updateAvatarWeaponInNamedPresetWithHost(
     const still_selected = if (self.selectedName()) |sel| std.mem.eql(u8, sel, name_copy) else false;
     try self.refreshLibrary(allocator, io, dir_path);
     if (still_selected) {
-        try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
+        try self.selectPreset(allocator, io, dir_path, name_copy, view, source);
     }
 }
 
 /// Updates an avatar's W-Engine (model ID + refine, keeping level/star) inside the currently
 /// selected `.zon` preset file and refreshes its preview and diff summary.
-pub fn updateAvatarWeaponInPresetWithHost(
+pub fn updateAvatarWeaponInPreset(
     self: *State,
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_path: []const u8,
-    host: *core.Host,
     view: ?*const core.PlayerView,
+    source: PlanSource,
     avatar_id: u32,
     new_weapon: Loadout.WeaponSpec,
 ) !void {
     const name_slice = self.selectedName() orelse return error.NoPresetSelected;
-    return self.updateAvatarWeaponInNamedPresetWithHost(allocator, io, dir_path, host, view, name_slice, avatar_id, new_weapon);
+    return self.updateAvatarWeaponInNamedPreset(allocator, io, dir_path, view, source, name_slice, avatar_id, new_weapon);
 }
 
 /// Updates or inserts a Drive Disc in `new_disc.slot` for `avatar_id` inside the named
 /// `.zon` preset file on disk, refreshing preview/diff only if that preset is still selected.
-pub fn updateAvatarDiscInNamedPresetWithHost(
+pub fn updateAvatarDiscInNamedPreset(
     self: *State,
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_path: []const u8,
-    host: *core.Host,
     view: ?*const core.PlayerView,
+    source: PlanSource,
     target_name: []const u8,
     avatar_id: u32,
     new_disc: Loadout.DiscSpec,
@@ -980,8 +874,8 @@ pub fn updateAvatarDiscInNamedPresetWithHost(
     defer arena.deinit();
     const a = arena.allocator();
 
-    const source = try LoadoutLibrary.readSource(a, io, dir_path, name_copy);
-    const spec = try Loadout.parse(allocator, a, source);
+    const zon_source = try LoadoutLibrary.readSource(a, io, dir_path, name_copy);
+    const spec = try Loadout.parse(allocator, a, zon_source);
 
     const next_avatars = try a.alloc(Loadout.AvatarSpec, spec.avatars.len);
     var found = false;
@@ -1015,24 +909,24 @@ pub fn updateAvatarDiscInNamedPresetWithHost(
     const still_selected = if (self.selectedName()) |sel| std.mem.eql(u8, sel, name_copy) else false;
     try self.refreshLibrary(allocator, io, dir_path);
     if (still_selected) {
-        try self.selectPresetWithHost(allocator, io, dir_path, name_copy, host, view);
+        try self.selectPreset(allocator, io, dir_path, name_copy, view, source);
     }
 }
 
 /// Updates or inserts a Drive Disc in `new_disc.slot` for `avatar_id` inside the currently
 /// selected `.zon` preset file and refreshes its preview and diff summary.
-pub fn updateAvatarDiscInPresetWithHost(
+pub fn updateAvatarDiscInPreset(
     self: *State,
     allocator: std.mem.Allocator,
     io: std.Io,
     dir_path: []const u8,
-    host: *core.Host,
     view: ?*const core.PlayerView,
+    source: PlanSource,
     avatar_id: u32,
     new_disc: Loadout.DiscSpec,
 ) !void {
     const name_slice = self.selectedName() orelse return error.NoPresetSelected;
-    return self.updateAvatarDiscInNamedPresetWithHost(allocator, io, dir_path, host, view, name_slice, avatar_id, new_disc);
+    return self.updateAvatarDiscInNamedPreset(allocator, io, dir_path, view, source, name_slice, avatar_id, new_disc);
 }
 
 pub fn buildApplyPayload(self: *const State, uid: u32) error{ InvalidUid, NoPresetSelected, PresetNotApplicable }!ApplyPayload {
@@ -1042,7 +936,7 @@ pub fn buildApplyPayload(self: *const State, uid: u32) error{ InvalidUid, NoPres
     return .{ .uid = uid, .source = source };
 }
 
-/// Validates the 1-6 selected avatars and filename in `create_draft`, exports their
+/// Validates the fixed 3-avatar squad and filename in `create_draft`, exports their
 /// current gear from `view` to `<dir_path>/<name>.zon`, refreshes the library, and selects it.
 pub fn exportTeam(
     self: *State,
@@ -1050,7 +944,7 @@ pub fn exportTeam(
     io: std.Io,
     dir_path: []const u8,
     view: *const core.PlayerView,
-    assets: ?*const Assets,
+    source: PlanSource,
 ) !void {
     try self.create_draft.validate();
     const name = self.create_draft.nameSlice();
@@ -1063,7 +957,7 @@ pub fn exportTeam(
     var saved_name_buf: [LoadoutLibrary.max_name_bytes + 1:0]u8 = @splat(0);
     const saved_name = i18n.bufPrintTruncateZ(&saved_name_buf, "{s}", .{name});
     try self.refreshLibrary(allocator, io, dir_path);
-    try self.selectPreset(allocator, io, dir_path, saved_name, view, assets);
+    try self.selectPreset(allocator, io, dir_path, saved_name, view, source);
 }
 
 /// Saves a captured battle loadout snapshot directly into `<dir_path>/<name>.zon`,
@@ -1076,7 +970,7 @@ pub fn saveFromBattleSnapshot(
     name: []const u8,
     snapshot: *const Loadout.BattleLoadoutSnapshot,
     view: ?*const core.PlayerView,
-    assets: ?*const Assets,
+    source: PlanSource,
 ) !void {
     try LoadoutLibrary.validateName(name);
     if (snapshot.avatar_count == 0) return error.EmptyBattleLoadout;
@@ -1086,7 +980,7 @@ pub fn saveFromBattleSnapshot(
     try LoadoutLibrary.writeSource(allocator, io, dir_path, name, zon_bytes);
 
     try self.refreshLibrary(allocator, io, dir_path);
-    try self.selectPreset(allocator, io, dir_path, name, view, assets);
+    try self.selectPreset(allocator, io, dir_path, name, view, source);
 }
 
 fn formatZon(allocator: std.mem.Allocator, snapshot: *const Loadout.BattleLoadoutSnapshot) ![]u8 {
@@ -1215,7 +1109,7 @@ test "loadout state integrates library search, read-only diff summary, team pres
     try std.testing.expect(try state.create_draft.toggleAvatar(&view, 1031));
     try std.testing.expect(state.create_draft.canSave());
 
-    try state.exportTeam(a, io, lib_dir, &view, &assets);
+    try state.exportTeam(a, io, lib_dir, &view, .{ .assets = &assets });
     try std.testing.expectEqualStrings("主队配装-1", state.selectedName().?);
     try std.testing.expect(state.diff.ready_to_apply);
     try std.testing.expect(state.diff.no_changes);
@@ -1231,10 +1125,10 @@ test "loadout state integrates library search, read-only diff summary, team pres
 
     // 3. Save from battle report snapshot into the library.
     const empty_snap: Loadout.BattleLoadoutSnapshot = .{};
-    try std.testing.expectError(error.EmptyBattleLoadout, state.saveFromBattleSnapshot(a, io, lib_dir, "empty-run", &empty_snap, &view, &assets));
+    try std.testing.expectError(error.EmptyBattleLoadout, state.saveFromBattleSnapshot(a, io, lib_dir, "empty-run", &empty_snap, &view, .{ .assets = &assets }));
     const live_snap = Loadout.BattleLoadoutSnapshot.captureFromPlayer(&player, &.{1011});
-    try std.testing.expectError(error.PathTraversal, state.saveFromBattleSnapshot(a, io, lib_dir, "..evil", &live_snap, &view, &assets));
-    try state.saveFromBattleSnapshot(a, io, lib_dir, "BossRun-A", &live_snap, &view, &assets);
+    try std.testing.expectError(error.PathTraversal, state.saveFromBattleSnapshot(a, io, lib_dir, "..evil", &live_snap, &view, .{ .assets = &assets }));
+    try state.saveFromBattleSnapshot(a, io, lib_dir, "BossRun-A", &live_snap, &view, .{ .assets = &assets });
     try std.testing.expectEqualStrings("BossRun-A", state.selectedName().?);
     try std.testing.expect(state.diff.ready_to_apply);
     try std.testing.expect(state.diff.no_changes);
@@ -1251,7 +1145,7 @@ test "loadout state integrates library search, read-only diff summary, team pres
     defer fresh.deinit(a);
     var fresh_view = try core.PlayerView.init(a, &fresh);
     defer fresh_view.deinit(a);
-    try state.recomputeDiff(a, &fresh_view, &assets);
+    try state.recomputeDiff(a, &fresh_view, .{ .assets = &assets });
     try std.testing.expect(state.diff.ready_to_apply);
     try std.testing.expect(!state.diff.no_changes);
     try std.testing.expectEqual(@as(usize, 1), state.diff.counts.created);
@@ -1260,7 +1154,7 @@ test "loadout state integrates library search, read-only diff summary, team pres
     // 6. Corrupt preset file records load_error gracefully without crashing or allowing apply.
     try LoadoutLibrary.writeSource(a, io, lib_dir, "broken", "not valid zon\n");
     try state.refreshLibrary(a, io, lib_dir);
-    try state.selectPreset(a, io, lib_dir, "broken", &view, &assets);
+    try state.selectPreset(a, io, lib_dir, "broken", &view, .{ .assets = &assets });
     try std.testing.expect(state.load_error != null);
     try std.testing.expect(!state.diff.ready_to_apply);
     try std.testing.expectError(error.NoPresetSelected, state.buildApplyPayload(42));
@@ -1289,7 +1183,7 @@ fn loadoutRefreshAndSelectWithFailures(
     var state = State.init(allocator);
     defer state.deinit(allocator);
     try state.refreshLibrary(allocator, std.testing.io, lib_dir);
-    state.selectPreset(allocator, std.testing.io, lib_dir, "oom-team", view, assets) catch |err| {
+    state.selectPreset(allocator, std.testing.io, lib_dir, "oom-team", view, .{ .assets = assets }) catch |err| {
         try std.testing.expectEqual(error.OutOfMemory, err);
         // On OOM, selection must be fully rolled back (no dangling selected_name or unloaded preview).
         try std.testing.expect(state.selectedName() == null);
@@ -1503,29 +1397,29 @@ test "loadout state surgical weapon/disc drafts serialize valid Admin ZON and pr
     _ = try state.create_draft.toggleAvatar(&view, 1011);
     _ = try state.create_draft.toggleAvatar(&view, 1021);
     _ = try state.create_draft.toggleAvatar(&view, 1031);
-    try state.exportTeamWithHost(a, io, lib_dir, &host, &view);
+    try state.exportTeam(a, io, lib_dir, &view, .{ .host = &host });
 
     state.create_draft.reset();
     state.create_draft.setName("team-b");
     _ = try state.create_draft.toggleAvatar(&view, 1011);
     _ = try state.create_draft.toggleAvatar(&view, 1021);
     _ = try state.create_draft.toggleAvatar(&view, 1031);
-    try state.exportTeamWithHost(a, io, lib_dir, &host, &view);
+    try state.exportTeam(a, io, lib_dir, &view, .{ .host = &host });
     try std.testing.expectEqualStrings("team-b", state.selectedName().?);
 
     // Patching `team-a` while `team-b` is selected must keep `team-b` selected and update `team-a` on disk.
-    try state.updateAvatarDiscInNamedPresetWithHost(a, io, lib_dir, &host, &view, "team-a", 1011, try dd.toDiscSpec());
+    try state.updateAvatarDiscInNamedPreset(a, io, lib_dir, &view, .{ .host = &host }, "team-a", 1011, try dd.toDiscSpec());
     try std.testing.expectEqualStrings("team-b", state.selectedName().?);
     try std.testing.expectEqual(@as(u32, 31041), state.selected_spec.?.avatars[0].discs[0].id);
 
-    try state.updateAvatarWeaponInPresetWithHost(a, io, lib_dir, &host, &view, 1011, wd.toWeaponSpec());
+    try state.updateAvatarWeaponInPreset(a, io, lib_dir, &view, .{ .host = &host }, 1011, wd.toWeaponSpec());
     try std.testing.expectEqual(@as(u32, 14109), state.selected_spec.?.avatars[0].weapon.?.id);
     try std.testing.expectEqual(@as(u8, 5), state.selected_spec.?.avatars[0].weapon.?.refine);
 
-    try state.updateAvatarDiscInPresetWithHost(a, io, lib_dir, &host, &view, 1011, try dd.toDiscSpec());
+    try state.updateAvatarDiscInPreset(a, io, lib_dir, &view, .{ .host = &host }, 1011, try dd.toDiscSpec());
     try std.testing.expectEqual(@as(u32, 32741), state.selected_spec.?.avatars[0].discs[0].id);
 
-    try state.deleteSelectedPresetWithHost(a, io, lib_dir, &host, &view);
+    try state.deleteSelectedPreset(a, io, lib_dir, &view, .{ .host = &host });
     try std.testing.expectEqual(@as(usize, 1), state.library.names.len);
     try std.testing.expectEqualStrings("team-a", state.selectedName().?);
     try std.testing.expectEqual(@as(u32, 32741), state.selected_spec.?.avatars[0].discs[0].id);

@@ -19,7 +19,6 @@ const Weapon = std.meta.Child(@FieldType(game.Admin.Operation, "weapons"));
 const max_weapon_batch = 40;
 const Property = game.Player.Equipment.Property;
 const nodes = core.schedule_nodes;
-const Action = enum { avatar, weapons, discs, random_discs };
 pub const Page = enum {
     avatar,
     discs,
@@ -118,11 +117,9 @@ const History = struct {
 };
 const PlayerDraft = struct {
     random_discs: bool = false,
-    search: [128:0]u8 = @splat(0),
     weapon_search: [128:0]u8 = @splat(0),
     weapon: Weapon = .{ .id = 0, .level = 60, .star = 5, .refine = 5 },
     weapon_count: u8 = 1,
-    avatar_input: ?u32 = null,
     free_disc: bool = false,
     normal_disc: Disc.Normal = .{ .suit = 0 },
     custom_disc: Disc.Free = .{ .suit = 0 },
@@ -164,7 +161,6 @@ player: PlayerDraft = .{},
 data: PlayerState = .{},
 pending: ?enum { inspect, edit, save, other } = null,
 pending_context: ?Context = null,
-submitted_avatar: bool = false,
 submitted_count: usize = 0,
 submitted_item_id: u32 = 0,
 receipt: InlineReceipt = .{},
@@ -186,7 +182,6 @@ cleanup_modal_requested: bool = false,
 slot5_grouping: ?DiscState.Slot5Grouping = null,
 slot5_selector: DiscState.Slot5Selector = .{},
 disc_search: [96:0]u8 = @splat(0),
-rotation_ids: [nodes.len][32:0]u8 = @splat(@splat(0)),
 rotations: []game.Assets.Rotation = &.{},
 rotations_loaded: bool = false,
 schedule: ScheduleState = ScheduleState.init(),
@@ -228,7 +223,6 @@ fn selectUid(panel: *Panel, host: *core.Host, uid: u32) void {
     const previous = panel.data.uid;
     panel.data.selectUid(host.allocator, uid);
     if (previous != 0 or uid == 0) panel.player = .{};
-    panel.player.avatar_input = null;
     panel.agent_draft.reset();
     panel.agent_draft_reload_avatar_id = 0;
     panel.agent_queue_len = 0;
@@ -348,7 +342,6 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
         const original = std.mem.sliceTo(&snapshot.admin_result, 0);
         panel.record(std.Io.Clock.real.now(host.io).toMilliseconds(), target, snapshot.admin_ok, original, original, true);
         if (target.kind == .schedule and snapshot.admin_ok) {
-            panel.rotation_ids = @splat(@splat(0));
             panel.schedule.syncFromSnapshot(snapshot, panel.rotations);
             panel.schedule.resetDraft(panel.rotations);
             panel.schedule_syntax_err = @splat(false);
@@ -416,8 +409,8 @@ fn finishRequest(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closi
                 panel.agent_queue_pos = 0;
             }
             const same_player = if (context) |target| target.uid == panel.data.uid else false;
-            if (same_player and pending == .edit and snapshot.admin_ok and panel.submitted_avatar) {
-                panel.data.editor.dirty = false;
+            const is_avatar_edit = if (context) |target| target.kind == .avatar else false;
+            if (same_player and pending == .edit and snapshot.admin_ok and is_avatar_edit) {
                 // Keep the just-applied draft visible while the async inspect is in flight;
                 // reload directly from the fresh PlayerView once inspect arrives.
                 panel.agent_draft_reload_avatar_id = if (panel.agent_queue_avatar_id != 0)
@@ -438,7 +431,7 @@ pub fn update(panel: *Panel, host: *core.Host, snapshot: core.Snapshot, closing:
     panel.finishRequest(host, snapshot, closing);
     if (snapshot.state != .running) {
         if (panel.pending != null) return;
-        if (panel.listed_player != null or panel.hasScheduleDraft() or panel.schedule.hasDirty() or panel.data.uid != 0 or panel.rotations_loaded) {
+        if (panel.listed_player != null or panel.schedule.hasDirty() or panel.data.uid != 0 or panel.rotations_loaded) {
             panel.deinit(host.allocator);
             panel.* = .{
                 .page = panel.page,
@@ -1822,7 +1815,6 @@ fn drawCleanupDiscsModal(panel: *Panel, host: *core.Host, can_submit: bool) void
     const footer_w = gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(cta_lbl, 132, 32);
     gui.pyrois_gui_v9_align_right_px(footer_w, 0);
     if (gui.pyrois_gui_v9_button("cleanup_cancel", cancel_lbl, .secondary, 80, 32, null)) {
-        panel.cleanup.cancelConfirm();
         gui.pyrois_gui_close_popup();
     }
     gui.pyrois_gui_v9_same_line_gap(8);
@@ -2158,7 +2150,6 @@ fn refreshTarget(panel: *Panel, host: *core.Host, active: u32) void {
 pub fn selectPage(panel: *Panel, page: Page) void {
     if (panel.page == page) return;
     panel.page = page;
-    panel.player.search[0] = 0;
     panel.player.weapon_search[0] = 0;
     panel.clearReceipt();
 }
@@ -2210,7 +2201,6 @@ fn applyFile(panel: *Panel, host: *core.Host, path: []const u8) !void {
     defer host.allocator.free(bytes);
     if (bytes.len > 128 * 1024) return error.StreamTooLong;
     try panel.submit(host, .{ .edit = .{ .uid = panel.data.uid, .source = bytes } }, .operation_file);
-    panel.submitted_avatar = false;
 }
 
 fn sendEdit(panel: *Panel, host: *core.Host, operation: game.Admin.Operation) !void {
@@ -2218,7 +2208,6 @@ fn sendEdit(panel: *Panel, host: *core.Host, operation: game.Admin.Operation) !v
     defer bytes.deinit();
     try std.zon.stringify.serialize(game.Admin.Request{ .uid = panel.data.uid, .operation = operation }, .{ .whitespace = false }, &bytes.writer);
     try panel.submit(host, .{ .edit = .{ .uid = panel.data.uid, .source = bytes.written() } }, panel.editOperationKind(operation));
-    panel.submitted_avatar = operation == .avatar;
 }
 
 fn matchesEntry(search: []const u8, chs: ?[:0]const u8, en: ?[:0]const u8, id: u32) bool {
@@ -2235,10 +2224,6 @@ fn weaponDisplayName(id: u32, locale: game.Assets.Locale, buf: *[64]u8) [:0]cons
         if (!Names.isPlaceholderText(nm)) return nm;
     }
     return i18n.bufPrintTruncateZ(buf, "ID {d}", .{id});
-}
-
-fn entryLabel(buffer: []u8, name: ?[:0]const u8, id: u32) [:0]const u8 {
-    return i18n.bufPrintTruncateZ(buffer, "{s} · ID {d}###template{d}", .{ name orelse tr("未知名称", "Unknown name"), id, id });
 }
 
 fn toggleRandomSlot(selected: *?u8, slot: ?u8) void {
@@ -2337,59 +2322,6 @@ fn buildFreeRows(p: *const PlayerDraft, output: *[5]Property) !game.Admin.DiscSp
     return spec;
 }
 
-fn hasScheduleDraft(panel: *const Panel) bool {
-    for (&panel.rotation_ids) |*text| if (text[0] != 0) return true;
-    return false;
-}
-
-const ScheduleIssue = struct {
-    slot: usize,
-    zone_id: u32 = 0,
-    kind: enum { syntax, wrong_group, no_extreme_for_period, unknown_zone },
-};
-const ScheduleSlot = union(enum) {
-    empty,
-    invalid: ScheduleIssue,
-    exact: u32,
-    completed_seven_digit: u32,
-    mapped_extreme: u32,
-};
-const ScheduleChanges = union(enum) { invalid: ScheduleIssue, valid: []const game.Hadal.Change };
-
-fn evaluateScheduleSlot(panel: *const Panel, slot: usize) ScheduleSlot {
-    const text = std.mem.sliceTo(&panel.rotation_ids[slot], 0);
-    if (text.len == 0) return .empty;
-    if (text.len > 10) return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
-    for (text) |digit| if (!std.ascii.isDigit(digit)) return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
-    const zone = std.fmt.parseInt(u32, text, 10) catch return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
-    if (zone == 0) return .{ .invalid = .{ .slot = slot, .kind = .syntax } };
-    if (!panel.rotations_loaded) return .{ .exact = zone };
-    return switch (game.Hadal.resolveRotation(panel.rotations, nodes[slot].entrance.id, zone)) {
-        .exact => |z| .{ .exact = z },
-        .completed_seven_digit => |z| .{ .completed_seven_digit = z },
-        .mapped_extreme => |z| .{ .mapped_extreme = z },
-        .wrong_group => .{ .invalid = .{ .slot = slot, .zone_id = zone, .kind = .wrong_group } },
-        .no_extreme_for_period => .{ .invalid = .{ .slot = slot, .zone_id = zone, .kind = .no_extreme_for_period } },
-        .unknown_zone => .{ .invalid = .{ .slot = slot, .zone_id = zone, .kind = .unknown_zone } },
-    };
-}
-
-fn scheduleChanges(panel: *const Panel, current: [nodes.len]u32, changes: *[nodes.len]game.Hadal.Change) ScheduleChanges {
-    var count: usize = 0;
-    for (current, nodes, 0..) |active, node, i| {
-        const slot_state = panel.evaluateScheduleSlot(i);
-        const zone = switch (slot_state) {
-            .empty => continue,
-            .invalid => |issue| return .{ .invalid = issue },
-            .exact, .completed_seven_digit, .mapped_extreme => |z| z,
-        };
-        if (zone == active) continue;
-        changes[count] = .{ .entrance_id = node.entrance.id, .zone_id = zone };
-        count += 1;
-    }
-    return .{ .valid = changes[0..count] };
-}
-
 fn submitSchedule(panel: *Panel, host: *core.Host, changes: []const game.Hadal.Change) !void {
     panel.clearReceipt();
     var bytes = std.Io.Writer.Allocating.init(host.allocator);
@@ -2442,89 +2374,36 @@ test "resetDiscDraftAfterSubmit preserves suit while clearing substats and batch
     try std.testing.expectEqualStrings("1", std.mem.sliceTo(&draft.disc_count_text, 0));
 }
 
-test "manual rotation IDs keep entrance drafts independent and reject an invalid batch" {
-    var panel: Panel = .{ .page = .schedule };
-    var changes: [nodes.len]game.Hadal.Change = undefined;
-    const active = (game.Hadal.Calendar{}).zones;
-    try std.testing.expect(!panel.hasScheduleDraft());
-    try std.testing.expectEqual(0, panel.scheduleChanges(active, &changes).valid.len);
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "{d}", .{active[0]}, 0);
-    try std.testing.expectEqual(0, panel.scheduleChanges(active, &changes).valid.len);
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690431", .{}, 0);
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690432", .{}, 0);
-    try std.testing.expectEqualSlices(game.Hadal.Change, &.{
-        .{ .entrance_id = 9, .zone_id = 690431 },
-        .{ .entrance_id = 16, .zone_id = 690432 },
-    }, panel.scheduleChanges(active, &changes).valid);
-    for ([_][]const u8{ "0", "-1", "1.2", "1_23", "4294967296", "1234567890000000" }) |bad| {
-        _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "{s}", .{bad}, 0);
-        try std.testing.expectEqual(ScheduleIssue{ .slot = 1, .kind = .syntax }, panel.scheduleChanges(active, &changes).invalid);
-    }
-    var host: core.Host = .{ .io = std.testing.io, .allocator = std.testing.allocator, .config_path = "unused" };
-    panel.update(&host, host.snapshot(), false);
-    try std.testing.expect(!panel.hasScheduleDraft());
-}
-
-test "schedule draft resolves wiki 6-digit IDs and Extreme mappings while rejecting mismatches" {
-    const allocator = std.testing.allocator;
-    var panel: Panel = .{ .page = .schedule };
-    defer panel.deinit(allocator);
-    panel.rotations = try allocator.dupe(game.Assets.Rotation, &.{
-        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 690531, .last_layer = 3 },
-        .{ .entrance_id = 9, .group_id = 1001, .zone_id = 6905411, .last_layer = 3 },
-        .{ .entrance_id = 21, .group_id = 1001, .zone_id = 6905711, .last_layer = 3 },
-        .{ .entrance_id = 16, .group_id = 1002, .zone_id = 690532, .last_layer = 1 },
-        .{ .entrance_id = 17, .group_id = 1002, .zone_id = 6905421, .last_layer = 1 },
-    });
-    panel.rotations_loaded = true;
-    const active = (game.Hadal.Calendar{}).zones; // { 6905411, 690502 }
-    var changes: [nodes.len]game.Hadal.Change = undefined;
-
-    // Entering 690541 in Trial 1 resolves to active 6905411 -> no-op.
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690541", .{}, 0);
-    try std.testing.expectEqual(ScheduleSlot{ .completed_seven_digit = 6905411 }, panel.evaluateScheduleSlot(0));
-    try std.testing.expectEqual(0, panel.scheduleChanges(active, &changes).valid.len);
-
-    // Entering 690571 (Trial 1) + 690541 (Extreme 1) resolves to 6905711 and 6905421.
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690571", .{}, 0);
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690541", .{}, 0);
-    try std.testing.expectEqual(ScheduleSlot{ .completed_seven_digit = 6905711 }, panel.evaluateScheduleSlot(0));
-    try std.testing.expectEqual(ScheduleSlot{ .mapped_extreme = 6905421 }, panel.evaluateScheduleSlot(1));
-    try std.testing.expectEqualSlices(game.Hadal.Change, &.{
-        .{ .entrance_id = 9, .zone_id = 6905711 },
-        .{ .entrance_id = 16, .zone_id = 6905421 },
-    }, panel.scheduleChanges(active, &changes).valid);
-
-    // Entering 690531 in Extreme 1 maps to 690532.
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690531", .{}, 0);
-    try std.testing.expectEqual(ScheduleSlot{ .mapped_extreme = 690532 }, panel.evaluateScheduleSlot(1));
-
-    // Trial-only period 690571 in Extreme 1 reports no_extreme_for_period.
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "690571", .{}, 0);
-    try std.testing.expectEqual(ScheduleIssue{ .slot = 1, .zone_id = 690571, .kind = .no_extreme_for_period }, panel.scheduleChanges(active, &changes).invalid);
-
-    // Extreme ID 690532 in Trial 1 reports wrong_group.
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "690532", .{}, 0);
-    _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[1], "", .{}, 0);
-    try std.testing.expectEqual(ScheduleIssue{ .slot = 0, .zone_id = 690532, .kind = .wrong_group }, panel.scheduleChanges(active, &changes).invalid);
-}
-
-test "manual rotation request survives rejection and clears only after confirmed success" {
+test "schedule request survives rejection and clears draft only after confirmed success" {
     const a = std.testing.allocator;
-    var host: core.Host = .{ .io = std.testing.io, .allocator = a, .config_path = "unused", .view = .{ .state = .running } };
+    const calendar: game.Hadal.Calendar = .{};
+    var host: core.Host = .{
+        .io = std.testing.io,
+        .allocator = a,
+        .config_path = "unused",
+        .view = .{ .state = .running, .schedule_zones = calendar.zones },
+    };
     var panel: Panel = .{ .page = .schedule };
     defer panel.deinit(a);
-    const calendar: game.Hadal.Calendar = .{};
-    var assets: game.Assets = .{ .arena = .init(a), .rotations = &.{
+    panel.rotations = try a.dupe(game.Assets.Rotation, &.{
         .{ .entrance_id = 9, .group_id = 1001, .zone_id = 690431, .last_layer = 1 },
+        .{ .entrance_id = 9, .group_id = 1001, .zone_id = calendar.zones[0], .last_layer = 1 },
         .{ .entrance_id = 16, .group_id = 1002, .zone_id = 690432, .last_layer = 1 },
-    } };
+        .{ .entrance_id = 16, .group_id = 1002, .zone_id = calendar.zones[1], .last_layer = 1 },
+    });
+    panel.rotations_loaded = true;
+    var assets: game.Assets = .{ .arena = .init(a), .rotations = panel.rotations };
     defer assets.deinit();
-    for ([_]u32{ 690432, 690431 }) |id| {
+
+    panel.schedule.syncFromSnapshot(host.snapshot(), panel.rotations);
+    panel.schedule.setDraft(0, 690431, panel.rotations);
+    try std.testing.expect(panel.schedule.hasDirty());
+
+    for ([_]bool{ false, true }) |accept| {
         panel.selectPage(.schedule);
-        _ = try std.fmt.bufPrintSentinel(&panel.rotation_ids[0], "{d}", .{id}, 0);
-        var changes: [nodes.len]game.Hadal.Change = undefined;
-        try panel.submitSchedule(&host, panel.scheduleChanges(calendar.zones, &changes).valid);
+        var changes_buf: [ScheduleState.total_rows]game.Hadal.Change = undefined;
+        const changes = try panel.schedule.buildSubmitChanges(&changes_buf);
+        try panel.submitSchedule(&host, changes);
         const source = host.pending_command.?.schedule;
         defer a.free(source);
         host.pending_command = null;
@@ -2537,19 +2416,17 @@ test "manual rotation request survives rejection and clears only after confirmed
             .source = try arena.allocator().dupeSentinel(u8, source, 0),
             .diagnostics = &diagnostics,
         });
-        try std.testing.expectEqualSlices(game.Hadal.Change, &.{.{ .entrance_id = 9, .zone_id = id }}, actual);
-        const result = calendar.updated(&assets, actual);
-        if (id == 690431) {
-            host.view.schedule_zones = (try result).zones;
+        try std.testing.expectEqualSlices(game.Hadal.Change, &.{.{ .entrance_id = 9, .zone_id = 690431 }}, actual);
+        if (accept) {
+            host.view.schedule_zones = (try calendar.updated(&assets, actual)).zones;
             host.view.admin_ok = true;
         } else {
-            try std.testing.expectError(error.ZoneEntranceMismatch, result);
             host.view.admin_ok = false;
         }
         host.view.admin_pending = false;
         panel.selectPage(.avatar);
         panel.update(&host, host.snapshot(), false);
-        try std.testing.expectEqual(id != 690431, panel.hasScheduleDraft());
+        try std.testing.expectEqual(!accept, panel.schedule.hasDirty());
     }
     try std.testing.expectEqual(690431, host.snapshot().schedule_zones[0]);
 }
@@ -2657,21 +2534,22 @@ test "hidden control page settles requests while retaining failed edit and draft
     const allocator = std.testing.allocator;
     var host: core.Host = .{ .io = std.testing.io, .allocator = allocator, .config_path = "unused", .view = .{ .state = .running } };
     defer if (host.player_view) |*view| view.deinit(allocator);
-    var panel: Panel = .{ .pending = .edit, .pending_context = .{ .page = .avatar, .uid = 1, .kind = .avatar }, .submitted_avatar = true, .page = .discs };
+    var panel: Panel = .{ .pending = .edit, .pending_context = .{ .page = .avatar, .uid = 1, .kind = .avatar }, .page = .discs };
     defer panel.deinit(allocator);
     var player: game.Player = .{ .uid = @fromBackingInt(1) };
     defer player.avatars.deinit(allocator);
-    try player.avatars.append(allocator, .{ .id = @fromBackingInt(1011), .level = 17 });
+    try player.avatars.append(allocator, .{ .id = @fromBackingInt(1011), .talents = 2 });
     panel.data.selectUid(allocator, 1);
     try panel.data.accept(allocator, try core.PlayerView.init(allocator, &player));
-    panel.data.editor.value = 23;
-    panel.data.editor.dirty = true;
-    player.avatars.items[0].level = 22;
+    panel.agent_draft.loadFromAvatar(panel.data.avatar().?);
+    panel.agent_draft.talents = 5;
+    player.avatars.items[0].talents = 3;
     const failure = "内存已修改，保存失败";
     @memcpy(host.view.admin_result[0..failure.len], failure);
     panel.update(&host, host.snapshot(), false);
     try std.testing.expect(panel.pending.? == .inspect);
     try std.testing.expectEqual(1, host.pending_command.?.inspect);
+    try std.testing.expectEqual(@as(u32, 0), panel.agent_draft_reload_avatar_id);
     try std.testing.expect(!panel.history.entries[0].ok);
     try std.testing.expectEqual(1, panel.history.len);
 
@@ -2680,9 +2558,8 @@ test "hidden control page settles requests while retaining failed edit and draft
     host.view.admin_ok = true;
     host.view.admin_result[0] = 0;
     panel.update(&host, host.snapshot(), false);
-    try std.testing.expectEqual(22, panel.data.avatar().?.level);
-    try std.testing.expectEqual(23, panel.data.editor.value);
-    try std.testing.expect(panel.data.editor.dirty);
+    try std.testing.expectEqual(@as(u32, 3), panel.data.avatar().?.talents);
+    try std.testing.expectEqual(@as(u32, 5), panel.agent_draft.talents);
     try std.testing.expectEqualStrings(failure, std.mem.sliceTo(&panel.history.entries[0].chinese, 0));
     try std.testing.expectEqual(1, panel.history.len);
 
@@ -2690,14 +2567,22 @@ test "hidden control page settles requests while retaining failed edit and draft
     panel.pending_context = .{ .page = .discs, .uid = 1, .kind = .save };
     panel.update(&host, host.snapshot(), false);
     try std.testing.expect(panel.pending.? == .inspect);
-    try std.testing.expect(panel.data.editor.dirty);
+    try std.testing.expectEqual(@as(u32, 0), panel.agent_draft_reload_avatar_id);
     host.view.admin_pending = false;
     host.view.admin_ok = true;
     panel.pending = .edit;
     panel.pending_context = .{ .page = .avatar, .uid = 1, .kind = .avatar };
     panel.update(&host, host.snapshot(), false);
     try std.testing.expect(panel.pending.? == .inspect);
-    try std.testing.expect(!panel.data.editor.dirty);
+    try std.testing.expectEqual(@as(u32, 1011), panel.agent_draft_reload_avatar_id);
+
+    // Subsequent inspect reloads agent_draft from the confirmed PlayerView.
+    host.player_view = try core.PlayerView.init(allocator, &player);
+    host.view.admin_pending = false;
+    host.view.admin_ok = true;
+    panel.update(&host, host.snapshot(), false);
+    try std.testing.expectEqual(@as(u32, 3), panel.agent_draft.talents);
+    try std.testing.expectEqual(@as(u32, 0), panel.agent_draft_reload_avatar_id);
 }
 
 test "failed player inspection keeps the service reason after switching control pages" {
@@ -2724,21 +2609,22 @@ test "control subpages retain the target and draft; changing target clears them"
     var panel: Panel = .{};
     defer panel.deinit(allocator);
     panel.data.selectUid(allocator, 17);
-    panel.data.editor.value = 23;
-    panel.data.editor.dirty = true;
+    panel.agent_draft.avatar_id = 1011;
+    panel.agent_draft.talents = 5;
+    panel.agent_draft.initialized = true;
     panel.player.weapon.id = 14002;
     panel.selectPage(.discs);
     panel.selectPage(.schedule);
     panel.selectPage(.avatar);
     try std.testing.expectEqual(17, panel.data.uid);
-    try std.testing.expectEqual(23, panel.data.editor.value);
-    try std.testing.expect(panel.data.editor.dirty);
+    try std.testing.expectEqual(@as(u32, 5), panel.agent_draft.talents);
+    try std.testing.expect(panel.agent_draft.initialized);
     try std.testing.expectEqual(14002, panel.player.weapon.id);
     panel.selectPage(.discs);
     panel.selectUid(&host, 0);
     try std.testing.expect(panel.page == .discs);
     try std.testing.expectEqual(0, panel.data.uid);
-    try std.testing.expect(!panel.data.editor.dirty);
+    try std.testing.expect(!panel.agent_draft.initialized);
     try std.testing.expectEqual(0, panel.player.weapon.id);
 }
 
@@ -2747,8 +2633,9 @@ test "language changes retain player IDs and drafts and local errors have both t
     defer i18n.current = previous_language;
     var panel: Panel = .{};
     panel.data.uid = 17;
-    panel.data.editor.value = 23;
-    panel.data.editor.dirty = true;
+    panel.agent_draft.avatar_id = 1011;
+    panel.agent_draft.talents = 5;
+    panel.agent_draft.initialized = true;
     var chinese: [80]u8 = undefined;
     var english: [80]u8 = undefined;
     const snapshot: core.Snapshot = .{ .player_uid = 17, .online = true };
@@ -2764,8 +2651,8 @@ test "language changes retain player IDs and drafts and local errors have both t
     try std.testing.expectEqualStrings("UID 17 保存玩家未提交：RequestPending", std.mem.sliceTo(&panel.local_error, 0));
     try std.testing.expectEqualStrings("UID 17: Save player was not submitted: RequestPending", std.mem.sliceTo(&panel.local_error_en, 0));
     try std.testing.expectEqual(17, panel.data.uid);
-    try std.testing.expectEqual(23, panel.data.editor.value);
-    try std.testing.expect(panel.data.editor.dirty);
+    try std.testing.expectEqual(@as(u32, 5), panel.agent_draft.talents);
+    try std.testing.expect(panel.agent_draft.initialized);
 }
 
 test "successful edit records the server detail in operation history" {
@@ -2786,7 +2673,8 @@ test "management result keeps submitted target and category after page and selec
     try panel.submit(&host, .{ .save = 17 }, null);
     panel.page = .discs;
     panel.data.uid = 29;
-    panel.data.editor.dirty = true;
+    panel.agent_draft.talents = 5;
+    panel.agent_draft.initialized = true;
     const failure = "内存已修改，保存失败；请重试保存";
     @memcpy(host.view.admin_result[0..failure.len], failure);
     host.view.admin_pending = false;
@@ -2801,7 +2689,7 @@ test "management result keeps submitted target and category after page and selec
     try std.testing.expect(entry.matches(.avatar, 17));
     try std.testing.expect(!entry.matches(.discs, 17));
     try std.testing.expect(!entry.matches(null, 29));
-    try std.testing.expect(panel.data.editor.dirty);
+    try std.testing.expectEqual(@as(u32, 5), panel.agent_draft.talents);
     @memset(&host.view.admin_result, 0);
     try std.testing.expectEqualStrings(failure, std.mem.sliceTo(&entry.chinese, 0));
 }
@@ -2900,7 +2788,7 @@ test "stopping service clears cached rotations even when no player or draft is a
     panel.rotations_loaded = true;
     try std.testing.expect(panel.listed_player == null);
     try std.testing.expectEqual(0, panel.data.uid);
-    try std.testing.expect(!panel.hasScheduleDraft());
+    try std.testing.expect(!panel.schedule.hasDirty());
 
     panel.update(&host, .{ .state = .stopped }, false);
     try std.testing.expect(!panel.rotations_loaded);

@@ -24,7 +24,6 @@ pub const CleanupState = struct {
     preview: DiscCleanup.Preview = .{},
     has_view: bool = false,
     target_uid: u32 = 0,
-    confirm_open: bool = false,
     in_flight: bool = false,
 
     pub fn syncFromView(self: *CleanupState, maybe_view: ?*const core.PlayerView) void {
@@ -32,31 +31,11 @@ pub const CleanupState = struct {
             self.has_view = false;
             self.target_uid = 0;
             self.preview = .{};
-            self.confirm_open = false;
             return;
         };
         self.has_view = true;
         self.target_uid = view.uid;
         self.preview = DiscCleanup.previewView(view, self.mode);
-        if (self.preview.delete_count == 0) {
-            self.confirm_open = false;
-        }
-    }
-
-    pub fn syncFromPlayer(self: *CleanupState, maybe_player: ?*const game.Player) void {
-        const player = maybe_player orelse {
-            self.has_view = false;
-            self.target_uid = 0;
-            self.preview = .{};
-            self.confirm_open = false;
-            return;
-        };
-        self.has_view = true;
-        self.target_uid = @backingInt(player.uid);
-        self.preview = DiscCleanup.previewPlayer(player, self.mode);
-        if (self.preview.delete_count == 0) {
-            self.confirm_open = false;
-        }
     }
 
     pub fn setMode(self: *CleanupState, mode: DiscCleanup.Mode, maybe_view: ?*const core.PlayerView) void {
@@ -76,17 +55,6 @@ pub const CleanupState = struct {
         return self.has_view and self.target_uid != 0 and self.preview.delete_count > 0 and !self.in_flight;
     }
 
-    pub fn requestConfirm(self: *CleanupState) error{ NoAccountSelected, NothingToDelete, OperationInFlight }!void {
-        if (self.in_flight) return error.OperationInFlight;
-        if (!self.has_view or self.target_uid == 0) return error.NoAccountSelected;
-        if (self.preview.delete_count == 0) return error.NothingToDelete;
-        self.confirm_open = true;
-    }
-
-    pub fn cancelConfirm(self: *CleanupState) void {
-        self.confirm_open = false;
-    }
-
     pub fn buildSubmitPayload(self: *const CleanupState) error{ NoAccountSelected, NothingToDelete, OperationInFlight }!SubmitPayload {
         if (self.in_flight) return error.OperationInFlight;
         if (!self.has_view or self.target_uid == 0) return error.NoAccountSelected;
@@ -95,13 +63,11 @@ pub const CleanupState = struct {
     }
 
     pub fn markSubmitted(self: *CleanupState) void {
-        self.confirm_open = false;
         self.in_flight = true;
     }
 
     pub fn markCompleted(self: *CleanupState, maybe_view: ?*const core.PlayerView) void {
         self.in_flight = false;
-        self.confirm_open = false;
         self.syncFromView(maybe_view);
     }
 };
@@ -486,16 +452,14 @@ test "cleanup state enforces 2-mode toggle, live preview counts, and empty-delet
 
     var state: CleanupState = .{};
     try std.testing.expect(!state.canCleanup());
-    try std.testing.expectError(error.NoAccountSelected, state.requestConfirm());
     try std.testing.expectError(error.NoAccountSelected, state.buildSubmitPayload());
 
-    // Empty inventory -> preview = 0, empty-delete guard blocks confirm and submit.
+    // Empty inventory -> preview = 0, empty-delete guard blocks submit.
     var empty_view = try core.PlayerView.init(a, &player);
     defer empty_view.deinit(a);
     state.syncFromView(&empty_view);
     try std.testing.expect(state.has_view and !state.canCleanup());
     try std.testing.expectEqual(@as(usize, 0), state.preview.delete_count);
-    try std.testing.expectError(error.NothingToDelete, state.requestConfirm());
     try std.testing.expectError(error.NothingToDelete, state.buildSubmitPayload());
 
     // Seed 4 discs: 1 equipped, 1 locked, 1 trashed idle, 1 untrashed unlocked idle.
@@ -528,8 +492,6 @@ test "cleanup state enforces 2-mode toggle, live preview counts, and empty-delet
     try std.testing.expectEqual(@as(usize, 1), state.preview.locked_kept);
     try std.testing.expectEqual(@as(usize, 1), state.preview.other_kept);
     try std.testing.expect(state.canCleanup());
-    try state.requestConfirm();
-    try std.testing.expect(state.confirm_open);
 
     // Toggle to Mode 2: unequipped_unlocked -> deletes 2 discs live.
     state.toggleMode(&populated_view);
@@ -541,13 +503,12 @@ test "cleanup state enforces 2-mode toggle, live preview counts, and empty-delet
     try std.testing.expectEqual(@as(u32, 7), payload.uid);
     try std.testing.expectEqual(DiscCleanup.Mode.unequipped_unlocked, payload.mode);
 
-    // In-flight guard blocks duplicate confirm/submit until completed.
+    // In-flight guard blocks duplicate submit until completed.
     state.markSubmitted();
-    try std.testing.expect(!state.confirm_open and state.in_flight and !state.canCleanup());
-    try std.testing.expectError(error.OperationInFlight, state.requestConfirm());
+    try std.testing.expect(state.in_flight and !state.canCleanup());
     try std.testing.expectError(error.OperationInFlight, state.buildSubmitPayload());
 
-    // After cleanup completes against empty view, confirm stays closed and delete_count == 0.
+    // After cleanup completes against empty view, delete_count == 0.
     state.markCompleted(&empty_view);
     try std.testing.expect(!state.in_flight and !state.canCleanup());
     try std.testing.expectEqual(@as(usize, 0), state.preview.delete_count);

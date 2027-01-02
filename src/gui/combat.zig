@@ -110,7 +110,6 @@ feedback: [512:0]u8 = @splat(0),
 feedback_en: [512:0]u8 = @splat(0),
 feedback_subpage: Subpage = .boss_practice,
 feedback_ok: bool = false,
-feedback_seq: u32 = 0,
 
 pub fn init(allocator: std.mem.Allocator) Combat {
     return .{
@@ -144,7 +143,6 @@ fn setFeedback(self: *Combat, subpage: Subpage, ok: bool, zh: []const u8, en: []
     self.feedback_ok = ok;
     _ = i18n.copyTruncate(&self.feedback, zh);
     _ = i18n.copyTruncate(&self.feedback_en, en);
-    self.feedback_seq +%= 1;
 }
 
 fn clearFeedback(self: *Combat) void {
@@ -241,12 +239,12 @@ pub fn poll(self: *Combat, host: *core.Host, snapshot: core.Snapshot) void {
                                 .weapon => |*w| {
                                     const target_name = w.nameSlice();
                                     if (target_name.len != 0) {
-                                        self.loadout.updateAvatarWeaponInNamedPresetWithHost(host.allocator, host.io, dir, host, view_ptr, target_name, w.avatar_id, w.spec) catch |err| {
+                                        self.loadout.updateAvatarWeaponInNamedPreset(host.allocator, host.io, dir, view_ptr, .{ .host = host }, target_name, w.avatar_id, w.spec) catch |err| {
                                             sync_ok = false;
                                             sync_err = err;
                                         };
                                     } else {
-                                        self.loadout.updateAvatarWeaponInPresetWithHost(host.allocator, host.io, dir, host, view_ptr, w.avatar_id, w.spec) catch |err| {
+                                        self.loadout.updateAvatarWeaponInPreset(host.allocator, host.io, dir, view_ptr, .{ .host = host }, w.avatar_id, w.spec) catch |err| {
                                             sync_ok = false;
                                             sync_err = err;
                                         };
@@ -257,12 +255,12 @@ pub fn poll(self: *Combat, host: *core.Host, snapshot: core.Snapshot) void {
                                     dspec.properties = d.props_buf[0..d.props_len];
                                     const target_name = d.nameSlice();
                                     if (target_name.len != 0) {
-                                        self.loadout.updateAvatarDiscInNamedPresetWithHost(host.allocator, host.io, dir, host, view_ptr, target_name, d.avatar_id, dspec) catch |err| {
+                                        self.loadout.updateAvatarDiscInNamedPreset(host.allocator, host.io, dir, view_ptr, .{ .host = host }, target_name, d.avatar_id, dspec) catch |err| {
                                             sync_ok = false;
                                             sync_err = err;
                                         };
                                     } else {
-                                        self.loadout.updateAvatarDiscInPresetWithHost(host.allocator, host.io, dir, host, view_ptr, d.avatar_id, dspec) catch |err| {
+                                        self.loadout.updateAvatarDiscInPreset(host.allocator, host.io, dir, view_ptr, .{ .host = host }, d.avatar_id, dspec) catch |err| {
                                             sync_ok = false;
                                             sync_err = err;
                                         };
@@ -312,7 +310,7 @@ pub fn poll(self: *Combat, host: *core.Host, snapshot: core.Snapshot) void {
                     self.player_view = new_view;
                     self.player_view_uid = inspected_uid;
                     self.loadout.create_draft.pruneAgainstView(&self.player_view.?);
-                    self.loadout.recomputeDiffWithHost(host.allocator, host, &self.player_view.?) catch |err| {
+                    self.loadout.recomputeDiff(host.allocator, &self.player_view.?, .{ .host = host }) catch |err| {
                         std.log.warn("Loadout diff recompute failed: {t}", .{err});
                     };
                 }
@@ -391,7 +389,7 @@ fn ensureLoadoutLibrary(self: *Combat, host: *core.Host) void {
     self.library_loaded = true;
     if (self.loadout.selectedName() == null and self.loadout.library.names.len > 0) {
         const view_ptr: ?*const core.PlayerView = if (self.player_view) |*pv| pv else null;
-        self.loadout.selectPresetWithHost(host.allocator, host.io, dir, self.loadout.library.names[0], host, view_ptr) catch |err| {
+        self.loadout.selectPreset(host.allocator, host.io, dir, self.loadout.library.names[0], view_ptr, .{ .host = host }) catch |err| {
             std.log.warn("Default loadout preview failed: {t}", .{err});
         };
     }
@@ -1785,14 +1783,14 @@ fn drawSaveBattleLoadoutModal(self: *Combat, host: *core.Host, snapshot: core.Sn
         if (self.loadouts_dir) |dir| {
             if (self.battle_stats.selectedRecord()) |rec| {
                 const view_ptr: ?*const core.PlayerView = if (snapshot.state == .running and self.player_view != null) &self.player_view.? else null;
-                self.loadout.saveFromBattleSnapshotWithHost(
+                self.loadout.saveFromBattleSnapshot(
                     host.allocator,
                     host.io,
                     dir,
                     self.battle_stats.exportNameSlice(),
                     &rec.loadout,
-                    host,
                     view_ptr,
+                    .{ .host = host },
                 ) catch |err| {
                     var ebuf_zh: [160]u8 = undefined;
                     var ebuf_en: [160]u8 = undefined;
@@ -2275,7 +2273,7 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                         if (gui.pyrois_gui_v9_selectable_card(i18n.bufPrintTruncateZ(&id_buf, "lo_item_{d}", .{li}), nm_z, null, is_sel, row_w, false, null)) {
                             if (self.loadouts_dir) |dir| {
                                 const view_ptr: ?*const core.PlayerView = if (self.player_view) |*pv| pv else null;
-                                self.loadout.selectPresetWithHost(host.allocator, host.io, dir, nm, host, view_ptr) catch |err| {
+                                self.loadout.selectPreset(host.allocator, host.io, dir, nm, view_ptr, .{ .host = host }) catch |err| {
                                     std.log.warn("Select preset failed: {t}", .{err});
                                 };
                                 self.expanded_avatar_id = null;
@@ -2730,7 +2728,7 @@ fn drawDeleteLoadoutModal(self: *Combat, host: *core.Host) void {
         self.ensureDirs(host);
         if (self.loadouts_dir) |dir| {
             const view_ptr: ?*const core.PlayerView = if (self.player_view) |*pv| pv else null;
-            self.loadout.deleteSelectedPresetWithHost(host.allocator, host.io, dir, host, view_ptr) catch |err| {
+            self.loadout.deleteSelectedPreset(host.allocator, host.io, dir, view_ptr, .{ .host = host }) catch |err| {
                 var ebuf_zh: [160]u8 = undefined;
                 var ebuf_en: [160]u8 = undefined;
                 self.setFeedback(.loadouts, false, i18n.bufPrintTruncateZ(&ebuf_zh, "删除配装方案失败：{t}", .{err}), i18n.bufPrintTruncateZ(&ebuf_en, "Failed to delete loadout preset: {t}", .{err}));
@@ -3001,7 +2999,7 @@ fn drawCreateLoadoutModal(self: *Combat, host: *core.Host) void {
     if (gui.pyrois_gui_v9_button("clo_save", save_lbl, if (can_save) .primary else .disabled, 108, 34, save_reason)) {
         self.ensureDirs(host);
         if (self.loadouts_dir) |dir| {
-            self.loadout.exportTeamWithHost(host.allocator, host.io, dir, host, view) catch |err| {
+            self.loadout.exportTeam(host.allocator, host.io, dir, view, .{ .host = host }) catch |err| {
                 var ebuf_zh: [160]u8 = undefined;
                 var ebuf_en: [160]u8 = undefined;
                 self.setFeedback(.loadouts, false, i18n.bufPrintTruncateZ(&ebuf_zh, "保存方案失败：{t}", .{err}), i18n.bufPrintTruncateZ(&ebuf_en, "Failed to save preset: {t}", .{err}));
@@ -3545,7 +3543,7 @@ test "Combat.poll settles practice override, arms loadout reinspect, and clears 
     combat.poll(&host, .{ .state = .running, .admin_pending = false, .admin_ok = true, .admin_token = 3, .practice_override = target });
     try std.testing.expect(!combat.busy());
     try std.testing.expectEqual(@as(usize, 1), combat.boss_practice.recent.len);
-    try std.testing.expect(combat.feedback_ok and combat.feedback_seq == 1);
+    try std.testing.expect(combat.feedback_ok and combat.feedback[0] != 0);
 
     // 2. Loadout apply success arms post-apply reinspect (kept pending when selected_uid == 0).
     combat.pending_loadout_token = 5;

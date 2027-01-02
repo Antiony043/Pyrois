@@ -185,7 +185,7 @@ pub fn draw(
                             break :blk if (txt.len != 0) txt else i18n.bufPrintTruncateZ(&name_buf, "ID {d}", .{owned_id});
                         } else i18n.bufPrintTruncateZ(&name_buf, "ID {d}", .{owned_id});
                         const sub = i18n.formatTruncate(&sub_buf, "ID {d} · 影画 {d}", "ID {d} · M{d}", .{ owned_id, item.talents });
-                        const selected = data.editor.avatar_id == owned_id;
+                        const selected = data.selected_avatar_id == owned_id;
                         if (gui.pyrois_gui_v9_selectable_card(
                             i18n.bufPrintTruncateZ(&id_buf, "ag_item_{d}", .{owned_id}),
                             label,
@@ -195,7 +195,7 @@ pub fn draw(
                             false,
                             null,
                         ) and !selected) {
-                            data.editor.fill(item.*);
+                            data.selectAvatar(owned_id);
                             draft.loadFromAvatar(item.*);
                         }
                         gui.pyrois_gui_v9_vgap(6);

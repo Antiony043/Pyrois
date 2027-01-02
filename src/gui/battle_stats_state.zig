@@ -298,7 +298,6 @@ view_mode: ViewMode = .single,
 compare_a_index: usize = 1,
 compare_b_index: usize = 0,
 rename_buf: [core.BattleHistory.max_title_bytes + 2:0]u8 = @splat(0),
-export_in_flight: bool = false,
 export_name: [game.LoadoutLibrary.max_name_bytes + 2:0]u8 = @splat(0),
 
 pub fn deinit(self: *State, allocator: std.mem.Allocator) void {
@@ -318,7 +317,6 @@ pub fn deinit(self: *State, allocator: std.mem.Allocator) void {
     self.compare_a_index = 1;
     self.compare_b_index = 0;
     self.rename_buf = @splat(0);
-    self.export_in_flight = false;
     self.export_name = @splat(0);
 }
 
@@ -441,7 +439,6 @@ pub fn reset(self: *State) void {
     self.synced = false;
     self.selected_battle_index = null;
     self.selected_member_index = null;
-    self.export_in_flight = false;
     self.export_name[0] = 0;
 }
 
@@ -629,8 +626,8 @@ pub fn suggestedLoadoutName(summary: *const BattleSummary, buf: []u8) [:0]const 
 pub fn exportPreState(self: *const State) ExportPreState {
     const rec = self.selectedRecord() orelse return .{};
     var out: ExportPreState = .{
-        .can_export_report = !self.export_in_flight,
-        .can_save_loadout = !self.export_in_flight and rec.loadout.avatar_count > 0,
+        .can_export_report = true,
+        .can_save_loadout = rec.loadout.avatar_count > 0,
         .battle_seq = rec.summary.seq,
         .uid = rec.summary.uid,
         .loadout_avatar_count = rec.loadout.avatar_count,
@@ -654,17 +651,6 @@ pub fn validateLoadoutExportName(self: *const State) game.LoadoutLibrary.NameErr
     const name = self.exportNameSlice();
     try game.LoadoutLibrary.validateName(name);
     return name;
-}
-
-pub fn beginExport(self: *State, require_loadout: bool) error{ NoBattleSelected, EmptyBattleLoadout, ExportInFlight }!void {
-    if (self.export_in_flight) return error.ExportInFlight;
-    const rec = self.selectedRecord() orelse return error.NoBattleSelected;
-    if (require_loadout and rec.loadout.avatar_count == 0) return error.EmptyBattleLoadout;
-    self.export_in_flight = true;
-}
-
-pub fn finishExport(self: *State) void {
-    self.export_in_flight = false;
 }
 
 /// Formats a pure-LF human-readable battle summary report suitable for export or clipboard copy.
@@ -882,7 +868,6 @@ test "battle stats lazily syncs 16-slot host history, preserves seq selection, a
     try std.testing.expectEqual(@as(usize, 0), state.recordSlice().len);
     const empty_pre = state.exportPreState();
     try std.testing.expect(!empty_pre.can_export_report and !empty_pre.can_save_loadout);
-    try std.testing.expectError(error.NoBattleSelected, state.beginExport(false));
 
     // Record 3 battles; battle #2 includes a captured loadout snapshot.
     for (1..4) |n| {
@@ -940,12 +925,8 @@ test "battle stats lazily syncs 16-slot host history, preserves seq selection, a
     try std.testing.expectEqual(@as(u64, 20), state.selectedSummary().?.seq);
 
     // Battle #20 has no loadout snapshot -> report export allowed, loadout save guarded.
-    try std.testing.expectError(error.EmptyBattleLoadout, state.beginExport(true));
-    try state.beginExport(false);
-    try std.testing.expectError(error.ExportInFlight, state.beginExport(false));
-    try std.testing.expect(!state.exportPreState().can_export_report);
-    state.finishExport();
-    try std.testing.expect(state.exportPreState().can_export_report);
+    const pre20 = state.exportPreState();
+    try std.testing.expect(pre20.can_export_report and !pre20.can_save_loadout);
 
     // Invalid filename rejected by validateLoadoutExportName (including >64-byte overflow).
     state.setExportName("CON");

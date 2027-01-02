@@ -4,37 +4,11 @@ const game = @import("game");
 const State = @This();
 
 pub const AvatarField = @FieldType(@FieldType(game.Admin.Operation, "avatar"), "field");
-pub const Editor = struct {
-    avatar_id: u32 = 0,
-    // The desktop editor exposes a subset of the server operation.
-    field: enum { level, talents, skill, favorite } = .level,
-    skill: std.meta.FieldEnum(game.Player.AvatarSkills) = .common,
-    value: u32 = 0,
-    favorite: bool = false,
-    dirty: bool = false,
-
-    pub fn current(editor: Editor, item: game.Player.Avatar) u32 {
-        return switch (editor.field) {
-            .favorite => @intFromBool(item.favorite),
-            .skill => switch (editor.skill) {
-                inline else => |tag| @field(item.skills, @tagName(tag)),
-            },
-            inline else => |tag| @field(item, @tagName(tag)),
-        };
-    }
-
-    pub fn fill(editor: *Editor, item: game.Player.Avatar) void {
-        editor.avatar_id = @backingInt(item.id);
-        editor.value = editor.current(item);
-        editor.favorite = item.favorite;
-        editor.dirty = false;
-    }
-};
 
 uid: u32 = 0,
 view: ?core.PlayerView = null,
 avatar_choices: []*const game.Player.Avatar = &.{},
-editor: Editor = .{},
+selected_avatar_id: u32 = 0,
 read_failed: bool = false,
 
 pub fn clearView(state: *State, allocator: std.mem.Allocator) void {
@@ -49,6 +23,10 @@ pub fn selectUid(state: *State, allocator: std.mem.Allocator, uid: u32) void {
     state.* = .{ .uid = uid };
 }
 
+pub fn selectAvatar(state: *State, avatar_id: u32) void {
+    state.selected_avatar_id = avatar_id;
+}
+
 pub fn failRead(state: *State, allocator: std.mem.Allocator) void {
     state.clearView(allocator);
     state.read_failed = true;
@@ -56,7 +34,7 @@ pub fn failRead(state: *State, allocator: std.mem.Allocator) void {
 
 pub fn avatar(state: *const State) ?game.Player.Avatar {
     const view = state.view orelse return null;
-    for (view.avatars) |item| if (@backingInt(item.id) == state.editor.avatar_id) return item;
+    for (view.avatars) |item| if (@backingInt(item.id) == state.selected_avatar_id) return item;
     return null;
 }
 
@@ -79,62 +57,36 @@ pub fn accept(state: *State, allocator: std.mem.Allocator, incoming: core.Player
     state.view = view;
     state.avatar_choices = choices;
     state.read_failed = false;
-    if (state.avatar()) |item| {
-        if (!state.editor.dirty) state.editor.fill(item);
-    } else if (view.avatars.len != 0) {
-        state.editor.fill(view.avatars[0]);
-    } else state.editor = .{};
+    if (state.avatar() == null) {
+        state.selected_avatar_id = if (view.avatars.len != 0) @backingInt(view.avatars[0].id) else 0;
+    }
 }
 
-test "selection and failed query discard old data; refresh preserves unsent draft" {
+test "selection and failed query discard old data while refresh keeps selected avatar" {
     const allocator = std.testing.allocator;
     var state: State = .{};
     defer state.clearView(allocator);
     var player: game.Player = .{ .uid = @fromBackingInt(1) };
     defer player.avatars.deinit(allocator);
     try player.avatars.append(allocator, .{ .id = @fromBackingInt(1011), .level = 17 });
+    try player.avatars.append(allocator, .{ .id = @fromBackingInt(1021), .level = 40 });
     state.selectUid(allocator, 1);
     try state.accept(allocator, try core.PlayerView.init(allocator, &player));
-    try std.testing.expectEqual(17, state.editor.value);
-    state.editor.value = 23;
-    state.editor.dirty = true;
-    player.avatars.items[0].level = 18;
+    try std.testing.expectEqual(@as(u32, 1011), state.selected_avatar_id);
+    state.selectAvatar(1021);
+    player.avatars.items[1].level = 45;
     try state.accept(allocator, try core.PlayerView.init(allocator, &player));
-    try std.testing.expectEqual(23, state.editor.value);
-    try std.testing.expectEqual(18, state.avatar().?.level);
+    try std.testing.expectEqual(@as(u32, 1021), state.selected_avatar_id);
+    try std.testing.expectEqual(@as(u32, 45), state.avatar().?.level);
     state.failRead(allocator);
     try std.testing.expect(state.view == null and state.read_failed);
     state.selectUid(allocator, 2);
     try state.accept(allocator, try core.PlayerView.init(allocator, &player));
     try std.testing.expect(state.view == null);
-    try std.testing.expectEqual(0, state.editor.avatar_id);
-    try std.testing.expect(!state.editor.dirty);
+    try std.testing.expectEqual(@as(u32, 0), state.selected_avatar_id);
     player.uid = @fromBackingInt(2);
-    player.avatars.items[0].level = 31;
     try state.accept(allocator, try core.PlayerView.init(allocator, &player));
-    try std.testing.expectEqual(31, state.editor.value);
-}
-
-test "avatar field and skill selection reads the actual values" {
-    const avatar_value: game.Player.Avatar = .{
-        .id = @fromBackingInt(1011),
-        .talents = 4,
-        .favorite = true,
-        .skills = .{ .common = 3, .special = 7, .core = 5 },
-    };
-    var editor: Editor = .{ .field = .favorite };
-    editor.fill(avatar_value);
-    try std.testing.expect(editor.favorite);
-    editor.field = .talents;
-    editor.fill(avatar_value);
-    try std.testing.expectEqual(4, editor.value);
-    editor.field = .skill;
-    editor.skill = .special;
-    editor.fill(avatar_value);
-    try std.testing.expectEqual(7, editor.value);
-    editor.skill = .core;
-    editor.fill(avatar_value);
-    try std.testing.expectEqual(5, editor.value);
+    try std.testing.expectEqual(@as(u32, 1011), state.selected_avatar_id);
 }
 
 test "picker sorts IDs without changing the player, snapshot or current selection" {
@@ -146,7 +98,7 @@ test "picker sorts IDs without changing the player, snapshot or current selectio
     var state: State = .{ .uid = 17 };
     defer state.clearView(a);
     try state.accept(a, try core.PlayerView.init(a, &player));
-    try std.testing.expectEqual(original[0], state.editor.avatar_id);
+    try std.testing.expectEqual(original[0], state.selected_avatar_id);
     for ([_]u32{ 1661, 1021, 1011 }, state.avatar_choices) |expected, choice|
         try std.testing.expectEqual(expected, @backingInt(choice.id));
     for (original, player.avatars.items, state.view.?.avatars) |expected, saved, snapshot| {
@@ -155,9 +107,4 @@ test "picker sorts IDs without changing the player, snapshot or current selectio
     }
     state.selectUid(a, 31);
     try std.testing.expectEqual(0, state.avatar_choices.len);
-}
-
-test "avatar attribute selector fields" {
-    const Field = @FieldType(Editor, "field");
-    try std.testing.expectEqualSlices(Field, &.{ .level, .talents, .skill, .favorite }, std.enums.values(Field));
 }
