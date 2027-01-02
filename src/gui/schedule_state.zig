@@ -212,12 +212,7 @@ pub fn collectZoneBuffIds(
     var len: usize = 0;
     for (layers) |layer| {
         if (layer.sub_layer_index != 0) continue;
-        const info_idx = std.sort.binarySearch(game.Assets.LayerInfo, catalog.layer_infos, layer.layer_id, struct {
-            fn cmp(target: u32, item: game.Assets.LayerInfo) std.math.Order {
-                return std.math.order(target, item.layer_id);
-            }
-        }.cmp) orelse continue;
-        const info = catalog.layer_infos[info_idx];
+        const info = catalog.findLayerInfo(layer.layer_id) orelse continue;
         for (info.layer_room_ids) |room_id| {
             const rb = catalog.findHadalRoomBuff(room_id) orelse continue;
             for (rb.buff_ids) |bid| {

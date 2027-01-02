@@ -339,7 +339,7 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
     try std.testing.expectEqual(@as(usize, 109), bin_cat.weapons.len);
     try std.testing.expectEqual(@as(usize, 32), bin_cat.discs.len);
     try std.testing.expectEqual(@as(usize, 45), bin_cat.buddies.len);
-    try std.testing.expect(bin_cat.findWeaponSpec(14001) != null);
+    try std.testing.expect(bin_cat.findWeapon(14001) != null);
     try std.testing.expect(bin_cat.findWeaponLevel(4, 60) != null);
     try std.testing.expect(bin_cat.findWeaponStar(4, 5) != null);
     try std.testing.expectEqual(@as(i32, 30000), bin_cat.findDiscLevel(4, 15).?.property_rate);
@@ -379,7 +379,7 @@ test "templates.bin v3 round-trips all 43 tables identically without reading ZON
             const gop = try seen_boss.getOrPut(layer.name);
             if (!gop.found_existing) {
                 boss_total += 1;
-                if (bin_assets.findText(layer.name)) |tm| {
+                if (Assets.findTextIn(bin_assets.text_map, layer.name)) |tm| {
                     if (tm.chs.len != 0) boss_hit_chs += 1;
                 }
             }

@@ -1070,8 +1070,11 @@ pub fn hasBossBattleDifficulty(assets: *const Assets, battle_type: u32, difficul
     const entry = binaryFind(BossBattleDifficulty, assets.boss_battle_difficulties, "id", difficulty_id) orelse return false;
     return entry.battle_type == battle_type;
 }
+pub fn findLayerInfoIn(rows: []const LayerInfo, layer_id: u32) ?*const LayerInfo {
+    return binaryFind(LayerInfo, rows, "layer_id", layer_id);
+}
 pub fn findLayerInfo(assets: *const Assets, layer_id: u32) ?*const LayerInfo {
-    return binaryFind(LayerInfo, assets.layer_infos, "layer_id", layer_id);
+    return findLayerInfoIn(assets.layer_infos, layer_id);
 }
 pub fn findBattleAvatarIn(rows: []const BattleAvatar, id: u32) ?*const BattleAvatar {
     return binaryFind(BattleAvatar, rows, "id", id);
@@ -1182,9 +1185,6 @@ pub fn findTextIn(rows: []const TextMapEntry, key: []const u8) ?*const TextMapEn
         }
     }.cmp) orelse return null;
     return &rows[idx];
-}
-pub fn findText(assets: *const Assets, key: []const u8) ?*const TextMapEntry {
-    return findTextIn(assets.text_map, key);
 }
 pub fn resolveTextIn(rows: []const TextMapEntry, key: []const u8, locale: Locale) ?[:0]const u8 {
     if (key.len == 0) return null;

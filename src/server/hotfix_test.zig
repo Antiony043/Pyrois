@@ -142,7 +142,7 @@ test "saveFile, resolveEffective version fallback, and removeFile work cleanly" 
     defer external.deinit();
     try std.testing.expectEqual(Hotfix.Source.external, external.source);
     try std.testing.expectEqualStrings("21488888", external.cdn.game_res.res_revision);
-    const summary = external.toSummary(.latest);
+    const summary = external.toSummaryWithFallback(.latest, false);
     try std.testing.expectEqualStrings("3.5_live", std.mem.sliceTo(&summary.overlay_label, 0));
 
     // Save a mismatched client version and verify safe fallback to built-in defaults.

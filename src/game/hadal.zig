@@ -6,7 +6,7 @@
 // Modified 2026-11 by Antiony043 (Pyrois).
 const std = @import("std");
 const Assets = @import("assets.zig");
-const atomic_fs = @import("atomic_fs.zig");
+const atomic_fs = @import("atomic_fs");
 const pb = @import("protocol").pb.main;
 
 const Entrance = struct { id: u32, zone: u32, kind: pb.EntranceType = .scheduled };

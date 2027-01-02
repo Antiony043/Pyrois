@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const Loadout = @import("loadout.zig");
-const atomic_fs = @import("atomic_fs.zig");
+const atomic_fs = @import("atomic_fs");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 

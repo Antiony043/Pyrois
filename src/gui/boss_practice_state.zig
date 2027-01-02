@@ -146,7 +146,7 @@ pub fn loadCatalog(self: *State, allocator: std.mem.Allocator, catalog: *const G
 
     for (catalog.zone_layers) |layer| {
         if ((layer.group_id != 1001 and layer.group_id != 1002) or layer.sub_layer_index != 0) continue;
-        const info = findLayerInfo(catalog.layer_infos, layer.layer_id) orelse continue;
+        const info = catalog.findLayerInfo(layer.layer_id) orelse continue;
         if (info.layer_room_ids.len == 0) continue;
         const room_id = info.layer_room_ids[0];
         const buff_ids: []const u32 = if (catalog.findHadalRoomBuff(room_id)) |rb| rb.buff_ids else &.{};
@@ -240,11 +240,6 @@ pub fn selectedStage(self: *const State) ?StageEntry {
 pub fn availableBuffs(self: *const State) []const u32 {
     const st = self.selectedStage() orelse return &.{};
     return st.buff_ids;
-}
-
-pub fn isBuffAllowedForSelected(self: *const State, buff_id: u32) bool {
-    const st = self.selectedStage() orelse return false;
-    return st.allowsBuff(buff_id);
 }
 
 pub fn selectStageIndex(self: *State, stage_index: usize) error{InvalidStageIndex}!void {
@@ -343,15 +338,6 @@ pub fn resolveBuffTitle(catalog: *const GuiCatalog, buff_id: u32, locale: Assets
         }
     }
     return i18n.bufPrintTruncateZ(buf, "Buff #{d}", .{buff_id});
-}
-
-fn findLayerInfo(rows: []const Assets.LayerInfo, layer_id: u32) ?*const Assets.LayerInfo {
-    const idx = std.sort.binarySearch(Assets.LayerInfo, rows, layer_id, struct {
-        fn cmp(target: u32, item: Assets.LayerInfo) std.math.Order {
-            return std.math.order(target, item.layer_id);
-        }
-    }.cmp) orelse return null;
-    return &rows[idx];
 }
 
 pub fn resolveTextKey(catalog: *const GuiCatalog, key: []const u8, locale: Assets.Locale) ?[:0]const u8 {

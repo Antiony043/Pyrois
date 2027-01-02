@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Offline ReleaseFast microbenchmarks for core Pyrois data hotpaths:
-//!   1. TemplateBin.decodeAllTables (in-memory aligned templates.bin v3)
+//!   1. TemplateBin.decodeAllTables (in-memory aligned templates.bin v4)
 //!   2. TemplateBin.loadGuiCatalog (from an isolated temporary directory)
 //!   3. Loadout.plan, Loadout.apply (fresh create), and Loadout.apply (idempotent no-op)
 //!   4. DiscCleanup.previewPlayer and DiscCleanup.apply (500-disc mixed inventory)
@@ -207,7 +207,7 @@ pub fn main(init: std.process.Init) !void {
     var assets = try Assets.load(gpa, io, assets_dir);
     defer assets.deinit();
 
-    // Compile templates.bin v3 in memory and copy into an aligned buffer.
+    // Compile templates.bin v4 in memory and copy into an aligned buffer.
     const encoded_bin = try TemplateBin.encode(gpa, &assets);
     defer gpa.free(encoded_bin);
     const aligned_bin = try gpa.alignedAlloc(u8, .@"4", encoded_bin.len);

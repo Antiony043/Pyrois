@@ -98,10 +98,6 @@ pub const Effective = struct {
         return profile.resolveAudioOverlay(mode, self.custom_overlay orelse fallback);
     }
 
-    pub fn toSummary(self: *const Effective, mode: profile.AudioOverlayMode) Summary {
-        return self.toSummaryWithFallback(mode, false);
-    }
-
     pub fn toSummaryWithFallback(self: *const Effective, mode: profile.AudioOverlayMode, legacy_3_3_fallback: bool) Summary {
         var summary: Summary = .{
             .source = self.source,

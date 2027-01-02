@@ -1,4 +1,5 @@
 const std = @import("std");
+const atomic_fs = @import("atomic_fs");
 const game = @import("game");
 const Player = game.Player;
 const Assets = game.Assets;
@@ -68,43 +69,10 @@ next_id: u64 = 1,
 
 pub const uid_watermark = "last-account-uid.v1";
 
-pub const AtomicCommitOptions = struct {
-    replace: bool = true,
-    sync: bool = false,
-};
-
-const transient_retry_delays_ms = [_]u32{ 10, 20, 40, 80 };
-
-pub fn isTransientCommitError(err: anyerror) bool {
-    return err == error.AccessDenied or err == error.Unexpected or err == error.FileBusy;
-}
-
-/// Retries a Windows rename/link closure up to 4 times (10 -> 20 -> 40 -> 80 ms, <= 150 ms total)
-/// on transient antivirus/indexer/sharing-violation errors.
-pub fn retryTransientCommit(io: Io, ctx: anytype, comptime op: anytype) !void {
-    var attempt: usize = 0;
-    while (true) {
-        op(ctx) catch |err| {
-            if (!isTransientCommitError(err) or attempt >= transient_retry_delays_ms.len) return err;
-            io.sleep(Io.Duration.fromMilliseconds(transient_retry_delays_ms[attempt]), .awake) catch {};
-            attempt += 1;
-            continue;
-        };
-        return;
-    }
-}
-
-/// Optionally flushes file data to disk before atomically publishing via `replace` or `link`,
-/// retrying transient Windows sharing-violation / access-denied errors with short backoff.
-pub fn commitAtomic(io: Io, atomic: *Io.File.Atomic, options: AtomicCommitOptions) !void {
-    if (options.sync) try atomic.file.sync(io);
-    const Ctx = struct { io: Io, atomic: *Io.File.Atomic, replace: bool };
-    try retryTransientCommit(io, Ctx{ .io = io, .atomic = atomic, .replace = options.replace }, struct {
-        fn run(c: Ctx) !void {
-            if (c.replace) try c.atomic.replace(c.io) else try c.atomic.link(c.io);
-        }
-    }.run);
-}
+pub const AtomicCommitOptions = atomic_fs.CommitOptions;
+pub const isTransientCommitError = atomic_fs.isTransientCommitError;
+pub const retryTransientCommit = atomic_fs.retryTransientCommit;
+pub const commitAtomic = atomic_fs.commitAtomic;
 
 /// The caller holds the data-directory lease. Persist the maximum allocated UID
 /// before unlinking a save, including when that save is the highest remaining UID.

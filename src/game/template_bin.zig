@@ -941,12 +941,8 @@ pub const GuiCatalog = struct {
         return Assets.findPassiveIn(self.passives, skill_id);
     }
 
-    pub fn findWeaponSpec(self: *const GuiCatalog, item_id: u32) ?*const Assets.Weapon {
-        return Assets.findWeaponIn(self.weapon_specs, item_id);
-    }
-
     pub fn findWeapon(self: *const GuiCatalog, item_id: u32) ?*const Assets.Weapon {
-        return self.findWeaponSpec(item_id);
+        return Assets.findWeaponIn(self.weapon_specs, item_id);
     }
 
     pub fn findWeaponLevel(self: *const GuiCatalog, rarity: u32, level: u32) ?*const Assets.WeaponLevel {
@@ -967,6 +963,10 @@ pub const GuiCatalog = struct {
 
     pub fn zoneLayersForZone(self: *const GuiCatalog, zone_id: u32) []const Assets.Layer {
         return Assets.zoneLayersForZoneIn(self.zone_layers, zone_id);
+    }
+
+    pub fn findLayerInfo(self: *const GuiCatalog, layer_id: u32) ?*const Assets.LayerInfo {
+        return Assets.findLayerInfoIn(self.layer_infos, layer_id);
     }
 };
 

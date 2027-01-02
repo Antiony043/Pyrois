@@ -24,7 +24,9 @@ pub fn build(b: *std.Build) void {
     });
     const optimize = b.standardOptimizeOption(.{});
     const default_assets_subdir = "assets/phlegon";
+    const atomic_fs = b.createModule(.{ .root_source_file = b.path("src/game/atomic_fs.zig"), .target = target, .optimize = optimize });
     const logging = b.createModule(.{ .root_source_file = b.path("src/logging.zig"), .target = target, .optimize = optimize });
+    logging.addImport("atomic_fs", atomic_fs);
     const client_process = b.createModule(.{ .root_source_file = b.path("src/client/process.zig"), .target = target, .optimize = optimize });
     const client_profile = b.createModule(.{ .root_source_file = b.path("Eous/src/profile.zig"), .target = target, .optimize = optimize });
     const client_files = b.createModule(.{ .root_source_file = b.path("src/client/files.zig"), .target = target, .optimize = optimize });
@@ -84,9 +86,11 @@ pub fn build(b: *std.Build) void {
     unit_tests.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = protocol })).step);
     const game = b.createModule(.{ .root_source_file = b.path("src/game/root.zig"), .target = target, .optimize = optimize });
     game.addImport("protocol", protocol);
+    game.addImport("atomic_fs", atomic_fs);
     const store = b.createModule(.{ .root_source_file = b.path("src/storage/store.zig"), .target = target, .optimize = optimize });
     store.addImport("game", game);
     store.addImport("protocol", protocol);
+    store.addImport("atomic_fs", atomic_fs);
     const phaethon = b.createModule(.{ .root_source_file = b.path("src/server/core.zig"), .target = target, .optimize = optimize });
     phaethon.addImport("protocol", protocol);
     phaethon.addImport("game", game);
@@ -207,6 +211,7 @@ pub fn build(b: *std.Build) void {
     };
     const TestSpec = struct {
         path: []const u8,
+        atomic_fs: bool = false,
         protocol: bool = false,
         game: bool = false,
         store: bool = false,
@@ -223,10 +228,10 @@ pub fn build(b: *std.Build) void {
         integration: bool = false,
     };
     for ([_]TestSpec{
-        .{ .path = "src/game/tests.zig", .protocol = true },
-        .{ .path = "src/storage/tests.zig", .protocol = true, .game = true },
+        .{ .path = "src/game/tests.zig", .atomic_fs = true, .protocol = true },
+        .{ .path = "src/storage/tests.zig", .atomic_fs = true, .protocol = true, .game = true },
         .{ .path = "src/server/tests.zig", .protocol = true, .game = true, .store = true, .logging = true, .release = true, .net_libs = true },
-        .{ .path = "src/logging_test.zig" },
+        .{ .path = "src/logging_test.zig", .atomic_fs = true },
         .{ .path = "src/gui/tests.zig", .protocol = true, .game = true, .store = true, .phaethon = true, .logging = true, .client_base = true, .client_patch = true, .client_public = true, .client_fixtures = true, .patch_paths = true },
         .{ .path = "src/client/process.zig" },
         .{ .path = "src/client/patch.zig", .client_base = true },
@@ -239,6 +244,7 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
         }) });
+        if (spec.atomic_fs) unit.root_module.addImport("atomic_fs", atomic_fs);
         if (spec.protocol) unit.root_module.addImport("protocol", protocol);
         if (spec.game) unit.root_module.addImport("game", game);
         if (spec.store) unit.root_module.addImport("store", store);
@@ -386,13 +392,15 @@ fn buildZiftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     module.addIncludePath(b.path("vendor/zift/source/zstd/lib/common"));
     module.addIncludePath(b.path("vendor/zift/source/zstd/lib/compress"));
     module.addIncludePath(b.path("vendor/zift/source/zstd/lib/decompress"));
+    // `apply.zig` -> `activity.zig` references `hdiff.createAt` in a runtime union switch,
+    // which links single-threaded `ZSTD_compressStream2`. Drop multithreading (`pool.c`,
+    // `threading.c`, `zstdmt_compress.c`) and heavy block compressors via official zstd
+    // exclude macros without touching `vendor/zift/`.
     module.addCSourceFiles(.{
         .files = &.{
             "vendor/zift/source/zstd/lib/common/entropy_common.c",
             "vendor/zift/source/zstd/lib/common/error_private.c",
             "vendor/zift/source/zstd/lib/common/fse_decompress.c",
-            "vendor/zift/source/zstd/lib/common/pool.c",
-            "vendor/zift/source/zstd/lib/common/threading.c",
             "vendor/zift/source/zstd/lib/common/xxhash.c",
             "vendor/zift/source/zstd/lib/common/zstd_common.c",
             "vendor/zift/source/zstd/lib/decompress/huf_decompress.c",
@@ -407,12 +415,8 @@ fn buildZiftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
             "vendor/zift/source/zstd/lib/compress/zstd_compress_sequences.c",
             "vendor/zift/source/zstd/lib/compress/zstd_compress_superblock.c",
             "vendor/zift/source/zstd/lib/compress/zstd_preSplit.c",
-            "vendor/zift/source/zstd/lib/compress/zstd_double_fast.c",
             "vendor/zift/source/zstd/lib/compress/zstd_fast.c",
-            "vendor/zift/source/zstd/lib/compress/zstd_lazy.c",
             "vendor/zift/source/zstd/lib/compress/zstd_ldm.c",
-            "vendor/zift/source/zstd/lib/compress/zstd_opt.c",
-            "vendor/zift/source/zstd/lib/compress/zstdmt_compress.c",
         },
         .flags = &.{
             "-O3",
@@ -421,7 +425,14 @@ fn buildZiftModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
             "-DZSTD_DISABLE_ASM=1",
             "-DZSTD_LEGACY_SUPPORT=0",
             "-DZSTD_LIB_DEPRECATED=0",
-            "-DZSTD_MULTITHREAD=1",
+            "-DZSTD_NO_UNUSED_FUNCTIONS=1",
+            "-DZSTD_EXCLUDE_DFAST_BLOCK_COMPRESSOR",
+            "-DZSTD_EXCLUDE_GREEDY_BLOCK_COMPRESSOR",
+            "-DZSTD_EXCLUDE_LAZY_BLOCK_COMPRESSOR",
+            "-DZSTD_EXCLUDE_LAZY2_BLOCK_COMPRESSOR",
+            "-DZSTD_EXCLUDE_BTLAZY2_BLOCK_COMPRESSOR",
+            "-DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR",
+            "-DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR",
         },
     });
     return module;
