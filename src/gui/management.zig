@@ -471,12 +471,12 @@ fn record(panel: *Panel, when_ms: i64, context: Context, ok: bool, chinese: []co
 
 fn drawEntry(entry: *const Entry) void {
     var buffer: [256]u8 = undefined;
-    var time: [40]u8 = undefined;
+    var time: [32]u8 = undefined;
     const status = if (entry.ok) tr("已完成", "Completed") else tr("失败", "Failed");
     const title = if (entry.context.uid) |uid|
-        i18n.bufPrintTruncateZ(&buffer, "{s} · UID {d} · {s} · {s}", .{ logging.formatTime(&time, entry.when_ms), uid, entry.context.kind.label(), status })
+        i18n.bufPrintTruncateZ(&buffer, "{s} · UID {d} · {s} · {s}", .{ logging.formatDateTimeLocal(&time, entry.when_ms), uid, entry.context.kind.label(), status })
     else
-        i18n.bufPrintTruncateZ(&buffer, "{s} · {s} · {s} · {s}", .{ logging.formatTime(&time, entry.when_ms), tr("全局", "Global"), entry.context.kind.label(), status });
+        i18n.bufPrintTruncateZ(&buffer, "{s} · {s} · {s} · {s}", .{ logging.formatDateTimeLocal(&time, entry.when_ms), tr("全局", "Global"), entry.context.kind.label(), status });
     gui.pyrois_gui_text_wrapped(title.ptr, title.len);
     const message = std.mem.sliceTo(if (i18n.current == .en) &entry.english else &entry.chinese, 0);
     if (message.len == 0) {
@@ -504,7 +504,7 @@ fn drawHistoryModal(panel: *Panel, trigger_open: bool) void {
         const summary = format(&buffer, "保留最近 {d} 条（已淘汰 {d} 条）", "Showing {d} recent entries ({d} older dropped)", .{ panel.history.len, panel.history.dropped });
         gui.pyrois_gui_v9_muted_text(summary);
         gui.pyrois_gui_v9_vgap(6);
-        const visible = gui.pyrois_gui_v9_begin_soft_well("history_scroll", 12, 10, gui.pyrois_gui_v9_px(290));
+        const visible = gui.pyrois_gui_v9_begin_soft_well("history_scroll", 12, 10, gui.pyrois_gui_v9_px(264));
         defer gui.pyrois_gui_v9_end_soft_well();
         if (visible) {
             var count: usize = 0;
@@ -524,8 +524,12 @@ fn drawHistoryModal(panel: *Panel, trigger_open: bool) void {
             if (count == 0) gui.pyrois_gui_v9_muted_text(tr("没有符合筛选条件的记录。", "No records match the current filters."));
         }
     }
-    gui.pyrois_gui_v9_vgap(8);
-    if (gui.pyrois_gui_v9_button("history_close", tr("关闭", "Close"), .primary, 88, 32, null)) {
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(4);
+    const close_lbl = tr("关闭", "Close");
+    gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(close_lbl, 84, 32), 0);
+    if (gui.pyrois_gui_v9_button("history_close", close_lbl, .primary, 84, 32, null)) {
         panel.history_open = false;
         gui.pyrois_gui_close_popup();
     }
@@ -1161,20 +1165,23 @@ fn drawDiscConfigFields(
     // 3. Batch count + quick presets
     gui.pyrois_gui_v9_vgap(4);
     gui.pyrois_gui_v9_text_vc(tr("发放件数", "Count"), 32, true);
-    gui.pyrois_gui_v9_same_line_gap(10);
+    gui.pyrois_gui_v9_same_line_gap(8);
     var dc_i: c_int = @intCast(count orelse 1);
-    if (gui.pyrois_gui_v9_stepper("disc_cnt_step", &dc_i, 1, 40, 1, 5, gui.pyrois_gui_v9_px(124), false, null)) {
+    const step_w_px = gui.pyrois_gui_v9_px(if (p.random_discs) 104 else 124);
+    if (gui.pyrois_gui_v9_stepper("disc_cnt_step", &dc_i, 1, 40, 1, 5, step_w_px, false, null)) {
         const clamped: usize = @intCast(std.math.clamp(dc_i, 1, 40));
         _ = std.fmt.bufPrintSentinel(&p.disc_count_text, "{d}", .{clamped}, 0) catch {};
     }
     const quick_list: []const usize = if (p.random_discs) &.{ 1, 5, 10, 20, 40 } else &.{ 1, 5, 10 };
+    const q_gap: f32 = if (p.random_discs) 5 else 6;
+    const q_btn_w: f32 = if (p.random_discs) 34 else 38;
     for (quick_list) |q| {
-        gui.pyrois_gui_v9_same_line_gap(6);
+        gui.pyrois_gui_v9_same_line_gap(q_gap);
         var qid_buf: [24]u8 = undefined;
         var qlbl_buf: [16]u8 = undefined;
         const qid = i18n.bufPrintTruncateZ(&qid_buf, "disc_cnt_q_{d}", .{q});
         const qlbl = i18n.bufPrintTruncateZ(&qlbl_buf, "{d}", .{q});
-        if (gui.pyrois_gui_v9_button(qid, qlbl, if (count == q) .selected else .subtle, 38, 32, null)) {
+        if (gui.pyrois_gui_v9_button(qid, qlbl, if (count == q) .selected else .subtle, q_btn_w, 32, null)) {
             _ = std.fmt.bufPrintSentinel(&p.disc_count_text, "{d}", .{q}, 0) catch {};
         }
     }
@@ -1787,12 +1794,12 @@ fn drawCleanupDiscsModal(panel: *Panel, host: *core.Host, can_submit: bool) void
         const next_mode: game.DiscCleanup.Mode = if (mode_idx == 1) .unequipped_unlocked else .trashed;
         panel.cleanup.setMode(next_mode, if (panel.data.view) |*v| v else null);
     }
-    gui.pyrois_gui_v9_vgap(8);
+    gui.pyrois_gui_v9_vgap(2);
     gui.pyrois_gui_v9_muted_text(tr("已装备与已锁定的驱动盘始终受到保护，不会被删除。", "Equipped and locked discs are always protected and never deleted."));
-    gui.pyrois_gui_v9_vgap(8);
+    gui.pyrois_gui_v9_vgap(6);
 
     {
-        const well = gui.pyrois_gui_v9_begin_soft_well("cleanup_preview_well", 12, 10, 0);
+        const well = gui.pyrois_gui_v9_begin_soft_well("cleanup_preview_well", 14, 10, 0);
         defer gui.pyrois_gui_v9_end_soft_well();
         if (well) {
             const pv = panel.cleanup.preview;
@@ -1800,20 +1807,25 @@ fn drawCleanupDiscsModal(panel: *Panel, host: *core.Host, can_submit: bool) void
             var b2: [96]u8 = undefined;
             var b3: [96]u8 = undefined;
             gui.pyrois_gui_text(i18n.formatTruncate(&b1, "总计 {d} 件 · 将清理 {d} 件", "Total {d} · To delete {d}", .{ pv.total, pv.delete_count }));
-            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_vgap(2);
             gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&b2, "保留已装备 {d} 件 · 已锁定 {d} 件", "Keeping {d} equipped · {d} locked", .{ pv.equipped_kept, pv.locked_kept }));
             gui.pyrois_gui_v9_muted_text(i18n.formatTruncate(&b3, "其他保留 {d} 件", "Other kept {d}", .{pv.other_kept}));
         }
     }
 
-    gui.pyrois_gui_v9_vgap(10);
-    if (gui.pyrois_gui_v9_button("cleanup_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+    gui.pyrois_gui_v9_vgap(6);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(4);
+    const cancel_lbl = tr("取消", "Cancel");
+    var cta_buf: [64]u8 = undefined;
+    const cta_lbl = i18n.formatTruncate(&cta_buf, "清理 {d} 件驱动盘", "Delete {d} discs", .{panel.cleanup.preview.delete_count});
+    const footer_w = gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(cta_lbl, 132, 32);
+    gui.pyrois_gui_v9_align_right_px(footer_w, 0);
+    if (gui.pyrois_gui_v9_button("cleanup_cancel", cancel_lbl, .secondary, 80, 32, null)) {
         panel.cleanup.cancelConfirm();
         gui.pyrois_gui_close_popup();
     }
     gui.pyrois_gui_v9_same_line_gap(8);
-    var cta_buf: [64]u8 = undefined;
-    const cta_lbl = i18n.formatTruncate(&cta_buf, "清理 {d} 件驱动盘", "Delete {d} discs", .{panel.cleanup.preview.delete_count});
     const enabled = can_submit and panel.cleanup.canCleanup();
     const reason: ?[*:0]const u8 = if (!can_submit)
         tr("请先等待当前操作完成", "Wait for the current operation to finish")
@@ -1821,7 +1833,7 @@ fn drawCleanupDiscsModal(panel: *Panel, host: *core.Host, can_submit: bool) void
         tr("当前模式下没有可清理的驱动盘", "No discs match the selected cleanup mode")
     else
         null;
-    if (gui.pyrois_gui_v9_button("cleanup_confirm", cta_lbl, if (enabled) .danger else .disabled, 136, 32, reason)) {
+    if (gui.pyrois_gui_v9_button("cleanup_confirm", cta_lbl, if (enabled) .danger else .disabled, 132, 32, reason)) {
         if (panel.cleanup.buildSubmitPayload()) |payload| {
             panel.submit(host, .{ .cleanup_discs = .{ .uid = payload.uid, .mode = payload.mode } }, null) catch |err| {
                 panel.reportError(host, .cleanup_discs, "清理闲置驱动盘", "Clean up idle discs", err);

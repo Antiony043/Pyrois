@@ -453,7 +453,7 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
             const busy_reason: ?[*:0]const u8 = if (blocked) tr("后台操作进行中", "Background operation in progress") else null;
 
             gui.pyrois_gui_v9_section_label(tr("训练模式", "Training Mode"));
-            gui.pyrois_gui_v9_vgap(8);
+            gui.pyrois_gui_v9_vgap(4);
 
             if (gui.pyrois_gui_v9_selectable_card(
                 "vr_mode_default",
@@ -466,7 +466,7 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
             )) {
                 settings.server_training_draft = .none;
             }
-            gui.pyrois_gui_v9_vgap(10);
+            gui.pyrois_gui_v9_vgap(6);
             if (gui.pyrois_gui_v9_selectable_card(
                 "vr_mode_cp",
                 tr("拍照作战模式", "Combat Pause Mode"),
@@ -481,10 +481,10 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
                 }
             }
 
-            gui.pyrois_gui_v9_vgap(14);
+            gui.pyrois_gui_v9_vgap(10);
             switch (settings.server_training_draft) {
                 .none => {
-                    const info_open = gui.pyrois_gui_v9_begin_hairline_card("vr_default_info", false, 20, 16, max_w, 0);
+                    const info_open = gui.pyrois_gui_v9_begin_hairline_card("vr_default_info", false, 20, 14, max_w, 0);
                     defer gui.pyrois_gui_v9_end_hairline_card();
                     if (info_open) {
                         gui.pyrois_gui_v9_section_label(tr("当前行为说明", "Current Behavior"));
@@ -497,7 +497,7 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
                     }
                 },
                 .combat_pause => |*cp| {
-                    const card_open = gui.pyrois_gui_v9_begin_hairline_card("vr_cp_card", false, 20, 16, max_w, 0);
+                    const card_open = gui.pyrois_gui_v9_begin_hairline_card("vr_cp_card", false, 20, 12, max_w, 0);
                     defer gui.pyrois_gui_v9_end_hairline_card();
                     if (card_open) {
                         const inner_w = @max(gui.pyrois_gui_v9_px(260), gui.pyrois_gui_v9_avail_width());
@@ -518,9 +518,8 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
                         if (gui.pyrois_gui_v9_segmented("combat_vr_rev", &rev_labels, 2, &rev_idx, 30, rev_w, blocked, busy_reason)) {
                             cp.revision = if (rev_idx == 0) .v2_3 else .v3_1;
                         }
-                        gui.pyrois_gui_v9_vgap(2);
                         gui.pyrois_gui_v9_hairline(true);
-                        gui.pyrois_gui_v9_vgap(4);
+                        gui.pyrois_gui_v9_vgap(2);
 
                         const two_col = inner_w >= gui.pyrois_gui_v9_px(480);
                         const gap_px = gui.pyrois_gui_v9_px(10);
@@ -530,10 +529,10 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
                                 if ((idx - 1) % 2 != 0) {
                                     gui.pyrois_gui_v9_same_line_gap(10);
                                 } else if (idx > 1) {
-                                    gui.pyrois_gui_v9_vgap(8);
+                                    gui.pyrois_gui_v9_vgap(4);
                                 }
                             } else if (idx > 1) {
-                                gui.pyrois_gui_v9_vgap(6);
+                                gui.pyrois_gui_v9_vgap(4);
                             }
                             const stage_idx: u8 = @intCast(idx);
                             const maybe_stage = game.Training.combatPauseStage(cp.revision, stage_idx);
@@ -731,11 +730,11 @@ fn drawBossPractice(self: *Combat, host: *core.Host, snapshot: core.Snapshot, bl
                     // Recent 5 quick capsules
                     const recents = self.boss_practice.recent.slice();
                     if (recents.len > 0) {
-                        const rec_card = gui.pyrois_gui_v9_begin_hairline_card("boss_rec_card", false, 16, 12, max_w, 0);
+                        const rec_card = gui.pyrois_gui_v9_begin_hairline_card("boss_rec_card", false, 14, 10, max_w, 0);
                         defer gui.pyrois_gui_v9_end_hairline_card();
                         if (rec_card) {
                             gui.pyrois_gui_v9_heading_label(tr("最近常用", "Recent"));
-                            gui.pyrois_gui_v9_vgap(6);
+                            gui.pyrois_gui_v9_vgap(2);
                             for (recents, 0..) |rec, r_idx| {
                                 if (r_idx > 0) gui.pyrois_gui_v9_same_line_gap(6);
                                 var name_buf: [160]u8 = undefined;
@@ -748,12 +747,12 @@ fn drawBossPractice(self: *Combat, host: *core.Host, snapshot: core.Snapshot, bl
                                     sel.zone_id == rec.zone_id and sel.layer_index == rec.layer_index and self.boss_practice.selected_buff_id == rec.layer_item_id
                                 else
                                     false;
-                                if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&id_buf, "boss_rec_{d}", .{r_idx}), label, if (is_sel) .selected else .subtle, 0, 30, null)) {
+                                if (gui.pyrois_gui_v9_button(i18n.bufPrintTruncateZ(&id_buf, "boss_rec_{d}", .{r_idx}), label, if (is_sel) .selected else .subtle, 0, 28, null)) {
                                     self.boss_practice.applyRecent(r_idx) catch {};
                                 }
                             }
                         }
-                        gui.pyrois_gui_v9_vgap(12);
+                        gui.pyrois_gui_v9_vgap(8);
                     }
 
                     if (self.boss_practice.selectedStage()) |st| {
@@ -766,11 +765,11 @@ fn drawBossPractice(self: *Combat, host: *core.Host, snapshot: core.Snapshot, bl
                         gui.pyrois_gui_v9_title_text(name_z);
                         gui.pyrois_gui_v9_same_line_gap(12);
                         _ = gui.pyrois_gui_v9_badge_vc(badge_z, .muted, 28);
-                        gui.pyrois_gui_v9_vgap(6);
+                        gui.pyrois_gui_v9_vgap(4);
                         gui.pyrois_gui_v9_muted_text(tr("应用后进入游戏内练习房（木桩）将直接加载所选 Boss 与房间词条。", "Once applied, entering the in-game practice dummy room loads the chosen Boss and room buff."));
 
-                        gui.pyrois_gui_v9_vgap(12);
-                        const buff_card = gui.pyrois_gui_v9_begin_hairline_card("boss_buff_card", false, 16, 14, max_w, 0);
+                        gui.pyrois_gui_v9_vgap(8);
+                        const buff_card = gui.pyrois_gui_v9_begin_hairline_card("boss_buff_card", false, 16, 12, max_w, 0);
                         defer gui.pyrois_gui_v9_end_hairline_card();
                         if (buff_card) {
                             const inner_w = @max(gui.pyrois_gui_v9_px(180), gui.pyrois_gui_v9_avail_width());
@@ -1306,17 +1305,18 @@ fn drawBattleStatsSingle(
     gui.pyrois_gui_v9_hairline(false);
     gui.pyrois_gui_v9_vgap(2);
 
-    // Member breakdown table (tightened column spacing & enlarged typography)
+    // Member breakdown table (balanced column rhythm with Direct / Anom inset cleanly from far right)
     const titles = [_][*:0]const u8{
         tr("成员", "Member"),
         tr("总伤害", "Total DMG"),
         tr("DPS", "DPS"),
         tr("占比", "Share"),
         tr("直伤 / 异常", "Direct / Anom"),
+        "",
     };
-    const fracs = [_]f32{ 0.18, 0.17, 0.18, 0.17, 0.30 };
-    const rights = [_]bool{ false, true, true, true, true };
-    gui.pyrois_gui_v9_table_header(&titles, &fracs, &rights, 5, avail_w);
+    const fracs = [_]f32{ 0.19, 0.18, 0.17, 0.16, 0.23, 0.07 };
+    const rights = [_]bool{ false, true, true, true, true, false };
+    gui.pyrois_gui_v9_table_header(&titles, &fracs, &rights, 6, avail_w);
 
     var mb_buf: [BattleStatsState.BattleSummary.max_members]BattleStatsState.MemberBreakdown = undefined;
     const breakdowns = BattleStatsState.memberBreakdowns(summary, &mb_buf);
@@ -1344,9 +1344,9 @@ fn drawBattleStatsSingle(
                 mb.split.anomaly_pct_x10 / 10,
                 mb.split.anomaly_pct_x10 % 10,
             });
-        const cells = [_][*:0]const u8{ member_name, m_dmg, m_dps, m_pct, m_spl };
+        const cells = [_][*:0]const u8{ member_name, m_dmg, m_dps, m_pct, m_spl, "" };
         const is_sel = (self.battle_stats.selected_member_index == i);
-        if (gui.pyrois_gui_v9_table_row(i18n.bufPrintTruncateZ(&id_buf, "bs_mem_{d}", .{i}), avail_w, 44.0, &fracs, &rights, &cells, 5, is_sel, true)) {
+        if (gui.pyrois_gui_v9_table_row(i18n.bufPrintTruncateZ(&id_buf, "bs_mem_{d}", .{i}), avail_w, 44.0, &fracs, &rights, &cells, 6, is_sel, true)) {
             self.battle_stats.selectMemberIndex(i) catch {};
         }
     }
@@ -1533,7 +1533,7 @@ fn drawBattleStatsCompare(
         var a_s: [32]u8 = undefined;
         var b_s: [32]u8 = undefined;
         const delta_txt = formatSignedDamageDelta(&d_buf, cmp.total_damage, true);
-        const pair_txt = i18n.bufPrintTruncateZ(&p_buf, "A {s}  vs  B {s}", .{
+        const pair_txt = i18n.bufPrintTruncateZ(&p_buf, "A {s} vs B {s}", .{
             i18n.formatDamageCompact(&a_s, cmp.total_damage.a),
             i18n.formatDamageCompact(&b_s, cmp.total_damage.b),
         });
@@ -1549,7 +1549,7 @@ fn drawBattleStatsCompare(
         var a_s: [32]u8 = undefined;
         var b_s: [32]u8 = undefined;
         const delta_txt = formatSignedDamageDelta(&d_buf, cmp.total_dps, true);
-        const pair_txt = i18n.bufPrintTruncateZ(&p_buf, "A {s}  vs  B {s}", .{
+        const pair_txt = i18n.bufPrintTruncateZ(&p_buf, "A {s} vs B {s}", .{
             i18n.formatDamageCompact(&a_s, cmp.total_dps.a),
             i18n.formatDamageCompact(&b_s, cmp.total_dps.b),
         });
@@ -1563,7 +1563,7 @@ fn drawBattleStatsCompare(
         var d_buf: [64]u8 = undefined;
         var p_buf: [80]u8 = undefined;
         const delta_txt = formatSignedDurationDelta(&d_buf, cmp.duration_ms);
-        const pair_txt = i18n.bufPrintTruncateZ(&p_buf, "A {d}.{d:0>2}s  vs  B {d}.{d:0>2}s", .{
+        const pair_txt = i18n.bufPrintTruncateZ(&p_buf, "A {d}.{d:0>2}s vs B {d}.{d:0>2}s", .{
             cmp.duration_ms.a / 1000,
             (cmp.duration_ms.a % 1000) / 10,
             cmp.duration_ms.b / 1000,
@@ -1684,12 +1684,17 @@ fn drawRenameBattleReportModal(self: *Combat, host: *core.Host) void {
     if (!title_ok) {
         gui.pyrois_gui_v9_status_dot_text(tr("名称最多 64 字节且不可含控制字符。", "Max 64 UTF-8 bytes; no control characters."), .failure, false);
     }
-    gui.pyrois_gui_v9_vgap(8);
-    if (gui.pyrois_gui_v9_button("ren_br_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(4);
+    const ren_cancel = tr("取消", "Cancel");
+    const ren_save = tr("保存名称", "Save title");
+    gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(ren_cancel, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(ren_save, 96, 32), 0);
+    if (gui.pyrois_gui_v9_button("ren_br_cancel", ren_cancel, .secondary, 80, 32, null)) {
         gui.pyrois_gui_close_popup();
     }
     gui.pyrois_gui_v9_same_line_gap(8);
-    if (gui.pyrois_gui_v9_button("ren_br_save", tr("保存名称", "Save title"), if (title_ok) .primary else .disabled, 96, 32, if (!title_ok) tr("名称不合法", "Invalid title") else null)) {
+    if (gui.pyrois_gui_v9_button("ren_br_save", ren_save, if (title_ok) .primary else .disabled, 96, 32, if (!title_ok) tr("名称不合法", "Invalid title") else null)) {
         self.ensureDirs(host);
         if (self.reports_dir) |dir| {
             self.battle_stats.renameSelectedStored(host.allocator, host.io, dir, trimmed) catch |err| {
@@ -1721,12 +1726,17 @@ fn drawDeleteBattleReportModal(self: *Combat, host: *core.Host) void {
         gui.pyrois_gui_v9_vgap(4);
         gui.pyrois_gui_v9_muted_text(tr("将从本地 battle-reports 目录永久删除该战报文件，此操作不可撤销。", "Permanently deletes this report from battle-reports. This cannot be undone."));
     }
-    gui.pyrois_gui_v9_vgap(8);
-    if (gui.pyrois_gui_v9_button("del_br_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(4);
+    const del_cancel = tr("取消", "Cancel");
+    const del_confirm = tr("确认删除", "Delete");
+    gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(del_cancel, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(del_confirm, 96, 32), 0);
+    if (gui.pyrois_gui_v9_button("del_br_cancel", del_cancel, .secondary, 80, 32, null)) {
         gui.pyrois_gui_close_popup();
     }
     gui.pyrois_gui_v9_same_line_gap(8);
-    if (gui.pyrois_gui_v9_button("del_br_confirm", tr("确认删除", "Delete"), .danger, 96, 32, null)) {
+    if (gui.pyrois_gui_v9_button("del_br_confirm", del_confirm, .danger, 96, 32, null)) {
         self.ensureDirs(host);
         if (self.reports_dir) |dir| {
             self.battle_stats.deleteSelectedStored(host.allocator, host.io, dir) catch |err| {
@@ -1758,12 +1768,17 @@ fn drawSaveBattleLoadoutModal(self: *Combat, host: *core.Host, snapshot: core.Sn
     if (!name_ok) {
         gui.pyrois_gui_v9_status_dot_text(tr("请输入合法的文件名（不含路径符号或保留设备名，最多 64 字节）。", "Enter a valid filename (no path chars or reserved device names, max 64 bytes)."), .failure, false);
     }
-    gui.pyrois_gui_v9_vgap(8);
-    if (gui.pyrois_gui_v9_button("sbl_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(4);
+    const sbl_cancel = tr("取消", "Cancel");
+    const sbl_save = tr("保存方案", "Save");
+    gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(sbl_cancel, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(sbl_save, 96, 32), 0);
+    if (gui.pyrois_gui_v9_button("sbl_cancel", sbl_cancel, .secondary, 80, 32, null)) {
         gui.pyrois_gui_close_popup();
     }
     gui.pyrois_gui_v9_same_line_gap(8);
-    if (gui.pyrois_gui_v9_button("sbl_save", tr("保存方案", "Save"), if (name_ok) .primary else .disabled, 96, 32, if (!name_ok) tr("方案名称不合法", "Invalid preset name") else null)) {
+    if (gui.pyrois_gui_v9_button("sbl_save", sbl_save, if (name_ok) .primary else .disabled, 96, 32, if (!name_ok) tr("方案名称不合法", "Invalid preset name") else null)) {
         self.ensureDirs(host);
         if (self.loadouts_dir) |dir| {
             if (self.battle_stats.selectedRecord()) |rec| {
@@ -2386,9 +2401,11 @@ fn drawLoadouts(self: *Combat, host: *core.Host, snapshot: core.Snapshot, blocke
                                 if (gui.pyrois_gui_v9_segmented("lo_gear_src", &src_labels, 2, &src_idx, 28, 0, false, null)) {
                                     self.loadout_view_live = (src_idx == 0);
                                 }
-                                gui.pyrois_gui_v9_same_line_gap(10);
-                                gui.pyrois_gui_v9_muted_text_vc(tr("角色实装与方案不同 · 点击音擎或驱动盘将直接修改角色当前穿戴的装备", "Live gear differs from preset · Editing modifies currently equipped gear directly"), 28);
-                                gui.pyrois_gui_v9_vgap(6);
+                                gui.pyrois_gui_v9_same_line_gap(8);
+                                _ = gui.pyrois_gui_v9_badge_vc(tr("与方案不同", "Differs from preset"), .warn, 28);
+                                gui.pyrois_gui_v9_vgap(2);
+                                gui.pyrois_gui_v9_muted_text(tr("点击音擎或驱动盘将直接修改角色当前穿戴的装备。", "Editing a W-Engine or Drive Disc modifies currently equipped gear directly."));
+                                gui.pyrois_gui_v9_vgap(4);
                             }
 
                             // Collect stat inputs for displayed gear (Live or Preset).
@@ -2697,12 +2714,17 @@ fn drawDeleteLoadoutModal(self: *Combat, host: *core.Host) void {
         gui.pyrois_gui_v9_vgap(4);
         gui.pyrois_gui_v9_muted_text(tr("仅移除本地 loadouts 目录中的 .zon 方案文件，不会改动任何角色的现有装备。", "Only removes the .zon preset file from loadouts/. Your characters' equipped gear is untouched."));
     }
-    gui.pyrois_gui_v9_vgap(10);
-    if (gui.pyrois_gui_v9_button("dlo_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(4);
+    const dlo_cancel = tr("取消", "Cancel");
+    const dlo_confirm = tr("确认删除", "Delete");
+    gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(dlo_cancel, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(dlo_confirm, 96, 32), 0);
+    if (gui.pyrois_gui_v9_button("dlo_cancel", dlo_cancel, .secondary, 80, 32, null)) {
         gui.pyrois_gui_close_popup();
     }
     gui.pyrois_gui_v9_same_line_gap(8);
-    if (gui.pyrois_gui_v9_button("dlo_confirm", tr("确认删除", "Delete"), .danger, 96, 32, null)) {
+    if (gui.pyrois_gui_v9_button("dlo_confirm", dlo_confirm, .danger, 96, 32, null)) {
         self.ensureDirs(host);
         if (self.loadouts_dir) |dir| {
             const view_ptr: ?*const core.PlayerView = if (self.player_view) |*pv| pv else null;
@@ -2999,7 +3021,7 @@ fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot,
         gui.pyrois_gui_open_popup(popup_id);
     }
     var open = true;
-    if (!gui.pyrois_gui_begin_sized_popup(popup_id, 720, 560, &open)) return;
+    if (!gui.pyrois_gui_begin_sized_popup(popup_id, 720, 596, &open)) return;
     defer gui.pyrois_gui_end_popup();
 
     const locale = Names.currentLocale();
@@ -3009,7 +3031,7 @@ fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot,
     const live_av: ?game.Player.Avatar = if (view_ptr) |vp| LoadoutState.findViewAvatar(vp, draft.avatar_id) else null;
 
     {
-        const host_open = gui.pyrois_gui_v9_begin_split_host("ew_split_host", 54.0);
+        const host_open = gui.pyrois_gui_v9_begin_split_host("ew_split_host", 74.0);
         defer gui.pyrois_gui_v9_end_split_host();
         if (host_open) {
             // Left pane: Searchable W-Engine catalog picker
@@ -3071,7 +3093,7 @@ fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot,
                     gui.pyrois_gui_v9_vgap(4);
                     gui.pyrois_gui_v9_status_dot_text(tr("当前实装与方案不同，保存将直接修改角色身上的音擎。", "Live gear differs from preset; saving mutates equipped W-Engine directly."), .pending, true);
                 }
-                gui.pyrois_gui_v9_vgap(8);
+                gui.pyrois_gui_v9_vgap(4);
 
                 // Warm preview card for selected W-Engine
                 {
@@ -3083,29 +3105,29 @@ fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot,
                         var ref_tag: [24]u8 = undefined;
                         const wn = Names.lookupLocale(.weapon, draft.id, locale) orelse i18n.bufPrintTruncateZ(&wn_buf, "#{d}", .{draft.id});
                         gui.pyrois_gui_v9_item_header(weaponRankChar(draft.id), wn, i18n.formatTruncate(&ref_tag, "精 {d}", "R{d}", .{draft.refine}), pw);
-                        gui.pyrois_gui_v9_vgap(6);
+                        gui.pyrois_gui_v9_vgap(4);
                         if (cat) |c| {
                             if (Disc.calcWeaponStats(c, draft.id, draft.orig_level, draft.orig_star)) |ws| {
                                 var bv_buf: [24]u8 = undefined;
                                 var rv_buf: [24]u8 = undefined;
-                                gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(ws.base_key), null, Disc.formatPropertyValue(&bv_buf, ws.base_key, ws.base_value), true, pw, 30);
-                                gui.pyrois_gui_v9_vgap(4);
-                                gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(ws.rand_key), null, Disc.formatPropertyValue(&rv_buf, ws.rand_key, ws.rand_value), false, pw, 30);
+                                gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(ws.base_key), null, Disc.formatPropertyValue(&bv_buf, ws.base_key, ws.base_value), true, pw, 28);
+                                gui.pyrois_gui_v9_vgap(3);
+                                gui.pyrois_gui_v9_stat_pill(Disc.propertyShortLabel(ws.rand_key), null, Disc.formatPropertyValue(&rv_buf, ws.rand_key, ws.rand_value), false, pw, 28);
                             }
                         }
                     }
                 }
 
-                gui.pyrois_gui_v9_vgap(8);
+                gui.pyrois_gui_v9_vgap(6);
                 gui.pyrois_gui_v9_heading_label(tr("精炼等级", "Refinement"));
-                gui.pyrois_gui_v9_vgap(4);
+                gui.pyrois_gui_v9_vgap(2);
                 const ref_labels = [_][*:0]const u8{ "1", "2", "3", "4", "5" };
                 var ref_idx: c_int = @intCast(std.math.clamp(draft.refine, 1, 5) - 1);
-                if (gui.pyrois_gui_v9_direct_select("ew_refine_sel", &ref_labels, 5, &ref_idx, draft.refine != draft.orig_refine, 32)) {
+                if (gui.pyrois_gui_v9_direct_select("ew_refine_sel", &ref_labels, 5, &ref_idx, draft.refine != draft.orig_refine, 30)) {
                     draft.refine = @intCast(std.math.clamp(ref_idx, 0, 4) + 1);
                 }
 
-                gui.pyrois_gui_v9_vgap(8);
+                gui.pyrois_gui_v9_vgap(6);
                 if (cat != null and view_ptr != null and live_av != null) {
                     var b_discs: [6]game.Battle.DiscInput = undefined;
                     var a_discs: [6]game.Battle.DiscInput = undefined;
@@ -3117,7 +3139,7 @@ fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot,
                 }
 
                 if (draft.can_sync_preset) {
-                    gui.pyrois_gui_v9_vgap(10);
+                    gui.pyrois_gui_v9_vgap(6);
                     _ = gui.pyrois_gui_v9_toggle("ew_sync_preset", tr("同时更新当前配装方案", "Also update selected preset"), &draft.sync_preset, false, null);
                 }
             }
@@ -3126,7 +3148,7 @@ fn drawEditWeaponModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot,
     }
 
     gui.pyrois_gui_v9_row_rule(0);
-    gui.pyrois_gui_v9_vgap(10);
+    gui.pyrois_gui_v9_vgap(4);
     if (gui.pyrois_gui_v9_button("ew_cancel", tr("取消", "Cancel"), .secondary, 84, 34, null)) {
         gui.pyrois_gui_close_popup();
     }
@@ -3186,7 +3208,7 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
     const live_av: ?game.Player.Avatar = if (view_ptr) |vp| LoadoutState.findViewAvatar(vp, draft.avatar_id) else null;
 
     {
-        const host_open = gui.pyrois_gui_v9_begin_split_host("ed_split_host", 54.0);
+        const host_open = gui.pyrois_gui_v9_begin_split_host("ed_split_host", 74.0);
         defer gui.pyrois_gui_v9_end_split_host();
         if (host_open) {
             // Left pane: Full surgical Drive Disc controls
@@ -3446,7 +3468,7 @@ fn drawEditDiscModal(self: *Combat, host: *core.Host, snapshot: core.Snapshot, b
     }
 
     gui.pyrois_gui_v9_row_rule(0);
-    gui.pyrois_gui_v9_vgap(10);
+    gui.pyrois_gui_v9_vgap(4);
     if (gui.pyrois_gui_v9_button("ed_cancel", tr("取消", "Cancel"), .secondary, 84, 34, null)) {
         gui.pyrois_gui_close_popup();
     }

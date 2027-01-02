@@ -585,18 +585,23 @@ fn drawSetupPopupModal(self: *Settings, host: *core.Host, launcher: *Launcher) v
     const locked = launcher.path != null and launcher.modificationBlocked();
     const locked_reason: ?[*:0]const u8 = if (locked) tr("请先退出游戏与启动器，再更换路径", "Exit the game and launcher before changing the path") else null;
     gui.pyrois_gui_text(tr("选择 ZenlessZoneZeroBeta.exe 以定位游戏目录。", "Select ZenlessZoneZeroBeta.exe to locate the game folder."));
-    gui.pyrois_gui_v9_vgap(8);
-    if (gui.pyrois_gui_v9_button("setup_modal_pick", tr("选择游戏程序…", "Choose game..."), if (locked) .disabled else .primary, 126, 32, locked_reason)) {
+    gui.pyrois_gui_v9_vgap(4);
+    gui.pyrois_gui_v9_hairline(true);
+    gui.pyrois_gui_v9_vgap(4);
+    const cancel_lbl = tr("取消", "Cancel");
+    const pick_lbl = tr("选择游戏程序…", "Choose game...");
+    gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(pick_lbl, 126, 32), 0);
+    if (gui.pyrois_gui_v9_button("setup_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+        gui.pyrois_gui_close_popup();
+    }
+    gui.pyrois_gui_v9_same_line_gap(8);
+    if (gui.pyrois_gui_v9_button("setup_modal_pick", pick_lbl, if (locked) .disabled else .primary, 126, 32, locked_reason)) {
         if (self.pickExecutable(host.allocator, true, &self.launcher_path)) |picked| {
             if (picked) {
                 self.refreshDraftClientCheck(host.allocator, host.io, std.mem.sliceTo(&self.launcher_path, 0));
                 gui.pyrois_gui_close_popup();
             }
         } else |err| self.setMessage(.{ "选择游戏程序失败（{t}）。", "Cannot select game executable ({t})." }, .{err});
-    }
-    gui.pyrois_gui_v9_same_line_gap(8);
-    if (gui.pyrois_gui_v9_button("setup_modal_cancel", tr("取消", "Cancel"), .secondary, 84, 32, null)) {
-        gui.pyrois_gui_close_popup();
     }
 }
 

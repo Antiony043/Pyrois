@@ -1,6 +1,7 @@
 const std = @import("std");
 const core = @import("phaethon");
 const game = @import("game");
+const logging = @import("logging");
 const gui = @import("native.zig");
 const i18n = @import("i18n.zig");
 const tr = i18n.tr;
@@ -682,17 +683,10 @@ fn choosePath(panel: *Panel, host: *core.Host, path: []const u8, save: bool) voi
 
 fn timestamp(ms: u64, buffer: *[32]u8) [:0]const u8 {
     if (ms > 253402300799999) return tr("时间未知", "Unknown time");
-    const epoch: std.time.epoch.EpochSeconds = .{ .secs = ms / 1000 };
-    const year = epoch.getEpochDay().calculateYearDay();
-    const date = year.calculateMonthDay();
-    const time = epoch.getDaySeconds();
-    return i18n.bufPrintTruncateZ(buffer, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
-        year.year,              date.month.numeric(),      @as(u8, date.day_index) + 1,
-        time.getHoursIntoDay(), time.getMinutesIntoHour(), time.getSecondsIntoMinute(),
-    });
+    return logging.formatDateTimeLocal(buffer, @intCast(ms));
 }
 
-const account_col_fracs = [_]f32{ 0.23, 0.35, 0.24, 0.18 };
+const account_col_fracs = [_]f32{ 0.31, 0.26, 0.23, 0.20 };
 const account_col_rights = [_]bool{ false, false, false, true };
 const file_col_fracs = [_]f32{ 0.37, 0.35, 0.28 };
 const file_col_rights = [_]bool{ false, false, true };
@@ -1031,7 +1025,7 @@ fn drawDetails(package: *const Backups.Package) void {
     else
         format(&buffer, "账号 ID {d} · 尚无玩家存档", "Account ID {d} · no player save yet", .{summary.uid}));
     var time_buffer: [32]u8 = undefined;
-    gui.pyrois_gui_muted(format(&buffer, "备份时间（UTC）  {s}", "Backed up (UTC)  {s}", .{timestamp(summary.created_ms, &time_buffer)}));
+    gui.pyrois_gui_muted(format(&buffer, "备份时间  {s}", "Backed up  {s}", .{timestamp(summary.created_ms, &time_buffer)}));
     gui.pyrois_gui_v9_status_dot_text(tr("完整性校验通过", "Integrity check passed"), .active, true);
     gui.pyrois_gui_v9_vgap(4);
     gui.pyrois_gui_v9_hairline(true);
@@ -1087,8 +1081,18 @@ fn drawDialog(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
             gui.pyrois_gui_v9_vgap(4);
             _ = gui.pyrois_gui_input_text(tr("备份名称（可选）", "Backup name (optional)"), &panel.backup_name, panel.backup_name.len + 1);
             gui.pyrois_gui_muted(tr("例如：抽卡前、深渊配装；留空则仅按时间自动命名。", "Example: before-pulls, spiral-team; leave blank for timestamp only."));
-            gui.pyrois_gui_v9_vgap(8);
-            if (gui.pyrois_gui_v9_button("bak_modal_confirm", tr("确认备份", "Start backup"), .primary, 92, 30, null)) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
+            const cancel_lbl = tr("取消", "Cancel");
+            const ok_lbl = tr("确认备份", "Start backup");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(ok_lbl, 96, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("bak_modal_confirm", ok_lbl, .primary, 96, 32, null)) {
                 panel.job_label = panel.backup_name;
                 panel.backup_name[0] = 0;
                 panel.dismissDialog();
@@ -1133,10 +1137,20 @@ fn drawDialog(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
                 .password_invalid_utf8 => gui.pyrois_gui_text(tr("密码须为有效 UTF-8 文本。", "Password must be valid UTF-8.")),
                 .name_conflict_requires_new => unreachable,
             }
-            gui.pyrois_gui_v9_vgap(6);
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
             const create_disabled = !host.done.load(.acquire) or issue != .none;
             const create_reason: ?[*:0]const u8 = if (!host.done.load(.acquire)) tr("请先停止服务并等待保存完成", "Stop the service first") else if (issue != .none) tr("请先修正账号名或密码", "Fix the login name or password first") else null;
-            if (gui.pyrois_gui_v9_button("preset_modal_create", tr("立即创建###confirm_create_preset", "Create###confirm_create_preset"), if (create_disabled) .disabled else .primary, 96, 30, create_reason)) {
+            const cancel_lbl = tr("取消", "Cancel");
+            const create_lbl = tr("立即创建###confirm_create_preset", "Create###confirm_create_preset");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(create_lbl, 96, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("preset_modal_create", create_lbl, if (create_disabled) .disabled else .primary, 96, 32, create_reason)) {
                 panel.dismissDialog();
                 gui.pyrois_gui_close_popup();
                 panel.start(host, .create_preset);
@@ -1152,8 +1166,18 @@ fn drawDialog(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
             }
             const warning = tr("将从磁盘永久删除此备份文件，此操作不可撤销。", "Permanently delete this backup file from disk. This cannot be undone.");
             gui.pyrois_gui_text_wrapped(warning.ptr, warning.len);
-            gui.pyrois_gui_v9_vgap(8);
-            if (gui.pyrois_gui_v9_button("del_bak_confirm", tr("确认删除", "Delete backup"), .danger, 96, 30, null)) {
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
+            const cancel_lbl = tr("取消", "Cancel");
+            const del_lbl = tr("确认删除", "Delete backup");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(del_lbl, 96, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("del_bak_confirm", del_lbl, .danger, 96, 32, null)) {
                 panel.start(host, .delete_backup);
                 panel.delete_filename[0] = 0;
                 panel.dismissDialog();
@@ -1176,9 +1200,19 @@ fn drawDialog(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
             else
                 null;
             if (unavailable) |reason| gui.pyrois_gui_text(reason);
-            gui.pyrois_gui_v9_vgap(8);
+            gui.pyrois_gui_v9_vgap(4);
+            gui.pyrois_gui_v9_hairline(true);
+            gui.pyrois_gui_v9_vgap(4);
             const unavailable_ptr: ?[*:0]const u8 = if (unavailable) |r| r.ptr else null;
-            if (gui.pyrois_gui_v9_button("del_acc_confirm", tr("确认删除账号", "Confirm deletion"), if (unavailable != null) .disabled else .danger, 108, 30, unavailable_ptr)) {
+            const cancel_lbl = tr("取消", "Cancel");
+            const del_lbl = tr("确认删除账号", "Confirm deletion");
+            gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_button_w(cancel_lbl, 80, 32) + gui.pyrois_gui_v9_px(8) + gui.pyrois_gui_v9_measure_button_w(del_lbl, 108, 32), 0);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", cancel_lbl, .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("del_acc_confirm", del_lbl, if (unavailable != null) .disabled else .danger, 108, 32, unavailable_ptr)) {
                 panel.dismissDialog();
                 gui.pyrois_gui_close_popup();
                 panel.start(host, .delete_account);
@@ -1187,11 +1221,11 @@ fn drawDialog(panel: *Panel, host: *core.Host, snapshot: core.Snapshot) void {
         } else {
             panel.drawConfirmation(host, &panel.package.?);
             if (panel.busy()) return;
-        }
-        gui.pyrois_gui_v9_same_line_gap(8);
-        if (gui.pyrois_gui_v9_button("bak_modal_cancel", tr("取消", "Cancel"), .secondary, 84, 30, null)) {
-            open = false;
-            gui.pyrois_gui_close_popup();
+            gui.pyrois_gui_v9_same_line_gap(8);
+            if (gui.pyrois_gui_v9_button("bak_modal_cancel", tr("取消", "Cancel"), .secondary, 80, 32, null)) {
+                open = false;
+                gui.pyrois_gui_close_popup();
+            }
         }
     } else if (open) {
         open = false;
@@ -1661,7 +1695,7 @@ test "long pbackup label formats latest backup date line without buffer overflow
     var date_buffer: [Io.Dir.max_name_bytes + 96]u8 = undefined;
     for ([_]i18n.Language{ .zh_cn, .en }) |lang| {
         i18n.current = lang;
-        const formatted = try i18n.format(&date_buffer, "最近备份 (UTC)：{s} · {s}", "Latest backup (UTC): {s} · {s}", .{
+        const formatted = try i18n.format(&date_buffer, "最近备份：{s} · {s}", "Latest backup: {s} · {s}", .{
             timestamp(1764288000000, &time_buffer),
             extracted,
         });
