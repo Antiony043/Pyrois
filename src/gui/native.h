@@ -148,6 +148,7 @@ bool pyrois_gui_v9_elided_text(const char* text, float max_w, int mode,
 void pyrois_gui_v9_disabled_hint(const char* reason);
 float pyrois_gui_v9_readable_width(float available_width, float max_logical_width);
 bool pyrois_gui_v9_begin_topbar(const char* id, const char* title);
+bool pyrois_gui_v9_begin_topbar_tagged(const char* id, const char* title, const char* tag, const char* tag_hint);
 void pyrois_gui_v9_end_topbar(void);
 bool pyrois_gui_v9_begin_body(const char* id, float reserve_footer_logical_h, bool scrollable);
 void pyrois_gui_v9_end_body(void);

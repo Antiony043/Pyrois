@@ -1048,13 +1048,15 @@ fn drawBattleStats(self: *Combat, host: *core.Host, snapshot: core.Snapshot, set
     var mon_enabled = settings.saved.battle_monitor_enabled;
     var mon_vr = settings.saved.battle_monitor_vr;
 
-    if (gui.pyrois_gui_v9_begin_topbar("combat_dps_topbar", Subpage.battle_stats.label())) {
-        _ = gui.pyrois_gui_v9_badge_vc("Beta", .outline, 30);
-        gui.pyrois_gui_item_hint(tr(
+    if (gui.pyrois_gui_v9_begin_topbar_tagged(
+        "combat_dps_topbar",
+        Subpage.battle_stats.label(),
+        "Beta",
+        tr(
             "伤害统计处于 Beta 测试阶段：数据采集自客户端上报的结算统计，极少数技能或机制段可能存在偏差。",
             "Damage Stats is in Beta: metrics come from client-reported battle statistics and some skills or mechanics may vary.",
-        ));
-        gui.pyrois_gui_v9_same_line_gap(10);
+        ),
+    )) {
         const view_labels = [_][*:0]const u8{
             tr("单局详情", "Single"),
             tr("双局对比", "Compare"),

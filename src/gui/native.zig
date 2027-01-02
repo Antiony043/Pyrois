@@ -132,6 +132,7 @@ pub extern fn pyrois_gui_v9_elided_text(text: [*:0]const u8, max_w: f32, mode: V
 pub extern fn pyrois_gui_v9_disabled_hint(reason: ?[*:0]const u8) void;
 pub extern fn pyrois_gui_v9_readable_width(available_width: f32, max_logical_width: f32) f32;
 pub extern fn pyrois_gui_v9_begin_topbar(id: [*:0]const u8, title: [*:0]const u8) bool;
+pub extern fn pyrois_gui_v9_begin_topbar_tagged(id: [*:0]const u8, title: [*:0]const u8, tag: ?[*:0]const u8, tag_hint: ?[*:0]const u8) bool;
 pub extern fn pyrois_gui_v9_end_topbar() void;
 pub extern fn pyrois_gui_v9_begin_body(id: [*:0]const u8, reserve_footer_logical_h: f32, scrollable: bool) bool;
 pub extern fn pyrois_gui_v9_end_body() void;

@@ -1294,17 +1294,16 @@ bool sidebar_item(const char* label, bool active, bool is_child, int expand_stat
     if (tag && tag[0] != '\0') {
         const char* lbl_end = visible_end(label);
         const float lbl_w = measure_text(item_font, item_fsz, label, lbl_end).x;
-        const float tag_fsz = 11.5f;
-        const float tag_w = std::ceil(measure_text(g_ui.f.semi, tag_fsz, tag).x + g_ui.m.px(10.0f));
-        const float tag_h = g_ui.m.px(18.0f);
-        const float max_x = b.x - g_ui.m.px(7.0f) - tag_w;
-        const float tag_x = std::floor(std::min(text_x + lbl_w + g_ui.m.px(6.0f), max_x));
-        if (tag_x >= text_x + lbl_w + g_ui.m.px(3.0f)) {
-            const ImVec2 ta{tag_x, std::floor((a.y + b.y - tag_h) * 0.5f)};
-            const ImVec2 tb{ta.x + tag_w, ta.y + tag_h};
-            dl->AddRect(ta, tb, g_ui.pal.border_strong, g_ui.m.px(5.0f), 0, 1.0f);
-            draw_text_center(dl, g_ui.f.semi, tag_fsz, ta, tb,
-                             active ? g_ui.pal.text_secondary : g_ui.pal.text_muted, tag);
+        const float tag_fsz = 11.2f;
+        const ImVec2 tag_ts = measure_text(g_ui.f.semi, tag_fsz, tag);
+        const float max_x = b.x - g_ui.m.px(8.0f) - tag_ts.x;
+        const float tag_x = std::floor(std::min(text_x + lbl_w + g_ui.m.px(4.5f), max_x));
+        if (tag_x >= text_x + lbl_w + g_ui.m.px(2.5f)) {
+            const float lbl_h = measure_text(item_font, item_fsz, label, lbl_end).y;
+            const float lbl_top = a.y + (row_h_px - lbl_h) * 0.5f;
+            const float tag_y = std::floor(lbl_top + lbl_h - tag_ts.y - g_ui.m.px(0.5f));
+            draw_text(dl, g_ui.f.semi, tag_fsz, {tag_x, tag_y},
+                      active ? g_ui.pal.text_secondary : g_ui.pal.text_muted, tag);
         }
     }
 
@@ -1533,7 +1532,7 @@ float pyrois_gui_v9_readable_width(float available_width, float max_logical_widt
     return pyrois::ui::readable_content_width(available_width, max_logical_width);
 }
 
-bool pyrois_gui_v9_begin_topbar(const char* id, const char* title) {
+static bool begin_topbar_impl(const char* id, const char* title, const char* tag, const char* tag_hint) {
     const auto& m = pyrois::ui::metrics();
     const auto& pal = pyrois::ui::palette();
     const auto& f = pyrois::ui::fonts();
@@ -1554,13 +1553,39 @@ bool pyrois_gui_v9_begin_topbar(const char* id, const char* title) {
         const float tx = win_pos.x + m.px(22.0f);
         const char* t = title ? title : "";
         ImFont* title_font = f.display ? f.display : f.semi;
-        pyrois::ui::draw_text_vc(dl, title_font, m.fs_page, tx, win_pos.y, win_pos.y + h, pal.text_primary, t);
-        const float tw = pyrois::ui::measure_text(title_font, m.fs_page, t).x;
-        ImGui::SetCursorScreenPos({tx, win_pos.y + (h - m.px(32.0f)) * 0.5f});
-        ImGui::Dummy({tw + m.px(18.0f), m.px(32.0f)});
-        ImGui::SameLine(0.0f, 0.0f);
+        const ImVec2 title_ts = pyrois::ui::measure_text(title_font, m.fs_page, t);
+        const float title_y = win_pos.y + (h - title_ts.y) * 0.5f;
+        pyrois::ui::draw_text(dl, title_font, m.fs_page, {tx, title_y}, pal.text_primary, t);
+        const float row_y = win_pos.y + (h - m.px(32.0f)) * 0.5f;
+        if (tag && tag[0] != '\0') {
+            const float tag_fsz = 12.8f;
+            const ImVec2 tag_ts = pyrois::ui::measure_text(f.semi, tag_fsz, tag);
+            const float tag_x = std::floor(tx + title_ts.x + m.px(5.0f));
+            const float tag_y = std::floor(title_y + title_ts.y - tag_ts.y - m.px(2.5f));
+            pyrois::ui::draw_text(dl, f.semi, tag_fsz, {tag_x, tag_y}, pal.text_muted, tag);
+            ImGui::SetCursorScreenPos({tx, row_y});
+            ImGui::Dummy({title_ts.x + m.px(5.0f), m.px(32.0f)});
+            ImGui::SameLine(0.0f, 0.0f);
+            ImGui::Dummy({tag_ts.x + m.px(4.0f), m.px(32.0f)});
+            if (tag_hint && tag_hint[0] != '\0') {
+                pyrois::ui::attach_disabled_tooltip(tag_hint);
+            }
+            ImGui::SameLine(0.0f, m.px(12.0f));
+        } else {
+            ImGui::SetCursorScreenPos({tx, row_y});
+            ImGui::Dummy({title_ts.x + m.px(18.0f), m.px(32.0f)});
+            ImGui::SameLine(0.0f, 0.0f);
+        }
     }
     return visible;
+}
+
+bool pyrois_gui_v9_begin_topbar(const char* id, const char* title) {
+    return begin_topbar_impl(id, title, nullptr, nullptr);
+}
+
+bool pyrois_gui_v9_begin_topbar_tagged(const char* id, const char* title, const char* tag, const char* tag_hint) {
+    return begin_topbar_impl(id, title, tag, tag_hint);
 }
 
 void pyrois_gui_v9_end_topbar() {
