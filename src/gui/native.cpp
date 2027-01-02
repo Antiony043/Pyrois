@@ -113,7 +113,7 @@ bool begin_form_row(const char* label) {
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 1.0f);
     } else {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed,
-            std::min(available * 0.26f, 180.0f * ImGui::GetStyle().FontScaleDpi));
+            std::min(available * 0.22f, 124.0f * ImGui::GetStyle().FontScaleDpi));
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 1.0f);
     }
     ImGui::TableNextColumn();
@@ -226,7 +226,7 @@ bool pyrois_gui_open(bool hidden) {
 
     const char* mono_candidates[] = {"CascadiaMono.ttf", "consola.ttf"};
     const char* mono = pick_existing_font(mono_candidates, 2, "consola.ttf");
-    ui.console_font = add_ui_font(mono, "msyh.ttc", 14.0f, 1.05f);
+    ui.console_font = add_ui_font(mono, "msyh.ttc", 12.8f, 1.05f);
     pyrois::ui::set_fonts(ui.body_font, ui.heading_font, ui.console_font, ui.display_font, ui.rank_font, ui.serif_display_font, ui.italic_serif_font);
 
     ui.platform_ready = ImGui_ImplWin32_Init(pyrois_platform_window_handle());

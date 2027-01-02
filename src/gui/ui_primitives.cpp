@@ -1909,7 +1909,11 @@ bool pyrois_gui_v9_begin_split_pane(const char* id, float width_px, bool soft_bg
     if (visible && border_right) {
         const ImVec2 wp = ImGui::GetWindowPos();
         const ImVec2 ws = ImGui::GetWindowSize();
-        pyrois::ui::draw_hairline_v(ImGui::GetWindowDrawList(), wp.x + ws.x - 1.0f, wp.y, wp.y + ws.y, false);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        // Expand clip rect to full child outer bounds so a vertical scrollbar never hides the divider.
+        dl->PushClipRect(wp, {wp.x + ws.x, wp.y + ws.y}, false);
+        pyrois::ui::draw_hairline_v(dl, wp.x + ws.x - 1.0f, wp.y, wp.y + ws.y, false);
+        dl->PopClipRect();
     }
     return visible;
 }

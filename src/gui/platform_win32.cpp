@@ -309,8 +309,12 @@ bool pyrois_platform_open(bool hidden) {
     platform.class_registered = true;
     platform.system_reduced_motion = query_system_reduced_motion();
     const float init_scale = initial_system_dpi_scale();
-    const int init_w = std::min(1920, static_cast<int>(1040.0f * init_scale));
-    const int init_h = std::min(1080, static_cast<int>(680.0f * init_scale));
+    RECT work{};
+    const bool has_work = SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0) != 0;
+    const int max_w = has_work ? std::max<int>(640, static_cast<int>(work.right - work.left)) : 1920;
+    const int max_h = has_work ? std::max<int>(480, static_cast<int>(work.bottom - work.top)) : 1080;
+    const int init_w = std::min(max_w, static_cast<int>(981.0f * init_scale));
+    const int init_h = std::min(max_h, static_cast<int>(696.0f * init_scale));
     platform.window = CreateWindowExW(hidden ? WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW : 0, window_class, L"Pyrois",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, init_w, init_h,
         nullptr, nullptr, platform.instance, nullptr);

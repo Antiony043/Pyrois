@@ -5,8 +5,8 @@ const i18n = @import("i18n.zig");
 pub const Geometry = extern struct {
     x: i32 = 0,
     y: i32 = 0,
-    width: i32 = 960,
-    height: i32 = 620,
+    width: i32 = 981,
+    height: i32 = 696,
     maximized: bool = false,
     valid: bool = false,
 };
