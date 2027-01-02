@@ -337,7 +337,7 @@ void pyrois_gui_end_child() {
     ImGui::EndChild();
 }
 
-bool pyrois_gui_navigation_item(const char* label, bool selected, PyroisNavRow row, bool has_ok_dot) {
+bool pyrois_gui_navigation_item(const char* label, bool selected, PyroisNavRow row, bool has_ok_dot, const char* tag) {
     const float scale = ImGui::GetStyle().FontScaleDpi;
     const float y = 14.f * scale + ui.nav_row++ * ui.nav_pitch;
     ImGui::SetCursorPos({12 * scale, y});
@@ -346,7 +346,7 @@ bool pyrois_gui_navigation_item(const char* label, bool selected, PyroisNavRow r
     const bool is_child = (row == PYROIS_NAV_CHILD || row == PYROIS_NAV_CHILD_LAST);
     const bool is_last_child = (row == PYROIS_NAV_CHILD_LAST);
     const int expand_state = (row == PYROIS_NAV_OPEN) ? 1 : (row == PYROIS_NAV_CLOSED ? -1 : 0);
-    return pyrois::ui::sidebar_item(label, selected, is_child, expand_state, has_ok_dot, width, row_h, is_last_child);
+    return pyrois::ui::sidebar_item(label, selected, is_child, expand_state, has_ok_dot, width, row_h, is_last_child, tag);
 }
 
 void pyrois_gui_muted(const char* text) {

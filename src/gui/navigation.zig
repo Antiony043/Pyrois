@@ -61,7 +61,7 @@ pub fn draw(self: *Navigation, management: *const Management, combat: *const Com
         var label_buf: [96]u8 = undefined;
         const label = i18n.bufPrintTruncateZ(&label_buf, "{s}###nav_{s}", .{ page.label(), @tagName(page) });
         const has_ok_dot = (page == .run and service_running);
-        if (gui.pyrois_gui_navigation_item(label, self.page == page and !(is_parent and expanded), kind, has_ok_dot)) {
+        if (gui.pyrois_gui_navigation_item(label, self.page == page and !(is_parent and expanded), kind, has_ok_dot, null)) {
             if (is_control) self.control_expanded = !self.control_expanded;
             if (is_combat) self.combat_expanded = !self.combat_expanded;
             if (is_settings) self.settings_expanded = !self.settings_expanded;
@@ -71,21 +71,22 @@ pub fn draw(self: *Navigation, management: *const Management, combat: *const Com
             for (control_children, 0..) |child, idx| {
                 const row_kind: gui.NavRow = if (idx + 1 == control_children.len) .child_last else .child;
                 const row = i18n.bufPrintTruncateZ(&label_buf, "{s}###nav_{s}", .{ child.label(), @tagName(child) });
-                if (gui.pyrois_gui_navigation_item(row, self.page == .control and management.page == child, row_kind, false)) request = .{ .child = child };
+                if (gui.pyrois_gui_navigation_item(row, self.page == .control and management.page == child, row_kind, false, null)) request = .{ .child = child };
             }
         }
         if (is_combat and self.combat_expanded) {
             for (combat_children, 0..) |child, idx| {
                 const row_kind: gui.NavRow = if (idx + 1 == combat_children.len) .child_last else .child;
                 const row = i18n.bufPrintTruncateZ(&label_buf, "{s}###nav_cbt_{s}", .{ child.label(), @tagName(child) });
-                if (gui.pyrois_gui_navigation_item(row, self.page == .combat and combat.subpage == child, row_kind, false)) request = .{ .combat_child = child };
+                const tag: ?[*:0]const u8 = if (child == .battle_stats) "Beta" else null;
+                if (gui.pyrois_gui_navigation_item(row, self.page == .combat and combat.subpage == child, row_kind, false, tag)) request = .{ .combat_child = child };
             }
         }
         if (is_settings and self.settings_expanded) {
             for (settings_children, 0..) |child, idx| {
                 const row_kind: gui.NavRow = if (idx + 1 == settings_children.len) .child_last else .child;
                 const row = i18n.bufPrintTruncateZ(&label_buf, "{s}###nav_set_{s}", .{ child.label(), @tagName(child) });
-                if (gui.pyrois_gui_navigation_item(row, self.page == .settings and settings.subpage == child, row_kind, false)) request = .{ .settings_child = child };
+                if (gui.pyrois_gui_navigation_item(row, self.page == .settings and settings.subpage == child, row_kind, false, null)) request = .{ .settings_child = child };
             }
         }
     }

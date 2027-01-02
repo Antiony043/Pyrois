@@ -28,7 +28,7 @@ enum PyroisMenuAction { PYROIS_MENU_NONE, PYROIS_MENU_ABOUT };
 enum PyroisMenuAction pyrois_gui_take_menu_action(void);
 void pyrois_gui_sidebar_footer(const char* version);
 enum PyroisNavRow { PYROIS_NAV_PAGE, PYROIS_NAV_CHILD, PYROIS_NAV_CHILD_LAST, PYROIS_NAV_CLOSED, PYROIS_NAV_OPEN };
-bool pyrois_gui_navigation_item(const char* label, bool selected, enum PyroisNavRow row, bool has_ok_dot);
+bool pyrois_gui_navigation_item(const char* label, bool selected, enum PyroisNavRow row, bool has_ok_dot, const char* tag);
 void pyrois_gui_muted(const char* text);
 enum PyroisStatusTone { PYROIS_STATUS_NEUTRAL, PYROIS_STATUS_ACTIVE, PYROIS_STATUS_PENDING, PYROIS_STATUS_ERROR };
 bool pyrois_gui_disclosure(const char* label);
@@ -114,6 +114,7 @@ enum PyroisV9BadgeKind {
     PYROIS_V9_BADGE_WARN = 1,
     PYROIS_V9_BADGE_ERROR = 2,
     PYROIS_V9_BADGE_MUTED = 3,
+    PYROIS_V9_BADGE_OUTLINE = 4,
 };
 
 enum PyroisV9ElideMode {

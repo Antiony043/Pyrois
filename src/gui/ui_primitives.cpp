@@ -990,15 +990,18 @@ float badge(const char* label, BadgeKind kind) noexcept {
     const char* end = visible_end(label);
     const float w = std::ceil(measure_text(g_ui.f.semi, g_ui.m.fs_meta, label, end).x + g_ui.m.px(16.0f));
     const ImVec2 b{a.x + w, a.y + h};
-    ImU32 bg = g_ui.pal.bg_well, fg = g_ui.pal.text_muted;
+    ImU32 bg = g_ui.pal.bg_well, fg = g_ui.pal.text_muted, bd = 0;
     switch (kind) {
-        case BadgeKind::Focus: bg = g_ui.pal.focus_soft; fg = g_ui.pal.focus_text; break;
-        case BadgeKind::Warn:  bg = g_ui.pal.warn_bg;    fg = g_ui.pal.warn; break;
-        case BadgeKind::Error: bg = g_ui.pal.err_bg;     fg = g_ui.pal.err; break;
-        case BadgeKind::Muted: bg = g_ui.pal.bg_well;    fg = g_ui.pal.text_muted; break;
+        case BadgeKind::Focus:   bg = g_ui.pal.focus_soft; fg = g_ui.pal.focus_text; break;
+        case BadgeKind::Warn:    bg = g_ui.pal.warn_bg;    fg = g_ui.pal.warn; break;
+        case BadgeKind::Error:   bg = g_ui.pal.err_bg;     fg = g_ui.pal.err; break;
+        case BadgeKind::Muted:   bg = g_ui.pal.bg_well;    fg = g_ui.pal.text_muted; break;
+        case BadgeKind::Outline: bg = 0;                   fg = g_ui.pal.text_secondary; bd = g_ui.pal.border_strong; break;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, b, bg, g_ui.m.px(6.0f));
+    const float r = g_ui.m.px(6.0f);
+    if ((bg >> 24) != 0) dl->AddRectFilled(a, b, bg, r);
+    if ((bd >> 24) != 0) dl->AddRect(a, b, bd, r, 0, 1.0f);
     draw_text_center(dl, g_ui.f.semi, g_ui.m.fs_meta, a, b, fg, label);
     ImGui::Dummy({w, h});
     return w;
@@ -1253,7 +1256,8 @@ float table_row(ImDrawList* dl, ImVec2 p0, float width_px, float logical_h,
 }
 
 bool sidebar_item(const char* label, bool active, bool is_child, int expand_state,
-                  bool has_ok_dot, float width_px, float row_h_px, bool is_last_child) noexcept {
+                  bool has_ok_dot, float width_px, float row_h_px, bool is_last_child,
+                  const char* tag) noexcept {
     const float indent = is_child ? g_ui.m.px(17.0f) : 0.0f;
     const ImVec2 base = snap(ImGui::GetCursorScreenPos());
     const ImVec2 a{std::floor(base.x + indent), base.y};
@@ -1289,8 +1293,26 @@ bool sidebar_item(const char* label, bool active, bool is_child, int expand_stat
 
     const float text_x = a.x + g_ui.m.px(active ? 14.0f : 12.0f);
     const float item_fsz = is_child ? (g_ui.m.fs_body - 0.3f) : (g_ui.m.fs_body + 1.0f);
-    draw_text_vc(dl, active ? g_ui.f.semi : g_ui.f.body, item_fsz,
+    ImFont* item_font = active ? g_ui.f.semi : g_ui.f.body;
+    draw_text_vc(dl, item_font, item_fsz,
                  text_x, a.y, b.y, active ? g_ui.pal.text_primary : g_ui.pal.text_secondary, label);
+
+    if (tag && tag[0] != '\0') {
+        const char* lbl_end = visible_end(label);
+        const float lbl_w = measure_text(item_font, item_fsz, label, lbl_end).x;
+        const float tag_fsz = 11.5f;
+        const float tag_w = std::ceil(measure_text(g_ui.f.semi, tag_fsz, tag).x + g_ui.m.px(10.0f));
+        const float tag_h = g_ui.m.px(18.0f);
+        const float max_x = b.x - g_ui.m.px(7.0f) - tag_w;
+        const float tag_x = std::floor(std::min(text_x + lbl_w + g_ui.m.px(6.0f), max_x));
+        if (tag_x >= text_x + lbl_w + g_ui.m.px(3.0f)) {
+            const ImVec2 ta{tag_x, std::floor((a.y + b.y - tag_h) * 0.5f)};
+            const ImVec2 tb{ta.x + tag_w, ta.y + tag_h};
+            dl->AddRect(ta, tb, g_ui.pal.border_strong, g_ui.m.px(5.0f), 0, 1.0f);
+            draw_text_center(dl, g_ui.f.semi, tag_fsz, ta, tb,
+                             active ? g_ui.pal.text_secondary : g_ui.pal.text_muted, tag);
+        }
+    }
 
     if (expand_state != 0) {
         draw_chevron_lines(dl, {b.x - g_ui.m.px(13.0f), (a.y + b.y) * 0.5f},
@@ -1991,15 +2013,18 @@ float pyrois_gui_v9_badge_vc(const char* label, int kind, float row_h_logical) {
     const float w = std::ceil(pyrois::ui::measure_text(f.semi, m.fs_meta, t, hash).x + m.px(16.0f));
     const ImVec2 a{std::floor(p.x), std::floor(p.y + (row_h - bh) * 0.5f)};
     const ImVec2 b{a.x + w, a.y + bh};
-    ImU32 bg = pal.bg_well, fg = pal.text_muted;
+    ImU32 bg = pal.bg_well, fg = pal.text_muted, bd = 0;
     switch (static_cast<pyrois::ui::BadgeKind>(kind)) {
-        case pyrois::ui::BadgeKind::Focus: bg = pal.focus_soft; fg = pal.focus_text; break;
-        case pyrois::ui::BadgeKind::Warn:  bg = pal.warn_bg;    fg = pal.warn; break;
-        case pyrois::ui::BadgeKind::Error: bg = pal.err_bg;     fg = pal.err; break;
-        case pyrois::ui::BadgeKind::Muted: bg = pal.bg_well;    fg = pal.text_muted; break;
+        case pyrois::ui::BadgeKind::Focus:   bg = pal.focus_soft; fg = pal.focus_text; break;
+        case pyrois::ui::BadgeKind::Warn:    bg = pal.warn_bg;    fg = pal.warn; break;
+        case pyrois::ui::BadgeKind::Error:   bg = pal.err_bg;     fg = pal.err; break;
+        case pyrois::ui::BadgeKind::Muted:   bg = pal.bg_well;    fg = pal.text_muted; break;
+        case pyrois::ui::BadgeKind::Outline: bg = 0;              fg = pal.text_secondary; bd = pal.border_strong; break;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, b, bg, m.px(6.0f));
+    const float r = m.px(6.0f);
+    if ((bg >> 24) != 0) dl->AddRectFilled(a, b, bg, r);
+    if ((bd >> 24) != 0) dl->AddRect(a, b, bd, r, 0, 1.0f);
     pyrois::ui::draw_text_center(dl, f.semi, m.fs_meta, a, b, fg, t);
     ImGui::Dummy({w, row_h});
     return w;
@@ -2453,14 +2478,17 @@ void pyrois_gui_v9_begin_step_block(int step_number, const char* title, const ch
         const float bh = m.px(26.0f);
         const ImVec2 ba{std::floor(p.x + w - badge_w), std::floor(p.y + (h - bh) * 0.5f)};
         const ImVec2 bb{ba.x + badge_w, ba.y + bh};
-        ImU32 bbg = pal.bg_well, bfg = pal.text_muted;
+        ImU32 bbg = pal.bg_well, bfg = pal.text_muted, bbd = 0;
         switch (static_cast<pyrois::ui::BadgeKind>(badge_kind)) {
-            case pyrois::ui::BadgeKind::Focus: bbg = pal.focus_soft; bfg = pal.focus_text; break;
-            case pyrois::ui::BadgeKind::Warn:  bbg = pal.warn_bg;    bfg = pal.warn; break;
-            case pyrois::ui::BadgeKind::Error: bbg = pal.err_bg;     bfg = pal.err; break;
-            default:                           bbg = pal.bg_well;    bfg = pal.text_muted; break;
+            case pyrois::ui::BadgeKind::Focus:   bbg = pal.focus_soft; bfg = pal.focus_text; break;
+            case pyrois::ui::BadgeKind::Warn:    bbg = pal.warn_bg;    bfg = pal.warn; break;
+            case pyrois::ui::BadgeKind::Error:   bbg = pal.err_bg;     bfg = pal.err; break;
+            case pyrois::ui::BadgeKind::Outline: bbg = 0;              bfg = pal.text_secondary; bbd = pal.border_strong; break;
+            default:                             bbg = pal.bg_well;    bfg = pal.text_muted; break;
         }
-        dl->AddRectFilled(ba, bb, bbg, m.px(7.0f));
+        const float br = m.px(7.0f);
+        if ((bbg >> 24) != 0) dl->AddRectFilled(ba, bb, bbg, br);
+        if ((bbd >> 24) != 0) dl->AddRect(ba, bb, bbd, br, 0, 1.0f);
         pyrois::ui::draw_text_center(dl, f.semi, badge_fsz, ba, bb, bfg, status_badge);
     }
 

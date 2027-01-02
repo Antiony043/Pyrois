@@ -426,16 +426,8 @@ pub fn draw(self: *Combat, host: *core.Host, snapshot: core.Snapshot, settings: 
 // 1. VR Training Override
 // -----------------------------------------------------------------------------
 
-fn drawVrInfoRow(label: [*:0]const u8, value: [*:0]const u8, inner_w: f32, label_col_logical: f32) void {
-    const label_w = gui.pyrois_gui_v9_px(label_col_logical);
-    const val_w = @max(gui.pyrois_gui_v9_px(120), inner_w - label_w);
-    _ = gui.pyrois_gui_v9_elided_text_sized_vc(label, label_w - gui.pyrois_gui_v9_px(10), 34, 14.2, true, true, .end);
-    gui.pyrois_gui_same_line();
-    gui.pyrois_gui_v9_set_cursor_x_rel(label_w);
-    _ = gui.pyrois_gui_v9_elided_text_sized_vc(value, val_w, 34, 15.0, false, false, .end);
-}
-
 fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, settings: *Settings, blocked: bool) void {
+    _ = self;
     settings.ensureServerConfigLoaded(host);
 
     const stopped = host.done.load(.acquire);
@@ -445,22 +437,8 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
         ((snapshot.state == .running and !snapshot.admin_pending) or (snapshot.state != .running and stopped));
 
     if (gui.pyrois_gui_v9_begin_topbar("combat_vr_topbar", Subpage.vr_training.label())) {
-        var active_buf: [64]u8 = undefined;
-        const active_lbl: [:0]const u8 = switch (settings.server_training_saved) {
-            .none => tr("当前：原生 120 关", "Active: Native 120"),
-            .combat_pause => |saved_cp| i18n.formatTruncate(
-                &active_buf,
-                "当前：拍照作战 {s} · 第 {d} 关",
-                "Active: Photo {s} #{d}",
-                .{ saved_cp.revision.label(), saved_cp.stage_index },
-            ),
-        };
-        const active_kind: gui.V9BadgeKind = if (settings.server_training_saved == .none) .muted else .focus;
-        _ = gui.pyrois_gui_v9_badge_vc(active_lbl, active_kind, 30);
-
         if (!unchanged) {
             const b_lbl = tr("待应用", "Pending");
-            gui.pyrois_gui_same_line();
             gui.pyrois_gui_v9_align_right_px(gui.pyrois_gui_v9_measure_badge_w(b_lbl), 30);
             _ = gui.pyrois_gui_v9_badge_vc(b_lbl, .focus, 30);
         }
@@ -477,32 +455,24 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
             gui.pyrois_gui_v9_section_label(tr("训练模式", "Training Mode"));
             gui.pyrois_gui_v9_vgap(8);
 
-            const mode_two_col = max_w >= gui.pyrois_gui_v9_px(540);
-            const mode_gap = gui.pyrois_gui_v9_px(12);
-            const mode_w = if (mode_two_col) (max_w - mode_gap) / 2.0 else max_w;
-
-            if (gui.pyrois_gui_v9_selectable_card_compact(
+            if (gui.pyrois_gui_v9_selectable_card(
                 "vr_mode_default",
                 tr("默认 VR 训练", "Default VR Training"),
-                tr("保持 120 关原生自由训练映射", "Standard 120-quest training mapping"),
+                tr("保持 120 关原生训练映射", "Standard 120-quest training mapping"),
                 settings.server_training_draft == .none,
-                mode_w,
+                max_w,
                 blocked,
                 busy_reason,
             )) {
                 settings.server_training_draft = .none;
             }
-            if (mode_two_col) {
-                gui.pyrois_gui_v9_same_line_gap(12);
-            } else {
-                gui.pyrois_gui_v9_vgap(8);
-            }
-            if (gui.pyrois_gui_v9_selectable_card_compact(
+            gui.pyrois_gui_v9_vgap(10);
+            if (gui.pyrois_gui_v9_selectable_card(
                 "vr_mode_cp",
                 tr("拍照作战模式", "Combat Pause Mode"),
-                tr("任意 VR 关重定向至拍照作战（v2.3 / v3.1）", "Redirect any VR quest to Combat Pause (v2.3 / v3.1)"),
+                tr("进入任意 VR 训练关即进入所选拍照作战关卡（v2.3 / v3.1）", "Entering any VR training quest launches the selected Combat Pause stage"),
                 settings.server_training_draft == .combat_pause,
-                mode_w,
+                max_w,
                 blocked,
                 busy_reason,
             )) {
@@ -517,59 +487,13 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
                     const info_open = gui.pyrois_gui_v9_begin_hairline_card("vr_default_info", false, 20, 16, max_w, 0);
                     defer gui.pyrois_gui_v9_end_hairline_card();
                     if (info_open) {
-                        const inner_w = @max(gui.pyrois_gui_v9_px(260), gui.pyrois_gui_v9_avail_width());
-                        const label_col: f32 = if (i18n.current == .en) 136.0 else 108.0;
-
-                        gui.pyrois_gui_v9_section_label(tr("默认模式概览", "Default Mode Overview"));
+                        gui.pyrois_gui_v9_section_label(tr("当前行为说明", "Current Behavior"));
                         gui.pyrois_gui_v9_vgap(8);
-
-                        drawVrInfoRow(
-                            tr("映射范围", "Mapping"),
-                            tr("实战模拟室 / VR 自由训练按原生 120 关配置加载", "Loads all 120 native VR Free Training stages as-is"),
-                            inner_w,
-                            label_col,
-                        );
-                        gui.pyrois_gui_v9_hairline(true);
-                        drawVrInfoRow(
-                            tr("生效机制", "Activation"),
-                            if (snapshot.state == .running)
-                                tr("服务运行中支持热切换，应用覆写后下次进入 VR 生效", "Hot-swappable while running; applies on next VR entry")
-                            else
-                                tr("停服状态修改会写入配置，下次启动服务后生效", "Saved to config while stopped; applies on next start"),
-                            inner_w,
-                            label_col,
-                        );
-                        gui.pyrois_gui_v9_hairline(true);
-                        drawVrInfoRow(
-                            tr("拍照作战", "Photo Mode"),
-                            tr("选择上方「拍照作战模式」可切换至 v2.3 / v3.1 定格关卡", "Pick Combat Pause Mode above to launch v2.3 / v3.1 photo stages"),
-                            inner_w,
-                            label_col,
-                        );
-                        gui.pyrois_gui_v9_hairline(true);
-
-                        // Row 4: Wood dummy Boss Practice shortcut
-                        const jump_lbl = tr("前往 Boss 练习", "Boss Practice");
-                        const jump_w = gui.pyrois_gui_v9_measure_button_w(jump_lbl, 118, 30);
-                        const label_px = gui.pyrois_gui_v9_px(label_col);
-                        const val_w = @max(gui.pyrois_gui_v9_px(100), inner_w - label_px - jump_w - gui.pyrois_gui_v9_px(12));
-                        _ = gui.pyrois_gui_v9_elided_text_sized_vc(tr("木桩覆写", "Dummy Boss"), label_px - gui.pyrois_gui_v9_px(10), 34, 14.2, true, true, .end);
-                        gui.pyrois_gui_same_line();
-                        gui.pyrois_gui_v9_set_cursor_x_rel(label_px);
-                        _ = gui.pyrois_gui_v9_elided_text_sized_vc(
-                            tr("练习房木桩 Boss 覆写请在「Boss 练习」子页配置", "Configure training dummy Boss targets in Boss Practice"),
-                            val_w,
-                            34,
-                            15.0,
-                            false,
-                            false,
-                            .end,
-                        );
-                        gui.pyrois_gui_same_line();
-                        gui.pyrois_gui_v9_align_right_in_px(inner_w, jump_w);
-                        if (gui.pyrois_gui_v9_button("vr_jump_boss", jump_lbl, .secondary, 118, 30, null)) {
-                            self.subpage = .boss_practice;
-                        }
+                        gui.pyrois_gui_v9_muted_text_sized(tr("• 游戏内进入实战模拟室 / VR 自由训练将按原生 120 关配置加载。", "• VR Free Training loads its original 120-stage native mapping."), 14.6);
+                        gui.pyrois_gui_v9_vgap(6);
+                        gui.pyrois_gui_v9_muted_text_sized(tr("• 如需自由定格拍照与多镜头预览，请切换上方「拍照作战模式」并选择对应版本与关卡。", "• Switch to Combat Pause Mode above to launch photo-mode combat stages (v2.3 / v3.1)."), 14.6);
+                        gui.pyrois_gui_v9_vgap(6);
+                        gui.pyrois_gui_v9_muted_text_sized(tr("• 练习房木桩覆写请前往左侧「Boss 练习」子页配置。", "• Use the Boss Practice subpage on the left to override the training dummy."), 14.6);
                     }
                 },
                 .combat_pause => |*cp| {
@@ -615,23 +539,13 @@ fn drawVrTraining(self: *Combat, host: *core.Host, snapshot: core.Snapshot, sett
                             const maybe_stage = game.Training.combatPauseStage(cp.revision, stage_idx);
                             const stage_name = if (maybe_stage) |s| (if (i18n.current == .en) s.name_en else s.name_zh) else "Unknown";
                             var id_buf: [24]u8 = undefined;
-                            var sub_buf: [64]u8 = undefined;
+                            var title_buf: [192]u8 = undefined;
                             const card_id = i18n.bufPrintTruncateZ(&id_buf, "vr_stage_{d}", .{stage_idx});
-                            const card_sub = i18n.formatTruncate(
-                                &sub_buf,
-                                "第 {d} 关 · {s}",
-                                "Stage {d} · {s}",
-                                .{ stage_idx, cp.revision.label() },
-                            );
-                            if (gui.pyrois_gui_v9_selectable_card_compact(card_id, stage_name, card_sub, cp.stage_index == stage_idx, cell_w, blocked, busy_reason)) {
+                            const card_title = i18n.bufPrintTruncateZ(&title_buf, "{d} · {s}", .{ stage_idx, stage_name });
+                            if (gui.pyrois_gui_v9_selectable_card(card_id, card_title, null, cp.stage_index == stage_idx, cell_w, blocked, busy_reason)) {
                                 cp.stage_index = stage_idx;
                             }
                         }
-                        gui.pyrois_gui_v9_vgap(10);
-                        gui.pyrois_gui_v9_muted_text_sized(
-                            tr("应用后，在游戏内进入任意 VR 自由训练关卡都会自动跳转至所选拍照作战关卡。", "Once applied, entering any VR Free Training quest launches the selected Combat Pause stage."),
-                            13.8,
-                        );
                     }
                 },
             }
@@ -1136,7 +1050,7 @@ fn drawBattleStats(self: *Combat, host: *core.Host, snapshot: core.Snapshot, set
     var mon_vr = settings.saved.battle_monitor_vr;
 
     if (gui.pyrois_gui_v9_begin_topbar("combat_dps_topbar", Subpage.battle_stats.label())) {
-        _ = gui.pyrois_gui_v9_badge_vc("Beta", .warn, 30);
+        _ = gui.pyrois_gui_v9_badge_vc("Beta", .outline, 30);
         gui.pyrois_gui_item_hint(tr(
             "伤害统计处于 Beta 测试阶段：数据采集自客户端上报的结算统计，极少数技能或机制段可能存在偏差。",
             "Damage Stats is in Beta: metrics come from client-reported battle statistics and some skills or mechanics may vary.",

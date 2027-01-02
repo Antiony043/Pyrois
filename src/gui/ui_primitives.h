@@ -237,6 +237,7 @@ enum class BadgeKind : uint8_t {
     Warn = 1,
     Error = 2,
     Muted = 3,
+    Outline = 4,
 };
 
 struct TableCol {
@@ -324,7 +325,8 @@ float table_row(ImDrawList* dl, ImVec2 p0, float width_px, float logical_h,
                 bool active, bool mono_numeric = true) noexcept;
 
 bool sidebar_item(const char* label, bool active, bool is_child, int expand_state,
-                  bool has_ok_dot, float width_px, float row_h_px, bool is_last_child = false) noexcept;
+                  bool has_ok_dot, float width_px, float row_h_px, bool is_last_child = false,
+                  const char* tag = nullptr) noexcept;
 
 bool begin_sticky_footer(const char* id, float logical_h = 56.0f) noexcept;
 void end_sticky_footer() noexcept;

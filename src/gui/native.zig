@@ -19,7 +19,7 @@ pub const MenuAction = enum(c_int) { none, about };
 pub extern fn pyrois_gui_take_menu_action() MenuAction;
 pub extern fn pyrois_gui_sidebar_footer(version: [*:0]const u8) void;
 pub const NavRow = enum(c_int) { page, child, child_last, closed, open };
-pub extern fn pyrois_gui_navigation_item(label: [*:0]const u8, selected: bool, row: NavRow, has_ok_dot: bool) bool;
+pub extern fn pyrois_gui_navigation_item(label: [*:0]const u8, selected: bool, row: NavRow, has_ok_dot: bool, tag: ?[*:0]const u8) bool;
 pub extern fn pyrois_gui_muted(text: [*:0]const u8) void;
 pub const StatusTone = enum(c_int) { neutral, active, pending, failure };
 pub extern fn pyrois_gui_disclosure(label: [*:0]const u8) bool;
@@ -105,6 +105,7 @@ pub const V9BadgeKind = enum(c_int) {
     warn = 1,
     err = 2,
     muted = 3,
+    outline = 4,
 };
 
 pub const V9ElideMode = enum(c_int) {
