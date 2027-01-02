@@ -74,7 +74,7 @@ zig build --prefix ../dist --prefix-exe-dir client-patch --prefix-lib-dir client
 - **上游服务端与客户端补丁研究**：实时仓库地址、更名映射与固定提交详见 [THIRD_PARTY.md](THIRD_PARTY.md)
 - **Dear ImGui**：[ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**：[DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
-- **应用图标**：由 **won戏疯子** 绘制（[assets/branding/SOURCE.md](assets/branding/SOURCE.md)）
+- **应用图标（Pyrois / Phaethon）**：由 **won戏疯子** 绘制（[assets/branding/SOURCE.md](assets/branding/SOURCE.md)）
 
 ReversedRooms 社区（Pyrois 使用问题请直接在本仓库提交 Issue）：
 

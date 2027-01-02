@@ -74,7 +74,7 @@ Built on open-source protocol research, game data schemas, and patch designs fro
 - **Upstream Server & Client Patch Research**: Live repository links, rename history, and pinned commits are maintained in [THIRD_PARTY.md](THIRD_PARTY.md)
 - **Dear ImGui**: [ocornut/imgui](https://github.com/ocornut/imgui)
 - **Zift / Zstandard**: [DynamiByte/Zift](https://github.com/DynamiByte/Zift) · [facebook/zstd](https://github.com/facebook/zstd)
-- **Application Icon**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
+- **Application Icons (Pyrois / Phaethon)**: Artwork by **won戏疯子** ([assets/branding/SOURCE.md](assets/branding/SOURCE.md))
 
 ReversedRooms channels (please report Pyrois issues in this repository):
 
